@@ -2,5 +2,3 @@ node_modules/
 .env
 .superpowers/
 .claude/worktrees/
-/dev-toolkit-design.md
-/devkit-step-1-plan.md
