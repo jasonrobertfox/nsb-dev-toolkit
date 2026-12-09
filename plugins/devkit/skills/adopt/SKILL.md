@@ -37,6 +37,8 @@ If Jason asks for a new project, or this folder is not a git repo yet: run `node
 ## After it ships
 
 13. Where there was a rename, on Jason's yes point the host at `production`. After one good deploy from `production`, and on its own yes, whoever ships deletes the old branch: `git push origin --delete release`.
+14. Worktrees and branches left from before the toolkit: sweep them up as `/devkit:cleanup` says, with its dry run shown to Jason and `--apply` only on his yes.
+15. Last, refresh the page as `/devkit:dashboard` says, so the project appears on it.
 
 ## A release under way
 

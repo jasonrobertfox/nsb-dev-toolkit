@@ -6,7 +6,10 @@ The first version. Projects have to do nothing yet: each is brought onto the sta
 
 - The toolkit's repo: a local marketplace `nsb` holding the `devkit` plugin, and the standard on one page, `STANDARD.md`, with light and full shipping, the check that runs once, and the five rules for testing, review and release size.
 - Hooks: the session-start line (level, shipping, release manager, open release, work in flight, session id) and the guard that stops a push to `main` or `production` from any session but the release manager.
-- Scripts: `audit`, `check`, `labels`, `names`, `new-project`, `next-version`, `overlap`, `role`, `start-work` and `work`, with the shared `lib` modules.
-- Skills: `start-feature`, `hand-over`, `release-manager`, `adopt` and `improve-toolkit`.
+- Scripts: `audit`, `check`, `cleanup`, `dashboard`, `labels`, `names`, `new-project`, `next-version`, `overlap`, `release-notes`, `role`, `standing`, `start-work` and `work`, with the shared `lib` modules.
+- Skills: `start-feature`, `hand-over`, `release-manager`, `adopt`, `improve-toolkit`, `cleanup` and `dashboard`.
+- Release notes: each ship publishes a GitHub release whose notes are written from the shipped commits, and closes the issues they name.
+- The sweep: after a ship, worktrees and branches whose work is already on the main branch are removed, after a dry run and Jason's yes, never with force.
+- The dashboard: one private page, "Development standing", rebuilt whole from every project after a ship and on request.
 - Templates: a project's settings file, its `CLAUDE.md` section, and the work brief.
 - The toolkit's own settings, `.claude/dev-toolkit.json`: basics, light, checked with `npm test`.

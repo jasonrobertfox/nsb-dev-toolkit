@@ -6,7 +6,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
 - A project ships `light` (check, Jason's yes, its own ship command, see it live, tag, close the issues) or `full` (adds a release branch, a milestone and one review pass); the toolkit never makes a project heavier.
 - The whole check runs once, on the code that will ship, through `check.mjs`, which keeps a receipt so nobody runs it again on the same code; a work session runs only the tests for what it touched.
 - A board of work in flight (`work.mjs`) shows every session who is working on what, before their first commit.
-- In a managed project work starts at the release manager: Jason plans with it, it starts a session per piece of work, takes the work back, tests it once and ships on his yes.
+- In a managed project work starts at the release manager: Jason plans with it, it starts a session per piece of work, takes the work back, tests it once and ships on his yes, with release notes, then sweeps up and refreshes the dashboard.
 
 ## Layout
 
@@ -21,12 +21,16 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       hooks/guard.mjs                   stops a push to main or production from any session but the release manager
       scripts/audit.mjs                 where a project stands against the standard; only reads
       scripts/check.mjs                 runs the project's check once per state of the code and keeps a receipt
+      scripts/cleanup.mjs               sweeps up worktrees and branches already on main; a dry run unless --apply
+      scripts/dashboard.mjs             every project's standing as text and as one private page
       scripts/labels.mjs                makes the five status labels, and gives an issue one of them
       scripts/names.mjs                 branch, session, release and release manager names
       scripts/new-project.mjs           a new project in one step: folder, settings, first commit, GitHub repo, labels
       scripts/next-version.mjs          the next version from the repo's tags
       scripts/overlap.mjs               which other unfinished branches touch the same files; only reports
+      scripts/release-notes.mjs         what shipped since the last version, from the commits, as notes or data
       scripts/role.mjs                  who holds the release manager role
+      scripts/standing.mjs              where one project stands: live, next, work in progress, what waits on Jason
       scripts/start-work.mjs            sets up a piece of work: branch, worktree, board entry, labels, brief
       scripts/work.mjs                  the board of work in flight: claim, hand-over, drop, list
       scripts/lib/main.mjs              whether a module is run as a command
@@ -40,6 +44,8 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       skills/release-manager/           plans the work with Jason, starts the sessions, takes the work back and ships
       skills/adopt/                     brings a project up to standard, or makes a new one
       skills/improve-toolkit/           changes the toolkit from any project, on a branch, on Jason's yes
+      skills/cleanup/                   sweeps up finished worktrees and branches after a dry run and Jason's yes
+      skills/dashboard/                 shows where every project stands and publishes the private page
       templates/dev-toolkit.json        a project's settings file
       templates/claude-md-section.md    the rules written into a project's CLAUDE.md, for cloud sessions
       templates/work-brief.md           the brief a work session starts from

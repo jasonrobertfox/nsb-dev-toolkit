@@ -9,7 +9,7 @@ Read `.claude/dev-toolkit.json` and `${CLAUDE_PLUGIN_ROOT}/STANDARD.md` first, a
 
 ## Starting the release session
 
-1. Run `git fetch` and `git status -sb`; leave alone changes you did not make, and tell Jason about them.
+1. Start from the latest code: `git fetch` and `git status -sb`. When `main` is behind `origin/main`, run `git merge --ff-only origin/main`. If it cannot fast-forward, or changes you did not make are in the way, stop and tell Jason where things stand: never stash, reset or force.
 2. Name yourself: `node "${CLAUDE_PLUGIN_ROOT}/scripts/names.mjs" manager <version>`, with the version from `node "${CLAUDE_PLUGIN_ROOT}/scripts/next-version.mjs" release --cwd .`.
 3. Take the role: `node "${CLAUDE_PLUGIN_ROOT}/scripts/role.mjs" take ${CLAUDE_SESSION_ID} "<that name>" --data "${CLAUDE_PLUGIN_DATA}" --cwd .`, and set the session's title to it with your session tool; with none, tell Jason the title.
 4. If `level` is `basics`, ask Jason; on Jason's yes set it to `managed` in a one-sentence commit on `main`, and `git push origin main`.
@@ -32,27 +32,28 @@ A number two pieces both need, such as a migration number, you give out: the hig
 
 ## When everything is back
 
-1. Merge the handed-over branches into the candidate: the local `main`, not pushed, or, when `shipping` is `full`, the release branch (`names.mjs release <version>`, off `origin/main`) under its milestone (`gh api repos/<repo>/milestones -f title=<version>`, on Jason's yes).
-2. Resolve conflicts yourself, and read the files git merged by itself too; ask Jason only when you cannot tell what the work intends.
-3. When `shipping` is `full`: one review pass, `/code-review` and `/security-review`. Fix what is serious; file the rest as follow-up issues (`gh issue create --repo <repo> --title "<a few words of your own>" --body-file <file>`). The project's own staging rules apply, and `commands.rollback` is named before the yes.
-4. Then run the whole check once, with nothing uncommitted: `node "${CLAUDE_PLUGIN_ROOT}/scripts/check.mjs" --cwd . --data "${CLAUDE_PLUGIN_DATA}"`.
-5. Fix what breaks, on the candidate; a fix after a failed check earns the next run, and nothing else does. A flaky test is fixed, or skipped with an issue named in the skip: never rerun until green, and never `--again` to get a pass.
-6. Past about three pieces, say so and propose shipping what is ready.
-7. Ask Jason: "Ready to release?"
+1. Bring `main` up to the latest first, as in step 1 of Starting: `git fetch`, then `git merge --ff-only origin/main`.
+2. Merge the handed-over branches into the candidate: the local `main`, not pushed, or, when `shipping` is `full`, the release branch (`names.mjs release <version>`, off `origin/main`) under its milestone (`gh api repos/<repo>/milestones -f title=<version>`, on Jason's yes). As each piece goes in, label its issue: `node "${CLAUDE_PLUGIN_ROOT}/scripts/labels.mjs" set <n> in-release --repo <repo>`.
+3. Resolve conflicts yourself, and read the files git merged by itself too; ask Jason only when you cannot tell what the work intends.
+4. When `shipping` is `full`: one review pass, `/code-review` and `/security-review`. Fix what is serious; file the rest as follow-up issues (`gh issue create --repo <repo> --title "<a few words of your own>" --body-file <file>`). The project's own staging rules apply; name `commands.rollback` before the yes.
+5. Then run the whole check once, with nothing uncommitted: `node "${CLAUDE_PLUGIN_ROOT}/scripts/check.mjs" --cwd . --data "${CLAUDE_PLUGIN_DATA}"`.
+6. Fix what breaks, on the candidate; a fix after a failed check earns the next run, and nothing else does. A flaky test is fixed, or skipped with an issue named in the skip: never rerun until green, and never `--again` to get a pass.
+7. Past about three pieces, say so and propose shipping what is ready. Then ask Jason: "Ready to release?"
 
 ## Shipping
 
 Only on Jason's yes.
 
-1. Work out the version: `node "${CLAUDE_PLUGIN_ROOT}/scripts/next-version.mjs" release --cwd .`, or `patch` for a fix that ships alone. Note the previous version's tag (`git describe --tags --abbrev=0`).
+1. Work out the version: `node "${CLAUDE_PLUGIN_ROOT}/scripts/next-version.mjs" release --cwd .`, or `patch` for a fix that ships alone.
 2. In a full project, merge the release branch into `main`. Set `package.json`'s version where there is one (a version change alone does not earn another check), commit it, `git push origin main`, and run `commands.ship`; with no ship command, ask Jason how the project ships.
 3. Where the project ships through a GitHub workflow (files under `.github/workflows`), open `https://github.com/<repo>/actions` for Jason with whatever browser tool you have, or give him the link.
-4. Confirm with `commands.live` that production runs this commit.
-5. Tag it: `git tag <version>` and `git push origin <version>`.
-6. Close the issues the shipped commits name: list them from the `Reports:` lines in `git log <the previous version's tag>..HEAD`, never by hand from memory, and close each with `gh issue close <n> --repo <repo> --comment "Shipped in <version>."`. In a full project, close the milestone: `gh api -X PATCH repos/<repo>/milestones/<number> -f state=closed`.
+4. Confirm with `commands.live` that production runs this commit, then tag it: `git tag <version>` and `git push origin <version>`.
+5. Write the release notes to a temp file outside the repo and publish them: `node "${CLAUDE_PLUGIN_ROOT}/scripts/release-notes.mjs" --cwd . --out <file>`, then `gh release create <version> --repo <repo> --title <version> --notes-file <file>`.
+6. Close the issues the shipped commits name: take them from `node "${CLAUDE_PLUGIN_ROOT}/scripts/release-notes.mjs" --cwd . --json` (its `issues`), never by hand, never from memory, and close each with `gh issue close <n> --repo <repo> --comment "Shipped in <version>."`. In a full project, close the milestone: find its number with `gh api repos/<repo>/milestones --jq '.[] | select(.title=="<version>") | .number'`, then `gh api -X PATCH repos/<repo>/milestones/<number> -f state=closed`.
 
 ## Afterwards
 
-1. Remove each shipped branch and its worktree: `git worktree remove <folder>`, `git branch -d <branch>` (never `-D`), then `node "${CLAUDE_PLUGIN_ROOT}/scripts/work.mjs" drop <branch> --cwd . --data "${CLAUDE_PLUGIN_DATA}"`. Tell no other session anything.
-2. When Jason asks, or after a release when `shipping` is `full`: on his yes, one line to each of the settings' `keepEfforts` with the Keep connector's `leave_off` ("Dec 12: v0.53.0 shipped: …"), then hand the role to a fresh session, which runs `/devkit:release-manager` and takes it itself. This one stops shipping.
-3. After a resume, the session id changes and the guard stops your pushes: retake the role with the same `role.mjs take`, with this session's id and the title it had.
+1. Sweep up as `/devkit:cleanup` says: the folders of open sessions go in `--keep`, a dry run, then `--apply`; merged branches on GitHub go only on Jason's yes (`--apply --remote`). Tell no other session anything.
+2. Refresh the page as `/devkit:dashboard` says.
+3. When Jason asks, or after a release when `shipping` is `full`: on his yes, one line to each of the settings' `keepEfforts` with the Keep connector's `leave_off` ("Dec 12: v0.53.0 shipped: …"), then hand the role to a fresh session, which runs `/devkit:release-manager` and takes it itself. This one stops shipping.
+4. After a resume, the session id changes and the guard stops your pushes: retake the role with the same `role.mjs take`, with this session's id and the title it had.

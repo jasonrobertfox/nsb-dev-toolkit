@@ -87,7 +87,7 @@ Every one of Jason's software projects works the same way, and every devkit skil
   *The record starts on day one and costs nothing to keep.*
 - At basics there is no release manager, and the one session ships its own work on Jason's yes.
   *A single session cannot collide with itself.*
-- At managed, once two sessions run at once or the project has real users, a release manager session does all the shipping, and after each ship the shipped branch and its worktree are removed.
+- At managed, once two sessions run at once or the project has real users, a release manager session does all the shipping, and after each ship the sweep removes what shipped (see Cleanup).
   *Parallel work needs one place where it comes together.*
 - The level decides who ships; the separate `shipping` setting, `light` or `full`, decides how heavy a ship is (see Shipping).
   *A project can have many sessions and still no outside users.*
@@ -108,12 +108,16 @@ Every one of Jason's software projects works the same way, and every devkit skil
   *One session sees all the work, so no two batches claim the same files.*
 - The release manager starts no new feature work, but the final adjustments and bug fixes of consolidating are its own: merge conflicts, what the review pass finds and what the whole check turns up are fixed on the candidate, not sent back.
   *A round trip to a session that has moved on costs more than the fix.*
+- The release manager brings `main` up to `origin/main` before it starts and before it merges anything, by fast-forward only, never by stash, reset or force.
+  *Work starts from the latest code.*
 - The release manager hands out shared numbers when it plans the work, noted on the issue.
   *Two sessions picking the same number break each other.*
 - When everything is back it merges it into the candidate, the local `main` in a light project or `release/vX.Y.0` in a full one, runs the one review pass in a full one, then the whole check once, fixes what breaks, and asks Jason "Ready to release?".
   *Nothing finished is left behind without Jason knowing.*
-- It ships the way the Shipping section says for the project's `shipping`, and after a light ship nothing follows but the light steps: the issues closed, the shipped branch and its worktree removed.
+- It ships the way the Shipping section says for the project's `shipping`, and after a light ship nothing follows but the light steps: the release notes, the issues closed, and the sweep.
   *A light ship takes minutes, not an afternoon.*
+- After each ship, and whenever Jason asks, the dashboard is refreshed: one private page, "Development standing", rebuilt whole from every project by `/devkit:dashboard`.
+  *Where everything stands is one look away, and no session overwrites another's part.*
 - After a full release, or when Jason asks, it writes one line to each Keep effort and hands the role to a fresh session.
   *A full release is the natural break, and the next one starts with a clear head.*
 - A change to the toolkit itself, from any project, goes through `/devkit:improve-toolkit`.
@@ -133,7 +137,8 @@ A light ship, which is a fix as the next patch or a feature as the next minor, e
 3. Merge the branch into `main` (the release manager's candidate already is), push `main`, and run `commands.ship`.
 4. See that it is live; where the project ships through a GitHub workflow, the release manager opens the repo's Actions page for Jason to watch the deploy.
 5. Tag the version with the number from `scripts/next-version.mjs`: a fix is the next patch, a feature the next minor.
-6. Close the issues with the version.
+6. Publish a GitHub release for the tag, with notes written by `scripts/release-notes.mjs` from the shipped commits.
+7. Close the issues the shipped commits name, with the version.
 
 A full ship, in this order:
 
@@ -142,7 +147,7 @@ A full ship, in this order:
 3. `/code-review` and `/security-review` read the release in one pass; fix what is serious on it and file the rest as follow-up issues.
 4. The whole check, once, on the candidate after the last merge and fix (see Checking); fix what breaks, on the candidate.
 5. The project's own staging and soak rules, with `commands.rollback` named.
-6. Jason's yes, then light steps 3 to 6, step 3 merging the release branch into `main`.
+6. Jason's yes, then light steps 3 to 7, step 3 merging the release branch into `main`.
 
 - No skill or script makes a light project do a full step, `/devkit:adopt` never raises a project's weight, and urgent fixes in a full project take the patch path.
   *A step the project did not choose is only delay.*
@@ -153,7 +158,7 @@ A full ship, in this order:
   *It keeps a receipt for the exact code and command it ran, every tracked and untracked file as it stands.*
 - Asked again on the same code, it gives the receipt at once; receipts are shared by every session and worktree, so a fast-forward merge is checked for free and a real merge or rebase earns a new run.
   *A check that passed on exactly this code is not run again, by anyone.*
-- A work session runs only the tests for what it touched, once, and never the whole check unless Jason asks, not even before handing over.
+- A work session runs only the tests for what it touched, once, and never the whole check unless Jason asks, not even before handing over; the one session of a basics project runs it once when it ships.
   *Each run is earned by a change, and the whole suite belongs to the code that ships.*
 - Testing is local, and the whole check runs once, on the candidate that will ship: whoever ships runs `check.mjs` on it in a clean checkout (nothing uncommitted), its receipt stands until the ship, a fix after a failed check earns the next run and nothing else does, and it never checks work still in progress.
   *One clean run on what ships says everything more runs would.*
@@ -165,6 +170,13 @@ A full ship, in this order:
   *A small release is quick to check and to undo.*
 - Nobody runs the check "to be sure" or again because a subagent already ran it, and a project whose ship command runs the checks itself gets no separate check.
   *A second run on the same code says nothing new.*
+
+## Cleanup
+
+- After a ship, `/devkit:cleanup` sweeps up worktrees and branches whose work is already on the main branch, with a dry run first and the removal on Jason's yes.
+  *Finished work leaves no clutter for the next session to wonder about.*
+- It never removes a worktree with uncommitted changes or one an open session is using, never an unmerged branch, and never with force; merged branches on GitHub go only on a separate yes.
+  *A sweep that could lose work would not be run.*
 
 ## Cloud sessions
 
