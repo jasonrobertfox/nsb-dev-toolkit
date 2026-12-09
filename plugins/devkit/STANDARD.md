@@ -110,7 +110,7 @@ Every one of Jason's software projects works the same way, and every devkit skil
   *A round trip to a session that has moved on costs more than the fix.*
 - The release manager hands out shared numbers and lends the dev server.
   *Shared things have one keeper.*
-- In a light project it merges each handed-over branch into `main` and ships it; in a full one it assembles `release/vX.Y.0`; either way it asks Jason about every finished branch that is not going.
+- When the work is back it merges it into the candidate, the local `main` in a light project or `release/vX.Y.0` in a full one, runs the whole check once, fixes what breaks, and asks Jason "Ready to release?".
   *Nothing finished is left behind without Jason knowing.*
 - It ships the way the Shipping section says for the project's `shipping`, and after a light ship nothing follows but the light steps: the issues closed, the shipped branch and its worktree removed.
   *A light ship takes minutes, not an afternoon.*
@@ -153,7 +153,7 @@ A full ship, in this order:
   *It keeps a receipt for the exact code and command it ran, every tracked and untracked file as it stands.*
 - Asked again on the same code, it gives the receipt at once; receipts are shared by every session and worktree, so a fast-forward merge is checked for free and a real merge or rebase earns a new run.
   *A check that passed on exactly this code is not run again, by anyone.*
-- A work session runs only the tests for what it touched, once, and never the whole check, not even before handing over.
+- A work session runs only the tests for what it touched, once, and never the whole check unless Jason asks, not even before handing over.
   *Each run is earned by a change, and the whole suite belongs to the code that ships.*
 - Testing is local, and the whole check runs once, on the candidate that will ship: whoever ships runs `check.mjs` on it in a clean checkout (nothing uncommitted), its receipt stands until the ship, and it never checks work still in progress.
   *One clean run on what ships says everything more runs would.*

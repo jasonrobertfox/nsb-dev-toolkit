@@ -1,0 +1,19 @@
+{
+  "toolkit": "0.1.0",
+  "project": "NSB dev toolkit",
+  "repo": "jasonrobertfox/nsb-dev-toolkit",
+  "level": "basics",
+  "shipping": "light",
+  "keepEfforts": [],
+  "branches": { "main": "main", "production": null },
+  "commands": {
+    "check": "npm test",
+    "ship": null,
+    "patch": null,
+    "rollback": null,
+    "live": null
+  },
+  "guard": { "commands": [] },
+  "counters": {},
+  "devServer": null
+}

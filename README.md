@@ -2,6 +2,49 @@
 
 Never Stop Building's development toolkit: a local Claude Code marketplace `nsb` holding one plugin, `devkit` (Node scripts, hooks and skills), in `plugins/devkit`.
 
+- Every one of Jason's projects works the same way: the same branch, version, label and session names, an issue per piece of work, and one page of rules, `plugins/devkit/STANDARD.md`.
+- A project ships `light` (check, Jason's yes, its own ship command, see it live, tag, close the issues) or `full` (adds a release branch, a milestone and one review pass); the toolkit never makes a project heavier.
+- The whole check runs once, on the code that will ship, through `check.mjs`, which keeps a receipt so nobody runs it again on the same code; a work session runs only the tests for what it touched.
+- A board of work in flight (`work.mjs`) shows every session who is working on what, before their first commit.
+- In a managed project work starts at the release manager: Jason plans with it, it starts a session per piece of work, takes the work back, tests it once and ships on his yes.
+
+## Layout
+
+    .claude-plugin/marketplace.json     the local marketplace "nsb", one plugin
+    .claude/dev-toolkit.json            the toolkit's own settings: basics, light, checked with npm test
+    plugins/devkit/
+      .claude-plugin/plugin.json        the plugin's name and version
+      STANDARD.md                       the standard, one page
+      config.json                       the owner, the projects folder and "private", for new projects
+      hooks/hooks.json                  which hook runs when
+      hooks/session-start.mjs           the line every session starts with: level, shipping, release manager, work in flight, session id
+      hooks/guard.mjs                   stops a push to main or production from any session but the release manager
+      scripts/audit.mjs                 where a project stands against the standard; only reads
+      scripts/check.mjs                 runs the project's check once per state of the code and keeps a receipt
+      scripts/labels.mjs                makes the five status labels, and gives an issue one of them
+      scripts/names.mjs                 branch, session, release and release manager names
+      scripts/new-project.mjs           a new project in one step: folder, settings, first commit, GitHub repo, labels
+      scripts/next-version.mjs          the next version from the repo's tags
+      scripts/overlap.mjs               which other unfinished branches touch the same files; only reports
+      scripts/role.mjs                  who holds the release manager role
+      scripts/start-work.mjs            sets up a piece of work: branch, worktree, board entry, labels, brief
+      scripts/work.mjs                  the board of work in flight: claim, hand-over, drop, list
+      scripts/lib/main.mjs              whether a module is run as a command
+      scripts/lib/names.mjs             the naming rules the scripts share
+      scripts/lib/role.mjs              reading and writing the release manager role
+      scripts/lib/run.mjs               runs a command and returns its output
+      scripts/lib/settings.mjs          reads and checks a project's .claude/dev-toolkit.json
+      scripts/lib/work.mjs              reading and writing the board
+      skills/start-feature/             starts a piece of work, or claims one started from a brief
+      skills/hand-over/                 runs the touched tests, pushes the branch and hands it over in one note
+      skills/release-manager/           plans the work with Jason, starts the sessions, takes the work back and ships
+      skills/adopt/                     brings a project up to standard, or makes a new one
+      skills/improve-toolkit/           changes the toolkit from any project, on a branch, on Jason's yes
+      templates/dev-toolkit.json        a project's settings file
+      templates/claude-md-section.md    the rules written into a project's CLAUDE.md, for cloud sessions
+      templates/work-brief.md           the brief a work session starts from
+    test/                               one test file per module, run with npm test
+
 ## Test
 
     npm test

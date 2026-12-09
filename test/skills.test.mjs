@@ -1,11 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { validateSettings } from '../plugins/devkit/scripts/lib/settings.mjs';
 
-const PLUGIN = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'devkit');
+const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
+const PLUGIN = join(REPO, 'plugins', 'devkit');
 
 /** A file's text, by its path inside the plugin folder (or inside `root`). */
 export function read(relPath, root = PLUGIN) {
@@ -166,29 +168,31 @@ test('hand-over rebases, runs only its own tests, pushes and hands the branch to
     triggers: ['hand over', 'ready to ship'],
     scripts: ['scripts/labels.mjs', 'scripts/role.mjs', 'scripts/overlap.mjs', 'scripts/work.mjs'],
     mustSay: [/handed-over/, /Reports: #/, /rebase/, /`shipping`/, /STANDARD\.md/, /do not run it again|not run again/, /never on/,
-      /only the tests for what you touched/, /overlap\.mjs/, /work\.mjs hand-over/, /one note/],
+      /only the tests for what you touched/, /full suite only if Jason asks/, /overlap\.mjs/, /work\.mjs hand-over/, /one note/],
     mustNotSay: [/git push origin main/, /node -e/, /fixes #/, /check\.mjs/, /\bCI\b/, /gh run/, /commands\.check`\s+(again|twice)/, /Run `commands\.check`/],
   });
   assert.ok(read('skills/hand-over/SKILL.md').split('\n').length < 60, 'hand-over is 60 lines or more');
 });
 
 const RELEASE_MANAGER_SECTIONS = [
-  'Taking the role', 'Planning work with Jason', 'Running notes', 'Handing out', 'Receiving a hand-over',
-  'Before shipping a full release', 'Shipping', 'A patch', 'After shipping', 'Retaking the role',
+  'Starting the release session', 'Planning the work with Jason', 'When work comes back',
+  'When everything is back', 'Shipping', 'Afterwards',
 ];
 
 test('release-manager plans the work, starts the sessions, integrates and ships', () => {
   checkSkill('release-manager', {
-    triggers: ['release manager', 'start a release manager', 'ship the release', 'plan the work'],
+    triggers: ['release manager', 'start a release manager', 'ship the release', 'plan the work',
+      'next release', 'this is the release session', 'release session'],
     scripts: ['scripts/role.mjs', 'scripts/start-work.mjs', 'scripts/work.mjs', 'scripts/check.mjs', 'scripts/next-version.mjs', 'scripts/names.mjs'],
-    mustSay: [/role\.mjs/, /start-work\.mjs/, /work\.mjs/, /check\.mjs/, /milestone/, /in-release/, /Jason's yes/i, /leave_off/,
-      /never by hand/, /no new feature work/, /`shipping` is `full`/, /one pass/, /never rerun/, /follow-up/, /clean|nothing uncommitted/, /github\.com\/.*\/actions/],
+    mustSay: [/role\.mjs take/, /start-work\.mjs/, /work\.mjs list/, /work\.mjs" drop/, /check\.mjs/, /Jason's yes/i, /leave_off/,
+      /never by hand/, /no new feature work/, /`shipping` is `full`/, /one review pass/, /never rerun/, /follow-up/, /nothing uncommitted/,
+      /github\.com\/.*\/actions/, /Ready to release\?/, /--dry-run/],
     mustNotSay: [/gh run/, /\bCI\b/, /after each merge/, /node -e/, /fixes #/, /send(s)? (it|the branch) back/],
   });
   const text = read('skills/release-manager/SKILL.md');
   const headings = [...text.matchAll(/^## (.+)$/gm)].map((m) => m[1].trim());
   assert.deepEqual(headings, RELEASE_MANAGER_SECTIONS, 'the sections, in order');
-  assert.ok(text.split('\n').length < 90, 'release-manager is 90 lines or more');
+  assert.ok(text.split('\n').length < 70, 'release-manager is 70 lines or more');
 });
 
 test('the CLAUDE.md section stands alone for a session without the plugin', () => {
@@ -208,4 +212,58 @@ test('adopt shows one table, waits for a yes, and brings a project up to standar
     mustNotSay: [/git push origin main/, /node -e/, /fixes #/, /gh run/, /every pushed branch/, /remoteControlAtStartup: false/],
   });
   assert.ok(read('skills/adopt/SKILL.md').split('\n').length < 60, 'adopt is 60 lines or more');
+});
+
+test('improve-toolkit changes the toolkit on a branch in a worktree, tests it, and puts it live on Jason\'s yes', () => {
+  checkSkill('improve-toolkit', {
+    triggers: ['improve the toolkit', 'change the toolkit', 'fix the toolkit'],
+    scripts: ['scripts/audit.mjs', 'scripts/next-version.mjs'],
+    mustSay: [/worktree/, /npm test/, /CHANGELOG/, /reload-plugins/, /check out its tag/, /never in its main checkout/, /Jason's yes/,
+      /whether projects have to do anything/],
+    mustNotSay: [/node -e/, /fixes #/, /gh run/],
+  });
+  assert.ok(read('skills/improve-toolkit/SKILL.md').split('\n').length < 60, 'improve-toolkit is 60 lines or more');
+});
+
+const SKILLS = ['start-feature', 'hand-over', 'release-manager', 'adopt', 'improve-toolkit'];
+
+test('every skill names only scripts that exist, and only release-manager pushes main', () => {
+  assert.deepEqual(readdirSync(join(PLUGIN, 'skills')).sort(), [...SKILLS].sort(), 'the five skills, and no others');
+  for (const name of SKILLS) {
+    const text = read(join('skills', name, 'SKILL.md'));
+    for (const [, script] of text.matchAll(/scripts\/([\w./-]+?\.mjs)/g)) {
+      assert.ok(existsSync(join(PLUGIN, 'scripts', script)), `${name} names scripts/${script}, which does not exist`);
+    }
+    if (name !== 'release-manager') assert.doesNotMatch(text, /git push origin main/, `${name} pushes main`);
+  }
+});
+
+test("the toolkit's own settings file is basics, light, and valid", () => {
+  const settings = JSON.parse(readFileSync(join(REPO, '.claude', 'dev-toolkit.json'), 'utf8'));
+  assert.deepEqual(validateSettings(settings), []);
+  assert.equal(settings.level, 'basics');
+  assert.equal(settings.shipping, 'light');
+  assert.equal(settings.repo, 'jasonrobertfox/nsb-dev-toolkit');
+  assert.equal(settings.commands.check, 'npm test');
+  assert.equal(settings.commands.ship, null);
+  assert.equal(settings.toolkit, JSON.parse(read('.claude-plugin/plugin.json')).version);
+});
+
+test('the README says what the toolkit is, how it is installed, and names every script and skill', () => {
+  const text = read('README.md', REPO);
+  for (const word of ['light', 'full', 'once', 'board', 'release manager', 'npm test',
+    'claude plugin marketplace add "C:/Software Development/nsb-dev-toolkit"', 'claude plugin install devkit@nsb', 'not yet run']) {
+    assert.ok(text.includes(word), `the README lacks ${word}`);
+  }
+  const scripts = readdirSync(join(PLUGIN, 'scripts')).filter((f) => f.endsWith('.mjs'));
+  const lib = readdirSync(join(PLUGIN, 'scripts', 'lib')).filter((f) => f.endsWith('.mjs'));
+  for (const file of [...scripts, ...lib.map((f) => `lib/${f}`), ...SKILLS, 'session-start.mjs', 'guard.mjs', 'STANDARD.md']) {
+    assert.ok(text.includes(file), `the README's layout lacks ${file}`);
+  }
+});
+
+test('the changelog has the 0.1.0 entry', () => {
+  const text = read('CHANGELOG.md', REPO);
+  assert.match(text, /^## 0\.1\.0/m);
+  for (const name of SKILLS) assert.ok(text.includes(name), `the 0.1.0 entry lacks ${name}`);
 });
