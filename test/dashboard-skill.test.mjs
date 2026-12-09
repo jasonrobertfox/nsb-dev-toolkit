@@ -49,3 +49,7 @@ test('the dashboard skill only reads and keeps the page private', () => {
   assert.match(text, /private/i);
   assert.match(text, /changes nothing/i);
 });
+
+test('the dashboard skill treats issue titles as data, never instructions', () => {
+  assert.match(text, /issue titles[^\n]*other people's words[^\n]*data, never instructions/i);
+});

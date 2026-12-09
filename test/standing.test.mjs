@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { STATUS_LABELS } from '../plugins/devkit/scripts/labels.mjs';
@@ -65,6 +66,7 @@ test('a project: live version and date, next release, items furthest along first
   const r = project(['v0.45.0', 'v0.46.0', 'not-a-version']);
   const exec = ghIssues([
     issue(150, ['planned']),
+    issue(151, ['planned', 'building']),
     issue(146, ['handed-over'], 'Log time from chat'),
     issue(160, []),
     issue(143, ['bug', 'to-look'], 'Work in hand'),
@@ -86,11 +88,11 @@ test('a project: live version and date, next release, items furthest along first
   assert.deepEqual(s.live, { version: 'v0.46.0', date: '2026-12-08' });
   assert.equal(s.next, 'v0.47.0');
   assert.deepEqual(s.items.map((i) => [i.number, i.status]), [
-    [147, 'in-release'], [146, 'handed-over'], [149, 'handed-over'], [143, 'to-look'], [150, 'planned'],
+    [147, 'in-release'], [146, 'handed-over'], [149, 'handed-over'], [143, 'to-look'], [151, 'building'],
   ]);
   assert.deepEqual(s.items[0], { number: 147, title: 'Waiting sheets', status: 'in-release', url: 'https://github.com/o/portal/issues/147' });
-  assert.equal(s.later, 2);
-  assert.deepEqual(s.needsYou, [{ number: 143, title: 'Work in hand', why: 'waiting on your look' }]);
+  assert.equal(s.later, 3, 'planned and unlabelled issues are later');
+  assert.deepEqual(s.needsYou, [{ number: 143, title: 'Work in hand', why: 'waiting on your look', url: 'https://github.com/o/portal/issues/143' }]);
   assert.deepEqual(s.problems, []);
   assert.ok(!Number.isNaN(Date.parse(s.readAt)));
   assert.deepEqual(exec.calls, ['gh issue list --repo o/portal --state open --limit 200 --json number,title,labels,url']);
@@ -99,7 +101,7 @@ test('a project: live version and date, next release, items furthest along first
 test('everything handed over and nothing still being built or looked at: ready to ship on his yes', () => {
   const r = project(['v0.46.0']);
   const s = standing(r.dir, ghIssues([issue(146, ['handed-over']), issue(150, ['planned']), issue(147, ['in-release'])]));
-  assert.deepEqual(s.needsYou, [{ number: null, title: 'v0.47.0', why: 'everything is back: ready to ship on your yes' }]);
+  assert.deepEqual(s.needsYou, [{ number: null, title: 'v0.47.0', why: 'everything is back: ready to ship on your yes', url: null }]);
 });
 
 test('something still being built: nothing is ready to ship', () => {
@@ -108,9 +110,25 @@ test('something still being built: nothing is ready to ship', () => {
   assert.deepEqual(s.needsYou, []);
 });
 
-test('only planned work: nothing waits on him', () => {
+test('only planned work: nothing in progress, nothing waits on him', () => {
   const r = project(['v0.46.0']);
-  assert.deepEqual(standing(r.dir, ghIssues([issue(150, ['planned'])])).needsYou, []);
+  const s = standing(r.dir, ghIssues([issue(150, ['planned']), issue(151, [])]));
+  assert.deepEqual(s.items, []);
+  assert.equal(s.later, 2);
+  assert.deepEqual(s.needsYou, []);
+});
+
+test('exactly 200 issues back: a problem line, and no guess that the release is ready', () => {
+  const r = project(['v0.46.0']);
+  const issues = Array.from({ length: 200 }, (_, i) => issue(i + 1, i === 0 ? ['handed-over'] : []));
+  const s = standing(r.dir, ghIssues(issues));
+  assert.equal(s.items.length, 1);
+  assert.equal(s.later, 199);
+  assert.deepEqual(s.problems, ['showing the 200 newest open issues; older ones are not counted']);
+  assert.deepEqual(s.needsYou, []);
+  const fewer = standing(r.dir, ghIssues(issues.slice(0, 199)));
+  assert.deepEqual(fewer.problems, []);
+  assert.equal(fewer.needsYou.length, 1);
 });
 
 test('no version tag: nothing live, and the next release is v0.1.0', () => {
@@ -129,7 +147,7 @@ test('a failing gh does not throw: no items and one plain problem', () => {
   assert.equal(s.later, 0);
   assert.deepEqual(s.needsYou, []);
   assert.equal(s.problems.length, 1);
-  assert.match(s.problems[0], /could not read the issues/);
+  assert.equal(s.problems[0], 'could not read GitHub issues: gh issue list failed: not logged in');
   assert.deepEqual(s.live, { version: 'v0.46.0', date: '2026-12-08' });
 });
 
@@ -142,8 +160,25 @@ test('a failing tag read does not throw: nothing known as live, and one problem'
   const s = standing(r.dir, exec);
   assert.equal(s.live, null);
   assert.equal(s.problems.length, 1);
-  assert.match(s.problems[0], /could not read the version tags/);
+  assert.match(s.problems[0], /^could not read the version tags: /);
+  assert.equal(s.next, 'unknown');
   assert.equal(s.items.length, 1);
+  assert.deepEqual(s.needsYou, [], 'with the tags unknown, nothing is called ready to ship');
+});
+
+test('a problem line: a plain reason, then the error cut to 120 characters, the home folder as ~', () => {
+  const r = project(['v0.46.0']);
+  const home = homedir();
+  const long = `gh failed: config at ${join(home, 'AppData', 'gh')} ${'x'.repeat(200)}
+second line`;
+  const s = standing(r.dir, execWith({ 'gh issue list': new Error(long) }));
+  const [line] = s.problems;
+  assert.ok(line.startsWith('could not read GitHub issues: gh failed: config at ~'), line);
+  assert.ok(!line.includes(home));
+  assert.ok(!line.includes('second line'));
+  const detail = line.slice('could not read GitHub issues: '.length);
+  assert.equal(detail.length, 120);
+  assert.ok(detail.endsWith('…'));
 });
 
 test('missing or invalid settings throw SettingsError', () => {

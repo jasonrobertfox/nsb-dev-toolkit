@@ -81,6 +81,16 @@ test('projectsUnder: the direct subfolders holding settings, sorted by name', ()
   assert.deepEqual(projectsUnder(root), ['broken', 'nsb portal', 'Timber Frame Analyzer'].map((n) => join(root, n)));
 });
 
+test('projectsUnder: two folders for one repo show once; a real clone beats a worktree, else the first by name', () => {
+  const root = tempDir();
+  project(root, 'z clone', { project: 'Portal', repo: 'o/portal' });
+  write(root, 'a worktree/.git', 'gitdir: elsewhere');
+  write(root, 'a worktree/.claude/dev-toolkit.json', { toolkit: '0.1.0', project: 'Portal', repo: 'o/portal', level: 'managed', commands: { check: 'npm test' } });
+  project(root, 'm first', { project: 'Timber', repo: 'o/timber' });
+  project(root, 'n second', { project: 'Timber', repo: 'o/timber' });
+  assert.deepEqual(projectsUnder(root), ['m first', 'z clone'].map((n) => join(root, n)));
+});
+
 test('dashboard: every project, the broken one with its problem, and what needs him', () => {
   const root = projectsFolder();
   const exec = execWith({
@@ -98,7 +108,7 @@ test('dashboard: every project, the broken one with its problem, and what needs 
   assert.deepEqual(portal.live.version, 'v0.46.0');
   assert.equal(portal.later, 1);
   assert.deepEqual(timber.items.map((i) => i.number), [12]);
-  assert.deepEqual(d.needsYou, [{ project: 'NSB portal', number: 143, title: 'Work in hand', why: 'waiting on your look' }]);
+  assert.deepEqual(d.needsYou, [{ project: 'NSB portal', number: 143, title: 'Work in hand', why: 'waiting on your look', url: 'https://github.com/o/portal/issues/143' }]);
 });
 
 test('a failing gh for one project leaves the other intact', () => {
@@ -114,7 +124,7 @@ test('a failing gh for one project leaves the other intact', () => {
   assert.deepEqual(portal.problems, []);
   assert.deepEqual(timber.items, []);
   assert.equal(timber.problems.length, 1);
-  assert.match(timber.problems[0], /could not read the issues/);
+  assert.match(timber.problems[0], /^could not read GitHub issues: /);
   assert.deepEqual(timber.live, { version: 'v0.52.0', date: timber.live.date });
 });
 
@@ -140,7 +150,7 @@ const portalStanding = {
     { number: 143, title: 'Work in hand', status: 'to-look', url: 'https://github.com/o/portal/issues/143' },
   ],
   later: 3,
-  needsYou: [{ number: 143, title: 'Work in hand', why: 'waiting on your look' }],
+  needsYou: [{ number: 143, title: 'Work in hand', why: 'waiting on your look', url: 'https://github.com/o/portal/issues/143' }],
   readAt: AT, problems: [],
 };
 const timberStanding = {
@@ -153,8 +163,8 @@ const sample = {
   root: 'C:/Projects', at: AT,
   projects: [portalStanding, timberStanding],
   needsYou: [
-    { project: 'NSB portal', number: 143, title: 'Work in hand', why: 'waiting on your look' },
-    { project: 'NSB portal', number: null, title: 'v0.47.0', why: 'everything is back: ready to ship on your yes' },
+    { project: 'NSB portal', number: 143, title: 'Work in hand', why: 'waiting on your look', url: 'https://github.com/o/portal/issues/143' },
+    { project: 'NSB portal', number: null, title: 'v0.47.0', why: 'everything is back: ready to ship on your yes', url: null },
   ],
 };
 
@@ -168,7 +178,7 @@ test('renderText: what needs him, then each project with its items, aligned', ()
     '  #147 Waiting sheets      in release',
     '  #146 Log time from chat  handed over',
     '  #143 Work in hand        waiting on your look',
-    '  later: 3 planned',
+    '  later: 3 not started',
     '',
     'Timber Frame Analyzer  live v0.52.0 (2026-12-05)  next v0.53.0',
     '  #12  App rename          building',
@@ -263,11 +273,14 @@ test('the page: issue numbers link to GitHub, and only to GitHub', () => {
     projects: [{ ...portalStanding, items: [
       { number: 5, title: 'Elsewhere', status: 'building', url: 'https://example.com/o/portal/issues/5' },
       { number: 6, title: 'Script', status: 'building', url: 'javascript:alert(1)' },
+      { number: 7, title: 'Lookalike', status: 'building', url: 'https://github.com.evil.example/x' },
+      { number: 8, title: 'Userinfo', status: 'building', url: 'https://github.com@evil.example/x' },
     ] }],
   };
   const page = renderHtml(d);
   assert.ok(!page.includes('example.com'));
   assert.ok(!page.includes('javascript:'));
+  assert.ok(!page.includes('evil.example'));
   assert.match(page, />#5</);
   assert.equal(page.match(/<a /g), null);
 });
@@ -282,7 +295,8 @@ test('the page: needs you first, then each project, then when it was built', () 
   assert.match(html, /next v0\.47\.0/);
   assert.match(html, /Waiting sheets/);
   assert.match(html, /in release/);
-  assert.match(html, /Later: 3 planned/);
+  assert.match(html, /Later: 3 not started/);
+  assert.doesNotMatch(html, /Later: \d+ planned/);
   assert.match(html, /Release v0\.47\.0/);
   assert.match(html, /everything is back: ready to ship on your yes/);
   assert.match(html, new RegExp(`Read <time datetime="${AT}">`));

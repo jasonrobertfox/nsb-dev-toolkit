@@ -4,6 +4,7 @@
 // the project's settings, its local version tags and, through gh, its open issues.
 // Usage: node standing.mjs --cwd <dir> [--json]
 
+import { homedir } from 'node:os';
 import { STATUS_LABELS } from './labels.mjs';
 import { isMain } from './lib/main.mjs';
 import { run } from './lib/run.mjs';
@@ -18,20 +19,42 @@ import { nextVersion } from './next-version.mjs';
  *   next: string,
  *   items: { number: number, title: string, status: string, url: string }[],
  *   later: number,
- *   needsYou: { number: number | null, title: string, why: string }[],
+ *   needsYou: { number: number | null, title: string, why: string, url: string | null }[],
  *   readAt: string,
  *   problems: string[],
  * }} Standing
  */
 
 const VERSION_TAG = /^v?(\d+)\.(\d+)\.(\d+)$/;
-const [, BUILDING, TO_LOOK, HANDED_OVER] = STATUS_LABELS;
+const [PLANNED, BUILDING, TO_LOOK, HANDED_OVER] = STATUS_LABELS;
 
 export const WAITING_ON_LOOK = 'waiting on your look';
 export const READY_TO_SHIP = 'everything is back: ready to ship on your yes';
 
-/** The first line of an error's message, for a one-line problem. */
-const firstLine = (err) => String(err?.message ?? err).split('\n')[0].trim();
+const ISSUE_LIMIT = 200;
+const DETAIL_WIDTH = 120;
+
+const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * One problem line: a plain reason, then the error's first line cut to 120
+ * characters, with the user's home folder shown as ~.
+ * @param {string} reason
+ * @param {unknown} err
+ * @returns {string}
+ */
+export function problemLine(reason, err) {
+  let detail = String(err?.message ?? err).split('\n')[0].trim();
+  const home = homedir();
+  if (home) {
+    const flags = process.platform === 'win32' ? 'gi' : 'g';
+    for (const form of new Set([home, home.replace(/\\/g, '/')])) {
+      detail = detail.replace(new RegExp(escapeRegExp(form), flags), '~');
+    }
+  }
+  if (detail.length > DETAIL_WIDTH) detail = `${detail.slice(0, DETAIL_WIDTH - 1)}…`;
+  return `${reason}: ${detail}`;
+}
 
 /** The highest version tag, or null. */
 function highestVersion(tags) {
@@ -67,38 +90,46 @@ export function standing(projectDir, exec, now = new Date()) {
       live = { version, date };
     }
   } catch (err) {
-    problems.push(`could not read the version tags: ${firstLine(err)}`);
+    problems.push(problemLine('could not read the version tags', err));
   }
 
   let items = [];
   let later = 0;
+  let allIssues = false;
   try {
     const issues = JSON.parse(exec('gh', [
-      'issue', 'list', '--repo', settings.repo, '--state', 'open', '--limit', '200',
+      'issue', 'list', '--repo', settings.repo, '--state', 'open', '--limit', String(ISSUE_LIMIT),
       '--json', 'number,title,labels,url',
     ], { cwd: projectDir }));
     for (const { number, title, labels, url } of issues) {
       // An issue carrying two status labels counts at the one furthest along.
       const status = (labels ?? []).map((l) => l.name).filter((name) => rank(name) !== -1)
         .sort((a, b) => rank(b) - rank(a))[0];
-      if (status === undefined) later += 1;
+      // Planned work is not started: it counts as later, with the unlabelled.
+      if (status === undefined || status === PLANNED) later += 1;
       else items.push({ number, title, status, url });
     }
+    // gh stops at the limit without saying so; at exactly the limit, more may exist.
+    if (issues.length >= ISSUE_LIMIT) {
+      problems.push(`showing the ${ISSUE_LIMIT} newest open issues; older ones are not counted`);
+    } else allIssues = true;
     items.sort((a, b) => rank(b.status) - rank(a.status) || a.number - b.number);
   } catch (err) {
     items = [];
     later = 0;
-    problems.push(`could not read the issues on GitHub: ${firstLine(err)}`);
+    problems.push(problemLine('could not read GitHub issues', err));
   }
 
   const needsYou = items
     .filter((item) => item.status === TO_LOOK)
-    .map(({ number, title }) => ({ number, title, why: WAITING_ON_LOOK }));
+    .map(({ number, title, url }) => ({ number, title, why: WAITING_ON_LOOK, url }));
   // Jason's call: once something is handed over (or further) and nothing is
   // still being built or waiting on his look, the release is his to say yes to.
+  // Never a guess: not when some issues went unread, nor when the next version is unknown.
   const someBack = items.some((item) => rank(item.status) >= rank(HANDED_OVER));
   const someOut = items.some((item) => item.status === BUILDING || item.status === TO_LOOK);
-  if (someBack && !someOut) needsYou.push({ number: null, title: next, why: READY_TO_SHIP });
+  const known = allIssues && next !== 'unknown';
+  if (known && someBack && !someOut) needsYou.push({ number: null, title: next, why: READY_TO_SHIP, url: null });
 
   return {
     project: settings.project,

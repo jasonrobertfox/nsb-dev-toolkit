@@ -4,13 +4,13 @@
 // writes is index.html in the output folder.
 // Usage: node dashboard.mjs --data <dir> [--root <dir>] [--out <dir>] [--json]
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isMain } from './lib/main.mjs';
 import { run } from './lib/run.mjs';
-import { SETTINGS_FILE } from './lib/settings.mjs';
-import { standing } from './standing.mjs';
+import { readSettings, SETTINGS_FILE, SettingsError } from './lib/settings.mjs';
+import { problemLine, standing } from './standing.mjs';
 
 /** @typedef {import('./lib/run.mjs').Exec} Exec */
 /** @typedef {import('./standing.mjs').Standing} Standing */
@@ -34,7 +34,7 @@ const STATUS_WORDS = {
   'handed-over': 'handed over',
   'in-release': 'in release',
 };
-const statusWords = (status) => STATUS_WORDS[status] ?? status;
+const statusWords = (status) => (Object.hasOwn(STATUS_WORDS, status) ? STATUS_WORDS[status] : status);
 
 /** The projects folder named in the toolkit's config.json. */
 export function defaultRoot() {
@@ -54,16 +54,51 @@ export function projectsUnder(root) {
     if (err.code === 'ENOENT') throw new Error(`no folder at ${root}`);
     throw err;
   }
-  return entries
+  const folders = entries
     .filter((entry) => entry.isDirectory() && existsSync(join(root, entry.name, SETTINGS_FILE)))
     .map((entry) => entry.name)
     .sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' }))
     .map((name) => join(root, name));
+
+  // Two folders for one repo (a clone and a worktree, say) show once: the
+  // one whose .git is a folder, else the first by name.
+  const chosen = new Map();
+  const repoOf = (folder) => {
+    try {
+      return readSettings(folder).repo;
+    } catch {
+      return null; // listed as it is; dashboard() says what is wrong with it
+    }
+  };
+  const isClone = (folder) => {
+    try {
+      return statSync(join(folder, '.git')).isDirectory();
+    } catch {
+      return false;
+    }
+  };
+  const kept = [];
+  for (const folder of folders) {
+    const repo = repoOf(folder);
+    if (repo === null) {
+      kept.push(folder);
+      continue;
+    }
+    const before = chosen.get(repo);
+    if (before === undefined) {
+      chosen.set(repo, folder);
+      kept.push(folder);
+    } else if (!isClone(before) && isClone(folder)) {
+      chosen.set(repo, folder);
+      kept[kept.indexOf(before)] = folder;
+    }
+  }
+  return kept.sort((a, b) => basename(a).localeCompare(basename(b), 'en', { sensitivity: 'base' }));
 }
 
-/** Every project's needsYou, each with its project's name. */
+/** Every project's needsYou, each with its project's name and its issue's url (null for none). */
 export function gatherNeedsYou(projects) {
-  return projects.flatMap((p) => (p.needsYou ?? []).map((n) => ({ project: p.project, ...n })));
+  return projects.flatMap((p) => (p.needsYou ?? []).map((n) => ({ project: p.project, ...n, url: n.url ?? null })));
 }
 
 /**
@@ -79,7 +114,10 @@ export function dashboard({ root }, exec, now = new Date()) {
     try {
       return standing(folder, exec, now);
     } catch (err) {
-      return { project: basename(folder), folder, problems: [String(err.message).split('\n')[0]] };
+      const problem = err instanceof SettingsError
+        ? problemLine('could not read the settings', err)
+        : problemLine('could not read the project', err);
+      return { project: basename(folder), folder, problems: [problem] };
     }
   });
   return { root, at: now.toISOString(), projects, needsYou: gatherNeedsYou(projects) };
@@ -128,7 +166,7 @@ export function renderText(d) {
         lines.push(`  ${`#${i.number}`.padEnd(numW)} ${cut(i.title).padEnd(tw)}  ${statusWords(i.status)}`);
       }
       if (p.items.length === 0 && p.problems.length === 0) lines.push('  nothing in flight');
-      if (p.later > 0) lines.push(`  later: ${p.later} planned`);
+      if (p.later > 0) lines.push(`  later: ${p.later} not started`);
     }
     for (const problem of p.problems) lines.push(`  ! ${problem}`);
     blocks.push(lines.join('\n'));
@@ -207,14 +245,12 @@ footer { font-size: 0.875rem; border-top: 1px solid var(--rule); padding-top: 1r
 `;
 
 function needsYouSection(d) {
-  const urlOf = (n) => d.projects.find((p) => p.project === n.project && isRead(p))
-    ?.items.find((i) => i.number === n.number)?.url;
   const body = d.needsYou.length === 0
     ? '<p>Nothing is waiting on you.</p>'
     : `<ul>${d.needsYou.map((n) => {
       const what = n.number === null
         ? `Release ${esc(n.title)}`
-        : `<span class="num">${issueRef(n.number, urlOf(n))}</span>${esc(n.title)}`;
+        : `<span class="num">${issueRef(n.number, n.url)}</span>${esc(n.title)}`;
       const marker = n.number === null ? 'in-release' : 'to-look';
       return row(what, esc(n.why), marker, `<span class="where">${esc(n.project)}</span>`);
     }).join('\n')}</ul>`;
@@ -230,10 +266,10 @@ function projectSection(p) {
       parts.push(`<ul>${p.items.map((i) => row(
         `<span class="num">${issueRef(i.number, i.url)}</span>${esc(i.title)}`,
         esc(statusWords(i.status)),
-        STATUS_WORDS[i.status] ? i.status : 'planned',
+        Object.hasOwn(STATUS_WORDS, i.status) ? i.status : 'planned',
       )).join('\n')}</ul>`);
     } else if (p.problems.length === 0) parts.push('<p>Nothing in progress.</p>');
-    if (p.later > 0) parts.push(`<p class="later">Later: ${p.later} planned</p>`);
+    if (p.later > 0) parts.push(`<p class="later">Later: ${p.later} not started</p>`);
   }
   if (p.problems.length > 0) parts.push(`<ul class="problems">${p.problems.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`);
   if (isRead(p)) parts.push(`<p class="read">Read ${when(p.readAt)}</p>`);
