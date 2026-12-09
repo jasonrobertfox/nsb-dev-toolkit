@@ -87,15 +87,16 @@ import { SettingsError, readSettings } from '../scripts/lib/settings.mjs';
 //   repo, so a worktree made before adoption cannot push main; when both
 //   copies say managed, the commands either guards are guarded. A popd or
 //   Pop-Location goes back to the folder its pushd left. A folder that cannot
-//   be told (a variable, a substitution, `cd -`, a popd with nothing pushed,
-//   or a cd inside a subshell, a substitution, handed text, or in bash a
-//   pipeline, `|&` included, or a command sent to the background with `&`)
-//   is judged as the session's own with its branch unknown, so a push there
+//   be told (a variable, a substitution, `cd -`, a popd with nothing pushed
+//   or with an argument, or a cd inside a subshell, a substitution, handed
+//   text, a command a pipe starts in either shell, or in bash a command
+//   before a pipe, `|&` included, or sent to the background with `&`) is
+//   judged as the session's own with its branch unknown, so a push there
 //   with no refspec counts as every branch; from a folder that is not
 //   managed, nothing is stopped (so a folder that comes down a PowerShell
-//   pipe into Set-Location is an accepted gap). In
-//   PowerShell a Set-Location in a pipeline moves the session and is
-//   followed. An `&` in a redirection (`2>&1`, `&>file`) is not a separator.
+//   pipe into Set-Location is an accepted gap). In PowerShell a Set-Location
+//   before a pipe moves the session and is followed. An `&` in a
+//   redirection (`2>&1`, `&>file`) is not a separator.
 // - A `git checkout <b>` or `git switch <b>` (also with -b, -B, -c, -C)
 //   earlier in the command sets the branch a later push with no refspec, in
 //   the same project, is judged by. One whose branch cannot be told (`-`,
@@ -198,9 +199,10 @@ function readCommand(text, shell, nested = false) {
       endWord();
       if (words.length) {
         if (nested || inSubstitution || depth > 0) words.nested = true;
-        // In bash a pipeline's parts, and a command sent to the background, run apart. In
-        // PowerShell a pipeline runs in the session, so a Set-Location there moves it.
-        if (bash && (PIPES.has(endedBy) || endedBy === '&' || PIPES.has(startedBy))) words.apart = true;
+        // A command a pipe starts never moves the session, in either shell. In bash the command
+        // before a pipe, and one sent to the background, run apart too; in PowerShell the
+        // command before a pipe runs in the session, so a Set-Location there moves it.
+        if (PIPES.has(startedBy) || (bash && (PIPES.has(endedBy) || endedBy === '&'))) words.apart = true;
         segments.push(words);
         readHandedText(words);
       }
@@ -783,7 +785,8 @@ function walk({ segments }, cwd) {
       if (!viaXargs && CHANGES_FOLDER.has(programName(command[0]))) {
         const program = programName(command[0]);
         if (words.nested || words.apart) folder = null;
-        else if (program === 'popd' || program === 'pop-location') folder = stack.length ? stack.pop() : null;
+        // A popd with an argument (`-n`, `+1`, `-StackName x`) may not go back to the last folder: unknown.
+        else if (program === 'popd' || program === 'pop-location') folder = stack.length && command.length === 1 ? stack.pop() : null;
         else {
           if (program === 'pushd' || program === 'push-location') stack.push(folder);
           folder = movedTo(folder, command);

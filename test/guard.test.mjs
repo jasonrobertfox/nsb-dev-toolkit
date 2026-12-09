@@ -881,3 +881,28 @@ test('the pushes the sessions need still pass', () => {
   assert.equal(hook(p.data, bash(p.tree, `cd "${p.dir.replace(/\\/g, '/')}" && git push --atomic origin main v0.2.0`, 'mgr')).status, 0);
   assert.equal(hook(p.data, bash(p.tree, 'git push origin --delete feat/1-x')).status, 0);
 });
+
+// Guard round 4: a folder change a pipe starts never moves the session, in either shell; popd with an argument.
+
+test('in PowerShell a Set-Location or Push-Location after a pipe does not move the session', () => {
+  for (const command of [`@() | Push-Location "${TOOLKIT}"; git push origin main`, `"x" | Set-Location "${TOOLKIT}"; git push origin main`,
+    `git status | Set-Location "${TOOLKIT}"; git push origin main`]) {
+    assert.equal(from(WORKTREE, command, 'powershell'), false, command);
+  }
+  for (const command of [`Set-Location "${PORTAL}" | Out-Null; git push origin main`, `Set-Location "${PORTAL}" | git push origin main`,
+    `Push-Location "${PORTAL}" | Out-Null; git push origin main`]) {
+    assert.equal(from(UNADOPTED, command, 'powershell'), false, command);
+  }
+  assert.equal(from(WORKTREE, `Set-Location "${TOOLKIT}" | Out-Null; git push origin main`, 'powershell'), true, 'a pipe that a Set-Location starts');
+  assert.equal(from(UNADOPTED, `"x" | Set-Location "${PORTAL}"; git push origin main`, 'powershell'), true, 'the push runs in the unadopted folder');
+});
+
+test('a popd or Pop-Location with an argument makes the folder unknown', () => {
+  for (const pop of ['popd -n', 'popd +1']) {
+    assert.equal(from(WORKTREE, `pushd "${TOOLKIT}"; ${pop}; git push origin main`), false, pop);
+    assert.equal(from(WORKTREE, `pushd "${TOOLKIT}"; ${pop}; git push`), false, `${pop}: unknown, so a bare push is every branch`);
+  }
+  assert.equal(from(WORKTREE, `Push-Location "${TOOLKIT}"; Pop-Location -StackName x; git push`, 'powershell'), false);
+  assert.equal(from(WORKTREE, `pushd "${TOOLKIT}"; popd; git push origin main`), false, 'a plain popd goes back to the worktree');
+  assert.equal(from(WORKTREE, `pushd "${TOOLKIT}"; git push origin main`), true);
+});
