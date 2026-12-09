@@ -91,6 +91,16 @@ test('projectsUnder: two folders for one repo show once; a real clone beats a wo
   assert.deepEqual(projectsUnder(root), ['m first', 'z clone'].map((n) => join(root, n)));
 });
 
+test('dashboard: a repo found in two folders carries a problem line naming the other', () => {
+  const root = tempDir();
+  project(root, 'z clone', { project: 'Portal', repo: 'o/portal' });
+  write(root, 'a worktree/.git', 'gitdir: elsewhere');
+  write(root, 'a worktree/.claude/dev-toolkit.json', { toolkit: '0.1.0', project: 'Portal', repo: 'o/portal', level: 'managed', commands: { check: 'npm test' } });
+  const d = dashboard({ root }, execWith({ 'gh issue list --repo o/portal': '[]' }));
+  assert.equal(d.projects.length, 1);
+  assert.ok(d.projects[0].problems.includes(`also found in ${join(root, 'a worktree')}`), d.projects[0].problems.join('; '));
+});
+
 test('dashboard: every project, the broken one with its problem, and what needs him', () => {
   const root = projectsFolder();
   const exec = execWith({
@@ -100,8 +110,8 @@ test('dashboard: every project, the broken one with its problem, and what needs 
   const d = dashboard({ root }, exec);
   assert.ok(!Number.isNaN(Date.parse(d.at)));
   assert.equal(d.root, root);
-  assert.deepEqual(d.projects.map((p) => p.project), ['broken', 'NSB portal', 'Timber Frame Analyzer']);
-  const [broken, portal, timber] = d.projects;
+  assert.deepEqual(d.projects.map((p) => p.project), ['NSB portal', 'Timber Frame Analyzer', 'broken'], 'a project that cannot be read comes last');
+  const [portal, timber, broken] = d.projects;
   assert.equal(broken.folder, join(root, 'broken'));
   assert.equal(broken.problems.length, 1);
   assert.match(broken.problems[0], /dev-toolkit\.json is invalid/);
@@ -240,6 +250,28 @@ test('renderText: nothing waiting, nothing in flight, nothing shipped, problems,
   assert.ok(lines.includes('broken'));
   assert.ok(lines.includes('  ! .claude/dev-toolkit.json is invalid: not valid JSON'));
   assert.ok(!lines.some((l) => l.includes('later:')));
+});
+
+test('renderText: the bar is full only when all are back, and never empty when any is back', () => {
+  const header = (back, total) => {
+    const items = pieces([['in-release', back], ['building', total - back]]);
+    const d = { ...sample, needsYou: [], projects: [{ ...portalStanding, items, progress: { total, back, waiting: 0, building: total - back } }] };
+    return renderText(d).split('\n').find((l) => l.startsWith('NSB portal'));
+  };
+  assert.match(header(29, 30), /  ■{11}□  29 of 30 back  /);
+  assert.match(header(1, 30), /  ■□{11}  1 of 30 back  /);
+  assert.match(header(30, 30), /  ■{12}  30 of 30 back  /);
+  assert.match(header(0, 30), /  □{12}  0 of 30 back  /);
+});
+
+test('the page escapes issue numbers and the later count, and sets problems in the body face', () => {
+  const odd = { ...portalStanding, items: [{ number: '1<b>', title: 'x', status: 'building', url: 'https://github.com/o/n/issues/1' }],
+    progress: { total: 1, back: 0, waiting: 0, building: 1 }, later: '2<i>' };
+  const page = renderHtml({ ...sample, needsYou: [{ project: 'NSB portal', number: '3<u>', title: 't', why: 'w', url: null }], projects: [odd] });
+  assert.doesNotMatch(page, /<b>|<i>|<u>/);
+  assert.match(page, /#1&lt;b&gt;/);
+  assert.match(page, /Later: 2&lt;i&gt; not started/);
+  assert.match(styleOf(page), /\.warn \{[^}]*font-family: var\(--font-body\)/);
 });
 
 test('renderText: a long release keeps its bar small, scaled to twelve cells', () => {

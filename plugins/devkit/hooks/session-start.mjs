@@ -64,12 +64,13 @@ function inFlightLine(work, branch) {
  * `settingsProblems` is set when the settings file exists but is invalid.
  * `openRelease` is a branch such as `release/v0.47.0`, named only in a managed project.
  * `work` is the board of work in flight; `branch` is this session's own, which it leaves out.
- * @param {{ settings: Settings | null, role: Role | null, sessionId: string, toolkitVersion: string,
+ * `projectsNeed` is the lowest toolkit version a project's settings may name without being behind.
+ * @param {{ settings: Settings | null, role: Role | null, sessionId: string, projectsNeed: string,
  *   unmerged: number, isGitHubRepo: boolean, openRelease?: string | null, settingsProblems?: string[],
  *   work?: { branch: string, paths: string[], state: string }[], branch?: string | null }} input
  * @returns {string}
  */
-export function startLine({ settings, role, sessionId, toolkitVersion, unmerged, isGitHubRepo, openRelease, settingsProblems, work, branch }) {
+export function startLine({ settings, role, sessionId, projectsNeed, unmerged, isGitHubRepo, openRelease, settingsProblems, work, branch }) {
   if (!isGitHubRepo) return '';
   const lines = [];
 
@@ -95,8 +96,8 @@ export function startLine({ settings, role, sessionId, toolkitVersion, unmerged,
     if (openRelease) lines.push(`Open release: ${openRelease}`);
   }
 
-  if (settings && isOlder(settings.toolkit, toolkitVersion)) {
-    lines.push(`The project is on toolkit ${settings.toolkit}, behind the toolkit's ${toolkitVersion}; say ${ADOPT} to bring it up.`);
+  if (settings && isOlder(settings.toolkit, projectsNeed)) {
+    lines.push(`The project is on toolkit ${settings.toolkit}, behind the toolkit, which needs ${projectsNeed}; say ${ADOPT} to bring it up.`);
   }
   const inFlight = settings ? inFlightLine(work ?? [], branch) : '';
   if (inFlight) lines.push(inFlight);
@@ -104,10 +105,13 @@ export function startLine({ settings, role, sessionId, toolkitVersion, unmerged,
   return `${lines.join('\n')}\n`;
 }
 
-/** The toolkit's own version, from the plugin's manifest next to this hook. */
-function toolkitVersion() {
-  const manifest = join(dirname(fileURLToPath(import.meta.url)), '..', '.claude-plugin', 'plugin.json');
-  return String(JSON.parse(readFileSync(manifest, 'utf8')).version ?? '');
+/**
+ * The lowest toolkit version a project must be on, from the toolkit's
+ * config.json: raised only when projects must act, not with every release.
+ */
+function projectsNeed() {
+  const config = join(dirname(fileURLToPath(import.meta.url)), '..', 'config.json');
+  return String(JSON.parse(readFileSync(config, 'utf8')).projectsNeed ?? '');
 }
 
 /** Whether origin points at GitHub. Local config only. */
@@ -227,7 +231,7 @@ async function main(argv) {
     settings,
     role: managed ? roleOrNull(data, settings.repo) : null,
     sessionId,
-    toolkitVersion: toolkitVersion(),
+    projectsNeed: projectsNeed(),
     unmerged: settings?.level === 'basics' ? unmergedWorktrees(project, settings.branches) : 0,
     isGitHubRepo: true,
     openRelease: managed ? findOpenRelease(project) : null,

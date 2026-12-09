@@ -2,7 +2,7 @@
   "toolkit": "0.1.0",
   "project": "Timber Frame Analyzer",
   "repo": "jasonrobertfox/japanese-carpentry-learn-build",
-  "level": "managed",
+  "level": "basics",
   "shipping": "light",
   "keepEfforts": ["Joinery Library"],
   "branches": { "main": "main", "production": "production" },
@@ -11,7 +11,8 @@
     "ship": null,
     "patch": null,
     "rollback": null,
-    "live": null
+    "live": null,
+    "shipRunsCheck": false
   },
   "guard": { "commands": [] },
   "counters": {},

@@ -473,6 +473,20 @@ test('--remote deletes only the merged remote branches listed, and never without
   assert.ok(onOrigin(repo, 'main') && onOrigin(repo, 'production'));
 });
 
+test('the remote sweep offers only work branches by their standard names, never deploy branches', () => {
+  // `release` and `release/…` cannot both exist in one repo, so two repos.
+  for (const [work, others] of [
+    [['feat/40-a', 'fix/41-b', 'chore/42-c', 'claude/quiet-otter'], ['release', 'staging', 'develop', 'gh-pages', 'feature-x', 'hotfix/43-d']],
+    [['release/v0.2.0'], ['release/next', 'release/v0.2']],
+  ]) {
+    const repo = project();
+    for (const name of [...work, ...others]) repo.git('push', '-q', 'origin', `main:refs/heads/${name}`);
+    repo.git('fetch', '-q', 'origin');
+    const plan = planCleanup(repo.dir, { dataDir: repo.data }, recording());
+    assert.deepEqual([...plan.remote].sort(), [...work].sort());
+  }
+});
+
 test('the local sweep never touches origin, and --apply --remote on the command line removes nothing here', () => {
   const repo = project();
   const path = mergedWorktree(repo, 'feat/30-both');

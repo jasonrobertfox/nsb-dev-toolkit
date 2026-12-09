@@ -13,7 +13,7 @@ const LABELS = [
   { name: 'building', color: 'fbca04', description: 'Being built on a branch' },
   { name: 'to-look', color: 'd93f0b', description: 'Built and waiting for a look' },
   { name: 'handed-over', color: '5319e7', description: 'Handed over for the next release' },
-  { name: 'in-release', color: '0e8a16', description: 'Shipped in a release' },
+  { name: 'in-release', color: '0e8a16', description: 'Merged into the next release, not shipped yet' },
 ];
 
 /** The five status labels, in the order a feature moves through them. */

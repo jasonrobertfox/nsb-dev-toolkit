@@ -69,6 +69,20 @@ test('from defaults to the latest version tag before to, the same before and aft
   assert.deepEqual(after.commits, before.commits);
 });
 
+test('a version tag without the leading v is read too, as next-version reads it', () => {
+  const repo = project();
+  repo.git('tag', '0.1.0');
+  repo.commit('Add the menu\n\nReports: #3');
+  const got = shipped(repo.dir, {}, execWith());
+  assert.equal(got.from, '0.1.0');
+  assert.deepEqual(got.commits.map((c) => c.subject), ['Add the menu']);
+});
+
+test('plainText\'s description sits directly on it', () => {
+  const source = readFileSync(SCRIPT, 'utf8');
+  assert.match(source, /\*\/\nexport const plainText/);
+});
+
 test('with no earlier version tag, from is null and the whole history counts', () => {
   const repo = project();
   repo.commit('Add the menu');

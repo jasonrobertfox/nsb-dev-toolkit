@@ -16,7 +16,8 @@ import { readSettings, SettingsError } from './lib/settings.mjs';
  *   unreferenced: { sha: string, subject: string }[] }} Shipped
  */
 
-const VERSION_TAG = /^v(\d+)\.(\d+)\.(\d+)$/;
+/** A version tag, with or without the leading `v`, as next-version.mjs reads it. */
+const VERSION_TAG = /^v?(\d+)\.(\d+)\.(\d+)$/;
 const ALSO_CHANGED_MAX = 20;
 
 /** Ascending whole numbers, no repeats. */
@@ -109,12 +110,12 @@ function repoOf(git) {
 // eslint-disable-next-line no-control-regex
 const oneLine = (text) => String(text).replace(/[\s\u0000-\u001f\u007f]+/g, ' ').trim();
 
+// `&#64;` relies on GitHub not treating an entity as a mention: to be confirmed on the first real release.
 /**
  * Other people's text made plain Markdown on one line: every character that
  * Markdown or HTML would act on is escaped, and `@` written as `&#64;` so it
  * mentions no one.
  */
-// `&#64;` relies on GitHub not treating an entity as a mention: to be confirmed on the first real release.
 export const plainText = (text) => oneLine(text).replace(/[\\`*_[\]<>#|~]/g, '\\$&').replace(/@/g, '&#64;');
 
 /**

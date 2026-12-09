@@ -47,6 +47,16 @@ export function defaultRoot() {
  * @returns {string[]}
  */
 export function projectsUnder(root) {
+  return findProjects(root).folders;
+}
+
+/**
+ * The project folders under `root`, and for each kept folder the other
+ * folders found for the same repo.
+ * @param {string} root
+ * @returns {{ folders: string[], also: Map<string, string[]> }}
+ */
+function findProjects(root) {
   let entries;
   try {
     entries = readdirSync(root, { withFileTypes: true });
@@ -78,12 +88,14 @@ export function projectsUnder(root) {
     }
   };
   const kept = [];
+  const sameRepo = new Map();
   for (const folder of folders) {
     const repo = repoOf(folder);
     if (repo === null) {
       kept.push(folder);
       continue;
     }
+    sameRepo.set(repo, [...(sameRepo.get(repo) ?? []), folder]);
     const before = chosen.get(repo);
     if (before === undefined) {
       chosen.set(repo, folder);
@@ -93,7 +105,11 @@ export function projectsUnder(root) {
       kept[kept.indexOf(before)] = folder;
     }
   }
-  return kept.sort((a, b) => basename(a).localeCompare(basename(b), 'en', { sensitivity: 'base' }));
+  const also = new Map();
+  for (const [repo, found] of sameRepo) {
+    if (found.length > 1) also.set(chosen.get(repo), found.filter((f) => f !== chosen.get(repo)));
+  }
+  return { folders: kept.sort((a, b) => basename(a).localeCompare(basename(b), 'en', { sensitivity: 'base' })), also };
 }
 
 /** Every project's needsYou, each with its project's name and its issue's url (null for none). */
@@ -103,23 +119,29 @@ export function gatherNeedsYou(projects) {
 
 /**
  * Every project under `root`, read one after another. A project that cannot
- * be read is still listed, with the reason in its problems.
+ * be read is still listed, after the ones that could, with the reason in its
+ * problems. A repo found in two folders is listed once, saying where else.
  * @param {{ root: string }} opts
  * @param {Exec} exec
  * @param {Date} [now]
  * @returns {Dashboard}
  */
 export function dashboard({ root }, exec, now = new Date()) {
-  const projects = projectsUnder(root).map((folder) => {
+  const { folders, also } = findProjects(root);
+  const projects = folders.map((folder) => {
+    let project;
     try {
-      return standing(folder, exec, now);
+      project = standing(folder, exec, now);
     } catch (err) {
       const problem = err instanceof SettingsError
         ? problemLine('could not read the settings', err)
         : problemLine('could not read the project', err);
-      return { project: basename(folder), folder, problems: [problem] };
+      project = { project: basename(folder), folder, problems: [problem] };
     }
+    for (const other of also.get(folder) ?? []) project.problems.push(`also found in ${other}`);
+    return project;
   });
+  projects.sort((a, b) => Number(!isRead(a)) - Number(!isRead(b)));
   return { root, at: now.toISOString(), projects, needsYou: gatherNeedsYou(projects) };
 }
 
@@ -145,11 +167,16 @@ function progressOf(p) {
 }
 
 const TEXT_BAR_CELLS = 12;
-/** ■ for each piece back, □ for each not; scaled to twelve cells past twelve; empty with nothing in progress. */
+/**
+ * ■ for each piece back, □ for each not; scaled to twelve cells past twelve,
+ * full only when all are back and never empty when any is; no bar with
+ * nothing in progress.
+ */
 function textBar(back, total) {
   if (total === 0) return '';
   const cells = Math.min(total, TEXT_BAR_CELLS);
-  const filled = total <= TEXT_BAR_CELLS ? back : Math.round((back / total) * cells);
+  const scaled = Math.round((back / total) * cells);
+  const filled = total <= TEXT_BAR_CELLS ? back : Math.min(Math.max(scaled, back > 0 ? 1 : 0), back < total ? cells - 1 : cells);
   return '■'.repeat(filled) + '□'.repeat(cells - filled);
 }
 
@@ -215,7 +242,7 @@ const esc = (text) => String(text)
 
 /** `#n`, linked when the url is a GitHub page. */
 function issueRef(number, url) {
-  const text = `#${number}`;
+  const text = `#${esc(number)}`;
   return typeof url === 'string' && url.startsWith('https://github.com/')
     ? `<a href="${esc(url)}">${text}</a>`
     : text;
@@ -311,7 +338,7 @@ ul { list-style: none; margin: 0; padding: 0; }
 .num { color: var(--muted); }
 .chip { justify-self: end; font-size: 0.8125rem; font-weight: 500; line-height: 1.6; padding: 0 0.5rem; border-radius: 999px; white-space: nowrap; color: var(--ink); background: color-mix(in srgb, var(--st) 22%, var(--bg)); }
 .quiet { color: var(--muted); font-size: 0.875rem; margin-top: 0.75rem; }
-.warn { margin-top: 0.75rem; }
+.warn { margin-top: 0.75rem; font-family: var(--font-body); }
 footer { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--rule); color: var(--muted); font-size: 0.875rem; }
 @media (max-width: 34rem) {
   .row { grid-template-columns: 3.25rem 1fr; }
@@ -380,7 +407,7 @@ function projectSection(p, year) {
   }
   for (const problem of p.problems) parts.push(`<p class="warn"><strong>Problem:</strong> ${esc(problem)}</p>`);
   if (isRead(p)) {
-    const later = p.later > 0 ? `Later: ${p.later} not started · ` : '';
+    const later = p.later ? `Later: ${esc(p.later)} not started · ` : '';
     parts.push(`<p class="quiet">${later}Read ${when(p.readAt)}</p>`);
   }
   return `<section class="project">\n${parts.join('\n')}\n</section>`;

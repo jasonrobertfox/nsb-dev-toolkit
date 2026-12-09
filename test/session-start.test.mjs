@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,6 +14,7 @@ const HOOK = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'dev
 const PLUGIN_VERSION = JSON.parse(readFileSync(
   join(dirname(HOOK), '..', '.claude-plugin', 'plugin.json'), 'utf8',
 )).version;
+const PROJECTS_NEED = JSON.parse(readFileSync(join(dirname(HOOK), '..', 'config.json'), 'utf8')).projectsNeed;
 
 const settings = {
   toolkit: '0.1.0', project: 'Portal', repo: 'o/n', level: 'managed', keepEfforts: [],
@@ -23,7 +24,7 @@ const settings = {
 };
 const basics = { ...settings, level: 'basics' };
 const holder = { sessionId: 'mgr', title: 'Release manager (v0.53.0)', since: '2026-12-09T10:00:00.000Z' };
-const base = { settings, role: null, sessionId: 'abc', toolkitVersion: '0.1.0', unmerged: 0, isGitHubRepo: true };
+const base = { settings, role: null, sessionId: 'abc', projectsNeed: '0.1.0', unmerged: 0, isGitHubRepo: true };
 
 const lineCount = (text) => text.trimEnd().split('\n').length;
 
@@ -81,7 +82,7 @@ test('managed, no holder: nobody holds the role, and this session id', () => {
 
 test('settings older than the toolkit: behind, and how to bring it up', () => {
   for (const s of [basics, settings]) {
-    const text = startLine({ ...base, settings: { ...s, toolkit: '0.1.0' }, toolkitVersion: '0.2.0' });
+    const text = startLine({ ...base, settings: { ...s, toolkit: '0.1.0' }, projectsNeed: '0.2.0' });
     assert.match(text, /behind the toolkit/);
     assert.match(text, /0\.1\.0/);
     assert.match(text, /0\.2\.0/);
@@ -91,11 +92,11 @@ test('settings older than the toolkit: behind, and how to bring it up', () => {
 
 test('settings at or past the toolkit, or not a version, are not behind', () => {
   for (const toolkit of ['0.2.0', 'v0.2.0', '0.10.0', 'devkit']) {
-    const text = startLine({ ...base, settings: { ...settings, toolkit }, toolkitVersion: '0.2.0' });
+    const text = startLine({ ...base, settings: { ...settings, toolkit }, projectsNeed: '0.2.0' });
     assert.doesNotMatch(text, /behind/, toolkit);
   }
   assert.match(
-    startLine({ ...base, settings: { ...settings, toolkit: '0.9.0' }, toolkitVersion: '0.10.0' }),
+    startLine({ ...base, settings: { ...settings, toolkit: '0.9.0' }, projectsNeed: '0.10.0' }),
     /behind the toolkit/,
   );
 });
@@ -339,7 +340,24 @@ test('the hook says the project is behind the toolkit', () => {
   writeSettings(dir, { toolkit: '0.0.1', project: 'Portal', repo: 'o/n', level: 'basics', commands: { check: 'x' } });
   const text = says(hook(data, start(dir)));
   assert.match(text, /behind the toolkit/);
-  assert.match(text, new RegExp(PLUGIN_VERSION.replace(/\./g, '\\.')));
+  assert.match(text, new RegExp(`which needs ${PROJECTS_NEED.replace(/\./g, '\\.')}`));
+});
+
+test('a project is behind only when its toolkit is lower than what the toolkit needs, not its newest version', () => {
+  assert.match(PROJECTS_NEED, /^\d+\.\d+\.\d+$/);
+  const plugin = join(tempDir('devkit plugin '), 'devkit');
+  cpSync(join(dirname(HOOK), '..'), plugin, { recursive: true });
+  writeFileSync(join(plugin, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'devkit', version: '0.3.0' }));
+  writeFileSync(join(plugin, 'config.json'), JSON.stringify({ owner: 'o', projectsRoot: 'C:/x', visibility: 'private', projectsNeed: '0.2.0' }));
+  const copy = (data, input) => spawnSync(process.execPath, [join(plugin, 'hooks', 'session-start.mjs'), '--data', data],
+    { input: JSON.stringify(input), encoding: 'utf8' });
+  const { dir, data } = gitHubRepo(null);
+  for (const [toolkit, behind] of [['0.2.0', false], ['0.2.5', false], ['0.1.9', true]]) {
+    writeSettings(dir, { toolkit, project: 'Portal', repo: 'o/n', level: 'basics', commands: { check: 'x' } });
+    const text = says(copy(data, start(dir)));
+    if (behind) assert.match(text, /behind the toolkit, which needs 0\.2\.0/, toolkit);
+    else assert.doesNotMatch(text, /behind/, toolkit);
+  }
 });
 
 test('the hook names the first problem of an invalid settings file and exits 0', () => {

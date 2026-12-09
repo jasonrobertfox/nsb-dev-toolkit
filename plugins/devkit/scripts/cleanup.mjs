@@ -30,6 +30,13 @@ const REBUILT = new Set([
 
 const firstLine = (text) => String(text).split('\n')[0];
 
+/**
+ * The names a branch on origin must have to be offered for deletion: work
+ * branches and release branches. Anything else (`release`, `staging`,
+ * `gh-pages`, …) may be a host's deploy branch and is never offered.
+ */
+const WORK_BRANCH = /^((feat|fix|chore|claude)\/.+|release\/v\d+\.\d+\.\d+)$/;
+
 /** A folder as one comparable string: its real path where it resolves, any slash, any case on Windows. */
 function folderKey(path) {
   let full;
@@ -254,7 +261,7 @@ export function planCleanup(projectDir, { keep = [], dataDir, fetch = true } = {
     const inUse = (name) => board === null || (board.has(name) && board.get(name) !== 'handed-over');
     for (const ref of git('for-each-ref', '--format=%(refname)', 'refs/remotes/origin').split('\n').map((l) => l.trim()).filter(Boolean)) {
       const name = ref.slice('refs/remotes/origin/'.length);
-      if (name === 'HEAD' || protectedBranches.has(name) || keptNames.has(name) || inUse(name)) continue;
+      if (!WORK_BRANCH.test(name) || protectedBranches.has(name) || keptNames.has(name) || inUse(name)) continue;
       if (trees.some((t) => t.branch === name && protectedTree(t.path))) continue;
       if (isAncestor(git, ref, mainRef)) plan.remote.push(name);
     }
@@ -407,7 +414,7 @@ function sweepOrigin(projectDir, plan, keep, dataDir, exec, removed, failed) {
   for (const name of plan.remote) {
     const what = `origin/${name}`;
     try {
-      if (name === 'HEAD' || protectedBranches.has(name)) throw new Error(`${name} is never removed`);
+      if (!WORK_BRANCH.test(name) || protectedBranches.has(name)) throw new Error(`${name} is never removed`);
       const keptHere = now.kept.find((k) => k.branch === name);
       if (keptHere) throw new Error(`it is kept here: ${keptHere.why}`);
       if (!now.remote.includes(name)) throw new Error('it is no longer a merged branch on origin that can go');

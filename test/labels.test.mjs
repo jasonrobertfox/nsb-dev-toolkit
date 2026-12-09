@@ -29,6 +29,14 @@ test('ensureLabels creates only what is missing', () => {
   assert.equal(exec.calls.some((call) => /label (delete|edit)/.test(call)), false);
 });
 
+test('in-release is described as merged and not shipped yet, since ensure never rewrites a label', () => {
+  const exec = fakeExec({ 'gh label list': '[]', 'gh label create': '' });
+  ensureLabels('o/n', exec);
+  const create = exec.calls.find((call) => call.startsWith('gh label create in-release'));
+  assert.ok(create.includes('--description Merged into the next release, not shipped yet'), create);
+  assert.doesNotMatch(create, /[Ss]hipped in/);
+});
+
 test('ensureLabels creates nothing when all five exist', () => {
   const exec = fakeExec({ 'gh label list': JSON.stringify(STATUS_LABELS.map((name) => ({ name }))) });
   assert.deepEqual(ensureLabels('o/n', exec).created, []);
