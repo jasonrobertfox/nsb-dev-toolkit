@@ -1,0 +1,242 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { decide, pushTargets } from '../plugins/devkit/hooks/guard.mjs';
+import { takeRole } from '../plugins/devkit/scripts/lib/role.mjs';
+import { tempRepo } from './helpers.mjs';
+
+const GUARD = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'devkit', 'hooks', 'guard.mjs');
+
+const settings = {
+  toolkit: 'devkit', project: 'Portal', repo: 'o/n', level: 'managed', keepEfforts: [],
+  branches: { main: 'main', production: 'production' },
+  commands: { check: 'npm test', ship: null, patch: null, rollback: null, live: null },
+  guard: { commands: ['npm run release'] }, counters: {}, devServer: null,
+};
+const basics = { ...settings, level: 'basics' };
+const role = { sessionId: 'mgr', title: 'Release manager (v0.2.0)', since: '2026-12-09T10:00:00.000Z' };
+
+const stopped = [
+  // from the brief
+  'git push origin main', 'git push origin HEAD:main', 'git push origin main:production',
+  'cd x && git push origin production', 'git push --all', 'git push --mirror origin', 'npm run release -- --draft',
+  'git -C "../main checkout" push origin main', 'git -c push.default=current push origin main',
+  // refspec forms
+  'git push origin +main', 'git push origin refs/heads/main', 'git push origin HEAD:refs/heads/production',
+  'git push --force-with-lease origin main', 'git push origin feat/1-x main', 'git push origin :main',
+  'git push origin --delete main', 'git push origin "refs/heads/*:refs/heads/*"',
+  // other ways to run git
+  'git.exe push origin main', '"git" push origin main',
+  '& "C:\\Program Files\\Git\\cmd\\git.exe" push origin main', '"C:/Program Files/Git/bin/git" push origin main',
+  'git status; git push origin main', 'git fetch | git push origin main', '(git push origin main)',
+  'env GIT_TRACE=1 git push origin main', 'GIT_TRACE=1 git push origin main', 'git push origin main\necho done',
+  // commands that cannot be read with confidence and hold both git and push
+  'git push origin "main', 'eval "git push origin main"', 'sh -c "git push origin main"',
+  'bash -c \'git push origin main\'', 'git push origin $(git branch --show-current)', 'git push origin `echo main`',
+];
+const passed = [
+  // from the brief
+  'git push origin feat/12-main-menu', 'git push -u origin fix/9-production-notes',
+  'git status', 'git fetch origin main', 'echo "git push origin main"',
+  // more that touch neither main nor production
+  'git log origin/main', 'git commit -m "push to main"', 'git push origin feat/12-main',
+  'git push origin feat/1-x:feat/1-x', 'git push --tags origin', 'git push origin v0.2.0',
+  "git commit -m 'push origin main'", 'npm run build', 'sh -c "npm test"', 'echo $(date)',
+];
+
+test('a session without the role is stopped from pushing main or production', () => {
+  for (const command of stopped) {
+    assert.equal(decide({ command, sessionId: 'other', settings, role, currentBranch: 'feat/1-x' }).allow, false, command);
+  }
+});
+
+test('a session without the role pushes its own branches and runs other commands', () => {
+  for (const command of passed) {
+    assert.equal(decide({ command, sessionId: 'other', settings, role, currentBranch: 'feat/1-x' }).allow, true, command);
+  }
+});
+
+test('a push with no refspec updates the current branch', () => {
+  const at = (command, currentBranch) => decide({ command, sessionId: 'other', settings, role, currentBranch }).allow;
+  assert.equal(at('git push', 'main'), false);
+  assert.equal(at('git push origin', 'main'), false);
+  assert.equal(at('git push origin HEAD', 'main'), false);
+  assert.equal(at('git push', 'production'), false);
+  assert.equal(at('git push', 'feat/1-x'), true);
+  assert.equal(at('git push', 'feat/12-x'), true);
+  assert.equal(at('git push origin HEAD', 'feat/12-x'), true);
+});
+
+test('redirections are not refspecs', () => {
+  const at = (command, currentBranch) => decide({ command, sessionId: 'other', settings, role, currentBranch }).allow;
+  assert.equal(at('git push origin 2>&1 | tail -3', 'main'), false);
+  assert.equal(at('git push 2>&1', 'main'), false);
+  assert.equal(at('git push origin > out.txt', 'main'), false);
+  assert.equal(at('git push origin *> $null', 'main'), false);
+  assert.equal(at('git push origin feat/1-x > out.txt', 'feat/1-x'), true);
+  assert.deepEqual(pushTargets('git push origin feat/1-x 2>&1', 'x'), ['feat/1-x']);
+});
+
+test('a push with no refspec in another checkout counts as every branch', () => {
+  const at = (command) => decide({ command, sessionId: 'other', settings, role, currentBranch: 'feat/12-x' }).allow;
+  assert.equal(at('cd "../portal main" && git push'), false);
+  assert.equal(at('Set-Location ..\\main; git push origin'), false);
+  assert.equal(at('git -C ../main push'), false);
+  assert.equal(at('git --git-dir=../main/.git push'), false);
+  assert.equal(at('cd ../other && git push origin feat/12-x'), true);
+});
+
+test('a push with no refspec on an unknown branch counts as every branch', () => {
+  assert.equal(pushTargets('git push', ''), 'all');
+  assert.equal(decide({ command: 'git push', sessionId: 'other', settings, role, currentBranch: '' }).allow, false);
+  assert.equal(decide({ command: 'git push origin feat/1-x', sessionId: 'other', settings, role, currentBranch: '' }).allow, true);
+});
+
+test('pushTargets names the branches a push would update', () => {
+  assert.deepEqual(pushTargets('git status', 'main'), []);
+  assert.deepEqual(pushTargets('git push origin a b:c +d :e refs/heads/f', 'x'), ['a', 'c', 'd', 'e', 'f']);
+  assert.deepEqual(pushTargets('git push -u origin HEAD', 'feat/1-x'), ['feat/1-x']);
+  assert.deepEqual(pushTargets('git push', 'feat/1-x'), ['feat/1-x']);
+  assert.deepEqual(pushTargets('git push --repo origin -o ci.skip origin a', 'x'), ['a']);
+  assert.equal(pushTargets('git push --all origin', 'x'), 'all');
+  assert.equal(pushTargets('git push --mirror', 'x'), 'all');
+  assert.equal(pushTargets('eval "git push"', 'x'), 'all');
+});
+
+test('the role holder, a basics project and a project with no settings may push', () => {
+  assert.equal(decide({ command: 'git push origin main', sessionId: 'mgr', settings, role, currentBranch: 'main' }).allow, true);
+  assert.equal(decide({ command: 'npm run release', sessionId: 'mgr', settings, role, currentBranch: 'main' }).allow, true);
+  assert.equal(decide({ command: 'git push origin main', sessionId: 'x', settings: basics, role: null, currentBranch: 'main' }).allow, true);
+  assert.equal(decide({ command: 'git push origin main', sessionId: 'x', settings: null, role: null, currentBranch: 'main' }).allow, true);
+});
+
+test('no production branch: only main is guarded', () => {
+  const noProduction = { ...settings, branches: { main: 'main', production: null } };
+  const allow = (command, currentBranch = 'feat/12-x') =>
+    decide({ command, sessionId: 'other', settings: noProduction, role, currentBranch }).allow;
+  assert.equal(allow('git push origin production'), true);
+  assert.equal(allow('git push'), true);
+  assert.equal(allow('git push origin main'), false);
+});
+
+test('the reasons, exactly', () => {
+  const none = decide({ command: 'git push origin main', sessionId: 'x', settings, role: null, currentBranch: 'main' });
+  assert.equal(none.allow, false);
+  assert.equal(none.reason, 'No session holds the release manager role for Portal. Ask Jason which session ships before pushing.');
+
+  const held = decide({ command: 'git push origin main', sessionId: 'other', settings, role, currentBranch: 'x' });
+  assert.equal(held.reason,
+    'Only the release manager ships here: "Release manager (v0.2.0)" has held the role since 2026-12-09T10:00:00.000Z. '
+    + 'Hand your branch over with /devkit:hand-over. If this session is the release manager, retake the role with /devkit:release-manager.');
+  assert.match(held.reason, /retake the role with \/devkit:release-manager/);
+});
+
+// The hook as Claude Code runs it: a process with the hook's JSON on stdin.
+
+const dataDirs = [];
+process.on('exit', () => {
+  for (const dir of dataDirs) rmSync(dir, { recursive: true, force: true });
+});
+
+function managedProject() {
+  const repo = tempRepo();
+  mkdirSync(join(repo.dir, '.claude'));
+  writeFileSync(join(repo.dir, '.claude', 'dev-toolkit.json'), JSON.stringify({
+    toolkit: 'devkit', project: 'Portal', repo: 'o/n', level: 'managed',
+    commands: { check: 'npm test' }, branches: { main: 'main', production: 'production' },
+  }));
+  const data = mkdtempSync(join(tmpdir(), 'devkit data '));
+  dataDirs.push(data);
+  return { ...repo, data };
+}
+
+function hook(data, input) {
+  const stdin = typeof input === 'string' ? input : JSON.stringify(input);
+  return spawnSync(process.execPath, [GUARD, '--data', data], { input: stdin, encoding: 'utf8' });
+}
+
+const bash = (cwd, command, sessionId = 'other', tool_name = 'Bash') =>
+  ({ session_id: sessionId, cwd, hook_event_name: 'PreToolUse', tool_name, tool_input: { command } });
+
+test('the hook stops another session pushing main, with the reason on stderr', () => {
+  const { dir, data } = managedProject();
+  assert.match(dir, / /, 'the project folder holds a space');
+  takeRole(data, 'o/n', { sessionId: 'mgr', title: 'Release manager (v0.2.0)' });
+
+  const result = hook(data, bash(dir, 'git push origin main'));
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /^Only the release manager ships here: "Release manager \(v0\.2\.0\)" has held the role since \S+\. Hand your branch over with \/devkit:hand-over\. If this session is the release manager, retake the role with \/devkit:release-manager\.\s*$/);
+
+  const powershell = hook(data, bash(dir, 'git push origin main', 'other', 'PowerShell'));
+  assert.equal(powershell.status, 2);
+  assert.match(powershell.stderr, /Only the release manager ships here/);
+});
+
+test('the hook lets the holder push, and other sessions push their own branches', () => {
+  const { dir, data } = managedProject();
+  takeRole(data, 'o/n', { sessionId: 'mgr', title: 'Release manager (v0.2.0)' });
+  for (const result of [
+    hook(data, bash(dir, 'git push origin main', 'mgr')),
+    hook(data, bash(dir, 'git push origin feat/12-x', 'other')),
+    hook(data, bash(join(dir, '.claude'), 'git status', 'other')),
+  ]) {
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stderr, '');
+  }
+});
+
+test('the hook with no holder says no session holds the role', () => {
+  const { dir, data } = managedProject();
+  const result = hook(data, bash(dir, 'git push origin main'));
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /No session holds the release manager role for Portal\. Ask Jason which session ships before pushing\./);
+});
+
+test('the hook reads a bare push on an unknown branch as every branch', () => {
+  const { dir, data, git } = managedProject();
+  git('checkout', '-q', '--detach');
+  const result = hook(data, bash(dir, 'git push'));
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /No session holds/);
+});
+
+test('the hook allows a basics project and a project with no settings', () => {
+  const { dir, data } = managedProject();
+  writeFileSync(join(dir, '.claude', 'dev-toolkit.json'), JSON.stringify({
+    toolkit: 'devkit', project: 'Portal', repo: 'o/n', level: 'basics', commands: { check: 'npm test' },
+  }));
+  assert.equal(hook(data, bash(dir, 'git push origin main')).status, 0);
+
+  const bare = tempRepo();
+  const result = hook(data, bash(bare.dir, 'git push origin main'));
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test('the hook never stops work by breaking', () => {
+  const { dir, data } = managedProject();
+  const notRepo = mkdtempSync(join(tmpdir(), 'devkit plain '));
+  dataDirs.push(notRepo);
+  for (const input of [
+    'not json at all',
+    '',
+    '[]',
+    { session_id: 'x', cwd: dir, tool_name: 'Bash', tool_input: {} },
+    { session_id: 'x', cwd: notRepo, tool_name: 'Bash', tool_input: { command: 'git push origin main' } },
+    { session_id: 'x', cwd: join(dir, 'gone'), tool_name: 'Bash', tool_input: { command: 'git push origin main' } },
+  ]) {
+    const result = hook(data, input);
+    assert.equal(result.status, 0, JSON.stringify(input));
+  }
+
+  writeFileSync(join(dir, '.claude', 'dev-toolkit.json'), '{ broken');
+  assert.equal(hook(data, bash(dir, 'git push origin main')).status, 0);
+});
+
+test('the hook ignores tools other than Bash and PowerShell', () => {
+  const { dir, data } = managedProject();
+  assert.equal(hook(data, bash(dir, 'git push origin main', 'other', 'Write')).status, 0);
+});
