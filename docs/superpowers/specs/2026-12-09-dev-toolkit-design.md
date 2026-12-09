@@ -1,0 +1,288 @@
+# NSB development toolkit: design
+
+December 9, 2026 · designed with Jason in chat · nothing built yet
+
+## Intent and why
+
+Jason runs several software projects at once, each with several Claude sessions working at the same time. A release manager practice grew up on the NSB portal (since Dec 4) and was copied by hand to the Timber Frame Analyzer (Dec 9). The copies already differ, and the other four projects have nothing.
+
+He wants one toolkit every project uses: "a set of tools that are universal that we can use to streamline the development, naming of sessions, creation of features, avoiding overlap, batching release, all that type of stuff, and have a consistent development flow, especially for any new projects, because sometimes things start as a lark and then they quickly transform into something much bigger."
+
+## Goals
+
+1. One Claude plugin, installed once, working in every project.
+2. In any project's session, "integrate our best practices toolkit and bring this project up to standard" does the whole job (Jason's words).
+3. GitHub issues are the one record of development work. No second tracker.
+4. Keep stays the easy place to drop requests and to-dos; the ones that are development work reach GitHub without Jason filing them.
+5. One dashboard page in Claude showing every project: what is live, what is in the next release, where each feature stands.
+6. The portal's branch model and version naming in every project.
+7. The toolkit is easy to change from a session in any project (Jason: "expect that i'll modify it while working on any project").
+8. Setting a project up suggests a deploy process for it.
+9. The bug button (`nsb-feedback`) in every web app.
+
+## Not goals
+
+- Replacing a project's own deploy scripts. The portal's `patch`, `release` and `rollback` stay.
+- A features file, a board, or classic Git flow with a `develop` branch.
+- Changing Keep. The first build uses the Keep connector's tools as they are.
+- Anything for a team (reviewers, assignments). There is one developer.
+- Cloud sessions in the first build (see Not yet verified).
+
+## What would make it a failure
+
+- Meta work: Jason filing issues by hand, tagging things, or keeping a tracker current.
+- A lark needing ceremony before its first commit.
+- A session rewording, removing or checking Keep items that aren't development work.
+- Anything reaching production without Jason's yes.
+- One toolkit change quietly breaking every project.
+
+## Constraints
+
+- Windows 10, Git Bash and PowerShell, Node on every machine, `gh` signed in (repo and workflow scopes).
+- The projects differ: a Node monorepo (portal), a static Vite site (Analyzer), Next.js on Railway (Wabi-sabi), Python (DJ track prep), iOS apps with an API (Keep, Autogram). So the toolkit's scripts use only Node, `git` and `gh`, and each project names its own commands.
+- Sessions run side by side in git worktrees. The app lets a session set titles, file sessions in sidebar sections and message other sessions. Nesting one session under another is Jason's own click.
+- A Claude page cannot read GitHub by itself: a session rebuilds and republishes it.
+- Git cannot hold a branch named `release` and a branch named `release/v0.53.0` in one repo.
+
+## Approaches considered
+
+1. **A Claude plugin in its own repo. Picked by Jason.** One install serves every project, one fix fixes them all, and a lark has it on day one. The cost: a bad change reaches every project, so the plugin has versions and a changelog of its own.
+2. **Files copied into each repo.** Self-contained, but copies drift. That is already happening with the two hand-copied release manager notes.
+3. **An npm package like `nsb-feedback`.** Fits scripts on Node projects; cannot carry session rules and doesn't fit the Python or iOS projects.
+
+## The standard every project follows
+
+### Branches (the portal's model, picked by Jason)
+
+- `main` is what is live, or what goes live on the project's ship step.
+- Work happens on `feat/<issue>-<few-words>` or `fix/<issue>-<few-words>`, off `origin/main`, in its own worktree.
+- A release is assembled on `release/vX.Y.0` from the branches handed over, and reaches `main` on Jason's yes.
+- **My call:** where a host deploys from a long-lived branch (the Analyzer and Wabi-sabi use one named `release`), that branch is renamed `production`. It removes the clash with `release/vX.Y.0` and reads plainly. The rename touches the host's settings, so it happens during adoption on Jason's yes.
+
+### Versions
+
+- Semantic Versioning, `vMAJOR.MINOR.PATCH`. A release is the next minor, a patch the next patch, v0.x until Jason calls 1.0. A new project starts at v0.1.0.
+- Every shipped version is a git tag on the commit that shipped. The tag is the record every project shares.
+- The portal's API keeps numbering its own deploys; elsewhere the toolkit works out the next number from the latest tag and writes it to `package.json` where there is one.
+
+### Patches
+
+The portal's rule (its design study 52), made general. All of this is my call.
+
+- A patch is a small fix that is not risky. It goes from its `fix/` branch to `main` on Jason's yes with no release branch, takes the next patch number and gets no milestone. Its issue closes when it ships.
+- Each project says what can never be a patch. The portal already does (a database change, money, client email, signing in, a package, the shipping itself). The default elsewhere: a database change or a change to how the project deploys.
+- In a managed project the release manager ships patches too. A feature session never ships.
+- The dashboard's "next" is the open milestone with the lowest version. A patch shows as the live version moving, for example v0.46.1.
+
+### Issues, milestones, labels
+
+- Every piece of development work has an issue in its repo. It is made by the start-a-feature step, the bug button, or the Keep sweep. Jason never has to file one.
+- A milestone is a release: `v0.47.0`. An issue in the milestone is going out in that release. No milestone means not yet scheduled.
+- One status label at a time: `planned`, `building`, `to-look` (waiting on Jason's look in development), `handed-over`, `in-release`. Closed means shipped. The labels `nsb-feedback` already uses stay.
+- The milestone's description holds the release's running notes: merge order and numbers handed out. This replaces the long paragraph in the portal's memory note, and a new release manager reads GitHub, not a hand-over file.
+- Commits name what they fix on a `Reports: #n` line. The release closes the issues; nobody closes one by hand.
+
+### Sessions
+
+- A feature session is titled `#<issue> <few words>`. The release manager is `Release manager (vX.Y.Z)`. Each project has one sidebar section.
+- A feature session never pushes `main` and never ships. It asks the release manager for anything shared (a migration number, the dev server). When Jason OKs the work it rebases, runs the project's checks, pushes its branch and hands over.
+
+### Two levels (my proposal)
+
+- **Basics, from the first commit:** the repo on GitHub, the settings file, labels, tags, branch and session names, an issue per piece of work, the bug button if it is a web app, its Keep efforts named. With no release manager, the one session ships its own work on Jason's yes.
+- **Managed, once two sessions run at once or the project has real users:** a release manager session does all the shipping, milestones batch the work, and cleanup runs after each release. Turning it on is one setting.
+- **Who moves a project up:** Jason, by saying "start a release manager". The toolkit only suggests it, at session start, when it sees two worktrees holding unmerged work.
+- **A lark's first hours:** before the project is on GitHub it needs no issue at all. Once it is, `start-feature` makes the issue itself, without asking.
+
+### The release manager
+
+The portal's practice, made general: the only session that pushes `main` or ships; hands out shared numbers; lends the dev server; assembles the release branch; runs the checks; asks Jason about every finished branch that is not going; ships on his yes with the project's own command; confirms production runs it; tags; closes the issues; refreshes the dashboard; writes one line to the Keep effort; cleans up; then hands the role to a fresh session.
+
+## The plugin
+
+Repo `nsb-dev-toolkit` (private, on GitHub), cloned at `C:\Software Development\nsb-dev-toolkit`. Names are my call.
+
+- **Skills:** `adopt` (bring a project up to standard, or start a new one), `start-feature`, `hand-over`, `release-manager`, `keep-sweep`, `dashboard`, `improve-toolkit`.
+- **Scripts (Node, `git`, `gh`):** `audit` (a project against the standard), `standing` (one project's releases and features as data), `dashboard` (the page from every project's standing), `next-version`, `labels`, `release` (a general one for projects without their own), `cleanup`.
+- **A session-start line:** the project's level, who holds the release manager role, the open release, and whether the project is behind the toolkit.
+- **Templates:** the settings file, a `DEPLOYMENT.md` per deploy pattern, the short section for a project's `CLAUDE.md`.
+- **The standard itself** as one page, and a changelog.
+
+Each project carries one settings file, `.claude/dev-toolkit.json`: its name and repo, its Keep efforts, its level, its commands (check, ship, patch, roll back, the address that says what is live), anything it hands out by number (migrations, design studies), how its dev server runs, and the toolkit version it was last brought up to.
+
+### Changing the toolkit from any project
+
+A session in any project uses `improve-toolkit`: it makes the change on a branch in the toolkit's own repo (so two sessions never edit the same files), shows Jason, merges on his yes, raises the toolkit's version and notes in the changelog whether projects have to do anything. The toolkit is itself a basics-level project under its own standard. When a project is behind a change that needs action, its session-start line says so and `adopt` brings it up.
+
+What stops one change breaking every project (my call): nothing is pinned, because Jason wants edits live. So before a toolkit change is merged, `improve-toolkit` runs the toolkit's own tests (its scripts run against throwaway repos) and runs `audit`, which only reads, against every adopted project. Every toolkit version is tagged, so putting the last good one back is checking out that tag in the clone.
+
+### How it is installed (checked against the Claude Code docs, Dec 9)
+
+- The local clone is added once as a **local directory marketplace** and the plugin installed from it for the user. A plugin installed that way loads in place from the clone, not from a copy.
+- So an edit merged into the clone's `main` is live in every project at its **next session start**, or at once with `/reload-plugins`. No reinstall and no version bump is needed for it to load.
+- Work on the toolkit happens on a branch in a worktree of the clone, so a half-finished change never reaches a running session; only what is merged into the clone's main checkout is live.
+- The plugin is named `devkit` (my call), so its skills read `/devkit:adopt`, `/devkit:release-manager` and so on. The repo stays `nsb-dev-toolkit`.
+- What the toolkit remembers on this machine (the sweep's seen list) goes in the plugin's own data folder, which survives updates. Nothing is written into the plugin's folder.
+- GitHub holds the toolkit as its backup and history. A second machine would clone it and add it the same way.
+
+## What it leans on, and what it steers away from
+
+Jason asked whether official plugins, skills and connectors belong in this. The toolkit should call what already exists and build only what is his own. All of this is my call, from what is installed or in the official catalogue on this machine on Dec 9.
+
+**Leans on:**
+
+- **Superpowers** (installed): the design, plan, build and review steps for each feature, and its worktree handling. `start-feature` sets up the issue, branch and session, then hands over to it.
+- **The built-in `/code-review` and `/security-review`:** the release manager's read of a release before it ships, beside the Codex second opinion Jason already asks for.
+- **`claude-md-management`** (Anthropic, installed): `adopt` uses it to trim a project's `CLAUDE.md` once the shared rules live in the toolkit. The portal's is 112 KB.
+- **`plugin-dev` and `skill-creator`** (Anthropic): for building and testing the toolkit's own skills and hooks.
+- **The Railway and Netlify connectors** (connected): suggesting a deploy process and confirming what production runs.
+- **The app's scheduled tasks:** the morning Keep sweep.
+- **The app's pull request tools and the built-in `/ship` and `/steward`:** only for a cloud session's pull request. On this machine there are none.
+
+**A guard, borrowed from how `hookify` works:** in a managed project, a hook stops a push to `main` or `production` from any session that does not hold the release manager role, and says who does. Today that rule lives only in a memory note.
+
+**Steers away from:**
+
+- **`feature-dev`** (Anthropic, installed): it does the same job as Superpowers. One flow, not two.
+- **`commit-commands`, and the third-party `git-workflow-toolkit`** (installed): they write commit messages and advise branch strategies that differ from this standard. `adopt` points this out; turning a plugin off is Jason's to do.
+- **GitHub's official connector:** `gh` already does everything the toolkit needs with nothing more to set up. Worth a second look only if a session without `gh` has to file issues.
+
+## Bringing a project up to standard (`adopt`)
+
+Triggered by Jason's sentence, in any project:
+
+1. Find where the checkout stands (his global rule).
+2. Audit: remote, branches in use, tags and versions, labels, milestones, how issues are used, how it ships today, the bug button, its Keep efforts, stray branches and worktrees.
+3. Report one short table: the standard, this project, what would change, what stays. It includes a suggested deploy process.
+4. On Jason's yes, make the changes on a branch with its own issue: the settings file, labels, the `CLAUDE.md` section, `DEPLOYMENT.md`, a tag for the live version, and the old memory notes replaced by a pointer. Anything outside the repo (host settings, a branch rename) is listed and done one at a time on his yes.
+5. A release under way is never interrupted: the open work gets its labels and milestone, and the rest waits until it ships.
+
+For a new project the same skill has nothing to audit: it makes the repo on his yes, starts at v0.1.0 and sets the basics.
+
+### A new project in one step
+
+Added Dec 9 (Jason: "it should also include a streamlined process for repo creation").
+
+Saying "start a new project called X" is the yes for everything below; nothing more is asked. One command then makes the folder under `C:\Software Development`, starts git on `main`, writes the settings file at the basics level, the `CLAUDE.md` section, a `.gitignore` and a README, makes the first commit, creates the private GitHub repo and pushes, and adds the status labels. If Jason named a Keep effort it is recorded. The owner, the projects folder and "private" are the toolkit's own settings, set once.
+
+### The GitHub key, set once
+
+Added Dec 9 (Jason: "key integration for github issues (i don't want to have to do that every time its a huge pain)").
+
+Today each app that files reports needs its own fine-grained token, made by hand in GitHub's settings and pasted into the host. `nsb-feedback`'s own guide calls this "The token, once per app".
+
+The fix, my call: **one GitHub App of Jason's own**, allowed Issues and Contents only, installed on all his repositories so a repo made tomorrow is already covered.
+
+- **Once, by Jason (about five minutes):** create the app from a link the toolkit prepares, install it on all repositories, and save its key file where the toolkit says, outside every repo.
+- **`nsb-feedback` gains a second way to sign in:** an app id and key, from which it mints a one-hour token good for that one repo. A plain `GITHUB_TOKEN` keeps working, so no app has to move at once.
+- **Per project, one toolkit command:** it puts the app id and key on the project's host (Railway, Netlify or GitHub's own secrets) and in the local `.env`, straight from the key file. No session ever reads or prints the key.
+
+Why not one personal token for everything: it would be a long-lived key with write reach over every repo, sitting in every app's server. The app's tokens last an hour and reach one repo.
+
+### The two projects that already have a practice
+
+- **Where the portal's practice and the Analyzer's copy differ, the portal's wins.** The Analyzer's was copied from it on Dec 9 at Jason's word ("the same release manager strategy that we are doing with the portal").
+- **A project's own rules win on what is its own.** The portal's `ship-a-change` skill stays as the portal's rules for how it ships (its lanes, what a patch may hold, rollback). Its parts the toolkit now covers (who ships, handing over, cleanup) are cut to a pointer to the toolkit.
+- **What adopting changes on the portal:** milestones and the four new status labels are added, session titles gain issue numbers, and the long memory note shrinks to a pointer. It already assembles releases on `release/vX.Y.0` and tags them, so how it ships does not change. Its `cleanup.ts` is retired in step 5, when the toolkit's replaces it.
+- **The `production` rename:** on the Analyzer it is mostly inside the repo (its Deploy workflow); on Wabi-sabi it is a Railway setting.
+
+### Suggesting a deploy process
+
+`adopt` looks at what the project is and proposes one of the patterns Jason already runs, with its reason:
+
+| Pattern | For | How it ships | Today's example |
+|---|---|---|---|
+| Static site | no server or database | `main` checked, then `production` fast-forwarded | Analyzer |
+| Web app, API and database | migrations, money, email | a patch from this machine or a release through CI, with rollback | Portal |
+| One service with staging | a server-rendered app with a database | `main` to staging, a promote to `production` | Wabi-sabi |
+| iOS app with an API | phone apps | the iOS workflow plus the API's deploy | Keep, Autogram |
+| Local tool | nothing hosted | the tag is the release | DJ track prep |
+
+Jason picks; the toolkit writes `DEPLOYMENT.md` and the commands into the settings. Projects without release scripts of their own use the toolkit's general `release` script.
+
+## Keep
+
+Jason puts feature requests and to-dos into Keep because it is easier than GitHub. They land on whatever effort they belong to. An effort and a repo are not the same thing: a hardware effort can hold software work, and a software effort holds things that are not development.
+
+- Each project's settings name the Keep efforts it listens to. One effort can feed several projects.
+- **The sweep** runs each morning for every project, when a release manager starts, and when Jason says "check Keep". It reads the open items on those efforts and sorts each one it has not seen:
+  - **Development work for a known project:** it files the issue (his words quoted, the effort and card named, labelled `from:keep`, no milestone yet) and marks the Keep item by adding the reference to the end of its line, like `(portal #151)`. Nothing else in the line changes.
+  - **Not development** (onboarding, hardware, errands): left exactly as it is. The sweep remembers it on this machine so it is not judged again.
+  - **Development, but for which project is unclear, or it sounds like a new project:** asked once, in a batch, and listed on the dashboard under what needs Jason.
+- Each sweep says what it filed, one line an item.
+- **When a release ships** an issue that came from Keep, the Keep item is checked off and one line goes on the effort ("Dec 12: v0.47.0 shipped, Work in hand is live").
+- The issue lives in the software repo; the Keep item stays on its effort. The dashboard shows the effort's name beside the feature.
+
+### The standing yes this design asks for
+
+Keep's own rule is that nothing in it is checked or changed unasked. For the sweep to run with nobody watching, approving this design gives one standing yes to exactly three things, and nothing else in Keep:
+
+1. Filing a GitHub issue from an item that is clearly development work, without asking first.
+2. Adding the issue's reference to the end of that item's line.
+3. Checking that item off when a release ships its issue.
+
+Two safeguards: the first sweep in each project is a dry run that only shows what it would file, and anything not clearly development work is never touched. The morning run is a scheduled task in the Claude desktop app on this machine, where the toolkit and the Keep connector both are; it does not run in the cloud.
+
+## The dashboard
+
+One private page in Claude, "Development standing". It is rebuilt whole from GitHub each time, for every project at once, so any session can refresh it and none overwrites another's part. It is refreshed by a release manager when something moves, by the morning sweep, and on request. Each project shows when it was last read.
+
+```
+NEEDS YOU
+  Portal    #143 Work in hand         waiting on your look
+  Portal    v0.47.0                   ready to ship on your yes
+  Keep      "tank level alarm"        which project?
+
+NSB portal            live v0.46.0 (Dec 8)     next v0.47.0
+  #147 Waiting sheets            in release
+  #146 Log time from chat        handed over
+  #143 Work in hand              to look         Build Portal
+  later: 3 planned, 2 from Keep
+
+Timber Frame Analyzer live v0.52.0 (Dec 5)     next v0.53.0
+  #12  App rename                building
+```
+
+## The bug button
+
+`nsb-feedback` stays its own package, because it runs inside the apps. `adopt` checks a web app for it and offers to add it. Its reports are issues like any other, and a release closes them. Keep and Wabi-sabi do not have it yet.
+
+## Cleanup
+
+The portal's cleanup script moves into the toolkit and works for any project. Its two known faults are fixed there once: it must never remove a worktree an open session is using, and on Windows it must clear the linked `node_modules` folders git cannot delete.
+
+How it knows a worktree is in use (my call): the session running the cleanup reads the app's list of open sessions and their folders and passes those to the script as worktrees to keep. The script also keeps any worktree with a change not committed, and names what it kept.
+
+## Build order
+
+Each step gets its own plan and is usable by itself.
+
+1. The plugin, the standard, the settings file, `adopt`, `start-feature`, `hand-over`, `release-manager` and a new project in one step. Adopted on the Analyzer first, then on the portal once v0.47.0 has shipped.
+2. The GitHub key, set once (it changes `nsb-feedback`, so it has its own plan).
+3. The dashboard.
+4. The Keep sweep.
+5. The deploy patterns and the general release script; the bug button in Keep and Wabi-sabi.
+6. The shared cleanup.
+
+Builders run on Opus (Jason, Dec 9: "use opus for the builders").
+
+## Who decided what
+
+**Jason:** the portal's branch model; GitHub issues as the record, no features file; a plugin he can change from any project; setup suggests a deploy process; Keep feeds it without a separate requests card; every development project is a Keep effort; the dashboard lives in Claude; the bug button belongs in every web app; the "bring this project up to standard" sentence; Opus for builders.
+
+**My calls, for Jason to correct:** the names (`nsb-dev-toolkit`, `.claude/dev-toolkit.json`, the skill names, the status labels); the two levels and when a project moves up; renaming a deploy branch to `production`; milestone descriptions holding release notes; the sweep filing clear items without asking and marking the Keep line; checking Keep items off on ship; the morning sweep; the five deploy patterns; the build order; how patches fit; the portal's practice winning where the two differ; what guards a toolkit change; the push guard; which existing plugins it leans on and steers away from; how cleanup knows a worktree is in use.
+
+A reviewer on Opus read this design as a builder on Dec 9 and raised six questions. Five are settled above as my calls. The sixth is Jason's: the standing yes in the Keep section.
+
+**Left to the builder:** the shape of each script's output, how the session-start line is worded, the page's layout and look (the portal's style), how the sweep remembers what it has seen.
+
+## Cloud sessions
+
+The docs say a plugin installed on this machine is not available in a cloud session, and a cloud session does not add a marketplace a repo names. The only documented road is adding the plugin to the claude.ai account, and the docs do not say whether that works from a private repo.
+
+So in the first build a cloud session does not have the toolkit. To cover that, `adopt` writes the few rules that matter most into the project's own `CLAUDE.md` (branch names, never push `main`, the `Reports:` line, open a pull request), which a cloud session does read. This matches how the portal treats cloud sessions today.
+
+## Not yet verified
+
+- Whether claude.ai can load a plugin from a private GitHub repo for cloud sessions.
+- The desktop app's session-start behaviour for a plugin's own hook was read from the docs, not tried.
