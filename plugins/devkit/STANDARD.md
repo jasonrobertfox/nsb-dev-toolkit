@@ -1,6 +1,6 @@
 # The devkit standard
 
-Every one of Jason's software projects works the same way, and every devkit skill points here instead of repeating these rules. Each rule is one sentence; the line in italics after it is why.
+Every one of Jason's software projects works the same way, and every devkit skill points here instead of repeating these rules. Each rule is one sentence; the line in italics after it is why. Read as a file, `${CLAUDE_PLUGIN_ROOT}` below is the folder that holds this file and `${CLAUDE_PLUGIN_DATA}` is the `--data` folder your skill or brief names: fill both in before running a command from here.
 
 ## Branches
 
