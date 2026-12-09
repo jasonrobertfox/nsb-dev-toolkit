@@ -37,7 +37,7 @@ Every one of Jason's software projects works the same way, and every devkit skil
 
 ## Issues, milestones and labels
 
-- Every piece of development work has a GitHub issue in its repo, made by `/devkit:start-feature`, the bug button or the Keep sweep, so Jason never files one by hand.
+- Every piece of development work has a GitHub issue in its repo, made by `/devkit:start-feature`, the bug button or the Keep sweep (a later step, not built yet), so Jason never files one by hand.
   *The issues are the record of what was asked for and what shipped.*
 - In a project that ships `full`, a milestone is a release, named like `v0.47.0`: an issue in it goes out in that release, and an issue with no milestone is not scheduled yet.
   *Anyone can see what the next release holds without asking.*
@@ -95,7 +95,7 @@ Every one of Jason's software projects works the same way, and every devkit skil
   *How a project is run is Jason's call.*
 - Before a project is on GitHub its work needs no issue, and once it is, `/devkit:start-feature` makes the issue itself without asking.
   *A new idea's first hours should not wait on paperwork.*
-- `/devkit:adopt` brings a project up to the standard, and `scripts/audit.mjs` checks a project against it without changing anything.
+- `/devkit:adopt` brings a project up to the standard, and `scripts/audit.mjs` checks a project against it without changing anything; `/devkit:adopt` always brings a project in at `basics`, and Jason turns on the release manager afterwards by saying "this is the release session" in a new session.
   *Every project can be measured the same way.*
 
 ## The release manager
@@ -114,7 +114,7 @@ Every one of Jason's software projects works the same way, and every devkit skil
   *Two sessions picking the same number break each other.*
 - When everything is back it merges it into the candidate, the local `main` in a light project or `release/vX.Y.0` in a full one, runs the one review pass in a full one, then the whole check once, fixes what breaks, and asks Jason "Ready to release?".
   *Nothing finished is left behind without Jason knowing.*
-- It ships the way the Shipping section says for the project's `shipping`, and after a light ship nothing follows but the light steps: the release notes, the issues closed, and the sweep.
+- It ships the way the Shipping section says for the project's `shipping`, and after a light ship only what follows every ship comes next: the GitHub release with its notes, the issues closed, the sweep and the dashboard.
   *A light ship takes minutes, not an afternoon.*
 - After each ship, and whenever Jason asks, the dashboard is refreshed: one private page, "Development standing", rebuilt whole from every project by `/devkit:dashboard`.
   *Where everything stands is one look away, and no session overwrites another's part.*
@@ -127,14 +127,14 @@ Every one of Jason's software projects works the same way, and every devkit skil
 
 - A project's `shipping` in its settings is `light` (the default, and every new project) or `full`, and only Jason moves a project to `full`, normally when the first outside user arrives.
   *Small apps keep their speed; only what other people use gets the robust process.*
-- Every project names `commands.check`, and `commands.ship` where it has one; a full project must name `commands.ship` and `commands.rollback`; with no ship command, the session asks Jason how the project ships.
+- Every project names `commands.check`, and `commands.ship` where it has one; a full project must name `commands.ship` and `commands.rollback`; with no ship command, the session asks Jason how the project ships; on Windows these commands run under `cmd.exe`, so they must not need Git Bash.
   *The order and the names are standard, the weight is the project's, and the toolkit never adds a step to a ship command or replaces it.*
 
 A light ship, which is a fix as the next patch or a feature as the next minor, each on its own when it is ready, by the release manager or, in a basics project, by the one session:
 
 1. Run the whole check once with `check.mjs` (see Checking), on the branch rebased on `origin/main` or the release manager's candidate.
 2. Jason's yes.
-3. Merge the branch into `main` (the release manager's candidate already is), push `main`, and run `commands.ship`.
+3. Merge the branch into `main` (the release manager's candidate already is), set `package.json`'s version to the one being shipped where there is one and commit it, push `main`, and run `commands.ship`.
 4. See that it is live; where the project ships through a GitHub workflow, the release manager opens the repo's Actions page for Jason to watch the deploy.
 5. Tag the version with the number from `scripts/next-version.mjs`: a fix is the next patch, a feature the next minor.
 6. Publish a GitHub release for the tag, with notes written by `scripts/release-notes.mjs` from the shipped commits.
@@ -168,7 +168,7 @@ A full ship, in this order:
   *Each round finds less and holds the release longer.*
 - Releases are small: when a batch grows past about three pieces, the release manager says so and proposes shipping what is ready.
   *A small release is quick to check and to undo.*
-- Nobody runs the check "to be sure" or again because a subagent already ran it, and a project whose ship command runs the checks itself gets no separate check.
+- Nobody runs the check "to be sure" or again because a subagent already ran it, and a project whose ship command runs the checks itself says so with `commands.shipRunsCheck` set to `true` and gets no separate check.
   *A second run on the same code says nothing new.*
 
 ## Cleanup

@@ -5,22 +5,23 @@ description: 'Use when Jason says "release manager", "start a release manager", 
 
 # Release manager
 
-Read `.claude/dev-toolkit.json` and `${CLAUDE_PLUGIN_ROOT}/STANDARD.md` first, and work in the main checkout. Your session id is `${CLAUDE_SESSION_ID}`, or the start line's `Session id` if that is empty. A light project and a full one follow the same steps; full only adds the milestone, one review pass and the project's own staging rules.
+Read `.claude/dev-toolkit.json` and `${CLAUDE_PLUGIN_ROOT}/STANDARD.md` first. Your session id is `${CLAUDE_SESSION_ID}`, or the start line's `Session id` if that is empty. A light project and a full one follow the same steps; full only adds the milestone, one review pass and the project's own staging rules.
 
 ## Starting the release session
 
-1. Start from the latest code: `git fetch` and `git status -sb`. When `main` is behind `origin/main`, run `git merge --ff-only origin/main`. If it cannot fast-forward, or changes you did not make are in the way, stop and tell Jason where things stand: never stash, reset or force.
-2. Name yourself: `node "${CLAUDE_PLUGIN_ROOT}/scripts/names.mjs" manager <version>`, with the version from `node "${CLAUDE_PLUGIN_ROOT}/scripts/next-version.mjs" release --cwd .`.
-3. Take the role: `node "${CLAUDE_PLUGIN_ROOT}/scripts/role.mjs" take ${CLAUDE_SESSION_ID} "<that name>" --data "${CLAUDE_PLUGIN_DATA}" --cwd .`, and set the session's title to it with your session tool; with none, tell Jason the title.
-4. If `level` is `basics`, ask Jason; on Jason's yes set it to `managed` in a one-sentence commit on `main`, and `git push origin main`.
+1. Work in the main checkout: it is the first line of `git worktree list`. If this session's folder is another one, run every command in this skill there, with `cd "<main checkout>"` first in each, and tell Jason so once.
+2. Start from the latest code: `git fetch` and `git status -sb`. When `main` is behind `origin/main`, run `git merge --ff-only origin/main`. If it cannot fast-forward, or changes you did not make are in the way, stop and tell Jason where things stand: never stash, reset or force.
+3. Name yourself: `node "${CLAUDE_PLUGIN_ROOT}/scripts/names.mjs" manager <version>`, with the version from `node "${CLAUDE_PLUGIN_ROOT}/scripts/next-version.mjs" release --cwd .`.
+4. Take the role: `node "${CLAUDE_PLUGIN_ROOT}/scripts/role.mjs" take ${CLAUDE_SESSION_ID} "<that name>" --data "${CLAUDE_PLUGIN_DATA}" --cwd .`, and set the session's title to it with your session tool; with none, tell Jason the title.
+5. If `level` is `basics`, ask Jason; on Jason's yes set it to `managed` in a one-sentence commit on `main`, and `git push origin main`.
 
 ## Planning the work with Jason
 
 Jason describes the features and bugs. Make one piece per area of the app, and read the board first: `node "${CLAUDE_PLUGIN_ROOT}/scripts/work.mjs" list --cwd . --data "${CLAUDE_PLUGIN_DATA}"`. For each piece:
 
-1. Its issue: `gh issue create --repo <repo> --title "<a few words of your own>" --body-file <a temp file with Jason's words>`.
+1. Its issue: the one Jason names, or an open one that already covers it (`gh issue list --repo <repo> --state open --search "<words>"`); only otherwise create one: `gh issue create --repo <repo> --title "<a few words of your own>" --body-file <a temp file with Jason's words>`.
 2. `node "${CLAUDE_PLUGIN_ROOT}/scripts/start-work.mjs" --type <feat|fix|chore> --issue <n> --title "<your few words>" --paths <folders> --dry-run --cwd . --data "${CLAUDE_PLUGIN_DATA}"`. If it exits 2, tell Jason which branches and files clash, and let him decide: one piece, one after the other, or go ahead with `--force`. Then run it without `--dry-run`; it prints the folder, the branch, the session title and the brief.
-3. Start a session in that folder, with that title and the brief as its first message, using whatever session-starting tool you have. With none, or if it is refused, give Jason the folder and the brief to paste.
+3. Start a session in that folder as it is, with no new worktree of its own (with the app's session tool: `use_worktree: false`), the title (under 60 characters), and the brief as its first message, using whatever session-starting tool you have. With none, or if it is refused, give Jason the folder and the brief to paste.
 
 A number two pieces both need, such as a migration number, you give out: the highest in its folder on `origin/main`, plus those given out, plus one, noted on the issue. You start no new feature work yourself.
 
@@ -32,11 +33,11 @@ A number two pieces both need, such as a migration number, you give out: the hig
 
 ## When everything is back
 
-1. Bring `main` up to the latest first, as in step 1 of Starting: `git fetch`, then `git merge --ff-only origin/main`.
+1. Bring `main` up to the latest first, as in step 2 of Starting: `git fetch`, then `git merge --ff-only origin/main`.
 2. Merge the handed-over branches into the candidate: the local `main`, not pushed, or, when `shipping` is `full`, the release branch (`names.mjs release <version>`, off `origin/main`) under its milestone (`gh api repos/<repo>/milestones -f title=<version>`, on Jason's yes). As each piece goes in, label its issue: `node "${CLAUDE_PLUGIN_ROOT}/scripts/labels.mjs" set <n> in-release --repo <repo>`.
 3. Resolve conflicts yourself, and read the files git merged by itself too; ask Jason only when you cannot tell what the work intends.
 4. When `shipping` is `full`: one review pass, `/code-review` and `/security-review`. Fix what is serious; file the rest as follow-up issues (`gh issue create --repo <repo> --title "<a few words of your own>" --body-file <file>`). The project's own staging rules apply; name `commands.rollback` before the yes.
-5. Then run the whole check once, with nothing uncommitted: `node "${CLAUDE_PLUGIN_ROOT}/scripts/check.mjs" --cwd . --data "${CLAUDE_PLUGIN_DATA}"`.
+5. Then run the whole check once, with nothing uncommitted: `node "${CLAUDE_PLUGIN_ROOT}/scripts/check.mjs" --cwd . --data "${CLAUDE_PLUGIN_DATA}"`. When `commands.shipRunsCheck` is true, skip this step and tell Jason: "the ship command runs the check: it runs once, there".
 6. Fix what breaks, on the candidate; a fix after a failed check earns the next run, and nothing else does. A flaky test is fixed, or skipped with an issue named in the skip: never rerun until green, and never `--again` to get a pass.
 7. Past about three pieces, say so and propose shipping what is ready. Then ask Jason: "Ready to release?"
 
@@ -49,11 +50,11 @@ Only on Jason's yes.
 3. Where the project ships through a GitHub workflow (files under `.github/workflows`), open `https://github.com/<repo>/actions` for Jason with whatever browser tool you have, or give him the link.
 4. Confirm with `commands.live` that production runs this commit, then tag it: `git tag <version>` and `git push origin <version>`.
 5. Write the release notes to a temp file outside the repo and publish them: `node "${CLAUDE_PLUGIN_ROOT}/scripts/release-notes.mjs" --cwd . --out <file>`, then `gh release create <version> --repo <repo> --title <version> --notes-file <file>`.
-6. Close the issues the shipped commits name: take them from `node "${CLAUDE_PLUGIN_ROOT}/scripts/release-notes.mjs" --cwd . --json` (its `issues`), never by hand, never from memory, and close each with `gh issue close <n> --repo <repo> --comment "Shipped in <version>."`. In a full project, close the milestone: find its number with `gh api repos/<repo>/milestones --jq '.[] | select(.title=="<version>") | .number'`, then `gh api -X PATCH repos/<repo>/milestones/<number> -f state=closed`.
+6. Close the issues the shipped commits name: take them from `node "${CLAUDE_PLUGIN_ROOT}/scripts/release-notes.mjs" --cwd . --json` (its `issues`), never by hand, never from memory, and close each with `gh issue close <n> --repo <repo> --comment "Shipped in <version>."`. In a full project, close the milestone: list them with `gh api repos/<repo>/milestones --jq ".[] | [.number, .title] | @tsv"`, read the number on the version's line, then `gh api -X PATCH repos/<repo>/milestones/<number> -f state=closed`.
 
 ## Afterwards
 
-1. Sweep up as `/devkit:cleanup` says: the folders of open sessions go in `--keep`, a dry run, then `--apply`; merged branches on GitHub go only on Jason's yes (`--apply --remote`). Tell no other session anything.
+1. Sweep up as `/devkit:cleanup` says: the folders of open sessions go in `--keep`; show Jason the dry run in a line or two and run `--apply` on his yes; merged branches on GitHub go only on a separate yes (`--apply --remote`). Tell no other session anything.
 2. Refresh the page as `/devkit:dashboard` says.
 3. When Jason asks, or after a release when `shipping` is `full`: on his yes, one line to each of the settings' `keepEfforts` with the Keep connector's `leave_off` ("Dec 12: v0.53.0 shipped: …"), then hand the role to a fresh session, which runs `/devkit:release-manager` and takes it itself. This one stops shipping.
 4. After a resume, the session id changes and the guard stops your pushes: retake the role with the same `role.mjs take`, with this session's id and the title it had.

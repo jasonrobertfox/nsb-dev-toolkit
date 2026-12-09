@@ -160,6 +160,13 @@ test('STANDARD.md says how heavy a ship is, that checks run once, and how batche
   assert.match(checking, /--again/);
   assert.ok(section('Sessions').includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/overlap.mjs" --cwd .'));
   assert.match(section('The two levels'), /`shipping`/);
+  assert.match(section('The two levels'), /`\/devkit:adopt` always brings a project in at `basics`/);
+  assert.match(checking, /`commands\.shipRunsCheck`/, 'the Checking section names the setting');
+  assert.ok(light.indexOf('`package.json`') !== -1 && light.indexOf('`package.json`') < light.indexOf('push `main`'), 'the light list sets the version before the push');
+  assert.match(shipping, /`cmd\.exe`[^.]*Git Bash/, 'the commands run under cmd.exe on Windows');
+  assert.match(section('Issues, milestones and labels'), /Keep sweep \(a later step, not built yet\)/);
+  assert.match(manager, /light ship[^.]*GitHub release[^.]*issues closed[^.]*sweep[^.]*dashboard/, 'what follows a light ship agrees with every ship');
+  assert.doesNotMatch(manager, /nothing follows but/);
 });
 
 test('STANDARD.md says how sessions use the board of work in flight', () => {
@@ -188,6 +195,8 @@ test('start-feature sets up the issue, label, branch and session, then brainstor
   assert.match(startFeature, /outside your area/);
   assert.match(startFeature, /In a managed project, never push `main`/);
   assert.match(startFeature, /In a basics project.*ship/);
+  const allAlong = startFeature.slice(startFeature.indexOf('## All along'));
+  assert.ok(allAlong.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/labels.mjs" set <n> to-look --repo <repo>'), 'a work session labels what Jason should look at');
   assert.ok(read('skills/start-feature/SKILL.md').split('\n').length < 60, 'start-feature is 60 lines or more');
 });
 
@@ -200,7 +209,15 @@ test('hand-over rebases, runs only its own tests, pushes and hands the branch to
     mustNotSay: [/git push origin main/, /node -e/, /fixes #/, /check\.mjs/, /\bCI\b/, /gh run/, /commands\.check`\s+(again|twice)/, /Run `commands\.check`/,
       /overlap\.mjs/, /to-look/],
   });
-  assert.ok(read('skills/hand-over/SKILL.md').split('\n').length < 60, 'hand-over is 60 lines or more');
+  const handOver = read('skills/hand-over/SKILL.md');
+  assert.match(handOver, /titled[^.]*role/, 'the note goes to the release manager found by its title');
+  assert.match(handOver, /the session that started this one/);
+  assert.match(handOver, /pass it on/);
+  const basicsPath = handOver.slice(handOver.indexOf('## In a basics project'));
+  const basicsOrder = ['whole check once', 'yes to ship', 'main checkout', '--ff-only', 'push'].map((w) => basicsPath.indexOf(w));
+  assert.ok(basicsOrder.every((at, i) => at !== -1 && (i === 0 || at > basicsOrder[i - 1])), `check, then the yes, then merge in the main checkout, then push: ${basicsOrder}`);
+  assert.match(basicsPath, /`commands\.shipRunsCheck`/);
+  assert.ok(handOver.split('\n').length < 60, 'hand-over is 60 lines or more');
 });
 
 const RELEASE_MANAGER_SECTIONS = [
@@ -213,9 +230,11 @@ test('release-manager plans the work, starts the sessions, integrates and ships'
     triggers: ['release manager', 'start a release manager', 'ship the release', 'plan the work',
       'next release', 'this is the release session', 'release session'],
     scripts: ['scripts/role.mjs', 'scripts/start-work.mjs', 'scripts/work.mjs', 'scripts/check.mjs', 'scripts/next-version.mjs', 'scripts/names.mjs'],
-    mustSay: [/role\.mjs take/, /start-work\.mjs/, /work\.mjs list/,/check\.mjs/, /Jason's yes/i, /leave_off/,
+    mustSay: [/role\.mjs take/, /start-work\.mjs/, /work\.mjs list/, /check\.mjs/, /Jason's yes/i, /leave_off/,
       /never by hand/, /no new feature work/, /`shipping` is `full`/, /one review pass/, /never rerun/, /follow-up/, /nothing uncommitted/,
-      /github\.com\/.*\/actions/, /Ready to release\?/, /--dry-run/],
+      /github\.com\/.*\/actions/, /Ready to release\?/, /--dry-run/, /`use_worktree: false`/, /under 60 characters/,
+      /gh issue list --repo <repo> --state open --search "<words>"/, /`commands\.shipRunsCheck`/,
+      /the ship command runs the check: it runs once, there/],
     mustNotSay: [/gh run/, /\bCI\b/, /after each merge/, /node -e/, /fixes #/, /send(s)? (it|the branch) back/, /once more/],
   });
   const text = read('skills/release-manager/SKILL.md');
@@ -237,11 +256,19 @@ test('release-manager plans the work, starts the sessions, integrates and ships'
   assert.match(ship, /gh release create <version> --repo <repo> --title <version> --notes-file/);
   assert.doesNotMatch(text, /gh release create[^\n]*(--notes "|--generate-notes)/);
   assert.match(ship, /never from memory/);
-  assert.match(ship, /select\(\.title=="<version>"\)/);
+  assert.ok(ship.includes('gh api repos/<repo>/milestones --jq ".[] | [.number, .title] | @tsv"'), 'the milestone lookup survives PowerShell 5.1 quoting');
+  assert.doesNotMatch(ship, /select\(\.title==/, 'no inner double quotes inside a double-quoted filter');
+  const starting = part('Starting the release session');
+  assert.match(starting.split('\n').find((l) => /^1\. /.test(l)), /first line of `git worktree list`/, 'finding the main checkout is the first act');
+  assert.match(starting, /cd "<main checkout>"/);
+  const planning = part('Planning the work with Jason');
+  assert.ok(planning.indexOf('gh issue list') < planning.indexOf('gh issue create'), 'an existing issue is used before one is created');
+  assert.match(back, /`commands\.shipRunsCheck` is true[^\n]*skip/, 'the check is skipped when the ship command runs it');
   const after = part('Afterwards');
   assert.match(after, /\/devkit:cleanup/);
   assert.match(after, /--keep/);
   assert.match(after, /--apply --remote/);
+  assert.match(after, /dry run[^.]*a line or two[^.]*`--apply` on his yes/, 'the sweep applies only on Jason\'s yes');
   assert.match(after, /\/devkit:dashboard/);
   assert.doesNotMatch(after, /git worktree remove/, 'the sweep replaces the hand-written removal');
   assert.ok(ship.indexOf('next-version.mjs') !== -1 && ship.indexOf('next-version.mjs') < ship.indexOf('package.json'), 'the version is worked out before package.json is set');
@@ -260,6 +287,9 @@ test('the CLAUDE.md section stands alone for a session without the plugin', () =
   assert.doesNotMatch(text, /run the project's checks/, 'the five rules: no whole check before pushing');
   assert.match(text, /only the tests for what you touched, once/);
   assert.match(text, /whoever ships/);
+  const pullRequest = text.split('\n').find((l) => l.includes('pull request') && l.includes('draft'));
+  assert.match(pullRequest, /cloud session/, 'only a cloud session opens a draft pull request');
+  assert.match(text, /A local session opens none/);
 });
 
 test('adopt shows one table, waits for a yes, and brings a project up to standard without making it heavier', () => {
@@ -278,6 +308,11 @@ test('adopt shows one table, waits for a yes, and brings a project up to standar
   assert.match(adopt, /dry run/);
   const lastSection = adopt.slice(adopt.indexOf('\n## After it ships\n'));
   assert.match(lastSection, /\/devkit:dashboard/, 'adopt ends by refreshing the dashboard');
+  assert.match(adopt, /`level` is always `basics`/, 'adoption always lands at basics');
+  assert.doesNotMatch(adopt, /`level` is `basics` unless/);
+  assert.match(lastSection, /say 'this is the release session' in a new session to turn on the release manager/);
+  assert.ok(adopt.indexOf('.git/info/exclude') !== -1 && adopt.indexOf('.git/info/exclude') < adopt.indexOf('worktree add'), 'the worktrees folder is excluded before adopt makes its worktree');
+  assert.match(adopt, /`commands\.shipRunsCheck`[^.]*`true`/, 'adopt sets shipRunsCheck when the ship script runs the check');
   assert.ok(read('skills/adopt/SKILL.md').split('\n').length < 60, 'adopt is 60 lines or more');
 });
 
@@ -286,7 +321,7 @@ test('improve-toolkit changes the toolkit on a branch in a worktree, tests it, a
     triggers: ['improve the toolkit', 'change the toolkit', 'fix the toolkit'],
     scripts: ['scripts/audit.mjs', 'scripts/next-version.mjs'],
     mustSay: [/worktree/, /npm test/, /CHANGELOG/, /reload-plugins/, /check out its tag/, /never in its main checkout/, /Jason's yes/,
-      /whether projects have to do anything/],
+      /whether projects have to do anything/, /`projectsNeed`/],
     mustNotSay: [/node -e/, /fixes #/, /gh run/],
   });
   const improve = read('skills/improve-toolkit/SKILL.md');

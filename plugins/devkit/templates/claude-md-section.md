@@ -8,7 +8,7 @@ These rules hold in every session, including a cloud session that has no plugins
 - A commit message is one plain sentence saying what changed; a commit that fixes an issue ends with its own line `Reports: #n`.
 - Never write GitHub's closing words ("fixes #n", "closes #n"): they close the issue before the fix is live.
 - Before pushing, rebase on `origin/main` and run only the tests for what you touched, once. The whole check, `{{check}}`, is run once by whoever ships, on the code that will ship.
-- Push your own branch and open a draft pull request for it; leave it for Jason's look and for whoever ships.
+- In a cloud session, push your own branch and open a draft pull request for it; leave it for Jason's look and for whoever ships. A local session opens none.
 - Sessions stay remote controllable: never set `remoteControlAtStartup` to `false` in this project.
 
 A local session has the full toolkit as `/devkit:` skills (`/devkit:start-feature`, `/devkit:hand-over`, `/devkit:release-manager`); use them there.

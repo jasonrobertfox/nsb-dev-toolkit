@@ -44,3 +44,4 @@ When the start line names a release manager, tell Jason that work in this projec
 - A shared number, such as a migration number, comes from the release manager when it plans the work, noted on the issue; in a basics project, pick the next one yourself.
 - When `devServer.oneAtATime` is true, ask Jason before starting the dev server.
 - Send the release manager no message before you hand over, except one when you need a file outside your area.
+- When there is something for Jason to look at, label the issue `node "${CLAUDE_PLUGIN_ROOT}/scripts/labels.mjs" set <n> to-look --repo <repo>` and show it to him.
