@@ -372,7 +372,7 @@ test('an enabled git-workflow-toolkit is found', ...);
 **Interfaces:**
 - Consumes: `labels.mjs`, `lib/names.mjs` (through a one-line `node -e` or the scripts' command lines), `role.mjs show`, the settings file.
 
-The test helper added here, used by Tasks 9 to 12: `checkSkill(name, { triggers: string[], scripts: string[], mustSay: RegExp[], mustNotSay: RegExp[] })` asserts the frontmatter has `name` and `description`, the description holds every trigger phrase, every script named in the body exists under `plugins/devkit/scripts`, and the body matches and avoids the given patterns.
+The test helper added here, used by Tasks 9 to 13: `checkSkill(name, { triggers: string[], scripts: string[], mustSay: RegExp[], mustNotSay: RegExp[] })` asserts the frontmatter has `name` and `description`, the description holds every trigger phrase, every script named in the body exists under `plugins/devkit/scripts`, and the body matches and avoids the given patterns.
 
 `start-feature` must instruct, in order: read the settings and `STANDARD.md`; find where the checkout stands; if the work has no issue, create one with `gh issue create` (title from Jason's words, body quoting them) without asking; set the label `building`; in a managed project, put the issue in the open milestone only if Jason or the release manager said which release; name the branch with `branchName` off `origin/main` in its own worktree, renaming the app's auto-made `claude/…` branch when the session already sits in one and it is not pushed; set this session's title with `sessionTitle` (if the app refuses, tell Jason the title); write the branch and session name as a comment on the issue; then continue with Superpowers' brainstorming for the feature itself. In a managed project, also: never push `main`, ask the release manager for any number in `counters` and for the dev server when `devServer.oneAtATime`.
 
@@ -445,7 +445,7 @@ The skill must instruct, in order:
 
 ---
 
-### Task 11b: A new project in one step
+### Task 12: A new project in one step
 
 Added 2026-12-09 on Jason's word ("a streamlined process for repo creation"). See the spec's "A new project in one step".
 
@@ -481,7 +481,7 @@ And with `config.projectsRoot` set to a temp folder whose name has a space, and 
 
 ---
 
-### Task 12: `improve-toolkit`, and the toolkit's own first version
+### Task 13: `improve-toolkit`, and the toolkit's own first version
 
 **Files:**
 - Create: `plugins/devkit/skills/improve-toolkit/SKILL.md`, `README.md`, `.claude/dev-toolkit.json` (the toolkit's own, `basics`)
@@ -502,7 +502,7 @@ And with `config.projectsRoot` set to a temp folder whose name has a space, and 
 
 ---
 
-### Task 13: Adopt it on the Timber Frame Analyzer, with Jason
+### Task 14: Adopt it on the Timber Frame Analyzer, with Jason
 
 This task is done with Jason, in a session opened in `C:\Software Development\nsb-truss-solver-app`. Nothing in it is automatic.
 
