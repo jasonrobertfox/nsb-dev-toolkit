@@ -331,6 +331,10 @@ Each step gets its own plan and is usable by itself.
 5. The deploy patterns and the general release script; the bug button in Keep and Wabi-sabi.
 6. The shared cleanup.
 
+**Changed Dec 9 (Jason: "i want these! why would we delay?"):** the dashboard (3) and the shared cleanup (6) are built in step 1, together with written release notes: after the tag, a release leaves a GitHub release page listing what is new and what was fixed, taken from the issues the shipped commits name. The Keep parts of the dashboard ("from Keep", "which project?") still arrive with the Keep sweep.
+
+**Starting from the latest code (Jason, Dec 9):** new work is always cut from `origin/main` after a fetch, a piece is rebased on `origin/main` before it is handed over, and the release manager brings its local `main` up to `origin/main` (fast-forward only) before it merges anything. Where that is not clean it stops and says where things stand.
+
 Builders run on Opus (Jason, Dec 9: "use opus for the builders").
 
 ## Who decided what
