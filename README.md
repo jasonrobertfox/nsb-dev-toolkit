@@ -10,7 +10,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
 
     claude plugin validate "C:/Software Development/nsb-dev-toolkit/plugins/devkit"
 
-Checked with Claude Code 2.1.92: validation passed, with one warning that `plugin.json` has no author.
+Checked with Claude Code 2.1.92: validation passed with no warnings.
 
 ## To install (not yet run)
 

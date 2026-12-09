@@ -1,14 +1,21 @@
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { run } from '../plugins/devkit/scripts/lib/run.mjs';
 
+const madeDirs = [];
+process.on('exit', () => {
+  for (const dir of madeDirs) rmSync(dir, { recursive: true, force: true });
+});
+
 /**
  * A new git repo on `main` with one commit, in a temp folder whose name holds a space.
+ * The folder is removed when the process exits.
  * @returns {{ dir: string, git: (...args: string[]) => string }}
  */
 export function tempRepo() {
   const dir = mkdtempSync(join(tmpdir(), 'devkit test '));
+  madeDirs.push(dir);
   const git = (...args) => run('git', args, { cwd: dir });
   git('init', '-b', 'main');
   git('config', 'user.name', 'Devkit Test');
