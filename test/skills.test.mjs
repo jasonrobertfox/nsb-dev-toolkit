@@ -84,7 +84,7 @@ test('STANDARD.md names the whole standard on one page', () => {
   assert.match(text, /remote controllable by default/i);
   assert.match(text, /never sets `remoteControlAtStartup` to `false`/);
   assert.match(text, /gh pr merge/);
-  assert.ok(text.split('\n').length <= 160, 'STANDARD.md is over 160 lines');
+  assert.ok(text.split('\n').length <= 175, 'STANDARD.md is over 175 lines');
 });
 
 test('STANDARD.md says how heavy a ship is, that checks run once, and how batches hand over', () => {
@@ -102,7 +102,22 @@ test('STANDARD.md says how heavy a ship is, that checks run once, and how batche
   assert.match(shipping, /^1\. /m, 'the Shipping section has numbered steps');
   assert.match(shipping, /after the last/, 'a full batch is checked once, after its last branch');
   assert.doesNotMatch(text, /after each merge/, 'the check does not run after each merge');
+  assert.match(shipping, /`commands\.ship` where it has one/, 'a light project may have no ship command');
+  assert.match(shipping, /asks Jason how the project ships/);
+  const full = shipping.slice(shipping.indexOf('A full ship'));
+  const order = ['/code-review', 'fix what they find', 'The check, once',"Jason's yes"].map((word) => full.indexOf(word));
+  assert.ok(order.every((at, i) => at !== -1 && (i === 0 || at > order[i - 1])), `the full order is reviews, fixes, check, yes: ${order}`);
+  const manager = section('The release manager');
+  assert.match(manager, /light ship/, 'the release manager rules say what follows a light ship');
+  assert.match(manager, /After a full release, or when Jason asks, it refreshes the dashboard/, 'the dashboard, Keep line and fresh session follow a full release');
+  assert.doesNotMatch(section('The two levels'), /cleanup runs after each ship/);
+  assert.doesNotMatch(text, /the release closes its issues/);
+  assert.match(section('Issues, milestones and labels'), /In a project that ships `full`, the milestone's description/);
   const checking = section('Checking');
+  assert.match(checking, /runs the checks itself/, 'a ship command that checks needs no separate check');
+  assert.match(checking, /free when nothing changed since the hand-over/);
+  assert.match(checking, /always checks its own work once/);
+  assert.match(checking, /never checks work still in progress/);
   assert.ok(checking.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/check.mjs" --cwd . --data "${CLAUDE_PLUGIN_DATA}"'));
   assert.match(checking, /--again/);
   assert.ok(section('Sessions').includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/overlap.mjs" --cwd .'));

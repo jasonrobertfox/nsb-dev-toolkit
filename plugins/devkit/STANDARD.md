@@ -43,9 +43,9 @@ Every one of Jason's software projects works the same way, and every devkit skil
   *Anyone can see what the next release holds without asking.*
 - An open issue carries one status label at a time, one of `planned`, `building`, `to-look` (waiting for Jason to look at it in development), `handed-over` or `in-release`, and `scripts/labels.mjs` makes them in a repo.
   *Where each piece of work stands is visible on GitHub.*
-- A closed issue means shipped: the release closes its issues, and nobody closes one by hand.
+- A closed issue means shipped: the ship closes its issues, and nobody closes one by hand.
   *An issue closes when its fix is live, not when a branch merges.*
-- The milestone's description holds the release's running notes: the merge order and the shared numbers handed out.
+- In a project that ships `full`, the milestone's description holds the release's running notes: the merge order and the shared numbers handed out.
   *A new release manager reads GitHub, not a hand-over file.*
 - A commit message is one plain sentence saying what changed, and a commit that fixes an issue ends with its own line `Reports: #n`.
   *The line ties the work to its issue without closing it.*
@@ -83,7 +83,7 @@ Every one of Jason's software projects works the same way, and every devkit skil
   *The record starts on day one and costs nothing to keep.*
 - At basics there is no release manager, and the one session ships its own work on Jason's yes.
   *A single session cannot collide with itself.*
-- At managed, once two sessions run at once or the project has real users, a release manager session does all the shipping, and cleanup runs after each ship.
+- At managed, once two sessions run at once or the project has real users, a release manager session does all the shipping, and after each ship the shipped branch and its worktree are removed.
   *Parallel work needs one place where it comes together.*
 - The level decides who ships; the separate `shipping` setting, `light` or `full`, decides how heavy a ship is (see Shipping).
   *A project can have many sessions and still no outside users.*
@@ -104,10 +104,10 @@ Every one of Jason's software projects works the same way, and every devkit skil
   *Shared things have one keeper.*
 - In a light project it merges each handed-over branch into `main` and ships it; in a full one it assembles `release/vX.Y.0`; either way it asks Jason about every finished branch that is not going.
   *Nothing finished is left behind without Jason knowing.*
-- It ships the way the Shipping section says for the project's `shipping`.
-  *A release is done when it is live and recorded.*
-- Then it refreshes the dashboard, writes one line to the Keep effort, cleans up, and hands the role to a fresh session.
-  *Each release starts with a session that has a clear head.*
+- It ships the way the Shipping section says for the project's `shipping`, and after a light ship nothing follows but the light steps: the issues closed, the shipped branch and its worktree removed.
+  *A light ship takes minutes, not an afternoon.*
+- After a full release, or when Jason asks, it refreshes the dashboard, writes one line to the Keep effort, cleans up, and hands the role to a fresh session.
+  *A full release is the natural break, and the next one starts with a clear head.*
 - A change to the toolkit itself, from any project, goes through `/devkit:improve-toolkit`.
   *Every project gets the same fix.*
 
@@ -115,25 +115,26 @@ Every one of Jason's software projects works the same way, and every devkit skil
 
 - A project's `shipping` in its settings is `light` (the default, and every new project) or `full`, and only Jason moves a project to `full`, normally when the first outside user arrives.
   *Small apps keep their speed; only what other people use gets the robust process.*
-- Every project names its own `commands.check` and `commands.ship`, and the toolkit never adds a step to the ship command or replaces it.
-  *The order and the names are standard, the weight is the project's.*
+- Every project names `commands.check`, and `commands.ship` where it has one; a full project must name `commands.ship` and `commands.rollback`; with no ship command, the session asks Jason how the project ships.
+  *The order and the names are standard, the weight is the project's, and the toolkit never adds a step to a ship command or replaces it.*
 
 A light ship, which is a fix as the next patch or a feature as the next minor, each on its own when it is ready:
 
-1. Run the check (see Checking); a pass on this exact code is not run again, and when the project's ship command runs the checks itself there is no separate check.
+1. Run the check (see Checking); a pass on this exact code is not run again.
 2. Jason's yes.
 3. Run `commands.ship`.
 4. See that it is live.
 5. Tag the version with the number from `scripts/next-version.mjs`: a fix is the next patch, a feature the next minor.
 6. Close the issues with the version.
 
-A full ship adds, before Jason's yes:
+A full ship, in this order:
 
 1. The release branch `release/vX.Y.0` under a milestone of the same name.
-2. Each handed-over branch merged into it one at a time, then the check run once, after the last; if it fails, the branches are tried one at a time to find which.
-3. `/code-review` and `/security-review` read the release.
-4. The project's own staging and soak rules.
-5. A named `commands.rollback`, which a full project must have.
+2. The handed-over branches merged into it one at a time.
+3. `/code-review` and `/security-review` read the release; fix what they find.
+4. The check, once, on the code that will ship, after the last merge and fix; if it fails, the branches are tried one at a time to find which.
+5. The project's own staging and soak rules.
+6. Jason's yes, then light steps 3 to 6, with `commands.rollback` ready.
 
 - No skill or script makes a light project do a full step, `/devkit:adopt` never raises a project's weight, and urgent fixes in a full project take the patch path.
   *A step the project did not choose is only delay.*
@@ -146,8 +147,12 @@ A full ship adds, before Jason's yes:
   *A check that passed on exactly this code is not run again, by anyone.*
 - A failure is remembered too, and runs again on the same code only with `--again`, for a flaky test.
   *Retrying without a change only wastes time.*
-- While working, run only the focused test for what is changing; run the check once before handing over, and whoever ships runs it once on the code that will ship, never on work not handed over, never "to be sure", and never again because a subagent already ran it.
+- While working, run only the focused test for what is changing; a session always checks its own work once, before it ships or hands it over.
   *Each run is earned by a change.*
+- Whoever ships other sessions' work runs the check once on the code that will ship, which is free when nothing changed since the hand-over, and never checks work still in progress.
+  *The hand-over's receipt is the check, unless a merge made new code.*
+- Nobody runs it "to be sure" or again because a subagent already ran it, and a project whose ship command runs the checks itself gets no separate check.
+  *A second run on the same code says nothing new.*
 
 ## Cloud sessions
 
