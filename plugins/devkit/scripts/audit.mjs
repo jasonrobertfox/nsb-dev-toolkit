@@ -1,0 +1,417 @@
+#!/usr/bin/env node
+// Where a project stands against the toolkit's standard, check by check, and
+// what would change. It only reads: the project, its git refs, the user's
+// Claude settings and, through gh, the repo's labels and milestones.
+// Usage: node audit.mjs --cwd <dir> [--json]
+
+import { readdirSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { STATUS_LABELS } from './labels.mjs';
+import { isMain } from './lib/main.mjs';
+import { run } from './lib/run.mjs';
+import { SETTINGS_FILE, SettingsError, readSettings } from './lib/settings.mjs';
+import { nextVersion } from './next-version.mjs';
+
+/** @typedef {import('./lib/run.mjs').Exec} Exec */
+/** @typedef {{ id: string, ok: boolean, found: string, change: string }} Finding */
+
+const VERSION_TAG = /^v(\d+)\.(\d+)\.(\d+)$/;
+const MARKER = '<!-- devkit:start -->';
+const REPLACED_PLUGINS = ['feature-dev', 'commit-commands', 'git-workflow-toolkit'];
+const FITTING_BRANCH = /^(feat|fix|chore)\/\d/;
+const MAX_LISTED = 10;
+
+const ok = (found) => ({ ok: true, found, change: '' });
+const notOk = (found, change) => ({ ok: false, found, change });
+
+/** A function that runs `fn` once and gives the same answer, or the same error, every time. */
+function once(fn) {
+  let done = false;
+  let value;
+  let error;
+  return () => {
+    if (!done) {
+      done = true;
+      try {
+        value = fn();
+      } catch (err) {
+        error = err;
+      }
+    }
+    if (error) throw error;
+    return value;
+  };
+}
+
+/** Parsed JSON from a file, or null when the file is missing or does not parse. */
+function readJsonOrNull(path) {
+  try {
+    return JSON.parse(readFileSync(path, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+/** The text of a file, or null when it is missing. Other errors go through. */
+function readTextOrNull(path) {
+  try {
+    return readFileSync(path, 'utf8');
+  } catch (err) {
+    if (err.code === 'ENOENT') return null;
+    throw err;
+  }
+}
+
+const lines = (text) => text.split('\n').map((line) => line.trim()).filter(Boolean);
+
+/** owner/name from a github.com remote address, or null. */
+function githubRepo(url) {
+  const m = /^(?:https?:\/\/(?:[^@/]+@)?github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/
+    .exec(url.trim());
+  return m ? `${m[1]}/${m[2]}` : null;
+}
+
+/** The highest vX.Y.Z of the given tags, or null. */
+function highestVersion(tags) {
+  return tags
+    .filter((tag) => VERSION_TAG.test(tag))
+    .sort((a, b) => {
+      const [, a1, a2, a3] = VERSION_TAG.exec(a).map(Number);
+      const [, b1, b2, b3] = VERSION_TAG.exec(b).map(Number);
+      return b1 - a1 || b2 - a2 || b3 - a3;
+    })[0] ?? null;
+}
+
+/** A short list, cut at ten with "and N more". */
+function listSome(items) {
+  const shown = items.slice(0, MAX_LISTED).join(', ');
+  return items.length > MAX_LISTED ? `${shown} and ${items.length - MAX_LISTED} more` : shown;
+}
+
+/** The checks, in the order they are reported. `standard` is the table's first column. */
+const CHECKS = [
+  {
+    id: 'github-remote',
+    standard: 'origin is a GitHub repo',
+    check(ctx) {
+      const url = ctx.origin();
+      if (url === null) return notOk('no origin remote', 'create a private GitHub repo and push the project to it');
+      if (githubRepo(url) === null) return notOk(`origin is ${url}`, 'move the project to a GitHub repo and make it origin');
+      return ok(`origin is ${githubRepo(url)} on GitHub`);
+    },
+  },
+  {
+    id: 'settings',
+    standard: `${SETTINGS_FILE} reads without problems`,
+    check(ctx) {
+      const { error } = ctx.settings();
+      if (!error) return ok('the settings file reads cleanly');
+      if (error.code === 'missing') return notOk('no settings file', `write ${SETTINGS_FILE} from the toolkit's template`);
+      return notOk(`settings file has problems: ${error.problems.join('; ')}`, `fix ${SETTINGS_FILE}`);
+    },
+  },
+  {
+    id: 'production-branch',
+    standard: 'the deploy branch is production, never release',
+    check(ctx) {
+      const found = ctx.refs().filter((ref) => /^refs\/(heads|remotes\/[^/]+)\/release$/.test(ref));
+      if (found.length === 0) return ok('no branch named release');
+      const names = found.map((ref) => ref.replace(/^refs\/(heads|remotes)\//, ''));
+      return notOk(`a branch named release: ${names.join(', ')}`, 'rename release to production, and point the deploy at production');
+    },
+  },
+  {
+    id: 'version-tag',
+    standard: 'the live commit is tagged vX.Y.Z, matching package.json',
+    check(ctx) {
+      const latest = highestVersion(ctx.tags());
+      const pkgText = readTextOrNull(join(ctx.projectDir, 'package.json'));
+      const pkgVersion = pkgText === null ? null : JSON.parse(pkgText).version ?? null;
+      if (latest === null) {
+        const version = pkgVersion ? `v${pkgVersion}` : nextVersion([], 'release');
+        const found = pkgVersion ? `no version tag; package.json says ${pkgVersion}` : 'no version tag';
+        return notOk(found, `tag the live commit ${version}`);
+      }
+      if (pkgVersion === null || latest === `v${pkgVersion}`) return ok(`latest tag ${latest}`);
+      return notOk(`latest tag ${latest}; package.json says ${pkgVersion}`, `tag the live commit v${pkgVersion}, or set package.json to match ${latest}`);
+    },
+  },
+  {
+    id: 'status-labels',
+    standard: `the five status labels: ${STATUS_LABELS.join(', ')}`,
+    check(ctx) {
+      const repo = ctx.repo();
+      if (repo === null) return notOk('no GitHub repo to read', 'create the five labels once the repo is on GitHub');
+      const names = new Set(JSON.parse(ctx.gh(['label', 'list', '--repo', repo, '--json', 'name', '--limit', '1000']))
+        .map((label) => label.name));
+      const missing = STATUS_LABELS.filter((label) => !names.has(label));
+      if (missing.length === 0) return ok('all five');
+      return notOk(`missing: ${missing.join(', ')}`, `create ${missing.join(', ')} (labels.mjs ensure)`);
+    },
+  },
+  {
+    id: 'milestone',
+    standard: 'managed: an open milestone named for the next release',
+    check(ctx) {
+      const settings = ctx.needSettings();
+      if (typeof settings === 'string') return notOk(settings, `write ${SETTINGS_FILE} first`);
+      if (settings.level === 'basics') return ok('level basics: no milestone needed');
+      const repo = ctx.repo();
+      if (repo === null) return notOk('no GitHub repo to read', 'open a milestone once the repo is on GitHub');
+      const titles = JSON.parse(ctx.gh(['api', `repos/${repo}/milestones?state=open&per_page=100`]))
+        .map((milestone) => milestone.title);
+      const open = titles.filter((title) => VERSION_TAG.test(title));
+      if (open.length > 0) return ok(`open: ${open.join(', ')}`);
+      return notOk('no open milestone named vX.Y.Z', `open the milestone ${nextVersion(ctx.tags(), 'release')}`);
+    },
+  },
+  {
+    id: 'branch-names',
+    standard: 'branches are feat/, fix/ or chore/ then the issue number',
+    check(ctx) {
+      const odd = ctx.refs()
+        .filter((ref) => ref.startsWith('refs/heads/'))
+        .map((ref) => ref.slice('refs/heads/'.length))
+        .filter((name) => name !== 'main' && name !== 'production' && !name.startsWith('release/v'))
+        .filter((name) => !FITTING_BRANCH.test(name));
+      if (odd.length === 0) return ok('every branch fits');
+      return notOk(listSome(odd), 'finish, merge or delete them; new work starts on feat/<issue>-<few-words> (nothing is renamed here)');
+    },
+  },
+  {
+    id: 'claude-md',
+    standard: "CLAUDE.md holds the toolkit's section",
+    check(ctx) {
+      const text = readTextOrNull(join(ctx.projectDir, 'CLAUDE.md'));
+      if (text === null) return notOk('no CLAUDE.md', "write CLAUDE.md with the toolkit's section");
+      if (text.includes(MARKER)) return ok("the toolkit's section is there");
+      return notOk("CLAUDE.md without the toolkit's section", "add the toolkit's section to CLAUDE.md");
+    },
+  },
+  {
+    id: 'feedback',
+    standard: 'a React app includes nsb-feedback',
+    check(ctx) {
+      const files = ['package.json'];
+      for (const entry of readdirSync(ctx.projectDir, { withFileTypes: true })) {
+        if (entry.isDirectory() && entry.name !== 'node_modules' && !entry.name.startsWith('.')) {
+          files.push(`${entry.name}/package.json`);
+        }
+      }
+      const lacking = files.filter((file) => {
+        const pkg = readJsonOrNull(join(ctx.projectDir, file));
+        if (pkg === null || typeof pkg !== 'object') return false;
+        const deps = { ...pkg.dependencies, ...pkg.devDependencies };
+        return 'react' in deps && !('nsb-feedback' in deps);
+      });
+      if (lacking.length === 0) return ok('no React app without nsb-feedback');
+      return notOk(`React without nsb-feedback: ${lacking.join(', ')}`, `add nsb-feedback to ${lacking.join(', ')}`);
+    },
+  },
+  {
+    id: 'keep-efforts',
+    standard: "the settings name the project's Keep efforts",
+    check(ctx) {
+      const settings = ctx.needSettings();
+      if (typeof settings === 'string') return notOk(settings, `write ${SETTINGS_FILE} first`);
+      if (settings.keepEfforts.length > 0) return ok(settings.keepEfforts.join(', '));
+      return notOk('no Keep effort named', "name the project's Keep effort in keepEfforts");
+    },
+  },
+  {
+    id: 'plugins',
+    standard: 'no plugin the toolkit replaces is on',
+    check(ctx) {
+      const enabled = ctx.userSettings()?.enabledPlugins;
+      const on = enabled && typeof enabled === 'object'
+        ? Object.keys(enabled).filter((name) => enabled[name] === true
+          && REPLACED_PLUGINS.some((prefix) => name.startsWith(`${prefix}@`)))
+        : [];
+      if (on.length === 0) return ok('none of them on');
+      return notOk(`on: ${on.join(', ')}`, `turn off ${on.join(', ')} in your user settings`);
+    },
+  },
+  {
+    id: 'remote-control',
+    standard: 'sessions are remote controllable',
+    check(ctx) {
+      const offs = [];
+      for (const file of ['.claude/settings.json', '.claude/settings.local.json']) {
+        if (readJsonOrNull(join(ctx.projectDir, file))?.remoteControlAtStartup === false) {
+          offs.push({ where: file, line: 'remoteControlAtStartup: false' });
+        }
+      }
+      const user = ctx.userSettings();
+      if (user?.disableRemoteControl === true) offs.push({ where: 'your user settings', line: 'disableRemoteControl: true' });
+      if (user?.remoteControlAtStartup === false) offs.push({ where: 'your user settings', line: 'remoteControlAtStartup: false' });
+
+      if (offs.length > 0) {
+        return notOk(
+          `turned off: ${offs.map((o) => `${o.where} sets ${o.line}`).join('; ')}`,
+          offs.map((o) => `remove the line ${o.line} from ${o.where}`).join('; '),
+        );
+      }
+      return ok(user?.remoteControlAtStartup === true
+        ? 'nothing turns it off; on for terminal sessions too'
+        : "nothing turns it off; left to the desktop app's switch");
+    },
+  },
+  {
+    id: 'toolkit-version',
+    standard: "the settings' toolkit is the plugin's version",
+    check(ctx) {
+      const settings = ctx.needSettings();
+      if (typeof settings === 'string') return notOk(settings, `write ${SETTINGS_FILE} first`);
+      if (settings.toolkit === ctx.toolkitVersion) return ok(`toolkit ${settings.toolkit}`);
+      return notOk(`toolkit ${settings.toolkit}`, `bring the project up to toolkit ${ctx.toolkitVersion} and set toolkit to it`);
+    },
+  },
+];
+
+/** Thrown inside a check when gh fails; reported as "could not reach GitHub". */
+class GitHubUnreachable extends Error {}
+
+/**
+ * Where a project stands against the standard: one finding per check,
+ * always all thirteen, in order. It only reads.
+ * @param {string} projectDir
+ * @param {{ exec: Exec, userSettingsPath: string, toolkitVersion: string }} opts
+ *   `exec` is used for gh only; git is run directly against `projectDir`.
+ * @returns {Finding[]}
+ */
+export function audit(projectDir, { exec, userSettingsPath, toolkitVersion }) {
+  const git = (...args) => run('git', args, { cwd: projectDir });
+  const ctx = {
+    projectDir,
+    toolkitVersion,
+    settings: once(() => {
+      try {
+        return { settings: readSettings(projectDir), error: null };
+      } catch (err) {
+        if (err instanceof SettingsError) return { settings: null, error: err };
+        throw err;
+      }
+    }),
+    /** The settings, or why a check that needs them cannot use them. */
+    needSettings() {
+      const { settings, error } = ctx.settings();
+      if (!error) return settings;
+      return error.code === 'missing' ? 'no settings file' : 'settings file has problems';
+    },
+    origin: once(() => {
+      const remotes = lines(git('remote'));
+      return remotes.includes('origin') ? git('remote', 'get-url', 'origin') : null;
+    }),
+    repo: once(() => {
+      const url = ctx.origin();
+      return url === null ? null : githubRepo(url);
+    }),
+    refs: once(() => lines(git('for-each-ref', '--format=%(refname)', 'refs/heads', 'refs/remotes'))),
+    tags: once(() => lines(git('tag', '--list'))),
+    userSettings: once(() => readJsonOrNull(userSettingsPath)),
+    gh(args) {
+      try {
+        return exec('gh', args, { cwd: projectDir });
+      } catch (err) {
+        throw new GitHubUnreachable(err.message);
+      }
+    },
+  };
+
+  return CHECKS.map(({ id, check }) => {
+    try {
+      return { id, ...check(ctx) };
+    } catch (err) {
+      if (err instanceof GitHubUnreachable) {
+        return { id, ok: false, found: 'could not reach GitHub', change: 'check gh is signed in (gh auth status), then audit again' };
+      }
+      return { id, ok: false, found: `could not check: ${err.message}`, change: 'look into why, then audit again' };
+    }
+  });
+}
+
+// The table
+
+const WIDTHS = [30, 32, 31];
+const GAP = '  ';
+
+/** Words wrapped to `width`; a word longer than the width is cut. */
+function wrap(text, width) {
+  const out = [];
+  let line = '';
+  for (let word of text.split(/\s+/).filter(Boolean)) {
+    while (word.length > width) {
+      if (line) {
+        out.push(line);
+        line = '';
+      }
+      out.push(word.slice(0, width));
+      word = word.slice(width);
+    }
+    if (!line) line = word;
+    else if (line.length + 1 + word.length <= width) line += ` ${word}`;
+    else {
+      out.push(line);
+      line = word;
+    }
+  }
+  if (line) out.push(line);
+  return out.length ? out : [''];
+}
+
+/** One row: a mark, then the three cells side by side, wrapped. */
+function row(mark, cells) {
+  const wrapped = cells.map((cell, i) => wrap(cell, WIDTHS[i]));
+  const height = Math.max(...wrapped.map((w) => w.length));
+  const out = [];
+  for (let i = 0; i < height; i++) {
+    const parts = wrapped.map((w, col) => (w[i] ?? '').padEnd(WIDTHS[col]));
+    out.push(`${i === 0 ? mark : ' '} ${parts.join(GAP)}`.trimEnd());
+  }
+  return out.join('\n');
+}
+
+/**
+ * The findings as a plain-text table: the standard, this project, the change.
+ * @param {Finding[]} findings
+ * @returns {string}
+ */
+export function formatTable(findings) {
+  const standards = new Map(CHECKS.map((c) => [c.id, c.standard]));
+  const header = row(' ', ['The standard', 'This project', 'The change']);
+  const rule = '-'.repeat(header.length);
+  const rows = findings.map((f) => row(f.ok ? '✓' : '✗', [standards.get(f.id) ?? f.id, f.found, f.change]));
+  return [header, rule, rows.join('\n\n')].join('\n');
+}
+
+// The command line
+
+const PLUGIN_JSON = join(dirname(fileURLToPath(import.meta.url)), '..', '.claude-plugin', 'plugin.json');
+
+/**
+ * @param {string[]} argv
+ * @param {{ exec?: Exec, out?: (text: string) => void, userSettingsPath?: string, toolkitVersion?: string }} [opts]
+ */
+export function main(argv, opts = {}) {
+  const cwdAt = argv.indexOf('--cwd');
+  const projectDir = cwdAt === -1 ? process.cwd() : argv[cwdAt + 1];
+  if (!projectDir || projectDir.startsWith('--')) throw new Error('--cwd needs a folder');
+  const out = opts.out ?? ((text) => console.log(text));
+  const findings = audit(projectDir, {
+    exec: opts.exec ?? run,
+    userSettingsPath: opts.userSettingsPath ?? join(homedir(), '.claude', 'settings.json'),
+    toolkitVersion: opts.toolkitVersion ?? JSON.parse(readFileSync(PLUGIN_JSON, 'utf8')).version,
+  });
+  out(argv.includes('--json') ? JSON.stringify(findings, null, 2) : formatTable(findings));
+}
+
+if (isMain(import.meta.url)) {
+  try {
+    main(process.argv.slice(2));
+  } catch (err) {
+    console.error(err.message);
+    process.exitCode = 1;
+  }
+}

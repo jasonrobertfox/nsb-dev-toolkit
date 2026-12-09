@@ -1,0 +1,363 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { audit, main } from '../plugins/devkit/scripts/audit.mjs';
+import { STATUS_LABELS } from '../plugins/devkit/scripts/labels.mjs';
+import { fakeExec, tempRepo } from './helpers.mjs';
+
+const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'devkit', 'scripts', 'audit.mjs');
+
+const IDS = [
+  'github-remote', 'settings', 'production-branch', 'version-tag', 'status-labels', 'milestone',
+  'branch-names', 'claude-md', 'feedback', 'keep-efforts', 'plugins', 'remote-control', 'toolkit-version',
+];
+
+// User settings live in their own temp folder, away from the repo under audit.
+const userDir = mkdtempSync(join(tmpdir(), 'devkit audit user '));
+process.on('exit', () => rmSync(userDir, { recursive: true, force: true }));
+let userFiles = 0;
+/** A user settings file holding `obj` (or raw text), or a path where no file is. */
+function userSettings(obj) {
+  const path = join(userDir, `settings-${userFiles++}.json`);
+  if (obj !== undefined) writeFileSync(path, typeof obj === 'string' ? obj : JSON.stringify(obj));
+  return path;
+}
+const NO_USER_SETTINGS = join(userDir, 'not-there.json');
+
+const settings = {
+  toolkit: '0.1.0', project: 'Portal', repo: 'o/n', level: 'managed', keepEfforts: ['Portal'],
+  branches: { main: 'main', production: 'production' },
+  commands: { check: 'npm test' },
+};
+
+function write(dir, file, content) {
+  mkdirSync(dirname(join(dir, file)), { recursive: true });
+  writeFileSync(join(dir, file), typeof content === 'string' ? content : JSON.stringify(content, null, 2));
+}
+
+/** Run the audit and check it left the repo as it found it. */
+function auditReadOnly(repo, opts = {}) {
+  const before = repo.git('status', '--porcelain');
+  const branchesBefore = repo.git('branch', '--list');
+  const tagsBefore = repo.git('tag', '--list');
+  const findings = audit(repo.dir, {
+    exec: fakeExec({}), userSettingsPath: NO_USER_SETTINGS, toolkitVersion: '0.1.0', ...opts,
+  });
+  assert.equal(repo.git('status', '--porcelain'), before, 'the audit changed the working tree');
+  assert.equal(repo.git('branch', '--list'), branchesBefore, 'the audit changed the branches');
+  assert.equal(repo.git('tag', '--list'), tagsBefore, 'the audit changed the tags');
+  return findings;
+}
+const byId = (findings, id) => findings.find((f) => f.id === id);
+
+/** A project that meets every check, and a gh that answers for it. */
+function goodProject() {
+  const repo = tempRepo();
+  repo.git('remote', 'add', 'origin', 'https://github.com/o/n.git');
+  write(repo.dir, '.claude/dev-toolkit.json', settings);
+  write(repo.dir, 'package.json', { name: 'n', version: '0.3.0' });
+  write(repo.dir, 'app/package.json', { dependencies: { react: '^19.0.0', 'nsb-feedback': '^1.0.0' } });
+  write(repo.dir, 'CLAUDE.md', '# N\n\n<!-- devkit:start -->\nthe toolkit\n<!-- devkit:end -->\n');
+  repo.git('add', '.');
+  repo.git('commit', '-m', 'The project');
+  repo.git('tag', 'v0.3.0');
+  repo.git('branch', 'production');
+  repo.git('branch', 'feat/12-main-menu');
+  repo.git('branch', 'release/v0.4.0');
+  const exec = fakeExec({
+    'gh label list': JSON.stringify([...STATUS_LABELS, 'bug'].map((name) => ({ name }))),
+    'gh api repos/o/n/milestones': JSON.stringify([{ title: 'v0.4.0' }]),
+  });
+  return { repo, exec };
+}
+
+test('a project that meets the standard passes all thirteen, in order', () => {
+  const { repo, exec } = goodProject();
+  const findings = auditReadOnly(repo, { exec, userSettingsPath: userSettings({ remoteControlAtStartup: true }) });
+  assert.deepEqual(findings.map((f) => f.id), IDS);
+  for (const f of findings) {
+    assert.equal(f.ok, true, `${f.id}: ${f.found}`);
+    assert.equal(f.change, '', `${f.id} is ok and should ask for no change`);
+    assert.equal(typeof f.found, 'string');
+  }
+});
+
+test('a bare repo fails every check it can and still returns all thirteen', () => {
+  const repo = tempRepo();
+  const exec = fakeExec({});
+  const findings = auditReadOnly(repo, { exec });
+  assert.equal(findings.length, 13);
+  assert.deepEqual(findings.map((f) => f.id), IDS);
+  for (const id of ['github-remote', 'settings', 'version-tag', 'status-labels', 'milestone', 'claude-md', 'keep-efforts', 'toolkit-version']) {
+    assert.equal(byId(findings, id).ok, false, id);
+    assert.notEqual(byId(findings, id).change, '', `${id} should say what would change`);
+  }
+  for (const id of ['milestone', 'keep-efforts', 'toolkit-version']) {
+    assert.equal(byId(findings, id).found, 'no settings file', id);
+  }
+  assert.match(byId(findings, 'version-tag').change, /v0\.1\.0/);
+  assert.equal(exec.calls.length, 0, 'with no GitHub remote there is nothing to ask gh');
+});
+
+test('a settings file with problems says so in the checks that need it', () => {
+  const repo = tempRepo();
+  write(repo.dir, '.claude/dev-toolkit.json', { ...settings, level: 'huge' });
+  const findings = auditReadOnly(repo);
+  assert.equal(byId(findings, 'settings').ok, false);
+  assert.match(byId(findings, 'settings').found, /level/);
+  for (const id of ['milestone', 'keep-efforts', 'toolkit-version']) {
+    assert.equal(byId(findings, id).found, 'settings file has problems', id);
+  }
+});
+
+test('a branch named release is found', () => {
+  const repo = tempRepo();
+  repo.git('branch', 'release');
+  const f = byId(auditReadOnly(repo), 'production-branch');
+  assert.equal(f.ok, false);
+  assert.match(f.found, /release/);
+  assert.match(f.change, /production/);
+});
+
+test('a remote branch named release is found too', () => {
+  const repo = tempRepo();
+  repo.git('update-ref', 'refs/remotes/origin/release', 'HEAD');
+  assert.equal(byId(auditReadOnly(repo), 'production-branch').ok, false);
+});
+
+test('a project with no package.json passes version-tag on a tag alone', () => {
+  const repo = tempRepo();
+  repo.git('tag', 'v0.3.0');
+  const f = byId(auditReadOnly(repo), 'version-tag');
+  assert.equal(f.ok, true, f.found);
+  assert.match(f.found, /v0\.3\.0/);
+});
+
+test('package.json 0.52.0 with no tag says to tag the live commit', () => {
+  const repo = tempRepo();
+  write(repo.dir, 'package.json', { version: '0.52.0' });
+  const f = byId(auditReadOnly(repo), 'version-tag');
+  assert.equal(f.ok, false);
+  assert.match(f.change, /tag the live commit v0\.52\.0/);
+});
+
+test('a tag that differs from package.json is found', () => {
+  const repo = tempRepo();
+  write(repo.dir, 'package.json', { version: '0.52.0' });
+  repo.git('tag', 'v0.51.0');
+  const f = byId(auditReadOnly(repo), 'version-tag');
+  assert.equal(f.ok, false);
+  assert.match(f.found, /v0\.51\.0/);
+  assert.match(f.found, /0\.52\.0/);
+});
+
+test('branches that do not fit are listed, not renamed', () => {
+  const repo = tempRepo();
+  for (const name of ['claude/app-rename-branding-8df68c', 'wip', 'feat/12-main-menu', 'fix/3-typo', 'chore/7-deps', 'production', 'release/v0.2.0']) {
+    repo.git('branch', name);
+  }
+  const f = byId(auditReadOnly(repo), 'branch-names');
+  assert.equal(f.ok, false);
+  assert.match(f.found, /claude\/app-rename-branding-8df68c/);
+  assert.match(f.found, /\bwip\b/);
+  for (const fits of ['feat/12', 'fix/3', 'chore/7', 'production', 'release/v0.2.0', 'main']) {
+    assert.equal(f.found.includes(fits), false, `${fits} fits and should not be listed`);
+  }
+  assert.match(repo.git('branch', '--list'), /claude\/app-rename-branding-8df68c/);
+});
+
+test('more than ten branches that do not fit are cut at ten', () => {
+  const repo = tempRepo();
+  for (let i = 1; i <= 13; i++) repo.git('branch', `odd-${String(i).padStart(2, '0')}`);
+  const f = byId(auditReadOnly(repo), 'branch-names');
+  assert.match(f.found, /odd-10/);
+  assert.doesNotMatch(f.found, /odd-11/);
+  assert.match(f.found, /and 3 more/);
+});
+
+test('a feat branch without an issue number does not fit', () => {
+  const repo = tempRepo();
+  repo.git('branch', 'feat/main-menu');
+  assert.equal(byId(auditReadOnly(repo), 'branch-names').ok, false);
+});
+
+test('gh failing marks status-labels and milestone "could not reach GitHub" and the rest still run', () => {
+  const repo = tempRepo();
+  repo.git('remote', 'add', 'origin', 'git@github.com:o/n.git');
+  write(repo.dir, '.claude/dev-toolkit.json', settings);
+  const exec = fakeExec({ 'gh': new Error('HTTP 401') });
+  const f = auditReadOnly(repo, { exec, userSettingsPath: NO_USER_SETTINGS, toolkitVersion: '0.1.0' });
+  assert.equal(byId(f, 'status-labels').found, 'could not reach GitHub');
+  assert.equal(byId(f, 'milestone').found, 'could not reach GitHub');
+  assert.equal(byId(f, 'status-labels').ok, false);
+  assert.equal(f.length, 13);
+  assert.equal(byId(f, 'github-remote').ok, true);
+  assert.equal(byId(f, 'settings').ok, true);
+  assert.equal(byId(f, 'toolkit-version').ok, true);
+});
+
+test('missing status labels are named', () => {
+  const repo = tempRepo();
+  repo.git('remote', 'add', 'origin', 'https://github.com/o/n');
+  const exec = fakeExec({ 'gh label list --repo o/n': JSON.stringify([{ name: 'planned' }, { name: 'building' }]) });
+  const f = byId(auditReadOnly(repo, { exec }), 'status-labels');
+  assert.equal(f.ok, false);
+  assert.match(f.found, /to-look, handed-over, in-release/);
+});
+
+test('a managed project with no open version milestone is told which to open; basics needs none', () => {
+  const repo = tempRepo();
+  repo.git('remote', 'add', 'origin', 'https://github.com/o/n.git');
+  repo.git('tag', 'v0.3.0');
+  write(repo.dir, '.claude/dev-toolkit.json', settings);
+  const exec = fakeExec({ 'gh label list': '[]', 'gh api repos/o/n/milestones': JSON.stringify([{ title: 'Someday' }]) });
+  const f = byId(auditReadOnly(repo, { exec }), 'milestone');
+  assert.equal(f.ok, false);
+  assert.match(f.change, /v0\.4\.0/);
+
+  write(repo.dir, '.claude/dev-toolkit.json', { ...settings, level: 'basics' });
+  const calls = fakeExec({ 'gh label list': '[]' });
+  assert.equal(byId(auditReadOnly(repo, { exec: calls }), 'milestone').ok, true);
+  assert.equal(calls.calls.some((c) => c.includes('milestones')), false);
+});
+
+test('a remote that is not GitHub fails github-remote and asks gh nothing', () => {
+  const repo = tempRepo();
+  repo.git('remote', 'add', 'origin', 'https://gitlab.com/o/n.git');
+  const exec = fakeExec({});
+  const findings = auditReadOnly(repo, { exec });
+  assert.equal(byId(findings, 'github-remote').ok, false);
+  assert.match(byId(findings, 'github-remote').found, /gitlab\.com/);
+  assert.equal(exec.calls.length, 0);
+});
+
+test('a React app without nsb-feedback is found, at the root or one folder down', () => {
+  const repo = tempRepo();
+  write(repo.dir, 'web/package.json', { devDependencies: { react: '^19.0.0' } });
+  write(repo.dir, 'node_modules/package.json', { dependencies: { react: '1' } });
+  write(repo.dir, '.hidden/package.json', { dependencies: { react: '1' } });
+  const f = byId(auditReadOnly(repo), 'feedback');
+  assert.equal(f.ok, false);
+  assert.match(f.found, /web\/package\.json/);
+  assert.doesNotMatch(f.found, /node_modules|hidden/);
+});
+
+test('an enabled git-workflow-toolkit is found', () => {
+  const repo = tempRepo();
+  const userSettingsPath = userSettings({
+    enabledPlugins: { 'git-workflow-toolkit@market': true, 'superpowers@market': true, 'feature-dev@market': false },
+  });
+  const f = byId(auditReadOnly(repo, { userSettingsPath }), 'plugins');
+  assert.equal(f.ok, false);
+  assert.match(f.found, /git-workflow-toolkit@market/);
+  assert.doesNotMatch(f.found, /superpowers|feature-dev/);
+  assert.match(f.change, /git-workflow-toolkit@market/);
+});
+
+test('a project that turns Remote Control off is found', () => {
+  const repo = tempRepo();
+  write(repo.dir, '.claude/settings.json', { remoteControlAtStartup: false });
+  const f = byId(auditReadOnly(repo), 'remote-control');
+  assert.equal(f.ok, false);
+  assert.match(f.found, /\.claude\/settings\.json/);
+  assert.match(f.change, /remove/i);
+  assert.match(f.change, /remoteControlAtStartup/);
+  assert.match(f.change, /\.claude\/settings\.json/);
+});
+
+test('user settings that turn Remote Control off are found', () => {
+  const repo = tempRepo();
+  for (const user of [{ disableRemoteControl: true }, { remoteControlAtStartup: false }]) {
+    const f = byId(auditReadOnly(repo, { userSettingsPath: userSettings(user) }), 'remote-control');
+    assert.equal(f.ok, false, JSON.stringify(user));
+    assert.match(f.change, new RegExp(Object.keys(user)[0]));
+  }
+});
+
+test('Remote Control passes when nothing turns it off, and says whether terminal sessions connect too', () => {
+  const repo = tempRepo();
+  write(repo.dir, '.claude/settings.local.json', { remoteControlAtStartup: true });
+  const left = byId(auditReadOnly(repo), 'remote-control');
+  assert.equal(left.ok, true);
+  assert.match(left.found, /left to the desktop app's switch/);
+
+  const on = byId(auditReadOnly(repo, { userSettingsPath: userSettings({ remoteControlAtStartup: true }) }), 'remote-control');
+  assert.equal(on.ok, true);
+  assert.match(on.found, /on for terminal sessions too/);
+
+  const broken = byId(auditReadOnly(repo, { userSettingsPath: userSettings('{ not json') }), 'remote-control');
+  assert.equal(broken.ok, true, 'a user settings file that does not parse sets nothing');
+});
+
+test('a toolkit version behind the plugin is found', () => {
+  const repo = tempRepo();
+  write(repo.dir, '.claude/dev-toolkit.json', settings);
+  const f = byId(auditReadOnly(repo, { toolkitVersion: '0.2.0' }), 'toolkit-version');
+  assert.equal(f.ok, false);
+  assert.match(f.found, /0\.1\.0/);
+  assert.match(f.change, /0\.2\.0/);
+});
+
+test('a check that throws is reported for its id and the others still run', () => {
+  const repo = tempRepo();
+  mkdirSync(join(repo.dir, 'CLAUDE.md'));
+  write(repo.dir, 'package.json', '{ not json');
+  const findings = auditReadOnly(repo);
+  assert.equal(findings.length, 13);
+  for (const id of ['claude-md', 'version-tag']) {
+    assert.equal(byId(findings, id).ok, false);
+    assert.match(byId(findings, id).found, /^could not check: /, id);
+  }
+  assert.equal(byId(findings, 'production-branch').ok, true);
+});
+
+test('a folder that is not a git repo still gets thirteen findings', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devkit not a repo '));
+  try {
+    const findings = audit(dir, { exec: fakeExec({}), userSettingsPath: NO_USER_SETTINGS, toolkitVersion: '0.1.0' });
+    assert.deepEqual(findings.map((f) => f.id), IDS);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// The command line
+
+function runMain(argv, opts) {
+  let text = '';
+  main(argv, { out: (s) => { text += `${s}\n`; }, userSettingsPath: NO_USER_SETTINGS, ...opts });
+  return text;
+}
+
+test('--json prints the findings array only', () => {
+  const { repo, exec } = goodProject();
+  const findings = JSON.parse(runMain(['--cwd', repo.dir, '--json'], { exec }));
+  assert.deepEqual(findings.map((f) => f.id), IDS);
+  assert.deepEqual(Object.keys(findings[0]).sort(), ['change', 'found', 'id', 'ok']);
+});
+
+test('the table has three columns, a mark on each row, and fits 100 columns', () => {
+  const repo = tempRepo();
+  repo.git('branch', 'claude/app-rename-branding-8df68c');
+  const text = runMain(['--cwd', repo.dir], { exec: fakeExec({}) });
+  assert.match(text, /The standard/);
+  assert.match(text, /This project/);
+  assert.match(text, /The change/);
+  for (const line of text.split('\n')) assert.ok(line.length <= 100, `too wide: "${line}"`);
+  const marks = text.split('\n').filter((line) => /^[✓✗] /.test(line));
+  assert.equal(marks.length, 13);
+  assert.ok(marks.some((line) => line.startsWith('✓')));
+  assert.ok(marks.some((line) => line.startsWith('✗')));
+  assert.match(text, /claude\/app-rename-/);
+});
+
+test('the command line runs from a path with a space and prints JSON', () => {
+  const repo = tempRepo();
+  const result = spawnSync(process.execPath, [SCRIPT, '--cwd', repo.dir, '--json'], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout).map((f) => f.id), IDS);
+});
