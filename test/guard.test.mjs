@@ -60,6 +60,61 @@ test('a session without the role pushes its own branches and runs other commands
   }
 });
 
+// Heredocs and command substitutions are read, not given up on.
+
+const readable = [
+  "git commit -m \"$(cat <<'EOF'\nPush guard reads heredocs\n\nNever push main from here.\nCo-Authored-By: X <x@y>\nEOF\n)\"",
+  "git add -A && git commit -m \"$(cat <<'EOF'\nA push to main is blocked\nEOF\n)\" && git push origin feat/12-x",
+  "gh pr create --title \"push guard\" --body \"$(cat <<'EOF'\ngit push origin main is stopped\nEOF\n)\"",
+  'echo "$(git rev-parse HEAD)"',
+  // a body with an apostrophe and parentheses, and the other heredoc forms
+  "git commit -m \"$(cat <<'EOF'\nDon't push main (ever)\nEOF\n)\"",
+  'git commit -F - <<EOF\ngit push origin main\nEOF',
+  'git commit -F - <<"EOF"\ngit push origin main\nEOF\ngit status',
+  'git commit -F - <<-EOF\n\tgit push origin main\n\tEOF',
+  // a PowerShell here-string is quoted text
+  "git commit -m @'\nDon't push main\n'@",
+  'echo "`date` and $(date)"',
+];
+const unreadableOrPushing = [
+  'echo $(git push origin main)', 'echo `git push origin main`', 'echo "$(git push origin main)"',
+  "bash <<'EOF'\ngit push origin main\nEOF", 'sh <<EOF\ncd x && git push origin production\nEOF',
+  'bash -c "git push origin main"', 'eval "git push origin main"', 'powershell -Command "git push origin main"',
+  'pwsh -c "git push origin main"', 'cmd /c "git push origin main"', 'iex "git push origin main"',
+  'Invoke-Expression "git push origin main"', 'echo main | xargs git push origin',
+  "git commit -m \"$(cat <<'EOF'\nx\nEOF\n)\" && git push origin main",
+  // unclosed: a heredoc, a substitution, a quote
+  'git commit -F - <<EOF\ngit push origin feat/1-x', 'git push origin feat/1-x $(echo', "git push origin 'feat/1-x",
+];
+
+test('heredoc bodies and quoted text are data, substitutions are read as commands', () => {
+  for (const currentBranch of ['main', 'feat/1-x']) {
+    for (const command of readable) {
+      const verdict = decide({ command, sessionId: 'other', settings, role, currentBranch });
+      assert.equal(verdict.allow, true, `${command} (on ${currentBranch})`);
+    }
+  }
+});
+
+test('a push inside a substitution, a shell-fed heredoc, or text another shell runs is stopped', () => {
+  for (const command of unreadableOrPushing) {
+    assert.equal(decide({ command, sessionId: 'other', settings, role, currentBranch: 'feat/1-x' }).allow, false, command);
+  }
+});
+
+test('targets from substitutions join the outer command\'s', () => {
+  assert.deepEqual([...pushTargets('git push origin a && echo $(git push origin b)', 'x')].sort(), ['a', 'b']);
+  assert.deepEqual(pushTargets("bash <<'EOF'\ngit push origin c\nEOF", 'x'), ['c']);
+  assert.deepEqual(pushTargets("cat <<'EOF'\ngit push origin c\nEOF", 'x'), []);
+});
+
+test('a refspec held in a variable counts as every branch', () => {
+  assert.equal(pushTargets('for b in main; do git push origin $b; done', 'x'), 'all');
+  assert.equal(pushTargets('git push origin "${BRANCH}"', 'x'), 'all');
+  assert.equal(pushTargets('git push origin $branch', 'x'), 'all');
+  assert.deepEqual(pushTargets('git push $remote feat/1-x', 'x'), ['feat/1-x']);
+});
+
 test('a push with no refspec updates the current branch', () => {
   const at = (command, currentBranch) => decide({ command, sessionId: 'other', settings, role, currentBranch }).allow;
   assert.equal(at('git push', 'main'), false);

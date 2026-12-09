@@ -18,94 +18,232 @@ import { SettingsError, readSettings } from '../scripts/lib/settings.mjs';
 //
 // The command is cut into segments at the shell's separators (&& || ; | &,
 // newlines and parentheses) and each segment into words, with quotes removed.
-// Quoted text is one word and never splits a segment, so `echo "git push"`
-// holds no push. A segment pushes when one of its words runs git (`git`,
-// `git.exe`, or a path ending in either) and the first word after git's own
-// options is `push`.
+// A segment pushes when one of its words runs git (`git`, `git.exe`, or a path
+// ending in either) and the first word after git's own options is `push`.
 //
-// A command that cannot be read with confidence counts as pushing every
-// branch when it holds both "git" and "push": unbalanced quotes, `$(...)`,
-// backticks, or a segment that hands text to another shell or to eval
-// (`sh -c "..."`, `eval`, `Invoke-Expression`). Erring toward stopping is
-// right: the deny message tells the session what to do instead.
+// - Quoted text, and a PowerShell here-string (@'...'@, @"..."@), is one word
+//   of data and never splits a segment, so `echo "git push"` holds no push.
+// - A heredoc body (<<EOF, <<'EOF', <<"EOF", <<-EOF up to the closing word) is
+//   data and is dropped, unless the heredoc feeds a shell (`bash <<EOF`): then
+//   the body is read as commands.
+// - A command substitution, $(...) or `...`, is read as a command in its own
+//   right and its pushes count. In the outer command it is one opaque word; a
+//   push whose refspec holds one, or a `$` variable, counts as every branch.
+// - A command that cannot be read counts as pushing every branch when its text
+//   holds both "git" and "push": unbalanced quotes, or an unclosed $(, `
+//   or heredoc. So does a segment that hands text to something else to run
+//   (`sh -c`, `pwsh -Command`, `cmd /c`, `eval`, `iex`, `xargs`, ...) when the
+//   words it hands over hold both. Erring toward stopping is right: the deny
+//   message tells the session what to do instead.
+// - Left as they are: a bash backslash escape outside quotes (`ma\in`) is
+//   kept literally, since PowerShell paths use backslashes; and with
+//   push.default=matching a bare push updates more than the current branch,
+//   which the guard does not see.
 
-const SEPARATORS = ['&&', '||', ';', '|', '&', '\n', '(', ')'];
+const SEPARATORS = ['&&', '||', ';', '|', '&'];
 const SPACE = new Set([' ', '\t', '\r']);
 /** Inside double quotes a backslash escapes only these; elsewhere it is kept. */
 const ESCAPED_IN_DOUBLE = new Set(['$', '`', '"', '\\', '\n']);
-
-/**
- * @param {string} command
- * @returns {{ segments: string[][], sure: boolean }}
- */
-function tokenize(command) {
-  const segments = [];
-  let words = [];
-  let word = '';
-  let inWord = false;
-  let quote = null;
-  let sure = true;
-
-  const endWord = () => {
-    if (inWord) words.push(word);
-    word = '';
-    inWord = false;
-  };
-  const endSegment = () => {
-    endWord();
-    if (words.length) segments.push(words);
-    words = [];
-  };
-
-  for (let i = 0; i < command.length; i++) {
-    const ch = command[i];
-    if (quote === "'") {
-      if (ch === "'") quote = null;
-      else word += ch;
-      continue;
-    }
-    if (ch === '`' || (ch === '$' && command[i + 1] === '(')) sure = false;
-    if (quote === '"') {
-      if (ch === '"') quote = null;
-      else if (ch === '\\' && ESCAPED_IN_DOUBLE.has(command[i + 1])) word += command[++i];
-      else word += ch;
-      continue;
-    }
-    if (ch === "'" || ch === '"') {
-      quote = ch;
-      inWord = true;
-      continue;
-    }
-    if (ch === '\\' && command[i + 1] === '\n') {
-      i++;
-      continue;
-    }
-    if (SPACE.has(ch)) {
-      endWord();
-      continue;
-    }
-    const separator = SEPARATORS.find((s) => command.startsWith(s, i));
-    if (separator) {
-      endSegment();
-      i += separator.length - 1;
-      continue;
-    }
-    word += ch;
-    inWord = true;
-  }
-  if (quote) sure = false;
-  endSegment();
-  return { segments, sure };
-}
+/** Characters that end a heredoc's closing word. */
+const ENDS_HEREDOC_WORD = /[\s;&|()<>]/;
+/** Stands in for a command substitution inside a word. */
+const OPAQUE = '\u0000';
 
 /** The last part of a path, lower case, without `.exe`. */
 const programName = (word) => word.split(/[\\/]/).pop().toLowerCase().replace(/\.exe$/, '');
 
-const isGit = (word) => programName(word) === 'git';
+/** Shells: a heredoc that feeds one is read as commands. */
+const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'cmd', 'powershell', 'pwsh', 'wsl']);
+/** Words that hand the words after them to something else to run. */
+const RUNS_TEXT = new Set([...SHELLS, 'eval', 'iex', 'invoke-expression', 'xargs']);
 
-/** Words that hand their text to another shell to run. */
-const RUNS_TEXT = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'cmd', 'powershell', 'pwsh', 'wsl',
-  'eval', 'iex', 'invoke-expression']);
+/**
+ * Cut a command into segments of words. Substitutions and shell-fed heredocs
+ * add their own segments. `sure` is false when some part could not be read.
+ * @param {string} text
+ * @returns {{ segments: string[][], sure: boolean }}
+ */
+function readCommand(text) {
+  const segments = [];
+  let sure = true;
+
+  const readInner = (inner) => {
+    const read = readCommand(inner);
+    segments.push(...read.segments);
+    if (!read.sure) sure = false;
+  };
+
+  /**
+   * Read from `start`; inside a $(...) stop at its closing parenthesis.
+   * @returns {number} the index of that parenthesis, or text.length
+   */
+  function parse(start, inSubstitution) {
+    let words = [];
+    let word = '';
+    let inWord = false;
+    let quote = null;
+    let depth = 0;
+    /** @type {{ end: string, tabs: boolean, words: string[] }[]} heredocs whose bodies start at the next newline */
+    const heredocs = [];
+
+    const endWord = () => {
+      if (inWord) words.push(word);
+      word = '';
+      inWord = false;
+    };
+    const endSegment = () => {
+      endWord();
+      if (words.length) segments.push(words);
+      words = [];
+    };
+
+    /** A $(...) or `...` at `i`: read it, leave an opaque word. Returns its last index. */
+    const substitute = (i) => {
+      word += OPAQUE;
+      inWord = true;
+      if (text[i] === '`') {
+        let j = i + 1;
+        while (j < text.length && text[j] !== '`') j += text[j] === '\\' ? 2 : 1;
+        if (j >= text.length) {
+          sure = false;
+          return text.length;
+        }
+        readInner(text.slice(i + 1, j));
+        return j;
+      }
+      const end = parse(i + 2, true);
+      if (end >= text.length) sure = false;
+      return end;
+    };
+
+    /** A `<<` at `i`: note the heredoc. Returns the index of its closing word's last character. */
+    const startHeredoc = (i) => {
+      endWord();
+      let j = i + 2;
+      const tabs = text[j] === '-';
+      if (tabs) j++;
+      while (text[j] === ' ' || text[j] === '\t') j++;
+      let end = '';
+      while (j < text.length && !ENDS_HEREDOC_WORD.test(text[j])) {
+        if (text[j] === "'" || text[j] === '"') {
+          const close = text.indexOf(text[j], j + 1);
+          if (close === -1) {
+            sure = false;
+            return text.length;
+          }
+          end += text.slice(j + 1, close);
+          j = close + 1;
+        } else {
+          end += text[j++];
+        }
+      }
+      if (end) heredocs.push({ end, tabs, words });
+      else sure = false;
+      return j - 1;
+    };
+
+    /** The newline at `i` starts the noted heredocs' bodies. Returns the index the last body ends at. */
+    const readHeredocBodies = (i) => {
+      let at = i;
+      for (const heredoc of heredocs) {
+        const bodyStart = at + 1;
+        let lineStart = bodyStart;
+        for (;;) {
+          let lineEnd = text.indexOf('\n', lineStart);
+          if (lineEnd === -1) lineEnd = text.length;
+          let line = text.slice(lineStart, lineEnd).replace(/\r$/, '');
+          if (heredoc.tabs) line = line.replace(/^\t+/, '');
+          if (line === heredoc.end) {
+            if (heredoc.words.some((w) => SHELLS.has(programName(w)))) readInner(text.slice(bodyStart, lineStart));
+            at = lineEnd;
+            break;
+          }
+          if (lineEnd >= text.length) {
+            sure = false;
+            heredocs.length = 0;
+            return text.length;
+          }
+          lineStart = lineEnd + 1;
+        }
+      }
+      heredocs.length = 0;
+      return at;
+    };
+
+    /** A PowerShell here-string at `i` (`@'` or `@"` ending its line): one word. Returns its last index. */
+    const hereString = (i) => {
+      const close = `\n${text[i + 1]}@`;
+      const bodyStart = text.indexOf('\n', i) + 1;
+      const end = text.indexOf(close, bodyStart - 1);
+      if (end === -1) {
+        sure = false;
+        return text.length;
+      }
+      word += text.slice(bodyStart, end);
+      inWord = true;
+      return end + close.length - 1;
+    };
+
+    let i = start;
+    for (; i < text.length; i++) {
+      const ch = text[i];
+      const next = text[i + 1];
+      if (quote === "'") {
+        if (ch === "'") quote = null;
+        else word += ch;
+        continue;
+      }
+      if (quote === '"') {
+        if (ch === '"') quote = null;
+        else if (ch === '\\' && ESCAPED_IN_DOUBLE.has(next)) word += text[++i];
+        else if (ch === '`' || (ch === '$' && next === '(')) i = substitute(i);
+        else word += ch;
+        continue;
+      }
+      if (ch === '`' || (ch === '$' && next === '(')) {
+        i = substitute(i);
+      } else if (ch === "'" || ch === '"') {
+        quote = ch;
+        inWord = true;
+      } else if (ch === '@' && (next === "'" || next === '"') && /^[ \t]*\r?\n/.test(text.slice(i + 2))) {
+        i = hereString(i);
+      } else if (ch === '\\' && next === '\n') {
+        i++;
+      } else if (ch === '<' && next === '<' && text[i + 2] !== '<') {
+        i = startHeredoc(i);
+      } else if (ch === '\n') {
+        i = readHeredocBodies(i);
+        endSegment();
+      } else if (SPACE.has(ch)) {
+        endWord();
+      } else if (ch === '(') {
+        depth++;
+        endSegment();
+      } else if (ch === ')') {
+        endSegment();
+        if (inSubstitution && depth === 0) break;
+        depth = Math.max(0, depth - 1);
+      } else {
+        const separator = SEPARATORS.find((s) => text.startsWith(s, i));
+        if (separator) {
+          endSegment();
+          i += separator.length - 1;
+        } else {
+          word += ch;
+          inWord = true;
+        }
+      }
+    }
+    if (quote || heredocs.length) sure = false;
+    endSegment();
+    return Math.min(i, text.length);
+  }
+
+  parse(0, false);
+  return { segments, sure };
+}
+
+const isGit = (word) => programName(word) === 'git';
 
 /** Words that change the folder later segments run in. */
 const CHANGES_FOLDER = new Set(['cd', 'pushd', 'popd', 'chdir', 'set-location', 'sl']);
@@ -142,7 +280,9 @@ function gitPushIn(words) {
 
 /**
  * The branch a refspec updates: `a:b` updates `b`, `a` updates `a`, `HEAD`
- * the current branch; a leading `+` and `refs/heads/` are dropped.
+ * the current branch; a leading `+` and `refs/heads/` are dropped. A target
+ * with a `*`, a `$` variable or a command substitution in it counts as every
+ * branch.
  * @returns {string | 'all'}
  */
 function refspecTarget(refspec, currentBranch) {
@@ -150,7 +290,7 @@ function refspecTarget(refspec, currentBranch) {
   const colon = spec.indexOf(':');
   let target = colon === -1 ? spec : spec.slice(colon + 1) || spec.slice(0, colon);
   if (target === 'HEAD' || target === '@') return currentBranch || 'all';
-  if (target.includes('*')) return 'all';
+  if (/[*$]/.test(target) || target.includes(OPAQUE)) return 'all';
   target = target.replace(/^refs\/heads\//, '');
   return target;
 }
@@ -202,13 +342,14 @@ const holdsGitPush = (text) => /git/i.test(text) && /push/i.test(text);
  * @returns {string[] | 'all'}
  */
 export function pushTargets(command, currentBranch) {
-  const { segments, sure } = tokenize(command);
+  const { segments, sure } = readCommand(command);
   if (!sure && holdsGitPush(command)) return 'all';
 
   const targets = [];
   let moved = false;
   for (const words of segments) {
-    if (words.some((w) => RUNS_TEXT.has(programName(w))) && holdsGitPush(words.join(' '))) return 'all';
+    const runner = words.findIndex((w) => RUNS_TEXT.has(programName(w)));
+    if (runner !== -1 && holdsGitPush(words.slice(runner + 1).join(' '))) return 'all';
     if (CHANGES_FOLDER.has(words[0].toLowerCase())) moved = true;
     const push = gitPushIn(words);
     if (!push) continue;
