@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { decide, pushTargets } from '../plugins/devkit/hooks/guard.mjs';
+import { decide, mainCheckoutOf, pushTargets } from '../plugins/devkit/hooks/guard.mjs';
 import { takeRole } from '../plugins/devkit/scripts/lib/role.mjs';
 import { tempRepo } from './helpers.mjs';
 
@@ -591,9 +591,10 @@ test('a branch switched earlier in the command is the one a later bare push is j
     ]) {
       assert.equal(at(command.join(and), shell), true, `${command.join(and)} (${shell})`);
     }
-    assert.equal(at(['git checkout feat/1-x', 'git push'].join(and), shell, 'main'), true, `leaving main (${shell})`);
+    assert.equal(at(['git switch feat/1-x', 'git push'].join(and), shell, 'main'), true, `leaving main with switch (${shell})`);
   }
-  assert.deepEqual(pushTargets('git checkout main && git push', 'x'), ['main']);
+  assert.deepEqual(pushTargets('git switch main && git push', 'x'), ['main']);
+  assert.deepEqual([...pushTargets('git checkout main && git push', 'x')].sort(), ['main', 'x'], 'a checkout word may be a file');
   assert.deepEqual(pushTargets('git switch -c feat/2-y; git push -u origin HEAD', 'x', ps), ['feat/2-y']);
 });
 
@@ -682,4 +683,125 @@ test('the hook stops a live push when the settings file is broken, and allows ev
   assert.match(invalid.stderr, /fix \.claude\/dev-toolkit\.json first: .*level is required/);
   rmSync(join(dir, '.claude', 'dev-toolkit.json'));
   assert.equal(hook(data, bash(dir, 'git push origin main')).status, 0);
+});
+
+// Guard round: a cd in a pipeline or the background, a checkout that may name a file, Push-Location, the main checkout's settings.
+
+test('a cd that ends at a pipe or a lone &, or follows a pipe, does not move the folder', () => {
+  const basicsDir = `"${TOOLKIT}"`;
+  for (const command of [`cd ${basicsDir} | git push origin main`, `cd ${basicsDir} & git push origin main`,
+    `echo x | cd ${basicsDir} && git push origin main`, `pushd ${basicsDir} | git push origin main`]) {
+    assert.equal(from(WORKTREE, command), false, command);
+  }
+  assert.equal(from(WORKTREE, `Set-Location ${basicsDir} | git push origin main`, 'powershell'), false);
+  assert.equal(from(WORKTREE, `cd ${basicsDir} && git push origin main`), true, 'cd x && still moves');
+  assert.equal(from(WORKTREE, `cd ${basicsDir}; git push origin main`), true, 'cd x; still moves');
+});
+
+test('a checkout of one word may be a file: a later bare push counts as that word and the branch before', () => {
+  const at = (command, shell, currentBranch) => decide({ command, sessionId: 'other', settings, role, currentBranch, shell }).allow;
+  for (const shell of ['bash', 'powershell']) {
+    const and = shell === 'bash' ? ' && ' : '; ';
+    assert.equal(at(`git checkout .${and}git push`, shell, 'main'), false, `checkout . (${shell})`);
+    assert.equal(at(`git checkout package-lock.json${and}git push`, shell, 'main'), false, `checkout a file (${shell})`);
+    assert.equal(at(`git checkout feat/1-x${and}git push`, shell, 'feat/2-y'), true, `between work branches (${shell})`);
+    assert.equal(at(`git checkout main${and}git push`, shell, 'feat/2-y'), false, `to main (${shell})`);
+    assert.equal(at(`git switch feat/1-x${and}git push`, shell, 'main'), true, `switch is a branch (${shell})`);
+    assert.equal(at(`git checkout -b feat/3-z${and}git push -u origin HEAD`, shell, 'main'), true, `checkout -b is a branch (${shell})`);
+    assert.equal(at(`git checkout -t origin/feat/4-w${and}git push`, shell, 'main'), true, `checkout -t is a branch (${shell})`);
+  }
+});
+
+test('Push-Location and Pop-Location are followed like pushd and popd', () => {
+  for (const command of [`Push-Location '${PORTAL}'; git push origin main`, `push-location "${PORTAL}"; git push origin main`,
+    `Push-Location -Path "${PORTAL.replace(/\//g, '\\')}"; git push origin main`]) {
+    assert.equal(from(UNADOPTED, command, 'powershell'), false, command);
+  }
+  assert.equal(from(UNADOPTED, `Push-Location "${PORTAL}"; Pop-Location; git push origin main`, 'powershell'), true,
+    'after Pop-Location the folder is unknown, judged as the session\'s own (unadopted)');
+  assert.equal(from(WORKTREE, `Push-Location "${PORTAL}"; Pop-Location; git push`, 'powershell'), false, 'unknown folder, bare push');
+});
+
+/** A repo with a bare origin, whose main checkout gets `mainSettings` (or none) after `before` runs on the first commit. */
+function projectWithWorktree({ mainSettings, treeSettings }) {
+  const repo = tempRepo();
+  const origin = mkdtempSync(join(tmpdir(), 'devkit origin '));
+  dataDirs.push(origin);
+  repo.git('init', '-q', '--bare', '-b', 'main', origin);
+  repo.git('remote', 'add', 'origin', origin);
+  const tree = join(repo.dir, '.claude', 'worktrees', 'feat-2-old');
+  repo.git('worktree', 'add', '-q', '-b', 'feat/2-old', tree, 'main');
+  const settingsFile = (dir, value) => {
+    mkdirSync(join(dir, '.claude'), { recursive: true });
+    writeFileSync(join(dir, '.claude', 'dev-toolkit.json'), typeof value === 'string' ? value : JSON.stringify(value));
+  };
+  if (treeSettings !== undefined) settingsFile(tree, treeSettings);
+  if (mainSettings !== undefined) settingsFile(repo.dir, mainSettings);
+  const data = mkdtempSync(join(tmpdir(), 'devkit data '));
+  dataDirs.push(data);
+  return { ...repo, tree, data };
+}
+const managedFile = { toolkit: '0.1.0', project: 'Portal', repo: 'o/n', level: 'managed', commands: { check: 'npm test', ship: 'npm run deploy' } };
+const basicsFile = { ...managedFile, level: 'basics' };
+
+test('a worktree from before the project became managed is judged by the main checkout\'s settings', () => {
+  const p = projectWithWorktree({ mainSettings: managedFile });
+  for (const tool of ['Bash', 'PowerShell']) {
+    for (const command of ['git push origin main', 'git push origin HEAD:main', 'npm run deploy', 'gh pr merge 12']) {
+      const result = hook(p.data, bash(p.tree, command, 'other', tool));
+      assert.equal(result.status, 2, `${command} (${tool})`);
+      assert.match(result.stderr, /No session holds the release manager role for Portal/);
+    }
+    assert.equal(hook(p.data, bash(p.tree, 'git push -u origin HEAD', 'other', tool)).status, 0, tool);
+    assert.equal(hook(p.data, bash(p.tree, 'git status', 'other', tool)).status, 0, tool);
+    assert.equal(hook(p.data, bash(p.dir, `git -C "${p.tree.replace(/\\/g, '/')}" push origin main`, 'other', tool)).status, 2, tool);
+  }
+  const basicsTree = projectWithWorktree({ mainSettings: managedFile, treeSettings: basicsFile });
+  assert.equal(hook(basicsTree.data, bash(basicsTree.tree, 'git push origin main')).status, 2, 'a worktree whose own copy says basics');
+});
+
+test('the adopt worktree may still push main, and the release manager pushes from the main checkout', () => {
+  const adopting = projectWithWorktree({ treeSettings: basicsFile });
+  assert.equal(hook(adopting.data, bash(adopting.tree, 'git push origin main')).status, 0, 'own settings basics, main checkout has none');
+
+  const p = projectWithWorktree({ mainSettings: managedFile });
+  takeRole(p.data, 'o/n', { sessionId: 'mgr', title: 'Release manager (v0.2.0)' });
+  for (const tool of ['Bash', 'PowerShell']) {
+    const and = tool === 'Bash' ? ' && ' : '; ';
+    const cd = tool === 'Bash' ? 'cd' : 'Set-Location';
+    assert.equal(hook(p.data, bash(p.dir, 'git push --atomic origin main v0.2.0', 'mgr', tool)).status, 0, tool);
+    assert.equal(hook(p.data, bash(p.tree, `${cd} "${p.dir.replace(/\\/g, '/')}"${and}git push origin main v0.2.0`, 'mgr', tool)).status, 0, tool);
+    assert.equal(hook(p.data, bash(p.tree, 'git push origin main', 'mgr', tool)).status, 0, `the holder in an old worktree (${tool})`);
+  }
+});
+
+test('a broken settings file in the main checkout stops a live push from an old worktree', () => {
+  const p = projectWithWorktree({ mainSettings: '{ broken' });
+  const result = hook(p.data, bash(p.tree, 'git push origin HEAD:main'));
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /^fix \.claude\/dev-toolkit\.json first: /);
+  assert.equal(hook(p.data, bash(p.tree, 'git push -u origin feat/2-old')).status, 0);
+});
+
+test('a folder that is not a repo, or a worktree whose main checkout cannot be read, behaves as before and never throws', () => {
+  const plain = mkdtempSync(join(tmpdir(), 'devkit plain '));
+  dataDirs.push(plain);
+  const data = mkdtempSync(join(tmpdir(), 'devkit data '));
+  dataDirs.push(data);
+  for (const tool of ['Bash', 'PowerShell']) {
+    for (const command of ['git push origin main', 'npm test', 'git status']) {
+      const result = hook(data, bash(plain, command, 'other', tool));
+      assert.equal(result.status, 0, `${command} (${tool})`);
+      assert.equal(result.stderr, '');
+    }
+  }
+  assert.equal(mainCheckoutOf(plain), null);
+  const p = projectWithWorktree({ treeSettings: basicsFile });
+  assert.equal(mainCheckoutOf(p.tree).toLowerCase(), realpathSync.native(p.dir).toLowerCase(), 'a linked worktree names its main checkout');
+  assert.equal(mainCheckoutOf(p.dir), p.dir);
+  const gitFile = readFileSync(join(p.tree, '.git'), 'utf8');
+  const gitDir = /^gitdir: (.+)$/m.exec(gitFile)[1].trim();
+  rmSync(join(gitDir, 'commondir'), { force: true });
+  const result = hook(p.data, bash(p.tree, 'git push origin main'));
+  assert.equal(result.status, 0, result.stderr);
 });

@@ -7,8 +7,9 @@
 // A deny writes the reason to stderr and exits 2. Any error exits 0: the
 // guard never stops work by breaking.
 
+import { readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { isAbsolute, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { isMain } from '../scripts/lib/main.mjs';
 import { readRole } from '../scripts/lib/role.mjs';
 import { run } from '../scripts/lib/run.mjs';
@@ -79,16 +80,21 @@ import { SettingsError, readSettings } from '../scripts/lib/settings.mjs';
 // Judging what was read
 //
 // - Each push, merge and guarded command is judged by the project of the
-//   folder it runs in: the session's own, or the one a `cd`, `pushd` or
-//   `Set-Location` before it, or its own `git -C`, names. That folder's
-//   settings, role holder and branch decide. A folder that cannot be told (a
-//   variable, a substitution, `cd -`, or a cd inside a subshell, a
-//   substitution or handed text) is judged as the session's own with its
+//   folder it runs in: the session's own, or the one a `cd`, `pushd`,
+//   `Set-Location` or `Push-Location` before it, or its own `git -C`, names.
+//   That folder's settings, role holder and branch decide; when the main
+//   checkout's settings say managed, they decide for every worktree of the
+//   repo, so a worktree made before adoption cannot push main. A folder that
+//   cannot be told (a variable, a substitution, `cd -`, `popd`, or a cd
+//   inside a subshell, a substitution, handed text, a pipeline or a command
+//   sent to the background with `&`) is judged as the session's own with its
 //   branch unknown, so a push there with no refspec counts as every branch.
 // - A `git checkout <b>` or `git switch <b>` (also with -b, -B, -c, -C)
 //   earlier in the command sets the branch a later push with no refspec, in
 //   the same project, is judged by. One whose branch cannot be told (`-`,
-//   --detach, a variable) leaves it unknown: every branch.
+//   --detach, a variable) leaves it unknown: every branch. A plain
+//   `git checkout <word>` may restore a file instead, so the push is judged
+//   as a push of both that word and the branch before.
 // - The guarded commands are `guard.commands` and the settings' ship, patch
 //   and rollback commands, when set; `npm.cmd`, `npx.cmd`, `pnpm.cmd` and
 //   `yarn.cmd` match as npm, npx, pnpm and yarn.
@@ -176,14 +182,21 @@ function readCommand(text, shell, nested = false) {
       inWord = false;
       wordBraces = 0;
     };
+    /** The separator that ends the segment being read, and the one before it. */
+    let endedBy = null;
+    let startedBy = null;
     const endSegment = () => {
       endWord();
       if (words.length) {
         if (nested || inSubstitution || depth > 0) words.nested = true;
+        // A pipeline's parts, and a command sent to the background, run apart in bash.
+        if (endedBy === '|' || endedBy === '&' || startedBy === '|') words.apart = true;
         segments.push(words);
         readHandedText(words);
       }
       words = [];
+      startedBy = endedBy;
+      endedBy = null;
     };
     /** Whether a bash brace at `i` is a word of its own: a group's `{` or `}`. */
     const standsAlone = (i) => i + 1 >= text.length || /[\s;&|()<>]/.test(text[i + 1]);
@@ -353,6 +366,8 @@ function readCommand(text, shell, nested = false) {
       } else {
         const separator = SEPARATORS.find((s) => text.startsWith(s, i));
         if (separator) {
+          // `2>&1` holds an `&` that sends nothing to the background.
+          endedBy = separator === '&' && /[<>]/.test(text[i - 1] ?? '') ? null : separator;
           endSegment();
           i += separator.length - 1;
         } else {
@@ -371,7 +386,7 @@ function readCommand(text, shell, nested = false) {
 }
 
 /** Words that change the folder later segments run in. */
-const CHANGES_FOLDER = new Set(['cd', 'pushd', 'popd', 'chdir', 'set-location', 'sl']);
+const CHANGES_FOLDER = new Set(['cd', 'pushd', 'popd', 'chdir', 'set-location', 'sl', 'push-location', 'pop-location']);
 /** Set-Location options that name the folder, and one that takes a value of another kind. */
 const LOCATION_PATH = new Set(['-path', '-literalpath', '-lp']);
 const LOCATION_OPTIONS_WITH_VALUE = new Set(['-stackname']);
@@ -546,7 +561,7 @@ function folderOf(base, dir) {
  * @returns {string | null}
  */
 function movedTo(base, command) {
-  if (programName(command[0]) === 'popd') return null;
+  if (['popd', 'pop-location'].includes(programName(command[0]))) return null;
   for (let i = 1; i < command.length; i++) {
     const word = command[i];
     const lower = word.toLowerCase();
@@ -585,12 +600,14 @@ const branchWord = (word) =>
   (!word || /[$*~^:]/.test(word) || word.includes('@{') || word.includes(OPAQUE) ? '' : word.replace(/^refs\/heads\//, ''));
 
 /**
- * The branch a `git checkout` or `git switch` leaves checked out: its name,
- * '' when it cannot be told, or undefined when the command switches no branch
- * (another subcommand, or a checkout of files).
+ * The branch a `git checkout` or `git switch` leaves checked out: its name
+ * ('' when it cannot be told) and whether the word may instead be a file, or
+ * undefined when the command switches no branch (another subcommand, or a
+ * checkout of files). `git checkout <word>` with no create or track flag may
+ * restore a file and leave the branch as it was.
  * @param {string | undefined} sub
  * @param {string[]} args
- * @returns {string | undefined}
+ * @returns {{ name: string, maybeFile: boolean } | undefined}
  */
 function switchedTo(sub, args) {
   if (sub !== 'checkout' && sub !== 'switch') return undefined;
@@ -601,14 +618,14 @@ function switchedTo(sub, args) {
     if (REDIRECTION.test(arg)) {
       if (REDIRECTION_ALONE.test(arg)) i++;
     } else if (arg === '--') return undefined; // files follow: no branch is switched
-    else if (SWITCH_CREATES.has(arg)) return branchWord(args[i + 1]);
-    else if (SWITCH_DETACHES.has(arg) || arg === '-') return '';
+    else if (SWITCH_CREATES.has(arg)) return { name: branchWord(args[i + 1]), maybeFile: false };
+    else if (SWITCH_DETACHES.has(arg) || arg === '-') return { name: '', maybeFile: false };
     else if (arg === '-t' || arg === '--track' || arg.startsWith('--track=')) track = true;
     else if (!arg.startsWith('-')) positionals.push(arg);
   }
-  if (positionals.length !== 1) return positionals.length ? (sub === 'switch' ? '' : undefined) : undefined;
+  if (positionals.length !== 1) return positionals.length && sub === 'switch' ? { name: '', maybeFile: false } : undefined;
   const name = branchWord(positionals[0]);
-  return track && name ? name.replace(/^[^/]+\//, '') : name;
+  return { name: track && name ? name.replace(/^[^/]+\//, '') : name, maybeFile: sub === 'checkout' && !track };
 }
 
 /**
@@ -750,7 +767,7 @@ function walk({ segments }, cwd) {
     for (const { words: command, viaXargs } of commandsIn(words)) {
       if (!command.length) continue;
       if (!viaXargs && CHANGES_FOLDER.has(programName(command[0]))) {
-        folder = words.nested ? null : movedTo(folder, command);
+        folder = words.nested || words.apart ? null : movedTo(folder, command);
         continue;
       }
       runs.push({ words: command, folder, viaXargs, net: false });
@@ -765,15 +782,19 @@ function walk({ segments }, cwd) {
  * the branches it updates, and each command it runs with its place. A
  * `git checkout` or `git switch` sets the branch a later push with no
  * refspec in the same place is judged by; one whose branch cannot be told
- * makes it unknown, which counts as every branch.
+ * makes it unknown, which counts as every branch. A checkout whose word may
+ * be a file leaves two possible branches, that word and the one before, and
+ * the push is judged as a push of both.
  * @param {ReturnType<typeof readCommand>} read
  * @param {string | undefined} cwd
  * @param {(folder: string | null) => Place} placeOf
  */
 function actions(read, cwd, placeOf) {
   const found = [];
+  /** For each place, the branches it may be on after the switches so far. */
   const switched = new Map();
   const keyOf = (place, folder) => (place.cautious ? null : place.root ?? (folder === (cwd ?? '') ? '' : folder));
+  const branchesAt = (place, key) => (place.problem || key === null ? [''] : switched.get(key) ?? [place.currentBranch]);
   for (const run of walk(read, cwd)) {
     const place = placeOf(run.folder);
     const git = gitIn(run.words, run.folder);
@@ -781,10 +802,18 @@ function actions(read, cwd, placeOf) {
       const at = git.folder === run.folder ? place : placeOf(git.folder);
       const key = keyOf(at, git.folder);
       const to = run.net || key === null ? undefined : switchedTo(git.sub, git.args);
-      if (to !== undefined) switched.set(key, to);
+      if (to !== undefined) switched.set(key, to.maybeFile ? [...new Set([to.name, ...branchesAt(at, key)])] : [to.name]);
       if (git.sub === 'push') {
-        const branch = at.problem || key === null ? '' : switched.has(key) ? switched.get(key) : at.currentBranch;
-        found.push({ kind: 'push', place: at, targets: run.viaXargs ? 'all' : targetsOfPush(git.args, branch) });
+        let targets = [];
+        for (const branch of run.viaXargs ? [] : branchesAt(at, key)) {
+          const named = targetsOfPush(git.args, branch);
+          if (named === 'all') {
+            targets = 'all';
+            break;
+          }
+          targets.push(...named.filter((t) => !targets.includes(t)));
+        }
+        found.push({ kind: 'push', place: at, targets: run.viaXargs ? 'all' : targets });
       }
     }
     found.push({ kind: 'run', place, words: run.words, net: run.net });
@@ -930,8 +959,45 @@ export function decide({ command, sessionId, settings, role, currentBranch, shel
 }
 
 /**
+ * A checkout's settings, or what is wrong with them; no settings when the file is missing.
+ * @param {string} dir
+ * @returns {{ settings: Settings | null, problem?: string }}
+ */
+function settingsAt(dir) {
+  try {
+    return { settings: readSettings(dir) };
+  } catch (err) {
+    if (!(err instanceof SettingsError)) throw err;
+    return err.code === 'missing' ? { settings: null } : { settings: null, problem: err.problems.join('; ') };
+  }
+}
+
+/**
+ * The main checkout of the repo `root` is in, the first worktree
+ * `git worktree list` names, read from git's own files so that no git
+ * command runs: `root` itself when its `.git` is a folder; for a linked
+ * worktree, the folder holding the common `.git` that its `.git` file and
+ * `commondir` point to. Null when that cannot be read or the repo is bare.
+ * @param {string} root
+ * @returns {string | null}
+ */
+export function mainCheckoutOf(root) {
+  try {
+    const dotGit = join(root, '.git');
+    if (statSync(dotGit).isDirectory()) return resolve(root);
+    const gitDir = resolve(root, /^gitdir:\s*(.+)$/m.exec(readFileSync(dotGit, 'utf8'))[1].trim());
+    const common = resolve(gitDir, readFileSync(join(gitDir, 'commondir'), 'utf8').trim());
+    return basename(common) === '.git' ? dirname(common) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * The project the folder belongs to, read from disk: null when the folder is
- * not in a git checkout. Its branch is read only when asked for.
+ * not in a git checkout. Its settings are the main checkout's when those say
+ * managed, else its own (either one broken gives the problem). Its branch is
+ * read only when asked for.
  * @param {string} folder
  * @param {string} data
  * @returns {Place | null}
@@ -943,14 +1009,21 @@ function placeAt(folder, data) {
   } catch {
     return null;
   }
-  let settings = null;
-  let problem;
-  try {
-    settings = readSettings(root);
-  } catch (err) {
-    if (!(err instanceof SettingsError)) throw err;
-    if (err.code !== 'missing') problem = err.problems.join('; ');
+  const own = settingsAt(root);
+  // A worktree made before the project was adopted, or before it became
+  // managed, has an old settings file or none: the main checkout's counts too.
+  const mainDir = mainCheckoutOf(root);
+  let main = { settings: null };
+  if (mainDir && mainDir.toLowerCase() !== resolve(root).toLowerCase()) {
+    try {
+      main = settingsAt(mainDir);
+    } catch {
+      // the main checkout's settings cannot be read: judged as before
+    }
   }
+  const managed = (s) => s?.level === 'managed';
+  const settings = managed(main.settings) ? main.settings : managed(own.settings) ? own.settings : own.settings ?? main.settings;
+  const problem = own.problem ?? main.problem;
   let role = null;
   try {
     role = settings ? readRole(data, settings.repo) : null;
