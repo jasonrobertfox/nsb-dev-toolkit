@@ -693,7 +693,8 @@ test('a cd that ends at a pipe or a lone &, or follows a pipe, does not move the
     `echo x | cd ${basicsDir} && git push origin main`, `pushd ${basicsDir} | git push origin main`]) {
     assert.equal(from(WORKTREE, command), false, command);
   }
-  assert.equal(from(WORKTREE, `Set-Location ${basicsDir} | git push origin main`, 'powershell'), false);
+  assert.equal(from(WORKTREE, `Set-Location ${basicsDir} | Out-Null; git push origin main`, 'powershell'), true,
+    'in PowerShell a Set-Location in a pipeline moves the session');
   assert.equal(from(WORKTREE, `cd ${basicsDir} && git push origin main`), true, 'cd x && still moves');
   assert.equal(from(WORKTREE, `cd ${basicsDir}; git push origin main`), true, 'cd x; still moves');
 });
@@ -718,8 +719,9 @@ test('Push-Location and Pop-Location are followed like pushd and popd', () => {
     assert.equal(from(UNADOPTED, command, 'powershell'), false, command);
   }
   assert.equal(from(UNADOPTED, `Push-Location "${PORTAL}"; Pop-Location; git push origin main`, 'powershell'), true,
-    'after Pop-Location the folder is unknown, judged as the session\'s own (unadopted)');
-  assert.equal(from(WORKTREE, `Push-Location "${PORTAL}"; Pop-Location; git push`, 'powershell'), false, 'unknown folder, bare push');
+    'Pop-Location returns to the folder Push-Location left');
+  assert.equal(from(PORTAL, `pushd "${UNADOPTED}" && popd && git push origin main`), false, 'popd returns to the managed folder');
+  assert.equal(from(UNADOPTED, 'Pop-Location; git push origin main', 'powershell'), false, 'a Pop-Location with nothing pushed: unknown');
 });
 
 /** A repo with a bare origin, whose main checkout gets `mainSettings` (or none) after `before` runs on the first commit. */
@@ -804,4 +806,72 @@ test('a folder that is not a repo, or a worktree whose main checkout cannot be r
   rmSync(join(gitDir, 'commondir'), { force: true });
   const result = hook(p.data, bash(p.tree, 'git push origin main'));
   assert.equal(result.status, 0, result.stderr);
+});
+
+// Guard round 2: PowerShell pipelines move the session, &> is a redirection, |& is a pipe, both copies' guarded commands.
+
+test('in PowerShell a folder change in a pipeline is followed, and one whose folder comes down the pipe is unknown', () => {
+  for (const command of [`Set-Location "${PORTAL}" | Out-Null; git push origin main`, `Set-Location "${PORTAL}" | git push origin main`,
+    `Push-Location "${PORTAL}" | Out-Null; git push origin main`, `"${PORTAL}" | Set-Location; git push origin main`]) {
+    assert.equal(from(UNADOPTED, command, 'powershell'), false, command);
+  }
+});
+
+test('a push from a folder that cannot be told is stopped for the live branch names, even from an unadopted folder', () => {
+  for (const command of ['cd $X && git push origin main', 'cd "$(pwd)/x" && git push', 'cd $X && git push origin HEAD:production']) {
+    assert.equal(from(UNADOPTED, command), false, command);
+  }
+  const verdict = decide({ command: 'cd $X && git push origin main', sessionId: 'other', settings: null, role: null, currentBranch: 'main',
+    cwd: UNADOPTED, lookup });
+  assert.match(verdict.reason, /folder[^.]*cannot be told/);
+  assert.equal(from(UNADOPTED, 'cd $X && git push origin feat/1-x'), true);
+  assert.equal(from(UNADOPTED, 'cd $X && npm test'), true);
+});
+
+test('bash &> and &>> are redirections, not a background &', () => {
+  for (const redirect of ['&>/dev/null', '&>> log.txt']) {
+    assert.equal(from(UNADOPTED, `cd "${PORTAL}" ${redirect} && git push origin main`), false, redirect);
+    assert.equal(from(UNADOPTED, `cd "${PORTAL}" ${redirect}; git push origin main`), false, redirect);
+    assert.equal(from(WORKTREE, `cd "${TOOLKIT}" ${redirect} && git push origin main`), true, `${redirect}: the cd is followed`);
+  }
+  assert.deepEqual(pushTargets('git push origin feat/1-x &>/dev/null', 'x'), ['feat/1-x']);
+  assert.equal(from(WORKTREE, `cd "${TOOLKIT}" 2>&1 && git push origin main`), true, '2>&1 is a redirection');
+});
+
+test('bash |& is a pipe', () => {
+  assert.equal(from(WORKTREE, `echo x |& cd "${TOOLKIT}"; git push origin main`), false);
+  assert.equal(from(WORKTREE, `cd "${TOOLKIT}" |& cat; git push origin main`), false);
+});
+
+test('when both copies of the settings say managed, the guarded commands of both are guarded', () => {
+  const p = projectWithWorktree({
+    mainSettings: { ...managedFile, guard: { commands: ['npm run release'] } },
+    treeSettings: { ...managedFile, branches: { main: 'trunk' }, guard: { commands: ['npm run special'] }, commands: { check: 'npm test', ship: 'npm run ship-old' } },
+  });
+  for (const command of ['npm run special', 'npm run ship-old', 'npm run release', 'npm run deploy', 'git push origin main']) {
+    assert.equal(hook(p.data, bash(p.tree, command)).status, 2, command);
+  }
+  assert.equal(hook(p.data, bash(p.tree, 'git push origin trunk')).status, 0, 'branch names come from the main checkout');
+});
+
+test('the pushes the sessions need still pass', () => {
+  const as = (sessionId, cwd, command, shell = 'bash') => {
+    const here = lookup(cwd);
+    return decide({ command, sessionId, settings: here.settings, role: here.role, currentBranch: here.currentBranch, shell, cwd, lookup }).allow;
+  };
+  assert.equal(as('other', WORKTREE, 'git push -u origin HEAD'), true);
+  assert.equal(as('other', PORTAL, `cd "${WORKTREE}" && git push -u origin HEAD`), true);
+  assert.equal(as('other', PORTAL, `Set-Location "${WORKTREE}"; git push -u origin HEAD`, 'powershell'), true);
+  assert.equal(as('mgr', PORTAL, 'git push --atomic origin main v0.2.0'), true);
+  assert.equal(as('mgr', WORKTREE, `cd "${PORTAL}" && git push --atomic origin main v0.2.0`), true);
+  assert.equal(as('other', WORKTREE, `git -C "${TOOLKIT}" push --atomic origin main v0.1.1`), true);
+  assert.equal(as('other', WORKTREE, 'git push origin --delete feat/1-x'), true);
+  const p = projectWithWorktree({ mainSettings: managedFile });
+  takeRole(p.data, 'o/n', { sessionId: 'mgr', title: 'Release manager (v0.2.0)' });
+  assert.equal(hook(p.data, bash(p.tree, 'git push -u origin HEAD')).status, 0);
+  assert.equal(hook(p.data, bash(p.dir, `cd "${p.tree.replace(/\\/g, '/')}" && git push -u origin HEAD`)).status, 0);
+  assert.equal(hook(p.data, bash(p.dir, `Set-Location "${p.tree.replace(/\\/g, '/')}"; git push -u origin HEAD`, 'other', 'PowerShell')).status, 0);
+  assert.equal(hook(p.data, bash(p.dir, 'git push --atomic origin main v0.2.0', 'mgr')).status, 0);
+  assert.equal(hook(p.data, bash(p.tree, `cd "${p.dir.replace(/\\/g, '/')}" && git push --atomic origin main v0.2.0`, 'mgr')).status, 0);
+  assert.equal(hook(p.data, bash(p.tree, 'git push origin --delete feat/1-x')).status, 0);
 });

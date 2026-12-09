@@ -84,11 +84,17 @@ import { SettingsError, readSettings } from '../scripts/lib/settings.mjs';
 //   `Set-Location` or `Push-Location` before it, or its own `git -C`, names.
 //   That folder's settings, role holder and branch decide; when the main
 //   checkout's settings say managed, they decide for every worktree of the
-//   repo, so a worktree made before adoption cannot push main. A folder that
-//   cannot be told (a variable, a substitution, `cd -`, `popd`, or a cd
-//   inside a subshell, a substitution, handed text, a pipeline or a command
-//   sent to the background with `&`) is judged as the session's own with its
-//   branch unknown, so a push there with no refspec counts as every branch.
+//   repo, so a worktree made before adoption cannot push main; when both
+//   copies say managed, the commands either guards are guarded. A popd or
+//   Pop-Location goes back to the folder its pushd left. A folder that cannot
+//   be told (a variable, a substitution, `cd -`, a popd with nothing pushed,
+//   or a cd inside a subshell, a substitution, handed text, or in bash a
+//   pipeline, `|&` included, or a command sent to the background with `&`)
+//   is judged as the session's own with its branch unknown, so a push there
+//   with no refspec counts as every branch; seen from a folder that is not
+//   managed, a push there of main, master or production is stopped. In
+//   PowerShell a Set-Location in a pipeline moves the session and is
+//   followed. An `&` in a redirection (`2>&1`, `&>file`) is not a separator.
 // - A `git checkout <b>` or `git switch <b>` (also with -b, -B, -c, -C)
 //   earlier in the command sets the branch a later push with no refspec, in
 //   the same project, is judged by. One whose branch cannot be told (`-`,
@@ -108,7 +114,9 @@ import { SettingsError, readSettings } from '../scripts/lib/settings.mjs';
 // push.default=matching a bare push updates more than the current branch,
 // which the guard does not see.
 
-const SEPARATORS = ['&&', '||', ';', '|', '&'];
+const SEPARATORS = ['&&', '||', ';', '|&', '|', '&'];
+/** Separators after which, in bash, the next command runs in a pipeline. */
+const PIPES = new Set(['|', '|&']);
 const SPACE = new Set([' ', '\t', '\r']);
 /** Inside bash double quotes a backslash escapes only these; elsewhere it is kept. */
 const ESCAPED_IN_DOUBLE = new Set(['$', '`', '"', '\\', '\n']);
@@ -189,8 +197,9 @@ function readCommand(text, shell, nested = false) {
       endWord();
       if (words.length) {
         if (nested || inSubstitution || depth > 0) words.nested = true;
-        // A pipeline's parts, and a command sent to the background, run apart in bash.
-        if (endedBy === '|' || endedBy === '&' || startedBy === '|') words.apart = true;
+        // In bash a pipeline's parts, and a command sent to the background, run apart. In
+        // PowerShell a pipeline runs in the session, so a Set-Location there moves it.
+        if (bash && (PIPES.has(endedBy) || endedBy === '&' || PIPES.has(startedBy))) words.apart = true;
         segments.push(words);
         readHandedText(words);
       }
@@ -364,10 +373,11 @@ function readCommand(text, shell, nested = false) {
         if (inSubstitution && depth === 0) break;
         depth = Math.max(0, depth - 1);
       } else {
-        const separator = SEPARATORS.find((s) => text.startsWith(s, i));
+        // An `&` in a redirection (`2>&1`, `&>file`, `&>>file`) sends nothing to the background: it is part of the word.
+        const redirecting = ch === '&' && next !== '&' && (/[<>]/.test(text[i - 1] ?? '') || next === '>');
+        const separator = redirecting ? undefined : SEPARATORS.find((s) => text.startsWith(s, i));
         if (separator) {
-          // `2>&1` holds an `&` that sends nothing to the background.
-          endedBy = separator === '&' && /[<>]/.test(text[i - 1] ?? '') ? null : separator;
+          endedBy = separator;
           endSegment();
           i += separator.length - 1;
         } else {
@@ -747,27 +757,36 @@ const holdsGitPush = (text) => /git/i.test(text) && /push/i.test(text);
  * branch ('' when unknown) and its top folder. A cautious place is the
  * session's own, standing in for a folder that cannot be told.
  * @typedef {{ settings: Settings | null, problem?: string, role: Role | null, currentBranch: string,
- *   root?: string, cautious?: boolean }} Place
+ *   root?: string, cautious?: boolean, unknown?: boolean }} Place
  */
 
 /**
  * Every command a read command runs, in order, with the folder it runs in: a
  * path, '' for the session's folder when that is not known, or null when it
- * cannot be told. A cd, pushd or Set-Location moves the folder for the
- * commands after it; one that runs apart (a subshell, a substitution, handed
- * text) makes it unknown.
- * @param {{ segments: (string[] & { nested?: boolean })[] }} read
+ * cannot be told. A cd, pushd, Set-Location or Push-Location moves the
+ * folder for the commands after it, and popd or Pop-Location goes back to
+ * the folder its pushd left; one that runs apart (a subshell, a substitution,
+ * handed text, or in bash a pipeline or the background) makes it unknown.
+ * @param {{ segments: (string[] & { nested?: boolean, apart?: boolean })[] }} read
  * @param {string | undefined} cwd
  * @returns {{ words: string[], folder: string | null, viaXargs: boolean, net: boolean }[]}
  */
 function walk({ segments }, cwd) {
   const runs = [];
   let folder = cwd ?? '';
+  /** The folders pushd and Push-Location left, for popd and Pop-Location. */
+  const stack = [];
   for (const words of segments) {
     for (const { words: command, viaXargs } of commandsIn(words)) {
       if (!command.length) continue;
       if (!viaXargs && CHANGES_FOLDER.has(programName(command[0]))) {
-        folder = words.nested || words.apart ? null : movedTo(folder, command);
+        const program = programName(command[0]);
+        if (words.nested || words.apart) folder = null;
+        else if (program === 'popd' || program === 'pop-location') folder = stack.length ? stack.pop() : null;
+        else {
+          if (program === 'pushd' || program === 'push-location') stack.push(folder);
+          folder = movedTo(folder, command);
+        }
         continue;
       }
       runs.push({ words: command, folder, viaXargs, net: false });
@@ -876,6 +895,11 @@ function refusal(place) {
 function pushRefusal(place, targets, sessionId) {
   const hits = (names) => targets === 'all' || targets.some((target) => names.includes(target));
   if (place.problem) return hits(LIVE_NAMES) ? `fix .claude/dev-toolkit.json first: ${place.problem}` : null;
+  if (place.unknown) {
+    return hits(LIVE_NAMES)
+      ? 'The folder this push runs in cannot be told, so a push of main, master or production is stopped. Name the folder with git -C "<folder>" instead.'
+      : null;
+  }
   if (!guardedHere(place, sessionId)) return null;
   const { main, production } = place.settings.branches;
   return hits([main, production].filter(Boolean)) ? refusal(place) : null;
@@ -929,6 +953,10 @@ export function decide({ command, sessionId, settings, role, currentBranch, shel
   const placeOf = (folder) => {
     if (folder === (cwd ?? '')) return here;
     const cautious = { settings: here.settings, problem: here.problem, role: here.role, currentBranch: '', cautious: true };
+    // A folder that cannot be told, seen from a folder that is not managed, may still be a managed project.
+    if (folder === null && lookup && !here.problem && here.settings?.level !== 'managed') {
+      return { settings: null, role: null, currentBranch: '', cautious: true, unknown: true };
+    }
     if (folder === null || folder === '' || !lookup) return cautious;
     if (!cache.has(folder)) {
       let place = null;
@@ -1022,7 +1050,13 @@ function placeAt(folder, data) {
     }
   }
   const managed = (s) => s?.level === 'managed';
-  const settings = managed(main.settings) ? main.settings : managed(own.settings) ? own.settings : own.settings ?? main.settings;
+  let settings = managed(main.settings) ? main.settings : managed(own.settings) ? own.settings : own.settings ?? main.settings;
+  if (managed(main.settings) && managed(own.settings)) {
+    // Both managed: the main checkout's branches, and every command either copy guards.
+    const { ship, patch, rollback } = own.settings.commands;
+    const guarded = [...main.settings.guard.commands, ...own.settings.guard.commands, ship, patch, rollback].filter(Boolean);
+    settings = { ...main.settings, guard: { commands: [...new Set(guarded)] } };
+  }
   const problem = own.problem ?? main.problem;
   let role = null;
   try {
