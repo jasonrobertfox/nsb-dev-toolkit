@@ -6,7 +6,7 @@
 //          [--paths <a> <b> …] [--force] [--dry-run] [--json] --cwd <dir> --data <dir>
 // Exits 2, having made nothing, when the work clashes with other work and --force is not given.
 
-import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setStatus } from './labels.mjs';
@@ -14,7 +14,7 @@ import { isMain } from './lib/main.mjs';
 import { branchName, sessionTitle } from './lib/names.mjs';
 import { run } from './lib/run.mjs';
 import { readSettings } from './lib/settings.mjs';
-import { board, claim } from './lib/work.mjs';
+import { board, claim, readWork } from './lib/work.mjs';
 import { overlap, touches } from './overlap.mjs';
 
 /** @typedef {import('./lib/run.mjs').Exec} Exec */
@@ -25,7 +25,6 @@ import { overlap, touches } from './overlap.mjs';
 
 const TYPES = ['feat', 'fix', 'chore'];
 const TEMPLATE = join(dirname(fileURLToPath(import.meta.url)), '..', 'templates', 'work-brief.md');
-const CHECK = 'node "${CLAUDE_PLUGIN_ROOT}/scripts/check.mjs" --cwd . --data "${CLAUDE_PLUGIN_DATA}"';
 const WORKTREES = '.claude/worktrees/';
 
 /** The main checkout's root and its git folder, also from inside a linked worktree. */
@@ -42,6 +41,21 @@ function refExists(exec, cwd, ref) {
   } catch {
     return false;
   }
+}
+
+/** The folder of the worktree that has `branch` checked out, or null. */
+function worktreeOf(exec, cwd, branch) {
+  let path = null;
+  for (const line of exec('git', ['worktree', 'list', '--porcelain'], { cwd }).split('\n')) {
+    if (line.startsWith('worktree ')) path = resolve(line.slice('worktree '.length).trim());
+    else if (line.trim() === `branch refs/heads/${branch}`) return path;
+  }
+  return null;
+}
+
+/** How to take away a half-made batch, as text for Jason: nothing here runs it. */
+function removeHint(root, branch, worktree) {
+  return `to remove them, in ${root} run: git worktree remove --force "${worktree}" and then: git branch -D ${branch}`;
 }
 
 /** Paths as git shows them: forward slashes, no leading `./`, no trailing slash. */
@@ -65,12 +79,26 @@ export function planWork(projectDir, dataDir, { type, issue, title, issues = [],
   if (typeof title !== 'string' || !title.trim()) throw new Error('the work needs a title');
 
   const { root } = mainCheckout(projectDir, exec);
-  readSettings(root); // a project not on the toolkit is refused here, before anything else
+  const { repo } = readSettings(root); // a project not on the toolkit is refused here, before anything else
   const branch = branchName(type, issue, title);
   const worktree = join(root, '.claude', 'worktrees', branch.replace(/\//g, '-'));
 
   if (refExists(exec, root, `refs/heads/${branch}`) || refExists(exec, root, `refs/remotes/origin/${branch}`)) {
-    throw new Error(`a branch named ${branch} already exists`);
+    let tree = null;
+    try {
+      tree = worktreeOf(exec, root, branch);
+    } catch {
+      // no worktree list: say there is none
+    }
+    let onBoard = null;
+    try {
+      onBoard = readWork(dataDir, repo).some((e) => e.branch === branch);
+    } catch {
+      // the board cannot be read: say so below
+    }
+    const treeText = tree ? `its worktree is ${tree}` : 'no worktree has it checked out';
+    const boardText = onBoard === null ? 'the board could not be read' : onBoard ? 'it is on the board' : 'it is not on the board';
+    throw new Error(`a branch named ${branch} already exists: ${treeText}, and ${boardText}`);
   }
   if (existsSync(worktree)) throw new Error(`a worktree folder ${worktree} already exists`);
 
@@ -78,10 +106,17 @@ export function planWork(projectDir, dataDir, { type, issue, title, issues = [],
   const allIssues = [...new Set([issue, ...issues])];
   const titled = sessionTitle(issue, title);
 
+  let rows;
+  try {
+    rows = board(root, dataDir);
+  } catch (err) {
+    throw new Error(`could not read the board: ${err.message}`);
+  }
+
   const clashes = [];
   if (area.length) {
     const onBoard = new Set();
-    for (const row of board(root, dataDir)) {
+    for (const row of rows) {
       onBoard.add(row.branch);
       const shared = [...new Set(sharedWith([...row.paths.map(normal), ...row.files], area))];
       if (shared.length) clashes.push({ branch: row.branch, shared });
@@ -99,7 +134,6 @@ export function planWork(projectDir, dataDir, { type, issue, title, issues = [],
     branch,
     issues: allIssues.map((n) => `#${n}`).join(', '),
     paths: area.length ? area.join(', ') : 'not named yet: tell the release manager which folders you will touch before your first edit',
-    check: CHECK,
   };
   const brief = readFileSync(TEMPLATE, 'utf8').replace(/\{\{(\w+)\}\}/g, (all, key) => fill[key] ?? all);
 
@@ -132,22 +166,36 @@ export function startWork(plan, { projectDir, dataDir, exec, force = false }) {
   }
   const base = refExists(exec, root, `refs/remotes/origin/${main}`) ? `origin/${main}` : main;
 
+  const branchBefore = refExists(exec, root, `refs/heads/${plan.branch}`);
   try {
     exec('git', ['worktree', 'add', '--no-track', '-b', plan.branch, plan.worktree, base], { cwd: root });
   } catch (err) {
-    throw new Error(`could not make the worktree: ${err.message}`);
+    const made = [];
+    if (!branchBefore && refExists(exec, root, `refs/heads/${plan.branch}`)) made.push(`the branch ${plan.branch}`);
+    if (existsSync(plan.worktree)) made.push(`the worktree ${plan.worktree}`);
+    const half = made.length
+      ? `; it got as far as making ${made.join(' and ')}, which now exist, and nothing is on the board; ${removeHint(root, plan.branch, plan.worktree)}`
+      : '';
+    throw new Error(`could not make the worktree: ${err.message}${half}`);
   }
 
   // Keep the new folder out of the main checkout's status: a local exclude, never committed.
   try {
     const exclude = join(common, 'info', 'exclude');
+    mkdirSync(dirname(exclude), { recursive: true });
     const text = existsSync(exclude) ? readFileSync(exclude, 'utf8') : '';
     if (!text.split(/\r?\n/).includes(WORKTREES)) appendFileSync(exclude, `${text && !text.endsWith('\n') ? '\n' : ''}${WORKTREES}\n`);
   } catch {
     // the status only shows the folder
   }
 
-  claim(dataDir, repo, { branch: plan.branch, sessionId: null, title: plan.sessionTitle, issues: plan.issues, paths: plan.paths });
+  try {
+    claim(dataDir, repo, { branch: plan.branch, sessionId: null, title: plan.sessionTitle, issues: plan.issues, paths: plan.paths, clone: common });
+  } catch (err) {
+    throw new Error(`the branch ${plan.branch} and the worktree ${plan.worktree} now exist, but the board entry could not be written (${err.message}); `
+      + `to finish, run in the worktree: node "\${CLAUDE_PLUGIN_ROOT}/scripts/work.mjs" claim ${plan.branch} --session <session id> --cwd . --data "\${CLAUDE_PLUGIN_DATA}"; `
+      + `or ${removeHint(root, plan.branch, plan.worktree)}`);
+  }
 
   for (const n of plan.issues) {
     try {

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The board of work in flight: who is working on what in this project.
-// Usage: node work.mjs claim <branch> --session <id> --title "<t>" [--issues 12,13] [--paths <a> <b> …] --cwd <dir> --data <dir>
+// Usage: node work.mjs claim <branch> --session <id> [--title "<t>"] [--issues 12,13] [--paths <a> <b> …] --cwd <dir> --data <dir>
 //        node work.mjs hand-over <branch> --cwd <dir> --data <dir>
 //        node work.mjs drop <branch> --cwd <dir> --data <dir>
 //        node work.mjs list [--json] --cwd <dir> --data <dir>
@@ -8,7 +8,7 @@
 import { isMain } from './lib/main.mjs';
 import { run } from './lib/run.mjs';
 import { readSettings } from './lib/settings.mjs';
-import { board, claim, drop, setState } from './lib/work.mjs';
+import { board, claim, cloneOf, drop, setState } from './lib/work.mjs';
 
 const USAGE = 'usage: work.mjs claim|hand-over|drop <branch> | list [--json], with --cwd <dir> --data <dir>';
 
@@ -78,10 +78,10 @@ function main(argv) {
 
   if (command === 'claim') {
     const sessionId = one(flags, 'session', true);
-    const title = one(flags, 'title', true);
+    const title = one(flags, 'title');
     const issues = flags.issues ? issueList(flags.issues[0] ?? '') : undefined;
     const paths = flags.paths && flags.paths.length ? flags.paths : undefined;
-    const entry = claim(data, repo, { branch, sessionId, title, issues, paths });
+    const entry = claim(data, repo, { branch, sessionId, title, issues, paths, clone: cloneOf(cwd) });
     console.log(`${entry.branch} is on the board, building.`);
   } else if (command === 'hand-over') {
     setState(data, repo, branch, 'handed-over');

@@ -6,13 +6,16 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { planWork, startWork } from '../plugins/devkit/scripts/start-work.mjs';
-import { claim, readWork } from '../plugins/devkit/scripts/lib/work.mjs';
+import { claim, cloneOf, readWork, workFile } from '../plugins/devkit/scripts/lib/work.mjs';
 import { run } from '../plugins/devkit/scripts/lib/run.mjs';
 import { fakeExec, tempRepo } from './helpers.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'devkit');
 const SCRIPT = join(ROOT, 'scripts', 'start-work.mjs');
-const CHECK = 'node "${CLAUDE_PLUGIN_ROOT}/scripts/check.mjs" --cwd . --data "${CLAUDE_PLUGIN_DATA}"';
+/** The brief's lines that hold a command: a code span or a line naming node, git or work.mjs. */
+const commandLines = (brief) => brief.split('\n').filter((l) => /`|\bnode\b|\bgit\b|work\.mjs/.test(l));
+/** The text of every code span in the brief. */
+const codeSpans = (brief) => [...brief.matchAll(/`([^`\n]*)`/g)].map((m) => m[1]);
 
 const madeDirs = [];
 process.on('exit', () => {
@@ -69,7 +72,8 @@ test('planWork names the branch, the worktree, the title and the brief, and make
   assert.match(plan.brief, /#12, #13/);
   assert.match(plan.brief, /src\/bills/);
   assert.match(plan.brief, /feat\/12-bills-list/);
-  assert.ok(plan.brief.includes(CHECK), 'the brief names the check');
+  assert.doesNotMatch(plan.brief, /check\.mjs/, 'a work session never runs the whole check');
+  assert.match(plan.brief, /only the tests for what you touch, once/);
   assert.doesNotMatch(plan.brief, /\{\{/);
   assert.equal(existsSync(plan.worktree), false);
   assert.throws(() => p.git('rev-parse', '--verify', '--quiet', 'refs/heads/feat/12-bills-list'));
@@ -93,7 +97,19 @@ test('planWork refuses a bad type, a bad issue, and a branch or worktree that ex
     assert.throws(() => planWork(p.dir, p.data, { ...ask, issue, exec }), /positive whole number/, String(issue));
   }
   p.git('branch', 'feat/12-bills-list');
-  assert.throws(() => planWork(p.dir, p.data, { ...ask, exec }), /feat\/12-bills-list already exists/);
+  assert.throws(
+    () => planWork(p.dir, p.data, { ...ask, exec }),
+    /feat\/12-bills-list already exists: no worktree has it checked out, and it is not on the board/,
+  );
+  const tree = join(p.dir, '.claude', 'worktrees', 'elsewhere');
+  p.git('worktree', 'add', '-q', tree, 'feat/12-bills-list');
+  claim(p.data, 'o/n', { branch: 'feat/12-bills-list', sessionId: null, title: '#12 Bills list' });
+  assert.throws(() => planWork(p.dir, p.data, { ...ask, exec }), (err) => {
+    assert.ok(err.message.toLowerCase().includes(`its worktree is ${realpathSync.native(tree)}`.toLowerCase()), err.message);
+    assert.match(err.message, /it is on the board/);
+    return true;
+  });
+  p.git('worktree', 'remove', tree);
   p.git('branch', '-D', 'feat/12-bills-list');
   mkdirSync(join(p.dir, '.claude', 'worktrees', 'feat-12-bills-list'), { recursive: true });
   assert.throws(() => planWork(p.dir, p.data, { ...ask, exec }), /already exists/);
@@ -102,7 +118,8 @@ test('planWork refuses a bad type, a bad issue, and a branch or worktree that ex
 test('startWork makes the worktree at the main ref, the board entry and the labels, and leaves the main checkout alone', () => {
   const p = project();
   p.git('commit', '-q', '--allow-empty', '-m', 'Local only, not on origin');
-  const before = { branch: p.git('branch', '--show-current'), status: p.git('status', '--porcelain') };
+  rmSync(join(p.dir, '.git', 'info'), { recursive: true, force: true }); // the exclude file's folder is made when missing
+  const before ={ branch: p.git('branch', '--show-current'), status: p.git('status', '--porcelain') };
   const exec = execWith();
   const plan = planWork(p.dir, p.data, { ...ask, exec });
   const done = startWork(plan, { projectDir: p.dir, dataDir: p.data, exec });
@@ -120,6 +137,7 @@ test('startWork makes the worktree at the main ref, the board entry and the labe
   assert.equal(entry.title, '#12 Bills list');
   assert.deepEqual(entry.issues, [12, 13]);
   assert.deepEqual(entry.paths, ['src/bills']);
+  assert.equal(entry.clone.toLowerCase(), cloneOf(p.dir).toLowerCase());
 
   assert.deepEqual(exec.calls.map((c) => c.split(' --')[0]), ['gh issue edit 12', 'gh issue edit 13']);
   assert.ok(exec.calls.every((c) => c.includes('--add-label building')));
@@ -180,9 +198,73 @@ test('a failing worktree step does nothing else', () => {
   const exec = execWith();
   const plan = planWork(p.dir, p.data, { ...ask, exec });
   p.git('branch', plan.branch); // made between the plan and the start
-  assert.throws(() => startWork(plan, { projectDir: p.dir, dataDir: p.data, exec }), /worktree/);
+  assert.throws(() => startWork(plan, { projectDir: p.dir, dataDir: p.data, exec }), (err) => {
+    assert.match(err.message, /could not make the worktree/);
+    assert.doesNotMatch(err.message, /got as far/, 'the branch was there before: this run made nothing');
+    return true;
+  });
   assert.deepEqual(readWork(p.data, 'o/n'), []);
   assert.deepEqual(exec.calls, []);
+});
+
+test('a worktree step that made the branch and then failed names what exists and how to remove it', () => {
+  const p = project();
+  const plain = execWith();
+  const exec = (cmd, args, opts) => {
+    const out = plain(cmd, args, opts);
+    if (cmd === 'git' && args[0] === 'worktree' && args[1] === 'add') throw new Error('git worktree add failed: checkout interrupted');
+    return out;
+  };
+  exec.calls = plain.calls;
+  const plan = planWork(p.dir, p.data, { ...ask, exec });
+  assert.throws(() => startWork(plan, { projectDir: p.dir, dataDir: p.data, exec }), (err) => {
+    assert.match(err.message, /got as far as making the branch feat\/12-bills-list and the worktree /);
+    assert.ok(err.message.includes(`git worktree remove --force "${plan.worktree}"`), err.message);
+    assert.match(err.message, /git branch -D feat\/12-bills-list/);
+    return true;
+  });
+  assert.ok(existsSync(plan.worktree), 'nothing was removed: the text is for Jason');
+  assert.deepEqual(readWork(p.data, 'o/n'), []);
+  assert.deepEqual(exec.calls, []);
+});
+
+test('a board write that fails after the worktree names what exists and how to finish or remove it', () => {
+  const p = project();
+  const exec = execWith();
+  const plan = planWork(p.dir, p.data, { ...ask, exec });
+  writeFileSync(join(p.data, 'work'), 'a file where the board folder should be');
+  assert.throws(() => startWork(plan, { projectDir: p.dir, dataDir: p.data, exec }), (err) => {
+    assert.match(err.message, /the branch feat\/12-bills-list and the worktree .* now exist/);
+    assert.match(err.message, /work\.mjs" claim feat\/12-bills-list --session <session id>/);
+    assert.match(err.message, /git worktree remove --force/);
+    return true;
+  });
+  assert.ok(existsSync(plan.worktree));
+  assert.deepEqual(exec.calls, [], 'no labels were set');
+});
+
+test('planWork refuses when the board cannot be read, never passing it as clear', () => {
+  const p = project();
+  mkdirSync(workFile(p.data, 'o/n'), { recursive: true }); // a folder where the board file should be
+  assert.throws(() => planWork(p.dir, p.data, { ...ask, exec: execWith() }), /could not read the board/);
+  assert.throws(() => planWork(p.dir, p.data, { ...ask, paths: [], exec: execWith() }), /could not read the board/);
+});
+
+test('a title with quotes, $(…) and backticks never lands inside a command, and the branch is a clean slug', () => {
+  const p = project();
+  const title = 'x" $(touch pwned) `y`';
+  const plan = planWork(p.dir, p.data, { ...ask, title, exec: execWith() });
+  assert.match(plan.branch, /^feat\/12-[a-z0-9-]+$/);
+  // The raw title's dangerous parts; its slug, made of letters, digits and hyphens, is harmless.
+  const raw = /\$\(touch|x"|`y`|touch pwned/;
+  for (const line of commandLines(plan.brief).filter((l) => /\bnode\b|work\.mjs/.test(l))) {
+    assert.doesNotMatch(line, raw, line);
+  }
+  for (const span of codeSpans(plan.brief)) assert.doesNotMatch(span, raw, span);
+  assert.ok(plan.brief.includes(title), 'the title is still there, in prose');
+  const claimLine = commandLines(plan.brief).find((l) => /work\.mjs" claim/.test(l));
+  assert.ok(claimLine.includes(`claim ${plan.branch} --session <your session id> --cwd .`), claimLine);
+  assert.doesNotMatch(claimLine, /--title/);
 });
 
 // The command line
@@ -200,7 +282,7 @@ test('--dry-run prints the plan and makes nothing, in a folder with a space', ()
   assert.match(folder, /feat-12-bills-list$/);
   assert.equal(branch, 'feat/12-bills-list');
   assert.equal(title, '#12 Bills list');
-  assert.ok(r.stdout.includes(CHECK));
+  assert.match(r.stdout, /You answer #12, #13\./);
   assert.equal(existsSync(folder), false);
   assert.deepEqual(readWork(p.data, 'o/n'), []);
 });
@@ -229,10 +311,16 @@ test('the command line refuses bad arguments plainly', () => {
 test('the brief template is under 30 lines and never pushes main', () => {
   const text = readFileSync(join(ROOT, 'templates', 'work-brief.md'), 'utf8');
   assert.ok(text.split('\n').length < 30, 'the brief is 30 lines or more');
-  for (const p of ['{{title}}', '{{branch}}', '{{issues}}', '{{paths}}', '{{check}}', 'Reports: #', 'hand-over', 'release manager']) {
+  for (const p of ['{{title}}', '{{branch}}', '{{issues}}', '{{paths}}', 'Reports: #', 'hand-over', 'release manager']) {
     assert.ok(text.includes(p), `the brief lacks ${p}`);
   }
   assert.doesNotMatch(text, /git push origin main/);
-  assert.match(text, /focused tests/);
+  assert.doesNotMatch(text, /\{\{check\}\}|check\.mjs/, 'a work session never runs the whole check');
+  assert.match(text, /only the tests for what you touch, once/);
+  assert.match(text, /[Nn]ever run the whole suite/);
+  assert.match(text, /flaky: say so in your hand-over note, and do not rerun until it is green/);
+  assert.match(text, /one message/);
   assert.match(text, /never merge/i);
+  // Only the branch (a slug) goes into a command line; the title, issues and paths stay in prose.
+  for (const line of commandLines(text)) assert.doesNotMatch(line, /\{\{(title|issues|paths)\}\}/, line);
 });
