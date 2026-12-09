@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { planWork, startWork } from '../plugins/devkit/scripts/start-work.mjs';
 import { claim, cloneOf, readWork, workFile } from '../plugins/devkit/scripts/lib/work.mjs';
 import { run } from '../plugins/devkit/scripts/lib/run.mjs';
@@ -12,6 +12,8 @@ import { fakeExec, tempRepo } from './helpers.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'devkit');
 const SCRIPT = join(ROOT, 'scripts', 'start-work.mjs');
+/** A path as the brief prints it: forward slashes. */
+const fwd = (p) => p.replace(/\\/g, '/');
 /** The brief's lines that hold a command: a code span or a line naming node, git or work.mjs. */
 const commandLines = (brief) => brief.split('\n').filter((l) => /`|\bnode\b|\bgit\b|work\.mjs/.test(l));
 /** The text of every code span in the brief. */
@@ -237,6 +239,9 @@ test('a board write that fails after the worktree names what exists and how to f
     assert.match(err.message, /the branch feat\/12-bills-list and the worktree .* now exist/);
     assert.match(err.message, /work\.mjs" claim feat\/12-bills-list --session <session id>/);
     assert.match(err.message, /git worktree remove --force/);
+    assert.doesNotMatch(err.message, /\$\{/, 'a script prints no variable a session cannot fill');
+    assert.ok(err.message.includes(`node "${fwd(join(ROOT, 'scripts', 'work.mjs'))}" claim`), err.message);
+    assert.ok(err.message.includes(`--data "${fwd(p.data)}"`), err.message);
     return true;
   });
   assert.ok(existsSync(plan.worktree));
@@ -344,10 +349,51 @@ test('the brief template is under 30 lines and never pushes main', () => {
   assert.doesNotMatch(text, /git push origin main/);
   assert.doesNotMatch(text, /\{\{check\}\}|check\.mjs/, 'a work session never runs the whole check');
   assert.match(text, /only the tests for what you touch, once/);
-  assert.match(text, /[Nn]ever run the whole suite/);
+  assert.match(text, /whole suite only if Jason asks/);
+  assert.doesNotMatch(text, /\$\{/, 'the brief is printed by a script: no variable is filled in it');
+  for (const p of ['{{work}}', '{{data}}', '{{labels}}', '{{standard}}', '{{repo}}', 'to-look']) {
+    assert.ok(text.includes(p), `the brief lacks ${p}`);
+  }
   assert.match(text, /flaky: say so in your hand-over note, and do not rerun until it is green/);
   assert.match(text, /one message/);
   assert.match(text, /never merge/i);
   // Only the branch (a slug) goes into a command line; the title, issues and paths stay in prose.
   for (const line of commandLines(text)) assert.doesNotMatch(line, /\{\{(title|issues|paths)\}\}/, line);
+});
+
+test('the printed brief holds real paths, names the standard, and no variable a session cannot fill', () => {
+  const p = project();
+  const r = cli(p, '--type', 'feat', '--issue', '12', '--title', 'Bills list', '--paths', 'src/bills', '--dry-run');
+  assert.equal(r.status, 0, r.stderr);
+  assert.doesNotMatch(r.stdout, /\$\{/);
+  assert.ok(r.stdout.includes(`node "${fwd(join(ROOT, 'scripts', 'work.mjs'))}" claim feat/12-bills-list`), r.stdout);
+  assert.ok(r.stdout.includes(`--data "${fwd(p.data)}"`), r.stdout);
+  assert.ok(r.stdout.includes(fwd(join(ROOT, 'STANDARD.md'))), 'the brief names the standard by its real path');
+  assert.ok(r.stdout.includes(`node "${fwd(join(ROOT, 'scripts', 'labels.mjs'))}" set <n> to-look --repo o/n`), r.stdout);
+});
+
+test('with no paths named, the brief says to claim the area on the board, not to message the release manager', () => {
+  const p = project();
+  const plan = planWork(p.dir, p.data, { ...ask, paths: [], exec: execWith() });
+  const area = plan.brief.split('\n').find((l) => l.startsWith('Your area is'));
+  assert.ok(area.includes(`node "${fwd(join(ROOT, 'scripts', 'work.mjs'))}" claim feat/12-bills-list --session <your session id> --paths`), area);
+  assert.doesNotMatch(area.split('. If you need')[0], /release manager/);
+  assert.doesNotMatch(plan.brief, /\$\{/);
+});
+
+test('the claim command in the brief runs as printed, from a plugin and a data folder with a space', async () => {
+  const pluginDir = join(tempDir('devkit plugin '), 'devkit');
+  cpSync(ROOT, pluginDir, { recursive: true });
+  const copy = await import(pathToFileURL(join(pluginDir, 'scripts', 'start-work.mjs')).href);
+  const p = project();
+  assert.match(pluginDir, / /);
+  assert.match(p.data, / /);
+  const exec = execWith();
+  const done = copy.startWork(copy.planWork(p.dir, p.data, { ...ask, exec }), { projectDir: p.dir, dataDir: p.data, exec });
+  assert.doesNotMatch(done.brief, /\$\{/);
+  const command = codeSpans(done.brief).find((span) => /work\.mjs" claim/.test(span));
+  assert.ok(command.startsWith(`node "${fwd(join(pluginDir, 'scripts', 'work.mjs'))}"`), command);
+  const r = spawnSync(command.replace('<your session id>', 'session-7'), { cwd: done.worktree, shell: true, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  assert.equal(readWork(p.data, 'o/n')[0].sessionId, 'session-7');
 });

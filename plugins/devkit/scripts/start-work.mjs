@@ -24,7 +24,8 @@ import { overlap, touches } from './overlap.mjs';
  */
 
 const TYPES = ['feat', 'fix', 'chore'];
-const TEMPLATE = join(dirname(fileURLToPath(import.meta.url)), '..', 'templates', 'work-brief.md');
+const PLUGIN = join(dirname(fileURLToPath(import.meta.url)), '..');
+const TEMPLATE = join(PLUGIN, 'templates', 'work-brief.md');
 const WORKTREES = '.claude/worktrees/';
 
 /** The main checkout's root and its git folder, also from inside a linked worktree. */
@@ -56,6 +57,17 @@ function worktreeOf(exec, cwd, branch) {
 /** How to take away a half-made batch, as text for Jason: nothing here runs it. */
 function removeHint(root, branch, worktree) {
   return `to remove them, in ${root} run: git worktree remove --force "${worktree}" and then: git branch -D ${branch}`;
+}
+
+/**
+ * A real path as a printed command needs it: absolute, forward slashes. A
+ * session's shell has no plugin variables, so a script prints the path itself.
+ */
+const printed = (p) => resolve(p).replace(/\\/g, '/');
+
+/** The command that puts a session id on a branch's board entry, with real paths. */
+function claimCommand(dataDir, branch, rest = '') {
+  return `node "${printed(join(PLUGIN, 'scripts', 'work.mjs'))}" claim ${branch} --session <your session id>${rest} --cwd . --data "${printed(dataDir)}"`;
 }
 
 /** Paths as git shows them: forward slashes, no leading `./`, no trailing slash. */
@@ -137,7 +149,14 @@ export function planWork(projectDir, dataDir, { type, issue, title, issues = [],
     title: titled,
     branch,
     issues: allIssues.map((n) => `#${n}`).join(', '),
-    paths: area.length ? area.join(', ') : 'not named yet: tell the release manager which folders you will touch before your first edit',
+    paths: area.length
+      ? area.join(', ')
+      : `not named yet: before your first edit, claim it on the board instead of step 1's command: \`${claimCommand(dataDir, branch, ' --paths <folder> <folder>')}\``,
+    work: printed(join(PLUGIN, 'scripts', 'work.mjs')),
+    labels: printed(join(PLUGIN, 'scripts', 'labels.mjs')),
+    standard: printed(join(PLUGIN, 'STANDARD.md')),
+    data: printed(dataDir),
+    repo,
   };
   const brief = readFileSync(TEMPLATE, 'utf8').replace(/\{\{(\w+)\}\}/g, (all, key) => fill[key] ?? all);
 
@@ -197,7 +216,7 @@ export function startWork(plan, { projectDir, dataDir, exec, force = false }) {
     claim(dataDir, repo, { branch: plan.branch, sessionId: null, title: plan.sessionTitle, issues: plan.issues, paths: plan.paths, clone: common });
   } catch (err) {
     throw new Error(`the branch ${plan.branch} and the worktree ${plan.worktree} now exist, but the board entry could not be written (${err.message}); `
-      + `to finish, run in the worktree: node "\${CLAUDE_PLUGIN_ROOT}/scripts/work.mjs" claim ${plan.branch} --session <session id> --cwd . --data "\${CLAUDE_PLUGIN_DATA}"; `
+      + `to finish, run in the worktree: ${claimCommand(dataDir, plan.branch).replace('<your session id>', '<session id>')}; `
       + `or ${removeHint(root, plan.branch, plan.worktree)}`);
   }
 
