@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -323,6 +323,30 @@ test('a newer receipt written by another session is not replaced by an older ver
   const result = check(repo.dir, { dataDir, again: true, runCommand: runner(true) });
   assert.equal(result.ok, true, 'this run\'s own result is returned');
   assert.deepEqual(receiptsIn(dataDir), [newer]);
+  assert.equal(result.kept, false, 'the entry in the file is not this run\'s');
+  assert.equal(result.note, 'A newer result for this code was already recorded: this run\'s result was not kept.');
+});
+
+test('a repository whose file listing passes 1 MiB still gets an id and a check', () => {
+  // Very long paths (about 1 KB a listing line) keep the file count, and so the
+  // time, down: 1,100 files pass 1 MiB. Paths past Windows' 260 need core.longpaths.
+  const repo = project();
+  repo.git('config', 'core.longpaths', 'true');
+  const count = 1100;
+  const deep = join(repo.dir, 'd'.repeat(240), 'e'.repeat(240), 'f'.repeat(240));
+  mkdirSync(deep, { recursive: true });
+  for (let i = 0; i < count; i += 1) {
+    writeFileSync(join(deep, `${'g'.repeat(236)}${String(i).padStart(4, '0')}`), '');
+  }
+  repo.git('add', '-A');
+  repo.git('commit', '-q', '-m', 'Many files');
+  const listing = execFileSync('git', ['ls-tree', '-r', 'HEAD'], { cwd: repo.dir, maxBuffer: 1024 ** 3 });
+  assert.ok(listing.length > 1024 * 1024, `the listing is ${listing.length} bytes, not over 1 MiB`);
+  const runCommand = runner(true);
+  const result = check(repo.dir, { dataDir: tempDir('devkit data '), runCommand });
+  assert.equal(result.ran, true);
+  assert.equal(result.kept, true);
+  assert.equal(runCommand.calls.length, 1);
 });
 
 // The command line, as a process, with a real tiny command.

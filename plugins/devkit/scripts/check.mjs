@@ -31,14 +31,22 @@ const KEEP = 50;
 const REPO = /^([^/\\\s.][^/\\\s]*)\/([^/\\\s.][^/\\\s]*)$/;
 const NESTED = 'This project has a submodule or nested repository: the check always runs.';
 const CHANGED = 'The code changed while the check ran: no receipt kept.';
+const NEWER = 'A newer result for this code was already recorded: this run\'s result was not kept.';
 
-/** Run git with its own index file, leaving the real index alone. */
+/**
+ * Run git with its own index file when one is given, leaving the real index
+ * alone. Messages are in the C locale, so git's English text can be matched,
+ * and the output buffer is large enough that a big repository's listing fits.
+ */
 function gitOwnIndex(args, cwd, indexFile) {
+  const env = { ...process.env, LC_ALL: 'C', LANGUAGE: 'C' };
+  if (indexFile) env.GIT_INDEX_FILE = indexFile;
   try {
     return execFileSync('git', args, {
       cwd,
       encoding: 'utf8',
-      env: { ...process.env, GIT_INDEX_FILE: indexFile },
+      env,
+      maxBuffer: 1024 * 1024 * 1024,
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
     }).trim();
@@ -56,11 +64,14 @@ function topOf(dir) {
 /**
  * The code's tree id, built in a throwaway index, and whether the tree holds a
  * submodule or nested repository (whose files the id cannot see). `id` is null
- * when a nested repository has no commit, so no tree can be written.
+ * when a nested repository has no commit, so no tree can be written. The
+ * scan for nested repositories reads the whole tree, so it runs only when
+ * `scan` is set; without it `nested` is false unless no tree could be written.
  * @param {string} top
+ * @param {{ scan?: boolean }} [opts]
  * @returns {{ id: string | null, nested: boolean }}
  */
-function codeState(top) {
+function codeState(top, { scan = false } = {}) {
   const indexFile = join(tmpdir(), `devkit-index-${randomUUID()}`);
   try {
     let hasHead = true;
@@ -77,7 +88,7 @@ function codeState(top) {
       throw err;
     }
     const id = gitOwnIndex(['write-tree'], top, indexFile);
-    const nested = /^160000 /m.test(run('git', ['ls-tree', '-r', id], { cwd: top }));
+    const nested = scan && /^160000 /m.test(gitOwnIndex(['ls-tree', '-r', id], top, null));
     return { id, nested };
   } finally {
     rmSync(indexFile, { force: true });
@@ -123,15 +134,16 @@ const sameCheck = (r, id, command) => r.codeId === id && r.command === command;
  * Add a receipt to the file. The file is read again just before the write and
  * merged, the newest receipt per code id and command winning, so one session's
  * write does not bring back another's older verdict. Written whole through a
- * temp file and a rename, so a reader never sees half a file.
+ * temp file and a rename, so a reader never sees half a file. Returns whether
+ * this receipt is the one now on file (false when a newer one was already there).
+ * @returns {boolean}
  */
 function keepReceipt(file, receipt) {
   mkdirSync(dirname(file), { recursive: true });
   const current = readReceipts(file);
   const existing = current.find((r) => sameCheck(r, receipt.codeId, receipt.command));
-  const merged = existing && String(existing.at) > receipt.at
-    ? current
-    : [...current.filter((r) => r !== existing), receipt];
+  if (existing && String(existing.at) > receipt.at) return false;
+  const merged = [...current.filter((r) => r !== existing), receipt];
   const temp = `${file}.${process.pid}.${randomUUID()}.tmp`;
   writeFileSync(temp, `${JSON.stringify(merged.slice(-KEEP), null, 2)}\n`);
   try {
@@ -140,6 +152,7 @@ function keepReceipt(file, receipt) {
     rmSync(temp, { force: true });
     throw err;
   }
+  return true;
 }
 
 /**
@@ -153,7 +166,7 @@ function keepReceipt(file, receipt) {
 export function lookup(projectDir, { dataDir }) {
   const top = topOf(projectDir);
   const { repo, commands } = readSettings(top);
-  const { id, nested } = codeState(top);
+  const { id, nested } = codeState(top, { scan: true });
   const file = receiptFile(dataDir, repo);
   const receipt = nested ? null : readReceipts(file).findLast((r) => sameCheck(r, id, commands.check)) ?? null;
   return { top, command: commands.check, codeId: id ?? '', nested, file, receipt };
@@ -194,7 +207,9 @@ export function check(projectDir, { dataDir, again = false, runCommand }) {
   if (after !== id) return { ...result, kept: false, note: CHANGED };
 
   try {
-    keepReceipt(file, { codeId: id, command, ok: result.ok, seconds, at });
+    if (!keepReceipt(file, { codeId: id, command, ok: result.ok, seconds, at })) {
+      return { ...result, kept: false, note: NEWER };
+    }
   } catch (err) {
     return { ...result, kept: false, note: `Could not keep the receipt: ${err.message}` };
   }
