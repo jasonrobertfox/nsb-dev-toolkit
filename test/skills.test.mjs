@@ -91,7 +91,7 @@ test('start-feature sets up the issue, label, branch and session, then brainstor
   checkSkill('start-feature', {
     triggers: ['start a feature', 'new feature', 'fix #'],
     scripts: ['scripts/labels.mjs', 'scripts/names.mjs'],
-    mustSay: [/building/, /origin\/main/, /superpowers:brainstorming/, /full/],
+    mustSay: [/building/, /origin\/main/, /superpowers:brainstorming/, /`shipping` is `full`/, /rebase --abort/, /--body-file/],
     mustNotSay: [/git push origin main/, /node -e/, /fixes #/],
   });
 });
@@ -100,7 +100,7 @@ test('hand-over rebases, checks, pushes and hands the branch to whoever ships', 
   checkSkill('hand-over', {
     triggers: ['hand over', 'ready to ship'],
     scripts: ['scripts/labels.mjs', 'scripts/role.mjs'],
-    mustSay: [/handed-over/, /Reports: #/, /rebase/, /shipping/, /STANDARD\.md/],
+    mustSay: [/handed-over/, /Reports: #/, /rebase/, /`shipping`/, /STANDARD\.md/, /do not run it again|not run again/, /never on/],
     mustNotSay: [/git push origin main/, /node -e/, /fixes #/],
   });
 });
