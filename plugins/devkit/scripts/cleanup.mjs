@@ -1,0 +1,438 @@
+#!/usr/bin/env node
+// Sweep up worktrees and branches whose work is already on the main branch.
+// A dry run unless --apply; it never forces a removal and never loses work.
+// Usage: node cleanup.mjs --cwd <dir> --data <dir> [--keep <folder> …] [--apply] [--remote] [--json]
+
+import { existsSync, lstatSync, readdirSync, realpathSync, rmdirSync, unlinkSync } from 'node:fs';
+import { isAbsolute, join, relative, resolve } from 'node:path';
+import { isMain } from './lib/main.mjs';
+import { run } from './lib/run.mjs';
+import { readSettings, SettingsError } from './lib/settings.mjs';
+import { drop, readWork } from './lib/work.mjs';
+
+/** @typedef {import('./lib/run.mjs').Exec} Exec */
+/** @typedef {{ branch: string | null, worktree: string | null, why: string }} Item */
+/** @typedef {{ remove: Item[], kept: Item[], remote: string[], problems: string[] }} Plan */
+/** @typedef {{ path: string, head: string | null, branch: string | null, locked: boolean, bare: boolean }} Tree */
+
+/**
+ * Folders that are only ever rebuilt (installed packages, build output,
+ * caches). A worktree may hold them ignored and still be removed; any other
+ * ignored file keeps it, since git would delete it and it is not on main.
+ */
+const REBUILT = new Set([
+  'node_modules', 'dist', 'build', 'out', 'coverage', '.next', '.nuxt', '.svelte-kit', '.turbo', '.vite',
+  '.parcel-cache', '.cache', '__pycache__', '.pytest_cache',
+]);
+
+const firstLine = (text) => String(text).split('\n')[0];
+
+/** A folder as one comparable string: its real path where it resolves, any slash, any case on Windows. */
+function folderKey(path) {
+  let full;
+  try {
+    full = realpathSync.native(path);
+  } catch {
+    full = resolve(path);
+  }
+  return process.platform === 'win32' ? full.toLowerCase() : full;
+}
+
+/** Whether `inner` is the folder `outer` or inside it. */
+function within(inner, outer) {
+  const rel = relative(folderKey(outer), folderKey(inner));
+  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
+}
+
+/** `git worktree list --porcelain` read; the main checkout comes first. */
+function worktrees(exec, cwd) {
+  const list = [];
+  for (const block of exec('git', ['worktree', 'list', '--porcelain'], { cwd }).split(/\r?\n\r?\n/)) {
+    const lines = block.split(/\r?\n/);
+    const path = lines.find((l) => l.startsWith('worktree '))?.slice('worktree '.length).trim();
+    if (!path) continue;
+    const field = (name) => lines.find((l) => l === name || l.startsWith(`${name} `));
+    list.push({
+      path: resolve(path),
+      head: field('HEAD')?.slice('HEAD '.length).trim() ?? null,
+      branch: field('branch')?.slice('branch refs/heads/'.length).trim() ?? null,
+      locked: Boolean(field('locked')),
+      bare: Boolean(field('bare')),
+    });
+  }
+  return list;
+}
+
+/** The main checkout, the worktree the command runs in, the main ref, the protected names and the board. */
+function lookAround(projectDir, dataDir, exec) {
+  const here = resolve(exec('git', ['rev-parse', '--show-toplevel'], { cwd: projectDir }));
+  const trees = worktrees(exec, here);
+  const main = trees[0];
+  const root = main.path;
+  const git = (...args) => exec('git', ['-c', 'core.quotepath=off', ...args], { cwd: root });
+  const exists = (ref) => {
+    try {
+      git('rev-parse', '--verify', '--quiet', `${ref}^{commit}`);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const problems = [];
+  let settings = null;
+  try {
+    settings = readSettings(root);
+  } catch (err) {
+    if (!(err instanceof SettingsError && err.code === 'missing')) problems.push(err.message);
+  }
+  const names = { main: settings?.branches.main ?? 'main', production: settings?.branches.production ?? 'production' };
+  const repo = settings?.repo ?? null;
+
+  // The board: branch → state. Null when the project is on the toolkit but its board cannot be read.
+  let board = new Map();
+  if (settings || problems.length) {
+    try {
+      if (!repo) throw new Error('the settings file cannot be read');
+      if (!dataDir) throw new Error('no data folder was given');
+      board = new Map(readWork(dataDir, repo).map((e) => [e.branch, e.state]));
+    } catch (err) {
+      board = null;
+      problems.push(`the work board could not be read (${err.message}), so nothing is removed`);
+    }
+  }
+
+  const protectedBranches = new Set([names.main, names.production, main.branch].filter(Boolean));
+  const cwd = process.cwd();
+  // The main checkout, the worktree named by --cwd, and any worktree this process stands in.
+  const protectedTree = (path) => [root, here].some((p) => folderKey(p) === folderKey(path)) || within(cwd, path);
+  return { here, trees, root, git, exists, names, repo, board, problems, protectedBranches, protectedTree };
+}
+
+/** The main ref to compare with: origin's main when this clone knows it, else the local main. */
+function mainRefOf({ exists, names }) {
+  const remote = `refs/remotes/origin/${names.main}`;
+  if (exists(remote)) return remote;
+  const local = `refs/heads/${names.main}`;
+  if (exists(local)) return local;
+  throw new Error(`there is no ${names.main} branch to compare with`);
+}
+
+function isAncestor(git, ref, mainRef) {
+  try {
+    git('merge-base', '--is-ancestor', ref, mainRef);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Whether a path is a link (a symlink or, on Windows, a junction). */
+function isLink(path) {
+  try {
+    return lstatSync(path).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
+/** The `node_modules` entries a sweep removes as links only: at the root and one folder down. */
+const linkSpots = (rel) => /^(?:[^/]+\/)?node_modules\/?$/.test(rel);
+
+/**
+ * Why a worktree's folder cannot be removed without losing something, or
+ * null when it can: a change not committed, a file git does not track, or a
+ * file git ignores that is not in a folder that is only ever rebuilt.
+ */
+function unsafeFolder(exec, folder) {
+  const git = (...args) => exec('git', ['-c', 'core.quotepath=off', ...args], { cwd: folder });
+  // Porcelain v2, whose entries never start with a space (the runner trims its output).
+  // Each entry is its kind, a fixed number of fields, then the path; a rename's old path follows as its own entry.
+  const FIELDS = { 1: 8, 2: 9, u: 10, '?': 1 };
+  const changed = [];
+  let skipNext = false;
+  for (const e of git('status', '--porcelain=v2', '-z').split('\0')) {
+    if (skipNext) {
+      skipNext = false;
+      continue;
+    }
+    const kind = e[0];
+    if (!(kind in FIELDS) || e[1] !== ' ') continue;
+    if (kind === '2') skipNext = true;
+    const path = e.split(' ').slice(FIELDS[kind]).join(' ');
+    if (kind === '?' && linkSpots(path) && isLink(join(folder, path))) continue; // removed as a link before git removes the worktree
+    changed.push(path);
+  }
+  if (changed.length) {
+    const what = changed.slice(0, 3).join(', ');
+    return `its worktree has a change not committed (${changed.length === 1 ? what : `${changed.length} files: ${what}${changed.length > 3 ? ', …' : ''}`})`;
+  }
+  const ignored = git('ls-files', '--others', '--ignored', '--exclude-standard', '--directory', '-z')
+    .split('\0')
+    .filter(Boolean)
+    .filter((p) => !p.split('/').some((part) => REBUILT.has(part)));
+  if (ignored.length) {
+    return `its worktree holds files git ignores that are not on main and would be deleted: ${ignored.slice(0, 3).join(', ')}${ignored.length > 3 ? ', …' : ''}`;
+  }
+  return null;
+}
+
+/**
+ * Which worktrees and local branches can go because all their work is on the
+ * main branch, which stay and why, and which branches on origin are merged.
+ * Fetches from origin first; changes nothing else.
+ * @param {string} projectDir
+ * @param {{ keep?: string[], dataDir?: string }} opts
+ * @param {Exec} exec
+ * @returns {Plan}
+ */
+export function planCleanup(projectDir, { keep = [], dataDir } = {}, exec = run) {
+  const look = lookAround(projectDir, dataDir, exec);
+  const { trees, git, board, problems, protectedBranches, protectedTree } = look;
+  try {
+    git('fetch', '--prune', 'origin');
+  } catch (err) {
+    problems.unshift(`could not fetch from origin, so this plan uses what this clone last knew: ${firstLine(err.message)}`);
+  }
+  const mainRef = mainRefOf(look);
+
+  // Candidates: every linked worktree, then every local branch no worktree has.
+  const candidates = [];
+  const seen = new Set();
+  for (const tree of trees.slice(1)) {
+    if (tree.branch) seen.add(tree.branch);
+    if (tree.bare || protectedTree(tree.path) || (tree.branch && protectedBranches.has(tree.branch))) continue;
+    candidates.push({ branch: tree.branch, tree });
+  }
+  for (const branch of git('for-each-ref', '--format=%(refname:short)', 'refs/heads').split('\n').map((l) => l.trim()).filter(Boolean)) {
+    if (!seen.has(branch) && !protectedBranches.has(branch)) candidates.push({ branch, tree: null });
+  }
+
+  const plan = { remove: [], kept: [], remote: [], problems };
+  for (const { branch, tree } of candidates) {
+    const worktree = tree?.path ?? null;
+    const there = worktree !== null && existsSync(worktree);
+    const ref = branch ? `refs/heads/${branch}` : tree.head;
+    let why = null;
+    if (!isAncestor(git, ref, mainRef)) {
+      const n = Number(git('rev-list', '--count', `${mainRef}..${ref}`));
+      const last = git('log', '-1', '--format=%cs', `${mainRef}..${ref}`);
+      why = `${n} commit${n === 1 ? '' : 's'} not on main, last one ${last}`;
+    } else if (there && keep.some((k) => within(k, worktree))) {
+      why = 'an open session is using it';
+    } else if (tree?.locked) {
+      why = 'its worktree is locked';
+    } else if (board === null) {
+      why = 'the work board could not be read';
+    } else if (branch && board.has(branch) && board.get(branch) !== 'handed-over') {
+      why = `on the board as ${board.get(branch)}`;
+    } else if (there) {
+      why = unsafeFolder(exec, worktree);
+    }
+    if (why) plan.kept.push({ branch, worktree, why });
+    else {
+      const gone = worktree && !there ? '; its worktree folder is already gone' : '';
+      plan.remove.push({ branch, worktree, why: `all its commits are on main${gone}` });
+    }
+  }
+
+  if (mainRef.startsWith('refs/remotes/')) {
+    const keptNames = new Set(plan.kept.map((k) => k.branch));
+    const inUse = (name) => board === null || (board.has(name) && board.get(name) !== 'handed-over');
+    for (const ref of git('for-each-ref', '--format=%(refname)', 'refs/remotes/origin').split('\n').map((l) => l.trim()).filter(Boolean)) {
+      const name = ref.slice('refs/remotes/origin/'.length);
+      if (name === 'HEAD' || protectedBranches.has(name) || keptNames.has(name) || inUse(name)) continue;
+      if (trees.some((t) => t.branch === name && protectedTree(t.path))) continue;
+      if (isAncestor(git, ref, mainRef)) plan.remote.push(name);
+    }
+  }
+  return plan;
+}
+
+/** Remove a link without ever following it: unlink, or rmdir for a directory link, neither of which can recurse. */
+function removeLink(path) {
+  try {
+    unlinkSync(path);
+  } catch (err) {
+    if (err.code !== 'EPERM' && err.code !== 'EISDIR') throw err;
+    rmdirSync(path);
+  }
+}
+
+/** Remove the `node_modules` links at a worktree's root and one folder down: the links only. */
+function removeNodeModulesLinks(folder) {
+  const spots = [join(folder, 'node_modules')];
+  for (const entry of readdirSync(folder, { withFileTypes: true })) {
+    if (entry.isDirectory() && !entry.isSymbolicLink()) spots.push(join(folder, entry.name, 'node_modules'));
+  }
+  for (const spot of spots) if (isLink(spot)) removeLink(spot);
+}
+
+/**
+ * Carry out a plan: for each entry, remove its worktree (never forced), delete
+ * its branch (never forced) and take it off the board, after checking again
+ * that its worktree is clean and its branch merged. One failure does not stop
+ * the rest. With `remote`, also delete the merged branches on origin, each
+ * checked again after a fresh fetch.
+ * @param {string} projectDir
+ * @param {Plan} plan
+ * @param {{ remote?: boolean, dataDir?: string }} opts
+ * @param {Exec} exec
+ * @returns {{ removed: string[], failed: { what: string, error: string }[] }}
+ */
+export function cleanup(projectDir, plan, { remote = false, dataDir } = {}, exec = run) {
+  const look = lookAround(projectDir, dataDir, exec);
+  const { root, git, repo, protectedBranches, protectedTree } = look;
+  const mainRef = mainRefOf(look);
+  const removed = [];
+  const failed = [];
+
+  for (const { branch, worktree } of plan.remove) {
+    const what = branch ?? worktree;
+    try {
+      if (branch && protectedBranches.has(branch)) throw new Error(`${branch} is never removed`);
+      if (worktree && protectedTree(worktree)) throw new Error('this worktree is never removed');
+      // Look again: the plan may be old.
+      const tree = worktree ? worktrees(exec, root).find((t) => folderKey(t.path) === folderKey(worktree)) : null;
+      const ref = branch ? `refs/heads/${branch}` : tree?.head;
+      if (!ref || !isAncestor(git, ref, mainRef)) throw new Error('it has commits not on main now');
+      const board = lookAround(projectDir, dataDir, exec).board;
+      if (board === null) throw new Error('the work board could not be read');
+      if (branch && board.has(branch) && board.get(branch) !== 'handed-over') throw new Error(`it is on the board as ${board.get(branch)} now`);
+
+      if (worktree && tree) {
+        if (existsSync(worktree)) {
+          if (tree.locked) throw new Error('its worktree is locked now');
+          const unsafe = unsafeFolder(exec, worktree);
+          if (unsafe) throw new Error(unsafe.replace(/^its worktree/, 'its worktree now'));
+          removeNodeModulesLinks(worktree);
+          git('worktree', 'remove', worktree);
+        } else {
+          git('worktree', 'prune');
+        }
+        removed.push(`worktree ${worktree}`);
+      }
+      if (branch) {
+        git('branch', '-d', branch);
+        removed.push(`branch ${branch}`);
+        if (repo && dataDir) {
+          try {
+            drop(dataDir, repo, branch);
+          } catch (err) {
+            failed.push({ what: `the board entry for ${branch}`, error: firstLine(err.message) });
+          }
+        }
+      }
+    } catch (err) {
+      failed.push({ what, error: firstLine(err.message) });
+    }
+  }
+  try {
+    git('worktree', 'prune');
+  } catch (err) {
+    failed.push({ what: 'git worktree prune', error: firstLine(err.message) });
+  }
+
+  if (remote && plan.remote.length) {
+    let fetched = true;
+    try {
+      git('fetch', '--prune', 'origin');
+    } catch (err) {
+      fetched = false;
+      for (const name of plan.remote) failed.push({ what: `origin/${name}`, error: `could not fetch from origin first: ${firstLine(err.message)}` });
+    }
+    const remoteMain = `refs/remotes/origin/${look.names.main}`;
+    for (const name of fetched ? plan.remote : []) {
+      const what = `origin/${name}`;
+      try {
+        if (name === 'HEAD' || protectedBranches.has(name)) throw new Error(`${name} is never removed`);
+        const ref = `refs/remotes/origin/${name}`;
+        if (!look.exists(ref)) throw new Error('it is no longer on origin');
+        if (!isAncestor(git, ref, remoteMain)) throw new Error('it has commits not on main now');
+        git('push', 'origin', '--delete', name);
+        removed.push(what);
+      } catch (err) {
+        failed.push({ what, error: firstLine(err.message) });
+      }
+    }
+  }
+  return { removed, failed };
+}
+
+// The command line.
+
+const VALUED = ['cwd', 'data'];
+const SWITCHES = ['apply', 'remote', 'json'];
+/** Every option the command line accepts, `keep` included. */
+export const OPTIONS = Object.freeze([...VALUED, 'keep', ...SWITCHES]);
+const USAGE = 'Usage: cleanup.mjs --cwd <dir> --data <dir> [--keep <folder> …] [--apply] [--remote] [--json]';
+
+function parse(argv) {
+  const flags = { keep: [] };
+  for (let i = 0; i < argv.length; i += 1) {
+    const name = argv[i].startsWith('--') ? argv[i].slice(2) : null;
+    if (name === 'keep') {
+      let j = i + 1;
+      while (j < argv.length && !argv[j].startsWith('--')) flags.keep.push(argv[j++]);
+      if (j === i + 1) throw new Error(`--keep needs a folder. ${USAGE}`);
+      i = j - 1;
+    } else if (VALUED.includes(name)) {
+      const value = argv[i + 1];
+      if (value === undefined || value.startsWith('--')) throw new Error(`--${name} needs a value. ${USAGE}`);
+      flags[name] = value;
+      i += 1;
+    } else if (SWITCHES.includes(name)) {
+      flags[name] = true;
+    } else {
+      throw new Error(`"${argv[i]}" is not an option. ${USAGE}`);
+    }
+  }
+  if (!flags.data) throw new Error(`--data is required. ${USAGE}`);
+  return flags;
+}
+
+const itemLine = (e) => `  ${e.branch ?? '(no branch)'}${e.worktree ? `  (worktree ${e.worktree})` : ''}: ${e.why}`;
+
+function main(argv) {
+  const flags = parse(argv);
+  const cwd = flags.cwd ?? process.cwd();
+  const plan = planCleanup(cwd, { keep: flags.keep, dataDir: flags.data }, run);
+  const done = flags.apply ? cleanup(cwd, plan, { remote: Boolean(flags.remote), dataDir: flags.data }, run) : null;
+  if (flags.json) {
+    console.log(JSON.stringify(done ? { plan, ...done } : plan, null, 2));
+    return;
+  }
+
+  const out = [];
+  for (const p of plan.problems) out.push(`Note: ${p}`);
+  if (!done) {
+    out.push(plan.remove.length ? `Would remove (${plan.remove.length}):` : 'Nothing to remove: no worktree or branch here has all its work on main.');
+    out.push(...plan.remove.map(itemLine));
+  } else {
+    out.push(done.removed.length ? `Removed (${done.removed.length}):` : 'Removed nothing.');
+    out.push(...done.removed.map((r) => `  ${r}`));
+    if (done.failed.length) {
+      out.push(`Could not remove (${done.failed.length}):`);
+      out.push(...done.failed.map((f) => `  ${f.what}: ${f.error}`));
+    }
+  }
+  if (plan.kept.length) {
+    out.push(`Kept (${plan.kept.length}):`);
+    out.push(...plan.kept.map(itemLine));
+  }
+  if (plan.remote.length && !(done && flags.remote)) {
+    out.push(`Merged branches on GitHub (${plan.remote.length}), deleted only with --apply --remote:`);
+    out.push(...plan.remote.map((r) => `  ${r}`));
+  }
+  if (!done) out.push('This was a dry run: nothing was changed. Run again with --apply to remove what is listed.');
+  console.log(out.join('\n'));
+}
+
+if (isMain(import.meta.url)) {
+  try {
+    main(process.argv.slice(2));
+  } catch (err) {
+    console.error(err.message);
+    process.exitCode = 1;
+  }
+}
