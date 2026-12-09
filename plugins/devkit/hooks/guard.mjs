@@ -21,7 +21,8 @@ import { SettingsError, readSettings } from '../scripts/lib/settings.mjs';
 // The command is cut into segments at the shell's separators (&& || ; | &,
 // newlines, parentheses, and braces that stand as a block of their own) and
 // each segment into words, with quotes removed. A segment's command starts
-// after any `VAR=value` words and prefix programs (sudo, env, time, nohup,
+// after any `VAR=value` words, a PowerShell assignment (`$out =`,
+// `[string]$out =`, `$out +=`), and prefix programs (sudo, env, time, nohup,
 // command, exec, nice, timeout, wsl, and shell words such as `do` and `then`).
 // It pushes when that command is git (`git`, `git.exe`, or a path ending in
 // either) and the first word after git's own options is `push`; it merges a
@@ -33,10 +34,12 @@ import { SettingsError, readSettings } from '../scripts/lib/settings.mjs';
 //   substitutions. PowerShell: the backtick escapes the next character outside
 //   single quotes; `\` is literal; `''` inside single quotes and `""` inside
 //   double quotes stand for the quote itself.
-// - Braces: a `{` inside a word (`HEAD@{1}`, `${x}`) is part of the word, and
-//   so is its `}`. Otherwise in bash a brace breaks a segment only when it is a
-//   word of its own (`{ git push; }`, not `{}` or `{#}`); in PowerShell `{`
-//   opens a script block and its `}` closes it. Braces never close a $(...).
+// - Braces: in bash a `{` inside a word (`HEAD@{1}`, `${x}`) is part of the
+//   word, and so is its `}`; otherwise a brace breaks a segment only when it
+//   is a word of its own (`{ git push; }`, not `{}` or `{#}`). In PowerShell a
+//   `{` stays in the word only after `@` or `$` (`@{`, `${`, `HEAD@{1}`);
+//   anywhere else, `%{` and `ForEach-Object{` included, it opens a script
+//   block and its `}` closes it. Braces never close a $(...).
 // - Outside quotes, a `#` at the start of a word starts a comment that runs to
 //   the end of its line.
 // - Quoted text, and a PowerShell here-string (@'...'@, @"..."@), is one word
@@ -50,12 +53,21 @@ import { SettingsError, readSettings } from '../scripts/lib/settings.mjs';
 //   word; a push whose refspec holds one, or a `$` variable, counts as every
 //   branch.
 // - Text handed to another shell is read as a command in its own right, by
-//   that shell's rules: `sh|bash|zsh -c "..."`, `eval ...` and `cmd /c ...`
-//   by bash's, `pwsh|powershell -Command|-c "..."`, `iex` and
-//   `Invoke-Expression` by PowerShell's. Its pushes, merges and guarded
+//   that shell's rules: `sh|bash|zsh -c "..."`, `eval ...` and
+//   `cmd /c|/k|//c|//k ...` by bash's; `pwsh|powershell -Command|-c "..."`,
+//   powershell's first plain word after its options (not after -File), `iex`
+//   and `Invoke-Expression` by PowerShell's. Its pushes, merges and guarded
 //   commands count.
 // - xargs adds words of its own, so the command after its options is read as
 //   a command start: a git push there counts as every branch.
+// - A net under all of this: every later word of a segment is also tried as a
+//   command start, so git push, gh pr merge or a guarded command anywhere in a
+//   segment's words counts, unless the segment's program only prints or
+//   searches text (echo, Write-Host, grep, Select-String, cat, ...; see
+//   PRINTS_OR_SEARCHES). So an unknown wrapper (`winpty git push origin main`,
+//   `npx gh pr merge 12`) stops by default: no list of wrappers can be
+//   complete, and a missed wrapper would let a push through silently, while a
+//   wrongly stopped command says why and what to do.
 // - A command that cannot be read counts as pushing every branch when its text
 //   holds both "git" and "push": unbalanced quotes, or an unclosed $(, `
 //   or heredoc. So does handed text that cannot be read and holds the words
@@ -274,7 +286,7 @@ function readCommand(text, shell) {
         else i = escape(i);
       } else if ((bash && ch === '`') || (ch === '$' && next === '(')) {
         i = substitute(i);
-      } else if (ch === '{' && inWord) {
+      } else if (ch === '{' && inWord && (bash || /[@$]$/.test(word))) {
         word += ch;
         wordBraces++;
       } else if (ch === '}' && wordBraces > 0) {
@@ -369,6 +381,11 @@ const PREFIXES = {
   ...Object.fromEntries(['do', 'then', 'else', 'elif', 'if', 'while', 'until', '!'].map((w) => [w, { withValue: new Set(), words: 0 }])),
 };
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
+/** A PowerShell type such as `[string]`, and a variable that may follow one: `$out`, `[string]$out`. */
+const TYPE = /^\[[^\]]+\]$/;
+const VARIABLE = /^(\[[^\]]+\])*\$[\w:]+$/;
+/** PowerShell's assignment operators. */
+const ASSIGNMENT_OPERATOR = /^([-+*/%]|\?\?)?=$/;
 
 /**
  * Where the command proper starts: after `VAR=value` words and prefix
@@ -380,6 +397,12 @@ function commandStart(words) {
   let i = 0;
   for (;;) {
     while (i < words.length && ASSIGNMENT.test(words[i])) i++;
+    let variable = i;
+    while (variable < words.length && TYPE.test(words[variable])) variable++;
+    if (VARIABLE.test(words[variable] ?? '') && ASSIGNMENT_OPERATOR.test(words[variable + 1] ?? '')) {
+      i = variable + 2;
+      continue;
+    }
     const prefix = i < words.length ? PREFIXES[programName(words[i])] : undefined;
     if (!prefix) return i;
     i++;
@@ -403,6 +426,27 @@ function commandsIn(words) {
     commands.push({ words: inner.slice(commandStart(inner)), viaXargs: true });
   }
   return commands;
+}
+
+/** powershell options that take the next word as their value. */
+const POWERSHELL_OPTIONS_WITH_VALUE = new Set(['-executionpolicy', '-ep', '-ex', '-windowstyle', '-w', '-outputformat',
+  '-of', '-inputformat', '-if', '-configurationname', '-workingdirectory', '-wd', '-version', '-psconsolefile',
+  '-settingsfile', '-custompipename']);
+
+/**
+ * powershell with no -Command runs its first plain word, and the words after
+ * it, as a command. With -File or -EncodedCommand it runs no text we can read.
+ * @param {string[]} rest  the words after powershell
+ * @returns {string[] | null}
+ */
+function powershellPlainWords(rest) {
+  for (let i = 0; i < rest.length; i++) {
+    const word = rest[i].toLowerCase();
+    if (/^-(f|file|e|ec|encodedcommand)$/.test(word)) return null;
+    if (!word.startsWith('-')) return rest.slice(i);
+    if (POWERSHELL_OPTIONS_WITH_VALUE.has(word)) i++;
+  }
+  return null;
 }
 
 /** Shells that run the text after `-c`. */
@@ -432,9 +476,9 @@ function handedText(words) {
   } else if (program === 'eval') {
     handed = rest;
   } else if (program === 'cmd') {
-    handed = after(/^\/[ck]$/i);
+    handed = after(/^\/\/?[ck]$/i);
   } else if (program === 'pwsh' || program === 'powershell') {
-    handed = after(/^-(c|command)$/i);
+    handed = after(/^-(c|command)$/i) ?? powershellPlainWords(rest);
     shell = 'powershell';
   } else if (program === 'iex' || program === 'invoke-expression') {
     handed = rest.filter((w) => !/^-command$/i.test(w));
@@ -545,6 +589,24 @@ function targetsOfPush(args, currentBranch) {
   return targets;
 }
 
+/** Programs that only print or search text: the net does not look inside their words. */
+const PRINTS_OR_SEARCHES = new Set(['echo', 'printf', 'write-host', 'write-output', 'write-verbose', 'write-debug',
+  'grep', 'egrep', 'fgrep', 'rg', 'findstr', 'select-string', 'cat', 'type', 'get-content', 'man', 'help']);
+
+/**
+ * The net under the structured reading: every later word of a segment as a
+ * possible command start, so `winpty git push origin main` is read like
+ * `git push origin main`. Nothing, when the segment's program only prints or
+ * searches text.
+ * @param {string[]} words
+ * @returns {string[][]}
+ */
+function commandsAnywhere(words) {
+  const start = commandStart(words);
+  if (start < words.length && PRINTS_OR_SEARCHES.has(programName(words[start]))) return [];
+  return words.slice(1).map((_, i) => words.slice(i + 1));
+}
+
 const holdsGitPush = (text) => /git/i.test(text) && /push/i.test(text);
 
 /**
@@ -559,8 +621,9 @@ function targetsOfRead({ segments, sure, handedPush }, command, currentBranch) {
   const targets = [];
   let moved = false;
   for (const words of segments) {
-    for (const { words: run, viaXargs } of commandsIn(words)) {
-      if (run.length && CHANGES_FOLDER.has(run[0].toLowerCase())) moved = true;
+    const runs = [...commandsIn(words), ...commandsAnywhere(words).map((run) => ({ words: run, viaXargs: false, net: true }))];
+    for (const { words: run, viaXargs, net } of runs) {
+      if (!net && run.length && CHANGES_FOLDER.has(run[0].toLowerCase())) moved = true;
       const push = gitPushIn(run);
       if (!push) continue;
       // xargs adds words of its own, so its push cannot be read.
@@ -601,7 +664,7 @@ export function decide({ command, sessionId, settings, role, currentBranch, shel
   const live = [settings.branches.main, settings.branches.production].filter(Boolean);
   const targets = targetsOfRead(read, command, currentBranch);
   const pushesLive = targets === 'all' || targets.some((target) => live.includes(target));
-  const commands = read.segments.flatMap((words) => commandsIn(words).map((c) => c.words));
+  const commands = read.segments.flatMap((words) => [...commandsIn(words).map((c) => c.words), ...commandsAnywhere(words)]);
   const merges = commands.some(mergesPullRequest);
   const runsGuarded = commands.some((run) => settings.guard.commands.some((guarded) => startsWithCommand(run, guarded)));
   if (!pushesLive && !merges && !runsGuarded) return { allow: true };

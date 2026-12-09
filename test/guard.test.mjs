@@ -262,10 +262,69 @@ test('a feature session\'s everyday commands pass', () => {
     ['powershell', 'git log origin/main..HEAD --oneline | Select-Object -First 5'],
     ['powershell', 'gh pr create --title "Guard" --body "Stops git push origin main"'],
     ['powershell', 'if (Test-Path .\\dist) { Remove-Item -Recurse .\\dist }; npm run build'],
+    ['powershell', '$files = git ls-files'],
+    ['powershell', '$out = git status --porcelain 2>&1'],
+    ['powershell', '$branch = git branch --show-current'],
+    ['powershell', '$r = npm test'],
+    ['powershell', 'Get-ChildItem | ForEach-Object { $_.Name }'],
+    ['powershell', '$h = @{ a = 1 }'],
+    ['powershell', 'git log --oneline | Select-String push'],
   ];
   for (const [shell, command] of everyday) {
     assert.equal(allowIn(command, shell, 'feat/12-guard'), true, `${command} (${shell})`);
   }
+});
+
+// Fix round 3: PowerShell assignments, compact script blocks, cmd //c, powershell's own text, the net.
+
+test('a PowerShell assignment does not hide the command', () => {
+  for (const command of ['$out = git push origin main 2>&1', '$out = git push origin main 2>&1; $LASTEXITCODE',
+    '$result = git push origin main; Write-Host $result', '$null = git push origin main', '[string]$out = git push origin main',
+    '$out += git push origin main', '$out = gh pr merge 12 --squash', '$r = npm run release']) {
+    assert.equal(allowIn(command, 'powershell'), false, command);
+  }
+});
+
+test('a compact PowerShell script block opens a block', () => {
+  for (const command of ['Get-Item x|%{git push origin main}', 'Get-Item x|?{$_}|%{git push origin main}',
+    '$x|ForEach-Object{git push origin main}']) {
+    assert.equal(allowIn(command, 'powershell'), false, command);
+  }
+});
+
+test('cmd takes /c and //c in any case', () => {
+  for (const command of ['cmd //c "git push origin main"', 'cmd.exe //c git push origin main', 'cmd /C "git push origin main"',
+    'cmd //K git push origin main']) {
+    assert.equal(allowIn(command), false, command);
+  }
+  assert.equal(allowIn('cmd //c "npm test"'), true);
+});
+
+test('powershell runs its first plain word as a command', () => {
+  for (const shell of ['bash', 'powershell']) {
+    for (const command of ['powershell "git push origin main"', 'powershell -NoProfile "git push origin main"',
+      'pwsh "git push origin main"', 'powershell.exe -NoProfile -ExecutionPolicy Bypass "git push origin main"']) {
+      assert.equal(allowIn(command, shell), false, `${command} (${shell})`);
+    }
+    for (const command of ['powershell -File scripts/build.ps1', 'pwsh -NoProfile -File x.ps1']) {
+      assert.equal(allowIn(command, shell), true, `${command} (${shell})`);
+    }
+  }
+});
+
+test('an unknown wrapper stops by default; printing and searching do not', () => {
+  for (const command of ['winpty git push origin main', 'stdbuf -oL git push origin main', 'builtin git push origin main',
+    'npx gh pr merge 12', 'nice -n 5 npm run release', 'somewrapper git push origin production',
+    'somewrapper git -C x push origin main']) {
+    assert.equal(allowIn(command), false, command);
+  }
+  for (const command of ['echo git push origin main', 'grep -r git push docs/', 'winpty git push -u origin feat/1-x',
+    'somewrapper git push origin feat/1-x', 'npm run release:notes', 'printf "%s" git push origin main',
+    'cat notes | grep git push origin main']) {
+    assert.equal(allowIn(command), true, command);
+  }
+  assert.equal(allowIn('Write-Host git push origin main', 'powershell'), true);
+  assert.equal(allowIn('Select-String -Pattern git push origin main', 'powershell'), true);
 });
 
 test('a push with no refspec updates the current branch', () => {
