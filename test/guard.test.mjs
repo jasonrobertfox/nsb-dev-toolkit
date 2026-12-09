@@ -721,7 +721,10 @@ test('Push-Location and Pop-Location are followed like pushd and popd', () => {
   assert.equal(from(UNADOPTED, `Push-Location "${PORTAL}"; Pop-Location; git push origin main`, 'powershell'), true,
     'Pop-Location returns to the folder Push-Location left');
   assert.equal(from(PORTAL, `pushd "${UNADOPTED}" && popd && git push origin main`), false, 'popd returns to the managed folder');
-  assert.equal(from(UNADOPTED, 'Pop-Location; git push origin main', 'powershell'), false, 'a Pop-Location with nothing pushed: unknown');
+  assert.equal(from(WORKTREE, `pushd "${TOOLKIT}" && popd && git push`), true, 'popd returns to the worktree and its own branch');
+  assert.equal(from(WORKTREE, `Push-Location "${TOOLKIT}"; Pop-Location; git push`, 'powershell'), true, 'the same in PowerShell');
+  assert.equal(from(WORKTREE, 'Pop-Location; git push', 'powershell'), false, 'a Pop-Location with nothing pushed: unknown, so a bare push is every branch');
+  assert.equal(from(WORKTREE, 'popd && git push -u origin feat/12-x'), true, 'an unknown folder still pushes a named work branch');
 });
 
 /** A repo with a bare origin, whose main checkout gets `mainSettings` (or none) after `before` runs on the first commit. */
@@ -812,20 +815,23 @@ test('a folder that is not a repo, or a worktree whose main checkout cannot be r
 
 test('in PowerShell a folder change in a pipeline is followed, and one whose folder comes down the pipe is unknown', () => {
   for (const command of [`Set-Location "${PORTAL}" | Out-Null; git push origin main`, `Set-Location "${PORTAL}" | git push origin main`,
-    `Push-Location "${PORTAL}" | Out-Null; git push origin main`, `"${PORTAL}" | Set-Location; git push origin main`]) {
+    `Push-Location "${PORTAL}" | Out-Null; git push origin main`]) {
     assert.equal(from(UNADOPTED, command, 'powershell'), false, command);
   }
+  // An accepted gap: a folder that arrives through the pipe cannot be told, and is judged by the session's own folder.
+  assert.equal(from(UNADOPTED, `"${PORTAL}" | Set-Location; git push origin main`, 'powershell'), true);
+  assert.equal(from(WORKTREE, `"${TOOLKIT}" | Set-Location; git push origin main`, 'powershell'), false, 'from a managed folder: cautious');
 });
 
-test('a push from a folder that cannot be told is stopped for the live branch names, even from an unadopted folder', () => {
-  for (const command of ['cd $X && git push origin main', 'cd "$(pwd)/x" && git push', 'cd $X && git push origin HEAD:production']) {
-    assert.equal(from(UNADOPTED, command), false, command);
+test('a folder that cannot be told is judged by the session\'s own: nothing changes in a project that is not managed', () => {
+  const lines = ['cd "$DIR" && git push origin main', '(cd web && npm run build) && git push origin main'];
+  const basicsHere = { ...places[folderKey(TOOLKIT)] };
+  for (const command of lines) {
+    assert.equal(from(UNADOPTED, command), true, `unadopted: ${command}`);
+    assert.equal(from(TOOLKIT, command), true, `basics: ${command}`);
+    assert.equal(basicsHere.settings.level, 'basics');
+    assert.equal(from(WORKTREE, command), false, `managed worktree without the role: ${command}`);
   }
-  const verdict = decide({ command: 'cd $X && git push origin main', sessionId: 'other', settings: null, role: null, currentBranch: 'main',
-    cwd: UNADOPTED, lookup });
-  assert.match(verdict.reason, /folder[^.]*cannot be told/);
-  assert.equal(from(UNADOPTED, 'cd $X && git push origin feat/1-x'), true);
-  assert.equal(from(UNADOPTED, 'cd $X && npm test'), true);
 });
 
 test('bash &> and &>> are redirections, not a background &', () => {

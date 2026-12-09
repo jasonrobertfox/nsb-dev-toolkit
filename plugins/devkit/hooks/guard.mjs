@@ -91,8 +91,9 @@ import { SettingsError, readSettings } from '../scripts/lib/settings.mjs';
 //   or a cd inside a subshell, a substitution, handed text, or in bash a
 //   pipeline, `|&` included, or a command sent to the background with `&`)
 //   is judged as the session's own with its branch unknown, so a push there
-//   with no refspec counts as every branch; seen from a folder that is not
-//   managed, a push there of main, master or production is stopped. In
+//   with no refspec counts as every branch; from a folder that is not
+//   managed, nothing is stopped (so a folder that comes down a PowerShell
+//   pipe into Set-Location is an accepted gap). In
 //   PowerShell a Set-Location in a pipeline moves the session and is
 //   followed. An `&` in a redirection (`2>&1`, `&>file`) is not a separator.
 // - A `git checkout <b>` or `git switch <b>` (also with -b, -B, -c, -C)
@@ -757,7 +758,7 @@ const holdsGitPush = (text) => /git/i.test(text) && /push/i.test(text);
  * branch ('' when unknown) and its top folder. A cautious place is the
  * session's own, standing in for a folder that cannot be told.
  * @typedef {{ settings: Settings | null, problem?: string, role: Role | null, currentBranch: string,
- *   root?: string, cautious?: boolean, unknown?: boolean }} Place
+ *   root?: string, cautious?: boolean }} Place
  */
 
 /**
@@ -895,11 +896,6 @@ function refusal(place) {
 function pushRefusal(place, targets, sessionId) {
   const hits = (names) => targets === 'all' || targets.some((target) => names.includes(target));
   if (place.problem) return hits(LIVE_NAMES) ? `fix .claude/dev-toolkit.json first: ${place.problem}` : null;
-  if (place.unknown) {
-    return hits(LIVE_NAMES)
-      ? 'The folder this push runs in cannot be told, so a push of main, master or production is stopped. Name the folder with git -C "<folder>" instead.'
-      : null;
-  }
   if (!guardedHere(place, sessionId)) return null;
   const { main, production } = place.settings.branches;
   return hits([main, production].filter(Boolean)) ? refusal(place) : null;
@@ -953,10 +949,8 @@ export function decide({ command, sessionId, settings, role, currentBranch, shel
   const placeOf = (folder) => {
     if (folder === (cwd ?? '')) return here;
     const cautious = { settings: here.settings, problem: here.problem, role: here.role, currentBranch: '', cautious: true };
-    // A folder that cannot be told, seen from a folder that is not managed, may still be a managed project.
-    if (folder === null && lookup && !here.problem && here.settings?.level !== 'managed') {
-      return { settings: null, role: null, currentBranch: '', cautious: true, unknown: true };
-    }
+    // A folder that cannot be told is judged by the session's own, so nothing changes in a project that is not
+    // managed. An accepted gap: from an unadopted folder, `"<managed>" | Set-Location; git push origin main` passes.
     if (folder === null || folder === '' || !lookup) return cautious;
     if (!cache.has(folder)) {
       let place = null;
