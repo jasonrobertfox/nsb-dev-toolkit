@@ -28,6 +28,7 @@
 - Nothing outside the toolkit's own repo is changed without Jason's yes: creating a GitHub repo, labels, milestones, tags, branch renames, pushes to another project, anything in Keep.
 - Sessions are remote controllable by default: nothing the toolkit writes into a project sets `remoteControlAtStartup` to `false`.
 - Shipping has two weights, set per project as `shipping`: `light` (the default) or `full`. Light is: check, Jason's yes, the project's ship command, see it live, tag, close the issues; no release branch, milestone, review pass or batching is required. Full adds the release branch, the milestone, `/code-review` and `/security-review`, and a required rollback command. No skill or script makes a light project do a full step, and `adopt` never raises a project's weight.
+- Checks run through `scripts/check.mjs`, never the raw `commands.check`: a pass on exactly this code is not run again. No skill tells a session to run the check twice on unchanged code.
 - Skill text is plain and short, in the voice of the portal's `ship-a-change` skill. No skill tells a session to push `main` except `release-manager`.
 
 ## Review Focus
@@ -529,10 +530,32 @@ This task is done with Jason, in a session opened in `C:\Software Development\ns
 - Modify: `plugins/devkit/scripts/lib/settings.mjs`, `plugins/devkit/templates/dev-toolkit.json`, `plugins/devkit/scripts/audit.mjs`, `plugins/devkit/hooks/session-start.mjs`, `plugins/devkit/STANDARD.md`, `plugins/devkit/templates/claude-md-section.md` (only if it says anything about how heavy a ship is), and their tests `test/settings.test.mjs`, `test/audit.test.mjs`, `test/session-start.test.mjs`, `test/skills.test.mjs`.
 
 **Interfaces:**
-- Produces: `Settings.shipping: 'light' | 'full'` (default `'light'`). `validateSettings`: `shipping`, when present, must be one of the two; when it is `full`, `commands.ship` and `commands.rollback` are required. The audit's `milestone` check is ok when `shipping` is `light`, or an open milestone named `vX.Y.Z` exists (the level no longer decides it). The start line names both, e.g. "managed, ships light". `STANDARD.md` gains a section "Shipping" with the light steps and the full steps as numbered lists, which `hand-over` and `release-manager` point at; its "two levels" section says the level decides who ships and `shipping` decides how heavy.
+- Produces: `Settings.shipping: 'light' | 'full'` (default `'light'`). `validateSettings`: `shipping`, when present, must be one of the two; when it is `full`, `commands.ship` and `commands.rollback` are required. The audit's `milestone` check is ok when `shipping` is `light`, or an open milestone named `vX.Y.Z` exists (the level no longer decides it). The start line names both, e.g. "managed, ships light". `STANDARD.md` gains a section "Shipping" with the light steps and the full steps as numbered lists, which `hand-over` and `release-manager` point at; a section "Checking" with the rules of the spec's "Checks run once" (naming `scripts/check.mjs`); and, under sessions, the rules of the spec's "Batches, overlap and one-way hand-over" (naming `scripts/overlap.mjs`); its "two levels" section says the level decides who ships and `shipping` decides how heavy.
 
 - [ ] **Step 1: Write the failing tests:** `readSettings` fills `shipping: 'light'`; `validateSettings` rejects `shipping: 'heavy'`; `full` without `commands.rollback` is a problem naming `commands.rollback`; `full` with both commands passes; `validateSettings({})` still returns 5 problems; the template still validates and says `"shipping": "light"`. Audit: a managed, light project with no milestone passes `milestone`; a basics, full project with no milestone fails it; still thirteen. Start line: "ships light" / "ships full" appears with the level, still at most six lines. `STANDARD.md`: has a "Shipping" section naming `light`, `full`, `commands.check`, `commands.ship`, `commands.rollback`, `/code-review`, `/security-review`; still under 140 lines (the limit rises from 120).
 - [ ] **Step 2:** Run. Expected: FAIL.
 - [ ] **Step 3:** Implement.
 - [ ] **Step 4:** Run. Expected: PASS; `claude plugin validate` clean.
 - [ ] **Step 5:** Commit: "Two weights of shipping: light by default, full where others use the app".
+
+---
+
+### Task 16: A check that runs once, and the overlap report (runs alongside Task 15; its own files only)
+
+**Files:**
+- Create: `plugins/devkit/scripts/check.mjs`, `plugins/devkit/scripts/overlap.mjs`, `test/check.test.mjs`, `test/overlap.test.mjs`
+
+**Interfaces:**
+- Consumes: `readSettings`, `run`, `isMain`, `tempRepo`.
+- Produces:
+  - `codeId(projectDir): string` — an id for the code exactly as it stands: every tracked file with its uncommitted changes and every untracked file that is not ignored. Computed without touching the real index (for example `git add -A` and `git write-tree` under a throwaway `GIT_INDEX_FILE`). Two worktrees holding the same files give the same id.
+  - `check(projectDir, { dataDir, again?: boolean, runCommand }): { ran: boolean, ok: boolean, seconds: number, at: string, codeId: string }` — `runCommand(command, cwd): { ok: boolean }` is injected so tests do not run a shell. Receipts live in `<dataDir>/checks/<owner>__<name>.json`, keyed by code id and command, the last 50 kept.
+  - Command line: `node check.mjs --cwd <dir> --data <dir> [--again] [--status]`. Runs `commands.check` through the shell with its output shown, exits with its result. `--status` only reports whether this code has a receipt.
+  - `overlap(projectDir, { paths?: string[] }): { branch: string, worktree: string | null, files: string[], shared: string[] }[]` — every other local or remote-tracking branch holding commits `origin/<main>` lacks (never the main, production or `release/v*` branches), the files it changes since its merge base with `origin/<main>`, and which of them this branch (its commits and its uncommitted changes) or the given `paths` (a file, or a folder prefix) also touch. Local refs only.
+  - Command line: `node overlap.mjs --cwd <dir> [--paths <a> <b> …] [--json]`. Prints one block per branch that shares files, or "No other unfinished branch touches these files." Always exits 0.
+
+- [ ] **Step 1: Write the failing tests.** Check: first call runs and records (`ran: true`); second call on the same code does not run (`ran: false, ok: true`) and `runCommand` was called once; editing a tracked file, or adding an untracked file, changes the id and runs again; an ignored file does not; a failing run leaves a failure receipt, the next call on the same code returns `ran: false, ok: false` without running, and with `again: true` runs; a different `commands.check` runs again; a second worktree of the same repo at the same commit reuses the receipt; the real index is untouched (`git status --porcelain` and `git diff --cached --name-only` unchanged, a staged file still staged); no settings file is a plain error. Command line as a process with a real tiny command (`node -e "process.exit(0)"`), in a folder with a space: exit 0 and the second run says it was not run again; with `node -e "process.exit(3)"`: exit non-zero. Overlap: two branches touching one shared file and one each → shared lists the one file; a branch with no commits beyond main is not listed; uncommitted changes on this branch count; `--paths src/` matches files under it; main, production and `release/v0.1.0` are never listed; no `origin/main` ref falls back to the local main branch.
+- [ ] **Step 2:** Run. Expected: FAIL.
+- [ ] **Step 3:** Implement.
+- [ ] **Step 4:** Run. Expected: PASS.
+- [ ] **Step 5:** Commit: "A check that runs once on the same code, and a report of branches touching the same files".

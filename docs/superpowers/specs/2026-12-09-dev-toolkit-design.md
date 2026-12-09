@@ -105,6 +105,23 @@ Jason: small apps must not lose their speed; only what other people use, mostly 
 - **Who moves a project to full:** only Jason, by saying so, normally when the first outside user arrives. `adopt` records how a project ships today and never raises its weight. The audit does not mark a light project down for having no milestone, staging or rollback command.
 - **Where each project starts (my call, for Jason to correct):** the portal is managed and full; the Analyzer is managed and light; everything else is basics and light.
 
+### Checks run once (Jason, Dec 9)
+
+Jason: portal sessions run the tests three and five times in a row, and it makes everything take forever. The rule: a check that passed on exactly this code is not run again, by anyone.
+
+- **One way to run the check:** `check.mjs` runs the project's `commands.check` and keeps a receipt for the exact code it ran on (every tracked and untracked file as it stands, not just the last commit) and the exact command. Asked again on the same code, it prints the receipt and returns at once without running anything. Skills call `check.mjs`, never the raw command.
+- **Receipts are shared** by every session and worktree of the project. A branch that passed in its own session and is then merged as a fast-forward is the same code, so the release manager's check is instant. A real merge or a rebase makes new code, and the check runs: that run is earned.
+- **A failure is remembered too.** Asked again on the same failing code, it says so and does not run unless told to with `--again` (for a flaky test). No retrying without a change.
+- **When the check runs:** while working, only the focused test for what is being changed; once before handing over; by whoever ships, after each merge that changed the code and before the ship, each free if nothing changed. Never "to be sure", never because a subagent already ran it and the parent wants its own run, and not separately when the project's ship command runs the checks itself.
+
+### Batches, overlap and one-way hand-over (Jason, Dec 9)
+
+Jason: the portal's sessions talk across each other and overlap; he wants one session per batch of feature work, handed to the release manager for integration.
+
+- **A batch is one session, one branch, one area of the app,** answering one or several issues. The branch is named for its lead issue; every commit names the issue it answers; the hand-over note lists them all.
+- **Overlap is shown, not discovered at merge.** `overlap.mjs` lists every other unfinished branch and the files it touches, and which of them this branch touches too. `start-feature` runs it before the work begins (against the area the work will touch) and `hand-over` runs it before handing over. It reads local refs only and only reports; deciding what to do is Jason's.
+- **Hand-over is one message, one way.** A batch session never asks leave to start and sends one note when Jason has OK'd the work. If the merge conflicts, the release manager sends the branch back to its session to rebase; it does not resolve another session's conflict.
+
 ### The release manager
 
 The portal's practice, made general: the only session that pushes `main` or ships; hands out shared numbers; lends the dev server; in a full project assembles the release branch (in a light one merges each handed-over branch into `main` and ships it); runs the checks; asks Jason about every finished branch that is not going; ships on his yes with the project's own command; confirms production runs it; tags; closes the issues; refreshes the dashboard; writes one line to the Keep effort; cleans up; then hands the role to a fresh session.
