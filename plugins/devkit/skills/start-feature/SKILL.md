@@ -22,7 +22,7 @@ When the start line names a release manager, tell Jason that work in this projec
 
 ## Otherwise
 
-3. If Jason named an issue ("fix #12"), read it with `gh issue view <n> --repo <repo>`. If the work has no issue, create one without asking: write Jason's words, quoted, to a temp file and run `gh issue create --repo <repo> --title "<a short title from his words>" --body-file <that file>`; it prints the issue's URL, and the number is its last path segment. If `gh` fails (signed out, offline), tell Jason what it said and stop.
+3. If Jason named an issue ("fix #12"), read it with `gh issue view <n> --repo <repo>`. If the work has no issue, create one without asking: write Jason's words, quoted, to a temp file and run `gh issue create --repo <repo> --title "<a few words of your own>" --body-file <that file>`; it prints the issue's URL, and the number is its last path segment. If `gh` fails (signed out, offline), tell Jason what it said and stop.
 4. When the settings' `shipping` is `full`, put the issue in the open milestone only if Jason or the release manager said which release: `gh issue edit <n> --repo <repo> --milestone vX.Y.0`. Otherwise, and always in a `light` project (the default), skip this step.
 5. Pick the kind: `feat` for new behaviour, `fix` for a bug, `chore` for the rest. Pick a few words of your own for the title (letters, digits and spaces), and the folders or files the work will touch.
 6. If this session already sits in a worktree on an app-made `claude/…` branch that is not pushed (`git status -sb` shows no upstream), keep it: name the branch with `node "${CLAUDE_PLUGIN_ROOT}/scripts/names.mjs" branch <kind> <n> "<your few words>"`, rename it with `git branch -m <branch>`, and run `git rebase origin/main`; if the rebase stops on a conflict, run `git rebase --abort`, tell Jason, and stop. Then set the label with `node "${CLAUDE_PLUGIN_ROOT}/scripts/labels.mjs" set <n> building --repo <repo>` and put the work on the board:
@@ -40,6 +40,7 @@ When the start line names a release manager, tell Jason that work in this projec
 
 ## All along
 
-- Never push `main`: push only your own branch, and leave shipping to whoever ships.
-- Ask the release manager for any number the settings' `counters` names, such as a migration number, and for the dev server when `devServer.oneAtATime` is true; with no release manager, ask Jason.
-- Message the release manager for nothing else before you hand over, except needing a file outside your area.
+- In a managed project, never push `main`: push only your own branch, and leave shipping to the release manager. In a basics project you ship your own work, on Jason's yes, through `/devkit:hand-over`.
+- A shared number, such as a migration number, comes from the release manager when it plans the work, noted on the issue; in a basics project, pick the next one yourself.
+- When `devServer.oneAtATime` is true, ask Jason before starting the dev server.
+- Send the release manager no message before you hand over, except one when you need a file outside your area.

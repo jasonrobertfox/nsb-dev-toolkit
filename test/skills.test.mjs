@@ -115,7 +115,21 @@ test('STANDARD.md says how heavy a ship is, that checks run once, and how batche
   assert.match(manager, /no new feature work/);
   assert.match(manager, /merge conflicts/i, 'the release manager fixes while consolidating');
   assert.match(manager, /light ship/, 'the release manager rules say what follows a light ship');
-  assert.match(manager, /After a full release, or when Jason asks, it refreshes the dashboard/, 'the dashboard, Keep line and fresh session follow a full release');
+  assert.match(manager, /After a full release, or when Jason asks, it writes one line to each Keep effort/, 'the Keep line and fresh session follow a full release');
+  assert.doesNotMatch(text, /dashboard/, 'the dashboard does not exist yet');
+  assert.doesNotMatch(text, /tried one at a time/, 'a failed check is fixed on the candidate');
+  assert.doesNotMatch(text, /batch is closed/, 'the release manager starts when everything is back');
+  assert.doesNotMatch(text, /start-feature` runs it/, 'start-work.mjs checks for clashes when work is set up');
+  assert.doesNotMatch(text, /lends the dev server/);
+  assert.doesNotMatch(text, /once more/);
+  assert.match(text, /In a managed project a work session never pushes `main`/);
+  assert.match(text, /asks Jason before starting the dev server/);
+  const light = shipping.slice(shipping.indexOf('A light ship'), shipping.indexOf('A full ship'));
+  const lightOrder = ['check.mjs', "Jason's yes", 'Merge the branch into `main`', 'push `main`', 'run `commands.ship`'].map((w) => light.indexOf(w));
+  assert.ok(lightOrder.every((at, i) => at !== -1 && (i === 0 || at > lightOrder[i - 1])), `the light order is check, yes, merge, push, ship: ${lightOrder}`);
+  assert.match(full, /fix what breaks, on the candidate/);
+  assert.match(full, /`commands\.rollback`/);
+  assert.match(text, /a fix after a failed check earns the next run/);
   assert.doesNotMatch(section('The two levels'), /cleanup runs after each ship/);
   assert.doesNotMatch(text, /the release closes its issues/);
   assert.match(section('Issues, milestones and labels'), /In a project that ships `full`, the milestone's description/);
@@ -158,18 +172,25 @@ test('start-feature sets up the issue, label, branch and session, then brainstor
     scripts: ['scripts/labels.mjs', 'scripts/names.mjs', 'scripts/start-work.mjs', 'scripts/work.mjs'],
     mustSay: [/building/, /origin\/main/, /superpowers:brainstorming/, /`shipping` is `full`/, /rebase --abort/, /--body-file/,
       /start-work\.mjs/, /work\.mjs claim/, /release manager/, /--dry-run/],
-    mustNotSay: [/git push origin main/, /node -e/, /fixes #/, /tell the release manager the feature has started/, /git worktree add/],
+    mustNotSay: [/git push origin main/, /node -e/, /fixes #/, /tell the release manager the feature has started/, /git worktree add/,
+      /[Aa]sk the release manager for/, /Never push `main`/],
   });
+  const startFeature = read('skills/start-feature/SKILL.md');
+  assert.match(startFeature, /ask Jason before starting the dev server/i);
+  assert.match(startFeature, /outside your area/);
+  assert.match(startFeature, /In a managed project, never push `main`/);
+  assert.match(startFeature, /In a basics project.*ship/);
   assert.ok(read('skills/start-feature/SKILL.md').split('\n').length < 60, 'start-feature is 60 lines or more');
 });
 
 test('hand-over rebases, runs only its own tests, pushes and hands the branch to whoever ships', () => {
   checkSkill('hand-over', {
     triggers: ['hand over', 'ready to ship'],
-    scripts: ['scripts/labels.mjs', 'scripts/role.mjs', 'scripts/overlap.mjs', 'scripts/work.mjs'],
-    mustSay: [/handed-over/, /Reports: #/, /rebase/, /`shipping`/, /STANDARD\.md/, /do not run it again|not run again/, /never on/,
-      /only the tests for what you touched/, /full suite only if Jason asks/, /overlap\.mjs/, /work\.mjs hand-over/, /one note/],
-    mustNotSay: [/git push origin main/, /node -e/, /fixes #/, /check\.mjs/, /\bCI\b/, /gh run/, /commands\.check`\s+(again|twice)/, /Run `commands\.check`/],
+    scripts: ['scripts/labels.mjs', 'scripts/role.mjs', 'scripts/work.mjs'],
+    mustSay: [/handed-over/, /Reports: #/, /rebase/, /`shipping`/, /STANDARD\.md/, /never on/, /Shipping section/,
+      /only the tests for what you touched/, /full suite only if Jason asks/, /work\.mjs hand-over/, /one note/],
+    mustNotSay: [/git push origin main/, /node -e/, /fixes #/, /check\.mjs/, /\bCI\b/, /gh run/, /commands\.check`\s+(again|twice)/, /Run `commands\.check`/,
+      /overlap\.mjs/, /to-look/],
   });
   assert.ok(read('skills/hand-over/SKILL.md').split('\n').length < 60, 'hand-over is 60 lines or more');
 });
@@ -187,9 +208,21 @@ test('release-manager plans the work, starts the sessions, integrates and ships'
     mustSay: [/role\.mjs take/, /start-work\.mjs/, /work\.mjs list/, /work\.mjs" drop/, /check\.mjs/, /Jason's yes/i, /leave_off/,
       /never by hand/, /no new feature work/, /`shipping` is `full`/, /one review pass/, /never rerun/, /follow-up/, /nothing uncommitted/,
       /github\.com\/.*\/actions/, /Ready to release\?/, /--dry-run/],
-    mustNotSay: [/gh run/, /\bCI\b/, /after each merge/, /node -e/, /fixes #/, /send(s)? (it|the branch) back/],
+    mustNotSay: [/gh run/, /\bCI\b/, /after each merge/, /node -e/, /fixes #/, /send(s)? (it|the branch) back/, /once more/],
   });
   const text = read('skills/release-manager/SKILL.md');
+  const part = (title) => { const at = text.indexOf(`\n## ${title}\n`); const next = text.indexOf('\n## ', at + 1); return text.slice(at, next === -1 ? undefined : next); };
+  const back = part('When everything is back');
+  const order = ['Merge the handed-over branches', '/code-review', 'check.mjs', 'Fix what breaks', 'Ready to release?'].map((w) => back.indexOf(w));
+  assert.ok(order.every((at, i) => at !== -1 && (i === 0 || at > order[i - 1])), `merge, review, check once, fix, ask: ${order}`);
+  assert.match(back, /a fix after a failed check earns the next run/);
+  assert.match(back, /staging/);
+  assert.match(back, /`commands\.rollback`/);
+  assert.match(part('When work comes back'), /outside its area/);
+  const ship = part('Shipping');
+  assert.ok(ship.indexOf('next-version.mjs') !== -1 && ship.indexOf('next-version.mjs') < ship.indexOf('package.json'), 'the version is worked out before package.json is set');
+  assert.match(ship, /previous version's tag/);
+  assert.match(ship, /gh api -X PATCH repos\/<repo>\/milestones\/<number> -f state=closed/);
   const headings = [...text.matchAll(/^## (.+)$/gm)].map((m) => m[1].trim());
   assert.deepEqual(headings, RELEASE_MANAGER_SECTIONS, 'the sections, in order');
   assert.ok(text.split('\n').length < 70, 'release-manager is 70 lines or more');
@@ -201,6 +234,9 @@ test('the CLAUDE.md section stands alone for a session without the plugin', () =
     assert.ok(text.includes(word), `the section lacks ${word}`);
   }
   assert.ok(text.split('\n').length < 25, 'the section is 25 lines or more');
+  assert.doesNotMatch(text, /run the project's checks/, 'the five rules: no whole check before pushing');
+  assert.match(text, /only the tests for what you touched, once/);
+  assert.match(text, /whoever ships/);
 });
 
 test('adopt shows one table, waits for a yes, and brings a project up to standard without making it heavier', () => {
@@ -211,6 +247,10 @@ test('adopt shows one table, waits for a yes, and brings a project up to standar
       /new-project\.mjs/, /--dry-run/, /shipping/, /never heavier/, /Checking/, /asks? Jason whether to keep/, /remoteControlAtStartup: true/],
     mustNotSay: [/git push origin main/, /node -e/, /fixes #/, /gh run/, /every pushed branch/, /remoteControlAtStartup: false/],
   });
+  const adopt = read('skills/adopt/SKILL.md');
+  const order = ['Wait for his yes', 'labels.mjs" ensure', 'worktree add', "rename's edits", '/devkit:hand-over'].map((w) => adopt.indexOf(w));
+  assert.ok(order.every((at, i) => at !== -1 && (i === 0 || at > order[i - 1])), `yes, labels, repo work with the rename's edits, hand-over last: ${order}`);
+  assert.ok(adopt.indexOf('git push origin --delete release') > adopt.indexOf('/devkit:hand-over'), 'the old release branch is deleted after the hand-over, on its own yes');
   assert.ok(read('skills/adopt/SKILL.md').split('\n').length < 60, 'adopt is 60 lines or more');
 });
 
@@ -222,19 +262,35 @@ test('improve-toolkit changes the toolkit on a branch in a worktree, tests it, a
       /whether projects have to do anything/],
     mustNotSay: [/node -e/, /fixes #/, /gh run/],
   });
+  const improve = read('skills/improve-toolkit/SKILL.md');
+  const gitCommands = [...improve.matchAll(/`(git [^`]*)`|^\s+(git .*)$/gm)].map((m) => m[1] ?? m[2]);
+  assert.ok(gitCommands.length >= 6, 'improve-toolkit gives its git commands');
+  for (const command of gitCommands) {
+    assert.ok(command.startsWith('git -C "C:/Software Development/nsb-dev-toolkit" '), `improve-toolkit runs git without -C: ${command}`);
+  }
+  assert.match(improve, /first release/);
+  assert.match(improve, /on Jason's yes, check out its tag|check out its tag[^.]*on Jason's yes|Jason's yes[^.]*check out its tag/);
   assert.ok(read('skills/improve-toolkit/SKILL.md').split('\n').length < 60, 'improve-toolkit is 60 lines or more');
 });
 
 const SKILLS = ['start-feature', 'hand-over', 'release-manager', 'adopt', 'improve-toolkit'];
 
-test('every skill names only scripts that exist, and only release-manager pushes main', () => {
+test('every skill names only scripts that exist, and only release-manager, and improve-toolkit for the toolkit, push a main branch', () => {
   assert.deepEqual(readdirSync(join(PLUGIN, 'skills')).sort(), [...SKILLS].sort(), 'the five skills, and no others');
   for (const name of SKILLS) {
     const text = read(join('skills', name, 'SKILL.md'));
     for (const [, script] of text.matchAll(/scripts\/([\w./-]+?\.mjs)/g)) {
       assert.ok(existsSync(join(PLUGIN, 'scripts', script)), `${name} names scripts/${script}, which does not exist`);
     }
-    if (name !== 'release-manager') assert.doesNotMatch(text, /git push origin main/, `${name} pushes main`);
+    const pushes = [...text.matchAll(/`(git [^`]*)`|^\s+(git .*)$/gm)].map((m) => m[1] ?? m[2])
+      .filter((c) => /\bpush\b/.test(c) && /(^|[\s:])main(\s|$)/.test(c));
+    if (name === 'release-manager') continue;
+    if (name === 'improve-toolkit') {
+      assert.ok(pushes.length > 0, 'improve-toolkit pushes the toolkit\'s main');
+      for (const c of pushes) assert.ok(c.startsWith('git -C "C:/Software Development/nsb-dev-toolkit" push'), `improve-toolkit pushes a main other than the toolkit's: ${c}`);
+    } else {
+      assert.deepEqual(pushes, [], `${name} pushes main`);
+    }
   }
 });
 

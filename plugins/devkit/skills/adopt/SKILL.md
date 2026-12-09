@@ -17,21 +17,26 @@ If Jason asks for a new project, or this folder is not a git repo yet: run `node
 4. List apart the changes outside the repo: the labels, the tag for the live version, a milestone (only when `shipping` is `full`), the `production` rename, a host setting.
 5. Wait for his yes.
 
-## In the repo, on his yes
+## Outside the repo first, one at a time
 
-6. Make an issue for it (`gh issue create --repo <repo> --title "Adopt the development toolkit" --body-file <file>`), name the branch with `node "${CLAUDE_PLUGIN_ROOT}/scripts/names.mjs" branch chore <n> "adopt toolkit"`, and make its worktree off `origin/main`: `git worktree add -b <branch> ".claude/worktrees/<branch with / as ->" origin/main`. Work there.
-7. Write `.claude/dev-toolkit.json` as shown. Then put the board entry: `node "${CLAUDE_PLUGIN_ROOT}/scripts/work.mjs" claim <branch> --session ${CLAUDE_SESSION_ID} --issues <n> --cwd . --data "${CLAUDE_PLUGIN_DATA}"` (the start line's `Session id` if the variable is empty).
-8. Put `${CLAUDE_PLUGIN_ROOT}/templates/claude-md-section.md` between its markers in `CLAUDE.md`, filling `{{project}}` and `{{check}}` (make the file if there is none). Then use `claude-md-management` to cut what `STANDARD.md` now covers, including the duplicate check instructions, and show Jason the cut before committing it.
-9. Replace any `release-manager-session.md` memory note with a pointer to `/devkit:release-manager` plus only the facts special to this project.
-10. Commit each change as one plain sentence, and hand the branch over like any other change with `/devkit:hand-over`.
+6. Each on its own yes from Jason, before the repo work that needs it:
+   - The labels: `node "${CLAUDE_PLUGIN_ROOT}/scripts/labels.mjs" ensure --repo <repo>`.
+   - The tag for the live version, on the commit production runs: `git tag vX.Y.Z <commit>` and `git push origin vX.Y.Z`.
+   - When `shipping` is `full`, the milestone for the next release: `gh api repos/<repo>/milestones -f title=<version>`.
+   - Where a host deploys from a branch named `release`: a `production` branch at the same commit, `git push origin origin/release:refs/heads/production`.
 
-## Outside the repo, one at a time
+## In the repo, on the adopt branch
 
-11. Each on its own yes from Jason, in this order:
-    - The labels: `node "${CLAUDE_PLUGIN_ROOT}/scripts/labels.mjs" ensure --repo <repo>`.
-    - The tag for the live version, on the commit production runs: `git tag vX.Y.Z <commit>` and `git push origin vX.Y.Z`.
-    - When `shipping` is `full`, the milestone for the next release: `gh api repos/<repo>/milestones -f title=<version>`.
-    - The `production` rename, where a host deploys from a branch named `release`: the workflows and the docs on the adopt branch, a new `production` branch at the old `release` commit, the host pointed at it, and `release` deleted only after one good deploy from `production`.
+7. Make an issue for it (`gh issue create --repo <repo> --title "Adopt the development toolkit" --body-file <file>`), name the branch with `node "${CLAUDE_PLUGIN_ROOT}/scripts/names.mjs" branch chore <n> "adopt toolkit"`, and make its worktree off `origin/main`: `git worktree add -b <branch> ".claude/worktrees/<branch with / as ->" origin/main`. Work there.
+8. Write `.claude/dev-toolkit.json` as shown. Then put the board entry: `node "${CLAUDE_PLUGIN_ROOT}/scripts/work.mjs" claim <branch> --session ${CLAUDE_SESSION_ID} --issues <n> --cwd . --data "${CLAUDE_PLUGIN_DATA}"` (the start line's `Session id` if the variable is empty).
+9. Put `${CLAUDE_PLUGIN_ROOT}/templates/claude-md-section.md` between its markers in `CLAUDE.md`, filling `{{project}}` and `{{check}}` (make the file if there is none). Then use `claude-md-management` to cut what `STANDARD.md` now covers, including the duplicate check instructions, and show Jason the cut before committing it.
+10. Replace any `release-manager-session.md` memory note with a pointer to `/devkit:release-manager` plus only the facts special to this project.
+11. The rename's edits, where there is a `release` branch: every workflow and doc that names it now names `production`.
+12. Commit each change as one plain sentence. Last, hand the branch over like any other change with `/devkit:hand-over`.
+
+## After it ships
+
+13. Where there was a rename, on Jason's yes point the host at `production`. After one good deploy from `production`, and on its own yes, whoever ships deletes the old branch: `git push origin --delete release`.
 
 ## A release under way
 

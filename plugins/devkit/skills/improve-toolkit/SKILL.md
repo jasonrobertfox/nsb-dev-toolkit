@@ -21,14 +21,14 @@ The toolkit is `C:\Software Development\nsb-dev-toolkit`, a basics project under
        node "<worktree>/plugins/devkit/scripts/audit.mjs" --cwd "<project>"
 
 7. Show Jason the change, the tests, and what each project would newly be flagged for.
-8. On Jason's yes, in the toolkit's main checkout:
-   - `git merge --ff-only <branch>` (rebase the branch on `origin/main` first if it cannot fast-forward).
-   - Raise `plugins/devkit/.claude-plugin/plugin.json`'s version to the one `node "${CLAUDE_PLUGIN_ROOT}/scripts/next-version.mjs" <release|patch> --cwd "C:/Software Development/nsb-dev-toolkit"` gives: a feature is the next minor, a fix the next patch.
+8. On Jason's yes, in the toolkit's main checkout, with every git command run as `git -C "C:/Software Development/nsb-dev-toolkit" …` (this session's own folder is another project):
+   - `git -C "C:/Software Development/nsb-dev-toolkit" merge --ff-only <branch>` (if it cannot fast-forward, rebase the branch on `origin/main` in its worktree first).
+   - Raise `plugins/devkit/.claude-plugin/plugin.json`'s version to the one `node "${CLAUDE_PLUGIN_ROOT}/scripts/next-version.mjs" <release|patch> --cwd "C:/Software Development/nsb-dev-toolkit"` gives: a feature is the next minor, a fix the next patch. If the toolkit has no tag yet and `plugin.json` already holds that version, this is the first release: do not raise it.
    - Add an entry to `CHANGELOG.md` under that version: what changed, and whether projects have to do anything (and what, if so).
-   - Commit both in one sentence, tag the commit `vX.Y.Z`, and push the toolkit's `main` and the tag together: `git push --atomic origin main vX.Y.Z`.
-   - Remove the worktree (`git worktree remove`) and the branch (`git branch -d`), and close the issue with the version.
+   - Commit both in one sentence, tag it with `git -C "C:/Software Development/nsb-dev-toolkit" tag vX.Y.Z`, and push the toolkit's `main` and the tag together: `git -C "C:/Software Development/nsb-dev-toolkit" push --atomic origin main vX.Y.Z`.
+   - Remove the worktree and the branch: `git -C "C:/Software Development/nsb-dev-toolkit" worktree remove "<worktree>"` and `git -C "C:/Software Development/nsb-dev-toolkit" branch -d <branch>`. Close the issue with the version.
 9. Tell Jason it is live in each project at its next session start, or at once with `/reload-plugins`.
 
 ## Putting the last good version back
 
-Every version is a tag. To put the last good one back, check out its tag in the clone (`git -C "C:/Software Development/nsb-dev-toolkit" checkout vX.Y.Z`), run `/reload-plugins`, and fix forward on a branch as above; then switch the clone back to `main`.
+Every version is a tag. On Jason's yes, check out its tag in the clone (`git -C "C:/Software Development/nsb-dev-toolkit" checkout vX.Y.Z`) and run `/reload-plugins`. Fix forward on a branch as above, then switch the clone back with `git -C "C:/Software Development/nsb-dev-toolkit" switch main`.
