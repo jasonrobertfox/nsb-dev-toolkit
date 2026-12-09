@@ -1,0 +1,173 @@
+#!/usr/bin/env node
+// A new project in one step: the folder, the settings, the first commit, the
+// GitHub repo and the status labels.
+// Usage: node new-project.mjs --name "<Name>" [--slug <slug>] [--effort "<Keep effort>"] [--dry-run]
+
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { ensureLabels } from './labels.mjs';
+import { isMain } from './lib/main.mjs';
+import { slug as slugOf } from './lib/names.mjs';
+import { run } from './lib/run.mjs';
+import { SETTINGS_FILE } from './lib/settings.mjs';
+
+/** @typedef {import('./lib/run.mjs').Exec} Exec */
+/** @typedef {{ owner: string, projectsRoot: string, visibility: 'private' | 'public' | 'internal' }} ToolkitConfig */
+/** @typedef {{ dir: string, repo: string, visibility: string, files: Record<string, string> }} ProjectPlan */
+
+const PLUGIN = join(dirname(fileURLToPath(import.meta.url)), '..');
+const CLAUDE_MD_SECTION = readFileSync(join(PLUGIN, 'templates', 'claude-md-section.md'), 'utf8');
+
+const SLUG = /^[a-z0-9][a-z0-9-]*$/;
+const VISIBILITIES = ['private', 'public', 'internal'];
+const CHECK = 'echo no checks yet';
+const FIRST_COMMIT = "The project's first commit: the development toolkit's basics";
+const FIRST_VERSION = 'v0.1.0';
+
+/**
+ * What a new project will be: its folder, its repo and the text of each file.
+ * Makes nothing.
+ * @param {{ name: string, slug?: string, effort?: string, config: ToolkitConfig, toolkitVersion: string }} input
+ * @returns {ProjectPlan}
+ */
+export function planNewProject({ name, slug, effort, config, toolkitVersion }) {
+  const title = (name ?? '').trim();
+  if (!title) throw new Error('the project needs a name');
+  const projectSlug = slug ?? slugOf(title, Infinity);
+  if (!SLUG.test(projectSlug)) {
+    throw new Error(`"${projectSlug}" is not a usable slug: use lower-case letters, digits and hyphens, or give one with --slug`);
+  }
+  if (!VISIBILITIES.includes(config.visibility)) {
+    throw new Error(`visibility must be ${VISIBILITIES.join(', ')}, not "${config.visibility}"`);
+  }
+
+  const repo = `${config.owner}/${projectSlug}`;
+  const keepEffort = (effort ?? '').trim();
+  const settings = {
+    toolkit: toolkitVersion,
+    project: title,
+    repo,
+    level: 'basics',
+    shipping: 'light',
+    keepEfforts: keepEffort ? [keepEffort] : [],
+    branches: { main: 'main', production: null },
+    commands: { check: CHECK, ship: null, patch: null, rollback: null, live: null },
+    guard: { commands: [] },
+    counters: {},
+    devServer: null,
+  };
+  const claudeMd = `# ${title}\n\n${
+    CLAUDE_MD_SECTION.replaceAll('{{project}}', title).replaceAll('{{check}}', CHECK)}`;
+
+  return {
+    dir: join(config.projectsRoot, projectSlug),
+    repo,
+    visibility: config.visibility,
+    files: {
+      [SETTINGS_FILE]: `${JSON.stringify(settings, null, 2)}\n`,
+      'CLAUDE.md': claudeMd,
+      '.gitignore': '.env\nnode_modules\n.claude/worktrees\n',
+      'README.md': `# ${title}\n`,
+    },
+  };
+}
+
+/**
+ * Make the project the plan describes. Refuses, having made nothing, when the
+ * folder exists or the repo is already on GitHub. A step that fails later stops
+ * the rest and leaves what was made; the error says what that is.
+ * @param {ProjectPlan} plan
+ * @param {Exec} exec
+ */
+export function createProject(plan, exec) {
+  const { dir, repo } = plan;
+  if (existsSync(dir)) throw new Error(`${dir} already exists; nothing was made`);
+  let onGitHub = true;
+  try {
+    exec('gh', ['repo', 'view', repo]);
+  } catch {
+    onGitHub = false;
+  }
+  if (onGitHub) throw new Error(`${repo} is already on GitHub; nothing was made`);
+
+  /** Run one step; if it fails, say what was made before it and what was not. */
+  const step = (made, notMade, work) => {
+    try {
+      work();
+    } catch (err) {
+      throw new Error(`${dir}: made ${made}; ${notMade}: ${err.message}`);
+    }
+  };
+
+  mkdirSync(dir, { recursive: true });
+  const paths = Object.keys(plan.files);
+  step('the folder', 'the first commit was not made', () => {
+    for (const path of paths) {
+      mkdirSync(dirname(join(dir, path)), { recursive: true });
+      writeFileSync(join(dir, path), plan.files[path]);
+    }
+    exec('git', ['init', '-b', 'main'], { cwd: dir });
+    exec('git', ['add', '--', ...paths], { cwd: dir });
+    exec('git', ['commit', '-m', FIRST_COMMIT], { cwd: dir });
+  });
+  step('the folder and the first commit', 'the GitHub repo was not created', () => {
+    exec('gh', ['repo', 'create', repo, `--${plan.visibility}`, '--source', '.', '--push'], { cwd: dir });
+  });
+  step('the folder, the first commit and the GitHub repo', 'the status labels were not made', () => {
+    ensureLabels(repo, exec);
+  });
+}
+
+const OPTIONS = { '--name': 'name', '--slug': 'slug', '--effort': 'effort', '--projects-root': 'projectsRoot' };
+
+function parseArgs(argv) {
+  const args = { dryRun: false };
+  for (let i = 0; i < argv.length; i += 1) {
+    const option = argv[i];
+    if (option === '--dry-run') {
+      args.dryRun = true;
+    } else if (option in OPTIONS) {
+      const value = argv[i + 1];
+      if (value === undefined || value.startsWith('--')) throw new Error(`${option} needs a value`);
+      args[OPTIONS[option]] = value;
+      i += 1;
+    } else {
+      throw new Error(`unknown option "${option}"; use --name, --slug, --effort or --dry-run`);
+    }
+  }
+  if (!args.name) throw new Error('usage: new-project.mjs --name "<Name>" [--slug <slug>] [--effort "<Keep effort>"] [--dry-run]');
+  return args;
+}
+
+function main(argv) {
+  const args = parseArgs(argv);
+  const config = JSON.parse(readFileSync(join(PLUGIN, 'config.json'), 'utf8'));
+  if (args.projectsRoot) config.projectsRoot = args.projectsRoot;
+  const { version } = JSON.parse(readFileSync(join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8'));
+  const plan = planNewProject({ name: args.name, slug: args.slug, effort: args.effort, config, toolkitVersion: version });
+
+  if (args.dryRun) {
+    console.log(`Folder: ${plan.dir}`);
+    console.log(`Repo: ${plan.repo} (${plan.visibility})`);
+    for (const [path, text] of Object.entries(plan.files)) {
+      console.log(`\n--- ${path} ---\n${text}`);
+    }
+    return;
+  }
+
+  createProject(plan, run);
+  console.log(plan.dir);
+  console.log(`https://github.com/${plan.repo}`);
+  console.log(`It will ship first as ${FIRST_VERSION}`);
+  console.log(`Open a session in ${plan.dir} to start.`);
+}
+
+if (isMain(import.meta.url)) {
+  try {
+    main(process.argv.slice(2));
+  } catch (err) {
+    console.error(err.message);
+    process.exitCode = 1;
+  }
+}
