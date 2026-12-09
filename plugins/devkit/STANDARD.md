@@ -74,10 +74,10 @@ Every one of Jason's software projects works the same way, and every devkit skil
   *Every session sees what the others are working on, even before their first commit.*
 - The release manager merges and checks only work marked handed over on the board, never work in progress, and in a project that ships `full` it starts when Jason says the batch is closed.
   *A branch that is still changing is not ready to be tried.*
-- When Jason OKs the work, the feature session rebases on `origin/main`, runs the check, pushes its own branch and hands over with `/devkit:hand-over`, in one note.
-  *The release manager receives a branch that is current and passes, and hand-over goes one way.*
-- A feature session never asks leave to start, and when its branch conflicts at merge, the release manager sends it back to that session to rebase instead of resolving it.
-  *Each session answers for its own work.*
+- When Jason OKs the work, the feature session rebases on `origin/main`, runs only the tests for what it touched, once, pushes its own branch and hands over with `/devkit:hand-over`, in one note.
+  *The release manager receives a branch that is current, and hand-over goes one way.*
+- A feature session never asks leave to start, and a conflict at merge is the release manager's to resolve; where it cannot tell what the work intends, it asks Jason.
+  *Nobody waits on a session that has moved on.*
 
 ## The two levels
 
@@ -104,6 +104,10 @@ Every one of Jason's software projects works the same way, and every devkit skil
   *One session ships, so nothing reaches users by accident.*
 - One session holds the role at a time, recorded by `scripts/role.mjs`, and a resumed session whose id changed retakes it with `/devkit:release-manager`.
   *The guard needs to know which session may ship.*
+- In a managed project work starts at the release manager: Jason plans with it, and it sets up each batch with `scripts/start-work.mjs` and starts the batch's session, or gives Jason the folder and the brief to paste.
+  *One session sees all the work, so no two batches claim the same files.*
+- The release manager starts no new feature work, but the final adjustments and bug fixes of consolidating are its own: merge conflicts, what the review pass finds and what the whole check turns up are fixed on the candidate, not sent back.
+  *A round trip to a session that has moved on costs more than the fix.*
 - The release manager hands out shared numbers and lends the dev server.
   *Shared things have one keeper.*
 - In a light project it merges each handed-over branch into `main` and ships it; in a full one it assembles `release/vX.Y.0`; either way it asks Jason about every finished branch that is not going.
@@ -127,16 +131,16 @@ A light ship, which is a fix as the next patch or a feature as the next minor, e
 1. Run the check (see Checking); a pass on this exact code is not run again.
 2. Jason's yes.
 3. Run `commands.ship`.
-4. See that it is live.
+4. See that it is live; where the project ships through a GitHub workflow, the release manager opens the repo's Actions page for Jason to watch the deploy.
 5. Tag the version with the number from `scripts/next-version.mjs`: a fix is the next patch, a feature the next minor.
 6. Close the issues with the version.
 
 A full ship, in this order:
 
 1. The release branch `release/vX.Y.0` under a milestone of the same name.
-2. The handed-over branches merged into it one at a time.
-3. `/code-review` and `/security-review` read the release; fix what they find.
-4. The check, once, on the code that will ship, after the last merge and fix; if it fails, the branches are tried one at a time to find which.
+2. The handed-over branches merged into it one at a time, the release manager resolving any conflict.
+3. `/code-review` and `/security-review` read the release in one pass; fix what is serious on it and file the rest as follow-up issues.
+4. The whole check, once, on the candidate after the last merge and fix (see Checking); if it fails, the branches are tried one at a time to find which.
 5. The project's own staging and soak rules.
 6. Jason's yes, then light steps 3 to 6, with `commands.rollback` ready.
 
@@ -145,17 +149,21 @@ A full ship, in this order:
 
 ## Checking
 
-- The check always runs through `node "${CLAUDE_PLUGIN_ROOT}/scripts/check.mjs" --cwd . --data "${CLAUDE_PLUGIN_DATA}"`, never the raw `commands.check`.
+- The whole check always runs through `node "${CLAUDE_PLUGIN_ROOT}/scripts/check.mjs" --cwd . --data "${CLAUDE_PLUGIN_DATA}"`, never the raw `commands.check`.
   *It keeps a receipt for the exact code and command it ran, every tracked and untracked file as it stands.*
 - Asked again on the same code, it gives the receipt at once; receipts are shared by every session and worktree, so a fast-forward merge is checked for free and a real merge or rebase earns a new run.
   *A check that passed on exactly this code is not run again, by anyone.*
-- A failure is remembered too, and runs again on the same code only with `--again`, for a flaky test.
-  *Retrying without a change only wastes time.*
-- While working, run only the focused test for what is changing; a session always checks its own work once, before it ships or hands it over.
-  *Each run is earned by a change.*
-- Whoever ships other sessions' work runs the check once on the code that will ship, which is free when nothing changed since the hand-over, and never checks work still in progress.
-  *The hand-over's receipt is the check, unless a merge made new code.*
-- Nobody runs it "to be sure" or again because a subagent already ran it, and a project whose ship command runs the checks itself gets no separate check.
+- A work session runs only the tests for what it touched, once, and never the whole check, not even before handing over.
+  *Each run is earned by a change, and the whole suite belongs to the code that ships.*
+- Testing is local, and the whole check runs once, on the candidate that will ship: whoever ships runs `check.mjs` on it in a clean checkout (nothing uncommitted), its receipt stands until the ship, and it never checks work still in progress.
+  *One clean run on what ships says everything more runs would.*
+- A flaky test is fixed, or skipped with an issue filed for it and named in the skip: never rerun until green, and never `--again` to get a pass.
+  *A test that passes on the second try has said nothing.*
+- Review is one pass: what is serious is fixed on the candidate, and everything else becomes follow-up issues, not more rounds.
+  *Each round finds less and holds the release longer.*
+- Releases are small: when a batch grows past about three pieces, the release manager says so and proposes shipping what is ready.
+  *A small release is quick to check and to undo.*
+- Nobody runs the check "to be sure" or again because a subagent already ran it, and a project whose ship command runs the checks itself gets no separate check.
   *A second run on the same code says nothing new.*
 
 ## Cloud sessions

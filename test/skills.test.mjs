@@ -84,7 +84,7 @@ test('STANDARD.md names the whole standard on one page', () => {
   assert.match(text, /remote controllable by default/i);
   assert.match(text, /never sets `remoteControlAtStartup` to `false`/);
   assert.match(text, /gh pr merge/);
-  assert.ok(text.split('\n').length <= 175, 'STANDARD.md is over 175 lines');
+  assert.ok(text.split('\n').length <= 180, 'STANDARD.md is over 180 lines');
 });
 
 test('STANDARD.md says how heavy a ship is, that checks run once, and how batches hand over', () => {
@@ -105,9 +105,13 @@ test('STANDARD.md says how heavy a ship is, that checks run once, and how batche
   assert.match(shipping, /`commands\.ship` where it has one/, 'a light project may have no ship command');
   assert.match(shipping, /asks Jason how the project ships/);
   const full = shipping.slice(shipping.indexOf('A full ship'));
-  const order = ['/code-review', 'fix what they find', 'The check, once',"Jason's yes"].map((word) => full.indexOf(word));
-  assert.ok(order.every((at, i) => at !== -1 && (i === 0 || at > order[i - 1])), `the full order is reviews, fixes, check, yes: ${order}`);
+  const order = ['merged into it', '/code-review', 'one pass', 'The whole check, once',"Jason's yes"].map((word) => full.indexOf(word));
+  assert.ok(order.every((at, i) => at !== -1 && (i === 0 || at > order[i - 1])), `the full order is merges, one review pass and its fixes, check, yes: ${order}`);
   const manager = section('The release manager');
+  assert.match(manager, /work starts at the release manager/, 'in a managed project work starts at the release manager');
+  assert.ok(manager.includes('scripts/start-work.mjs'), 'the release manager sets up each batch with start-work.mjs');
+  assert.match(manager, /no new feature work/);
+  assert.match(manager, /merge conflicts/i, 'the release manager fixes while consolidating');
   assert.match(manager, /light ship/, 'the release manager rules say what follows a light ship');
   assert.match(manager, /After a full release, or when Jason asks, it refreshes the dashboard/, 'the dashboard, Keep line and fresh session follow a full release');
   assert.doesNotMatch(section('The two levels'), /cleanup runs after each ship/);
@@ -115,8 +119,18 @@ test('STANDARD.md says how heavy a ship is, that checks run once, and how batche
   assert.match(section('Issues, milestones and labels'), /In a project that ships `full`, the milestone's description/);
   const checking = section('Checking');
   assert.match(checking, /runs the checks itself/, 'a ship command that checks needs no separate check');
-  assert.match(checking, /free when nothing changed since the hand-over/);
-  assert.match(checking, /always checks its own work once/);
+  assert.match(checking, /only the tests for what it touched, once/, 'a work session runs only its own tests');
+  assert.match(checking, /never the whole check/);
+  assert.doesNotMatch(checking, /always checks its own work once/, 'a work session no longer checks before handing over');
+  assert.match(checking, /once, on the candidate/);
+  assert.match(checking, /clean checkout/);
+  assert.match(shipping, /Actions page/, 'a ship through a GitHub workflow is watched on its Actions page');
+  assert.doesNotMatch(text, /gh run/, 'STANDARD.md names no CI run command');
+  assert.doesNotMatch(text, /\bCI\b/, 'testing is local: STANDARD.md does not lean on CI');
+  assert.match(checking, /never rerun until green/i);
+  assert.match(checking, /one pass/);
+  assert.match(checking, /follow-up issues/);
+  assert.match(checking, /about three pieces/);
   assert.match(checking, /never checks work still in progress/);
   assert.ok(checking.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/check.mjs" --cwd . --data "${CLAUDE_PLUGIN_DATA}"'));
   assert.match(checking, /--again/);
@@ -131,25 +145,50 @@ test('STANDARD.md says how sessions use the board of work in flight', () => {
   assert.ok(sessions.includes('scripts/work.mjs'), 'the Sessions section names work.mjs');
   assert.match(sessions, /handed over/);
   assert.match(sessions, /work in progress/);
-  assert.ok(text.split('\n').length <= 175, 'STANDARD.md is over 175 lines');
+  assert.doesNotMatch(sessions, /sends it back to that session/, 'a conflict is the release manager\'s to resolve');
+  assert.doesNotMatch(sessions, /runs the check, pushes/, 'a work session does not run the whole check before handing over');
+  assert.ok(text.split('\n').length <= 180, 'STANDARD.md is over 180 lines');
 });
 
 test('start-feature sets up the issue, label, branch and session, then brainstorms', () => {
   checkSkill('start-feature', {
     triggers: ['start a feature', 'new feature', 'fix #'],
-    scripts: ['scripts/labels.mjs', 'scripts/names.mjs'],
-    mustSay: [/building/, /origin\/main/, /superpowers:brainstorming/, /`shipping` is `full`/, /rebase --abort/, /--body-file/],
-    mustNotSay: [/git push origin main/, /node -e/, /fixes #/],
+    scripts: ['scripts/labels.mjs', 'scripts/names.mjs', 'scripts/start-work.mjs', 'scripts/work.mjs'],
+    mustSay: [/building/, /origin\/main/, /superpowers:brainstorming/, /`shipping` is `full`/, /rebase --abort/, /--body-file/,
+      /start-work\.mjs/, /work\.mjs claim/, /release manager/, /--dry-run/],
+    mustNotSay: [/git push origin main/, /node -e/, /fixes #/, /tell the release manager the feature has started/, /git worktree add/],
   });
+  assert.ok(read('skills/start-feature/SKILL.md').split('\n').length < 60, 'start-feature is 60 lines or more');
 });
 
-test('hand-over rebases, checks, pushes and hands the branch to whoever ships', () => {
+test('hand-over rebases, runs only its own tests, pushes and hands the branch to whoever ships', () => {
   checkSkill('hand-over', {
     triggers: ['hand over', 'ready to ship'],
-    scripts: ['scripts/labels.mjs', 'scripts/role.mjs'],
-    mustSay: [/handed-over/, /Reports: #/, /rebase/, /`shipping`/, /STANDARD\.md/, /do not run it again|not run again/, /never on/],
-    mustNotSay: [/git push origin main/, /node -e/, /fixes #/],
+    scripts: ['scripts/labels.mjs', 'scripts/role.mjs', 'scripts/overlap.mjs', 'scripts/work.mjs'],
+    mustSay: [/handed-over/, /Reports: #/, /rebase/, /`shipping`/, /STANDARD\.md/, /do not run it again|not run again/, /never on/,
+      /only the tests for what you touched/, /overlap\.mjs/, /work\.mjs hand-over/, /one note/],
+    mustNotSay: [/git push origin main/, /node -e/, /fixes #/, /check\.mjs/, /\bCI\b/, /gh run/, /commands\.check`\s+(again|twice)/, /Run `commands\.check`/],
   });
+  assert.ok(read('skills/hand-over/SKILL.md').split('\n').length < 60, 'hand-over is 60 lines or more');
+});
+
+const RELEASE_MANAGER_SECTIONS = [
+  'Taking the role', 'Planning work with Jason', 'Running notes', 'Handing out', 'Receiving a hand-over',
+  'Before shipping a full release', 'Shipping', 'A patch', 'After shipping', 'Retaking the role',
+];
+
+test('release-manager plans the work, starts the sessions, integrates and ships', () => {
+  checkSkill('release-manager', {
+    triggers: ['release manager', 'start a release manager', 'ship the release', 'plan the work'],
+    scripts: ['scripts/role.mjs', 'scripts/start-work.mjs', 'scripts/work.mjs', 'scripts/check.mjs', 'scripts/next-version.mjs', 'scripts/names.mjs'],
+    mustSay: [/role\.mjs/, /start-work\.mjs/, /work\.mjs/, /check\.mjs/, /milestone/, /in-release/, /Jason's yes/i, /leave_off/,
+      /never by hand/, /no new feature work/, /`shipping` is `full`/, /one pass/, /never rerun/, /follow-up/, /clean|nothing uncommitted/, /github\.com\/.*\/actions/],
+    mustNotSay: [/gh run/, /\bCI\b/, /after each merge/, /node -e/, /fixes #/, /send(s)? (it|the branch) back/],
+  });
+  const text = read('skills/release-manager/SKILL.md');
+  const headings = [...text.matchAll(/^## (.+)$/gm)].map((m) => m[1].trim());
+  assert.deepEqual(headings, RELEASE_MANAGER_SECTIONS, 'the sections, in order');
+  assert.ok(text.split('\n').length < 90, 'release-manager is 90 lines or more');
 });
 
 test('the CLAUDE.md section stands alone for a session without the plugin', () => {
