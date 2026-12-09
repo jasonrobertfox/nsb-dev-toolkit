@@ -198,3 +198,14 @@ test('the CLAUDE.md section stands alone for a session without the plugin', () =
   }
   assert.ok(text.split('\n').length < 25, 'the section is 25 lines or more');
 });
+
+test('adopt shows one table, waits for a yes, and brings a project up to standard without making it heavier', () => {
+  checkSkill('adopt', {
+    triggers: ['bring this project up to standard', 'integrate our best practices toolkit', 'adopt the toolkit', 'new project'],
+    scripts: ['scripts/audit.mjs', 'scripts/labels.mjs', 'scripts/new-project.mjs', 'scripts/names.mjs', 'scripts/work.mjs', 'templates/claude-md-section.md'],
+    mustSay: [/audit\.mjs/, /Remote Control/, /one at a time/, /production/, /claude-md-management/, /not interrupted/,
+      /new-project\.mjs/, /--dry-run/, /shipping/, /never heavier/, /Checking/, /asks? Jason whether to keep/, /remoteControlAtStartup: true/],
+    mustNotSay: [/git push origin main/, /node -e/, /fixes #/, /gh run/, /every pushed branch/, /remoteControlAtStartup: false/],
+  });
+  assert.ok(read('skills/adopt/SKILL.md').split('\n').length < 60, 'adopt is 60 lines or more');
+});

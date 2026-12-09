@@ -1,0 +1,43 @@
+---
+name: adopt
+description: 'Use when Jason says "bring this project up to standard", "integrate our best practices toolkit", "adopt the toolkit", or "new project" / "start a new project called …": audits the project against the devkit standard, shows one table of what would change, and on his yes brings it up to standard without making its shipping heavier; for a folder that is not a project yet, makes one with new-project.mjs.'
+---
+
+# Adopt the toolkit
+
+## A new project
+
+If Jason asks for a new project, or this folder is not a git repo yet: run `node "${CLAUDE_PLUGIN_ROOT}/scripts/new-project.mjs" --name "<Name>" [--effort "<Keep effort>"] --dry-run`, show Jason what it will make (the folder, the private repo, each file), and on his yes run it again without `--dry-run`. Nothing by hand. Stop there.
+
+## An existing project
+
+1. Find where the checkout stands: `git fetch`, `git status -sb`; leave alone changes you did not make. Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/audit.mjs" --cwd .` and read how the project checks and ships today: `package.json` scripts, `DEPLOYMENT.md`, `.github/workflows`, `CLAUDE.md`. Note how heavy its ship is (release branches, milestones, a staging step), and find every place that tells a session to run the tests or checks: `CLAUDE.md`, the project's own skills, memory notes, release scripts, workflows.
+2. Show Jason one table: the standard, this project, what would change, what stays. It has a row for `level` and a row for `shipping`. The proposal is the project as it ships today, never heavier: `shipping` is `light` unless it already has release branches, milestones or a staging step, in which case propose `full` and ask him; `level` is `basics` unless two sessions already run at once. `commands.check` is the lightest check it already has; the toolkit adds no step to its ship command.
+3. Below the table: how the project ships today, in two lines; the settings file as it would be written (from `${CLAUDE_PLUGIN_ROOT}/templates/dev-toolkit.json`); and each duplicate check instruction found, with the proposal to cut it to a pointer to `STANDARD.md`'s Checking section and its rules: a work session runs only the tests for what it touched, once; the release manager runs the whole check once on the candidate; a flaky test is fixed or skipped with an issue, never rerun until green; review is one pass, the rest follow-up issues; releases stay small. Where the release script runs the checks itself, say so and leave it alone (changing it is separate work). Where a workflow under `.github/workflows` repeats the local check, point it out and ask Jason whether to keep it; propose no new workflow.
+4. List apart the changes outside the repo: the labels, the tag for the live version, a milestone (only when `shipping` is `full`), the `production` rename, a host setting.
+5. Wait for his yes.
+
+## In the repo, on his yes
+
+6. Make an issue for it (`gh issue create --repo <repo> --title "Adopt the development toolkit" --body-file <file>`), name the branch with `node "${CLAUDE_PLUGIN_ROOT}/scripts/names.mjs" branch chore <n> "adopt toolkit"`, and make its worktree off `origin/main`: `git worktree add -b <branch> ".claude/worktrees/<branch with / as ->" origin/main`. Work there.
+7. Write `.claude/dev-toolkit.json` as shown. Then put the board entry: `node "${CLAUDE_PLUGIN_ROOT}/scripts/work.mjs" claim <branch> --session ${CLAUDE_SESSION_ID} --issues <n> --cwd . --data "${CLAUDE_PLUGIN_DATA}"` (the start line's `Session id` if the variable is empty).
+8. Put `${CLAUDE_PLUGIN_ROOT}/templates/claude-md-section.md` between its markers in `CLAUDE.md`, filling `{{project}}` and `{{check}}` (make the file if there is none). Then use `claude-md-management` to cut what `STANDARD.md` now covers, including the duplicate check instructions, and show Jason the cut before committing it.
+9. Replace any `release-manager-session.md` memory note with a pointer to `/devkit:release-manager` plus only the facts special to this project.
+10. Commit each change as one plain sentence, and hand the branch over like any other change with `/devkit:hand-over`.
+
+## Outside the repo, one at a time
+
+11. Each on its own yes from Jason, in this order:
+    - The labels: `node "${CLAUDE_PLUGIN_ROOT}/scripts/labels.mjs" ensure --repo <repo>`.
+    - The tag for the live version, on the commit production runs: `git tag vX.Y.Z <commit>` and `git push origin vX.Y.Z`.
+    - When `shipping` is `full`, the milestone for the next release: `gh api repos/<repo>/milestones -f title=<version>`.
+    - The `production` rename, where a host deploys from a branch named `release`: the workflows and the docs on the adopt branch, a new `production` branch at the old `release` commit, the host pointed at it, and `release` deleted only after one good deploy from `production`.
+
+## A release under way
+
+It is not interrupted: label and place its open issues, leave its branches' names, and put off anything that touches shipping (the rename, the ship command) until it is out.
+
+## Plugins and Remote Control
+
+- Name the plugins the audit found that steer against the standard; turning one off is Jason's.
+- Where the audit says Remote Control is not on, propose removing the project line that sets `remoteControlAtStartup` to `false`. The two switches are on this computer: the desktop app's "Connect new sessions to Remote Control" (Settings, Code), and `remoteControlAtStartup: true` in `~/.claude/settings.json` for terminal sessions. A project's own settings can only turn it off. Changing either is Jason's, or done on his yes.
