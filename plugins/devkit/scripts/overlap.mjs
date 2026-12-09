@@ -13,7 +13,7 @@ import { readSettings, SettingsError } from './lib/settings.mjs';
  */
 
 /** The main and production branch names; `main` and `production` when the project has no settings file. */
-function branchNames(top) {
+export function branchNames(top) {
   try {
     const { branches } = readSettings(top);
     return { main: branches.main, production: branches.production ?? 'production' };
@@ -40,7 +40,7 @@ function worktrees(git) {
 const normal = (p) => p.replace(/\\/g, '/').replace(/^\.\//, '');
 
 /** Whether `file` is `path`, or under the folder `path`. */
-function touches(file, path) {
+export function touches(file, path) {
   const p = normal(path).replace(/\/+$/, '');
   return p === '' || file === p || file.startsWith(`${p}/`);
 }
@@ -69,7 +69,8 @@ export function overlap(projectDir, { paths = [] } = {}) {
   };
 
   const names = branchNames(top);
-  const mainRef = exists(`refs/remotes/origin/${names.main}`) ? `origin/${names.main}` : names.main;
+  const remoteMain = `refs/remotes/origin/${names.main}`;
+  const mainRef = exists(remoteMain) ? remoteMain : `refs/heads/${names.main}`;
   if (!exists(mainRef)) throw new Error(`there is no ${names.main} branch to compare with`);
 
   let current = null;
@@ -94,10 +95,17 @@ export function overlap(projectDir, { paths = [] } = {}) {
     }
   }
 
+  // --no-renames: a renamed file counts under its old name too, so another branch editing it is seen.
+  const changed = (...range) => lines(git('diff', '--name-only', '--no-renames', ...range));
+
   const mine = new Set();
   if (exists('HEAD')) {
-    for (const f of lines(git('diff', '--name-only', `${mainRef}...HEAD`))) mine.add(f);
-    for (const f of lines(git('diff', '--name-only', 'HEAD'))) mine.add(f);
+    try {
+      for (const f of changed(`${mainRef}...HEAD`)) mine.add(f);
+    } catch {
+      // No merge base with the main ref: this branch's commits cannot be compared, the rest still can.
+    }
+    for (const f of changed('HEAD')) mine.add(f);
   }
   for (const f of lines(git('ls-files', '--others', '--exclude-standard'))) mine.add(f);
   const shares = (file) => mine.has(file) || paths.some((p) => touches(file, p));
@@ -109,7 +117,7 @@ export function overlap(projectDir, { paths = [] } = {}) {
     if (Number(git('rev-list', '--count', `${mainRef}..${ref}`)) === 0) continue;
     let files;
     try {
-      files = lines(git('diff', '--name-only', `${mainRef}...${ref}`)).sort();
+      files = changed(`${mainRef}...${ref}`).sort();
     } catch {
       continue; // No merge base with the main ref: nothing to compare.
     }

@@ -100,6 +100,45 @@ test('no origin/main falls back to the local main branch', () => {
   assert.deepEqual(overlap(repo.dir), [], 'feat/1-a is in main now');
 });
 
+test('the fallback main ref is the main branch, even when a tag has the same name', () => {
+  const repo = twoBranches();
+  repo.git('update-ref', '-d', 'refs/remotes/origin/main');
+  repo.git('checkout', '-q', 'main');
+  repo.git('tag', 'main', 'main');
+  repo.git('merge', '-q', '--no-edit', 'feat/1-a');
+  repo.git('checkout', '-q', 'feat/2-b');
+  assert.deepEqual(overlap(repo.dir), [], 'feat/1-a is in the main branch, though not in the tag');
+});
+
+test('a file one branch renames and this branch edits is shared', () => {
+  const repo = twoBranches();
+  write(repo.dir, 'old.txt', 'a long enough body\nfor rename detection\nto see it as the same file\n');
+  repo.git('checkout', '-q', 'main');
+  repo.git('add', '-A');
+  repo.git('commit', '-q', '-m', 'Old file');
+  repo.git('update-ref', 'refs/remotes/origin/main', 'main');
+  repo.git('checkout', '-q', '-b', 'feat/7-rename');
+  repo.git('mv', 'old.txt', 'new.txt');
+  repo.git('commit', '-q', '-m', 'Rename');
+  repo.git('checkout', '-q', '-b', 'feat/8-edit', 'main');
+  write(repo.dir, 'old.txt', 'a long enough body\nfor rename detection\nto see it as the same file\nedited\n');
+  const entry = byBranch(overlap(repo.dir), 'feat/7-rename');
+  assert.deepEqual(entry.files, ['new.txt', 'old.txt']);
+  assert.deepEqual(entry.shared, ['old.txt']);
+});
+
+test('a current branch with no merge base with main still gets a report', () => {
+  const repo = twoBranches();
+  repo.git('checkout', '-q', '--orphan', 'feat/9-orphan');
+  repo.git('rm', '-rq', '--cached', '.');
+  write(repo.dir, 'a.txt', 'orphan\n');
+  repo.git('add', 'a.txt');
+  repo.git('commit', '-q', '-m', 'Unrelated history');
+  write(repo.dir, 'shared.txt', 'uncommitted here\n');
+  const list = overlap(repo.dir);
+  assert.deepEqual(byBranch(list, 'feat/1-a').shared, ['shared.txt']);
+});
+
 test('a remote-tracking branch is listed; one that is also local is listed once', () => {
   const repo = twoBranches();
   repo.git('update-ref', 'refs/remotes/origin/feat/1-a', 'feat/1-a');

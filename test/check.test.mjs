@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -52,6 +52,15 @@ function runner(ok = true) {
   return runCommand;
 }
 
+const samePath = (a, b) => realpathSync.native(a).toLowerCase() === realpathSync.native(b).toLowerCase();
+const receiptsIn = (dataDir) => {
+  try {
+    return JSON.parse(readFileSync(join(dataDir, 'checks', 'o__n.json'), 'utf8'));
+  } catch {
+    return [];
+  }
+};
+
 test('the first call runs and records; the second on the same code does not run', () => {
   const repo = project();
   const dataDir = tempDir('devkit data ');
@@ -62,7 +71,10 @@ test('the first call runs and records; the second on the same code does not run'
   assert.match(first.codeId, /^[0-9a-f]{40}$/);
   assert.ok(!Number.isNaN(Date.parse(first.at)), 'at is a date');
   assert.equal(typeof first.seconds, 'number');
-  assert.deepEqual(runCommand.calls, [{ command: 'npm test', cwd: repo.dir }]);
+  assert.equal(runCommand.calls.length, 1);
+  assert.equal(runCommand.calls[0].command, 'npm test');
+  assert.ok(samePath(runCommand.calls[0].cwd, repo.dir), 'runs at the top of the checkout');
+  assert.equal(first.kept, true);
 
   const second = check(repo.dir, { dataDir, runCommand });
   assert.deepEqual(second, { ...first, ran: false });
@@ -223,6 +235,96 @@ test('the last 50 receipts are kept', () => {
   assert.equal(kept[0].codeId, old[11].codeId);
 });
 
+test('code that changes while the check runs keeps no receipt, and the next call runs again', () => {
+  const repo = project();
+  const dataDir = tempDir('devkit data ');
+  let calls = 0;
+  const editing = () => {
+    calls += 1;
+    write(repo.dir, 'app.js', `edited during run ${calls}\n`);
+    return { ok: true };
+  };
+  const first = check(repo.dir, { dataDir, runCommand: editing });
+  assert.equal(first.ran, true);
+  assert.equal(first.ok, true);
+  assert.equal(first.kept, false);
+  assert.equal(first.note, 'The code changed while the check ran: no receipt kept.');
+  assert.deepEqual(receiptsIn(dataDir), []);
+
+  const next = check(repo.dir, { dataDir, runCommand: runner(true) });
+  assert.equal(next.ran, true, 'nothing was remembered, so it runs');
+});
+
+test('a nested repository means the check always runs and keeps no receipt', () => {
+  const repo = project();
+  const nested = join(repo.dir, 'vendor', 'lib');
+  mkdirSync(nested, { recursive: true });
+  run('git', ['init', '-q', '-b', 'main'], { cwd: nested });
+  run('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'x'], { cwd: nested });
+  const dataDir = tempDir('devkit data ');
+  const runCommand = runner(true);
+  const first = check(repo.dir, { dataDir, runCommand });
+  assert.equal(first.ran, true);
+  assert.equal(first.kept, false);
+  assert.equal(first.note, 'This project has a submodule or nested repository: the check always runs.');
+  assert.deepEqual(receiptsIn(dataDir), []);
+  assert.equal(check(repo.dir, { dataDir, runCommand }).ran, true);
+  assert.equal(runCommand.calls.length, 2);
+});
+
+test('a nested repository with no commits also means the check always runs', () => {
+  const repo = project();
+  mkdirSync(join(repo.dir, 'scratch'), { recursive: true });
+  run('git', ['init', '-q'], { cwd: join(repo.dir, 'scratch') });
+  write(repo.dir, 'scratch/f.txt', 'f\n');
+  const result = check(repo.dir, { dataDir: tempDir('devkit data '), runCommand: runner(true) });
+  assert.equal(result.ran, true);
+  assert.equal(result.kept, false);
+  assert.match(result.note, /nested repository/);
+});
+
+test('a check that never started is not a failure: no receipt', () => {
+  const repo = project();
+  const dataDir = tempDir('devkit data ');
+  const result = check(repo.dir, { dataDir, runCommand: () => ({ ok: false, error: 'The check could not start: spawn ENOENT' }) });
+  assert.equal(result.ok, false);
+  assert.equal(result.kept, false);
+  assert.equal(result.note, 'The check could not start: spawn ENOENT');
+  assert.deepEqual(receiptsIn(dataDir), []);
+});
+
+test('a receipt that cannot be written leaves the run\'s result standing', () => {
+  const repo = project();
+  const parent = tempDir('devkit data ');
+  const dataDir = join(parent, 'a file');
+  writeFileSync(dataDir, 'not a folder');
+  const result = check(repo.dir, { dataDir, runCommand: runner(true) });
+  assert.equal(result.ran, true);
+  assert.equal(result.ok, true);
+  assert.equal(result.kept, false);
+  assert.match(result.note, /^Could not keep the receipt: /);
+});
+
+test('called from a subfolder, the check runs at the top of the checkout', () => {
+  const repo = project();
+  write(repo.dir, 'src/inner/x.js', 'x\n');
+  const runCommand = runner(true);
+  const result = check(join(repo.dir, 'src', 'inner'), { dataDir: tempDir('devkit data '), runCommand });
+  assert.ok(samePath(runCommand.calls[0].cwd, repo.dir));
+  assert.equal(result.codeId, codeId(repo.dir));
+});
+
+test('a newer receipt written by another session is not replaced by an older verdict', () => {
+  const repo = project();
+  const dataDir = tempDir('devkit data ');
+  const id = codeId(repo.dir);
+  const newer = { codeId: id, command: 'npm test', ok: false, seconds: 2, at: '2099-01-01T00:00:00.000Z' };
+  write(dataDir, 'checks/o__n.json', JSON.stringify([newer]));
+  const result = check(repo.dir, { dataDir, again: true, runCommand: runner(true) });
+  assert.equal(result.ok, true, 'this run\'s own result is returned');
+  assert.deepEqual(receiptsIn(dataDir), [newer]);
+});
+
 // The command line, as a process, with a real tiny command.
 
 function cli(dir, dataDir, ...args) {
@@ -240,7 +342,38 @@ test('command line: a pass exits 0, and the second run says it was not run again
 
   const second = cli(repo.dir, dataDir);
   assert.equal(second.status, 0, second.stderr);
-  assert.match(second.stdout, /^Check already passed on this code at \S+ \([\d.]+s\): not run again\.$/m);
+  assert.match(second.stdout, /^Check already passed on this code at \S+ \([\d.]+s\): not run again\. \(Files git ignores are not counted; pass --again if one changed\.\)$/m);
+});
+
+test('command line: code changed under the check says no receipt was kept', () => {
+  const repo = project('node -e "require(\'fs\').writeFileSync(\'app.js\', String(Date.now()))"');
+  const dataDir = tempDir('devkit data ');
+  const result = cli(repo.dir, dataDir);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /^The code changed while the check ran: no receipt kept\.$/m);
+  assert.equal(cli(repo.dir, dataDir, '--status').stdout.trim(), 'not run');
+});
+
+test('command line: a receipt that cannot be written still exits with the check\'s result', () => {
+  const repo = project('node -e "process.exit(0)"');
+  const dataDir = join(tempDir('devkit data '), 'a file');
+  writeFileSync(dataDir, 'not a folder');
+  const result = cli(repo.dir, dataDir);
+  assert.equal(result.status, 0);
+  assert.match(result.stdout + result.stderr, /Could not keep the receipt: /);
+});
+
+test('command line: a nested repository says once that the check always runs', () => {
+  const repo = project('node -e "process.exit(0)"');
+  const nested = join(repo.dir, 'nested');
+  mkdirSync(nested);
+  run('git', ['init', '-q', '-b', 'main'], { cwd: nested });
+  run('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'x'], { cwd: nested });
+  const dataDir = tempDir('devkit data ');
+  const result = cli(repo.dir, dataDir);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout.match(/This project has a submodule or nested repository: the check always runs\./g)?.length, 1);
+  assert.equal(cli(repo.dir, dataDir, '--status').stdout.trim(), 'not run');
 });
 
 test('command line: a failure exits non-zero, and is not run again without --again', () => {

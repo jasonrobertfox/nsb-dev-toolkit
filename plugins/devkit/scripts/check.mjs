@@ -2,11 +2,17 @@
 // Run the project's check once per state of the code: a pass or a failure on
 // exactly this code is remembered, so nobody runs it again on unchanged code.
 // Usage: node check.mjs --cwd <dir> --data <dir> [--again] [--status]
+//
+// Computing the code's id writes loose objects into the repository's object
+// store (unreachable, pruned by git's own gc); refs, the real index and the
+// working tree are untouched. Not in the id: a staged change of file mode
+// only, and an ignored file force-added but not yet committed. A submodule or
+// nested repository is seen only as a commit, so with one the check always runs.
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { isMain } from './lib/main.mjs';
 import { run } from './lib/run.mjs';
@@ -14,11 +20,17 @@ import { readSettings } from './lib/settings.mjs';
 
 /**
  * @typedef {{ codeId: string, command: string, ok: boolean, seconds: number, at: string }} Receipt
- * @typedef {{ ran: boolean, ok: boolean, seconds: number, at: string, codeId: string }} CheckResult
+ * @typedef {{
+ *   ran: boolean, ok: boolean, seconds: number, at: string, codeId: string,
+ *   kept: boolean, note: string | null,
+ * }} CheckResult
+ *   `kept`: a receipt stands for this code (found or just written). `note`: why none was kept, or null.
  */
 
 const KEEP = 50;
 const REPO = /^([^/\\\s.][^/\\\s]*)\/([^/\\\s.][^/\\\s]*)$/;
+const NESTED = 'This project has a submodule or nested repository: the check always runs.';
+const CHANGED = 'The code changed while the check ran: no receipt kept.';
 
 /** Run git with its own index file, leaving the real index alone. */
 function gitOwnIndex(args, cwd, indexFile) {
@@ -36,6 +48,43 @@ function gitOwnIndex(args, cwd, indexFile) {
   }
 }
 
+/** The top of the git checkout holding `dir`, as a native path. */
+function topOf(dir) {
+  return resolve(run('git', ['rev-parse', '--show-toplevel'], { cwd: dir }));
+}
+
+/**
+ * The code's tree id, built in a throwaway index, and whether the tree holds a
+ * submodule or nested repository (whose files the id cannot see). `id` is null
+ * when a nested repository has no commit, so no tree can be written.
+ * @param {string} top
+ * @returns {{ id: string | null, nested: boolean }}
+ */
+function codeState(top) {
+  const indexFile = join(tmpdir(), `devkit-index-${randomUUID()}`);
+  try {
+    let hasHead = true;
+    try {
+      run('git', ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'], { cwd: top });
+    } catch {
+      hasHead = false;
+    }
+    if (hasHead) gitOwnIndex(['read-tree', 'HEAD'], top, indexFile);
+    try {
+      gitOwnIndex(['add', '-A'], top, indexFile);
+    } catch (err) {
+      if (/does not have a commit checked out/.test(err.message)) return { id: null, nested: true };
+      throw err;
+    }
+    const id = gitOwnIndex(['write-tree'], top, indexFile);
+    const nested = /^160000 /m.test(run('git', ['ls-tree', '-r', id], { cwd: top }));
+    return { id, nested };
+  } finally {
+    rmSync(indexFile, { force: true });
+    rmSync(`${indexFile}.lock`, { force: true });
+  }
+}
+
 /**
  * An id for the code exactly as it stands: every tracked file with its
  * uncommitted changes, and every untracked file that is not ignored. It is the
@@ -46,22 +95,9 @@ function gitOwnIndex(args, cwd, indexFile) {
  * @returns {string}
  */
 export function codeId(projectDir) {
-  const top = run('git', ['rev-parse', '--show-toplevel'], { cwd: projectDir });
-  const indexFile = join(tmpdir(), `devkit-index-${randomUUID()}`);
-  try {
-    let hasHead = true;
-    try {
-      run('git', ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'], { cwd: top });
-    } catch {
-      hasHead = false;
-    }
-    if (hasHead) gitOwnIndex(['read-tree', 'HEAD'], top, indexFile);
-    gitOwnIndex(['add', '-A'], top, indexFile);
-    return gitOwnIndex(['write-tree'], top, indexFile);
-  } finally {
-    rmSync(indexFile, { force: true });
-    rmSync(`${indexFile}.lock`, { force: true });
-  }
+  const { id } = codeState(topOf(projectDir));
+  if (id === null) throw new Error('a nested repository with no commit leaves the code without an id');
+  return id;
 }
 
 /** The file holding a repo's receipts: `<dataDir>/checks/<owner>__<name>.json`. */
@@ -81,11 +117,23 @@ function readReceipts(file) {
   }
 }
 
-/** Write the receipts whole, through a temp file and a rename, so a reader never sees half a file. */
-function writeReceipts(file, receipts) {
-  mkdirSync(join(file, '..'), { recursive: true });
+const sameCheck = (r, id, command) => r.codeId === id && r.command === command;
+
+/**
+ * Add a receipt to the file. The file is read again just before the write and
+ * merged, the newest receipt per code id and command winning, so one session's
+ * write does not bring back another's older verdict. Written whole through a
+ * temp file and a rename, so a reader never sees half a file.
+ */
+function keepReceipt(file, receipt) {
+  mkdirSync(dirname(file), { recursive: true });
+  const current = readReceipts(file);
+  const existing = current.find((r) => sameCheck(r, receipt.codeId, receipt.command));
+  const merged = existing && String(existing.at) > receipt.at
+    ? current
+    : [...current.filter((r) => r !== existing), receipt];
   const temp = `${file}.${process.pid}.${randomUUID()}.tmp`;
-  writeFileSync(temp, `${JSON.stringify(receipts, null, 2)}\n`);
+  writeFileSync(temp, `${JSON.stringify(merged.slice(-KEEP), null, 2)}\n`);
   try {
     renameSync(temp, file);
   } catch (err) {
@@ -94,50 +142,63 @@ function writeReceipts(file, receipts) {
   }
 }
 
-const sameCheck = (r, id, command) => r.codeId === id && r.command === command;
-
 /**
- * Where this project's check stands: its command, this code's id, the receipt
- * file, and the receipt for this code and command (null when there is none).
+ * Where this project's check stands: the checkout's top, its command, this
+ * code's id, whether a nested repository hides files from the id, the receipt
+ * file, and the receipt for this code and command (null when there is none,
+ * and always null with a nested repository).
  * @param {string} projectDir
  * @param {{ dataDir: string }} opts
- * @returns {{ command: string, codeId: string, file: string, receipt: Receipt | null }}
  */
 export function lookup(projectDir, { dataDir }) {
-  const { repo, commands } = readSettings(projectDir);
-  const id = codeId(projectDir);
+  const top = topOf(projectDir);
+  const { repo, commands } = readSettings(top);
+  const { id, nested } = codeState(top);
   const file = receiptFile(dataDir, repo);
-  const receipt = readReceipts(file).findLast((r) => sameCheck(r, id, commands.check)) ?? null;
-  return { command: commands.check, codeId: id, file, receipt };
+  const receipt = nested ? null : readReceipts(file).findLast((r) => sameCheck(r, id, commands.check)) ?? null;
+  return { top, command: commands.check, codeId: id ?? '', nested, file, receipt };
 }
 
 /**
- * Run the project's check command unless it already ran on exactly this code;
- * `again` runs it anyway. Each run leaves a receipt, pass or fail; the last 50
- * are kept.
+ * Run the project's check command, at the top of the checkout, unless it
+ * already ran on exactly this code; `again` runs it anyway. A run leaves a
+ * receipt, pass or fail, only when the code is the same after the run as
+ * before it and no nested repository hides files from the id. The last 50
+ * receipts are kept. `runCommand` answers `{ ok }`, or `{ ok: false, error }`
+ * when the command never ran to the end (no receipt then).
  * @param {string} projectDir
- * @param {{ dataDir: string, again?: boolean, runCommand: (command: string, cwd: string) => { ok: boolean } }} opts
+ * @param {{ dataDir: string, again?: boolean, runCommand: (command: string, cwd: string) => { ok: boolean, error?: string } }} opts
  * @returns {CheckResult}
  */
 export function check(projectDir, { dataDir, again = false, runCommand }) {
-  const { command, codeId: id, file, receipt: found } = lookup(projectDir, { dataDir });
+  const { top, command, codeId: id, nested, file, receipt: found } = lookup(projectDir, { dataDir });
   if (found && !again) {
-    return { ran: false, ok: found.ok === true, seconds: found.seconds, at: found.at, codeId: id };
+    return { ran: false, ok: found.ok === true, seconds: found.seconds, at: found.at, codeId: id, kept: true, note: null };
   }
 
   const started = Date.now();
-  const { ok } = runCommand(command, projectDir);
-  /** @type {Receipt} */
-  const receipt = {
-    codeId: id,
-    command,
-    ok: ok === true,
-    seconds: Math.round((Date.now() - started) / 100) / 10,
-    at: new Date(started).toISOString(),
-  };
-  const kept = readReceipts(file).filter((r) => !sameCheck(r, id, command));
-  writeReceipts(file, [...kept, receipt].slice(-KEEP));
-  return { ran: true, ok: receipt.ok, seconds: receipt.seconds, at: receipt.at, codeId: id };
+  const outcome = runCommand(command, top);
+  const seconds = Math.round((Date.now() - started) / 100) / 10;
+  const at = new Date(started).toISOString();
+  if (outcome.error) return { ran: false, ok: false, seconds, at, codeId: id, kept: false, note: outcome.error };
+
+  const result = { ran: true, ok: outcome.ok === true, seconds, at, codeId: id };
+  if (nested) return { ...result, kept: false, note: NESTED };
+
+  let after = null;
+  try {
+    after = codeState(top).id;
+  } catch {
+    // An id that cannot be read now counts as changed.
+  }
+  if (after !== id) return { ...result, kept: false, note: CHANGED };
+
+  try {
+    keepReceipt(file, { codeId: id, command, ok: result.ok, seconds, at });
+  } catch (err) {
+    return { ...result, kept: false, note: `Could not keep the receipt: ${err.message}` };
+  }
+  return { ...result, kept: true, note: null };
 }
 
 // The command line.
@@ -151,7 +212,7 @@ function option(argv, name) {
 /** The top of the git checkout holding `dir`, or `dir` itself outside one. */
 function projectDir(dir) {
   try {
-    return run('git', ['rev-parse', '--show-toplevel'], { cwd: dir });
+    return topOf(dir);
   } catch {
     return dir;
   }
@@ -176,22 +237,30 @@ function main(argv) {
     return 0;
   }
 
-  let status = 0;
+  let status = 1;
   const result = check(dir, {
     dataDir,
     again: argv.includes('--again'),
     runCommand(command, at) {
       const child = spawnSync(command, { cwd: at, shell: true, stdio: 'inherit', windowsHide: true });
-      status = child.status ?? 1;
+      if (child.error) return { ok: false, error: `The check could not start: ${child.error.message}` };
+      if (child.status === null) {
+        return { ok: false, error: `The check was stopped by ${child.signal ?? 'a signal'} before it finished: no receipt kept.` };
+      }
+      status = child.status;
       return { ok: status === 0 };
     },
   });
 
-  if (result.ran) return result.ok ? 0 : status || 1;
-  console.log(result.ok
-    ? `Check already passed on this code at ${result.at} (${result.seconds}s): not run again.`
-    : `Check already failed on this code at ${result.at}: not run again. Change the code, or pass --again.`);
-  return result.ok ? 0 : 1;
+  if (!result.ran && result.kept) {
+    console.log(result.ok
+      ? `Check already passed on this code at ${result.at} (${result.seconds}s): not run again. (Files git ignores are not counted; pass --again if one changed.)`
+      : `Check already failed on this code at ${result.at}: not run again. Change the code, or pass --again.`);
+    return result.ok ? 0 : 1;
+  }
+  if (result.note) console.log(result.note);
+  if (!result.ran) return 1;
+  return result.ok ? 0 : status || 1;
 }
 
 if (isMain(import.meta.url)) {
