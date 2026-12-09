@@ -13,3 +13,5 @@ The first version. Projects have to do nothing yet: each is brought onto the sta
 - The dashboard: one private page, "Development standing", rebuilt whole from every project after a ship and on request.
 - Templates: a project's settings file, its `CLAUDE.md` section, and the work brief.
 - The toolkit's own settings, `.claude/dev-toolkit.json`: basics, light, checked with `npm test`.
+- Before first use: the work brief prints real paths, adoption always lands at basics, the guard judges each push by the folder it runs in and guards the ship commands, and a broken settings file stops pushes of the live branches.
+- Settings gain `commands.shipRunsCheck`, and `config.json` gains `projectsNeed`, so a session is told its project is behind only when projects must act.

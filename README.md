@@ -15,10 +15,10 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
     plugins/devkit/
       .claude-plugin/plugin.json        the plugin's name and version
       STANDARD.md                       the standard, one page
-      config.json                       the owner, the projects folder and "private", for new projects
+      config.json                       the owner, the projects folder and "private", for new projects, and the toolkit version projects need
       hooks/hooks.json                  which hook runs when
       hooks/session-start.mjs           the line every session starts with: level, shipping, release manager, work in flight, session id
-      hooks/guard.mjs                   stops a push to main or production from any session but the release manager
+      hooks/guard.mjs                   stops a push to main or production, a merge or a ship command from any session but the release manager
       scripts/audit.mjs                 where a project stands against the standard; only reads
       scripts/check.mjs                 runs the project's check once per state of the code and keeps a receipt
       scripts/cleanup.mjs               sweeps up worktrees and branches already on main; a dry run unless --apply
@@ -67,3 +67,5 @@ Checked with Claude Code 2.1.92: validation passed with no warnings.
     claude plugin install devkit@nsb
 
 Then `claude plugin list` should show `devkit@nsb`.
+
+Until the toolkit has its GitHub repository and `origin/main`, `/devkit:improve-toolkit` and the toolkit's own session-start line do nothing useful: the first works from `origin/main`, and the second only speaks in a repo whose origin is on GitHub.
