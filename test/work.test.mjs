@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { board, claim, cloneOf, drop, readWork, setState, workFile } from '../plugins/devkit/scripts/lib/work.mjs';
+import { board, claim, cloneOf, drop, lockFs, readWork, setState, workFile } from '../plugins/devkit/scripts/lib/work.mjs';
 import { tempRepo } from './helpers.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'devkit', 'scripts', 'work.mjs');
@@ -119,10 +119,14 @@ test('a board file that cannot be read throws, and a claim does not overwrite it
 test('a branch or path with a line break or control character is refused', () => {
   const data = tempDir();
   assert.throws(() => claim(data, 'o/n', entry('feat/1-a\nb')), /line breaks or control characters/);
-  claim(data, 'o/n', entry('feat/1-a', { paths: ['src/ok', 'src/bad\u0007', 'src/also\rbad'] }));
-  assert.deepEqual(readWork(data, 'o/n')[0].paths, ['src/ok']);
-  writeFileSync(workFile(data, 'o/n'), JSON.stringify([entry('feat/2-b\u001b[31m'), entry('feat/3-c')]));
-  assert.deepEqual(readWork(data, 'o/n').map((e) => e.branch), ['feat/3-c']);
+  for (const bad of ['src/bad\u0007', 'src/also\rbad', 'src/new\nline']) {
+    assert.throws(() => claim(data, 'o/n', entry('feat/1-a', { paths: ['src/ok', bad] })), /line breaks or control characters/);
+  }
+  assert.deepEqual(readWork(data, 'o/n'), [], 'a refused claim writes nothing');
+  // A stored file is read leniently: a bad branch or path in it is dropped.
+  mkdirSync(dirname(workFile(data, 'o/n')), { recursive: true });
+  writeFileSync(workFile(data, 'o/n'), JSON.stringify([entry('feat/2-b\u001b[31m'), entry('feat/3-c', { paths: ['ok', 'b\u0000d'] })]));
+  assert.deepEqual(readWork(data, 'o/n').map((e) => [e.branch, e.paths]), [['feat/3-c', ['ok']]]);
 });
 
 test('every change is made under a lock, released after; a fresh lock makes it wait, a stale one is taken over', () => {
@@ -150,6 +154,90 @@ test('a change that fails leaves no temp file and no lock', () => {
   assert.throws(() => setState(data, 'o/n', 'feat/9-none', 'handed-over'));
   const left = readdirSync(dirname(workFile(data, 'o/n')));
   assert.deepEqual(left, ['o__n.json']);
+});
+
+/** Swap some of the lock's file calls for the length of `fn`. */
+function withLockFs(swaps, fn) {
+  const saved = { ...lockFs };
+  Object.assign(lockFs, swaps);
+  try {
+    return fn();
+  } finally {
+    Object.assign(lockFs, saved);
+  }
+}
+
+/** `fn` throws "the board is busy", after waiting, and well within the time a spin would take. */
+function busyInTime(fn) {
+  const started = Date.now();
+  assert.throws(fn, /board is busy/);
+  const took = Date.now() - started;
+  assert.ok(took >= 1500 && took < 10_000, `gave up after ${took} ms`);
+}
+
+const failing = (code) => () => {
+  throw Object.assign(new Error(`${code}: injected`), { code });
+};
+
+test('a lock that is a folder, or a stat, open or rename that keeps failing, ends in "busy" after the wait', () => {
+  const data = tempDir();
+  const lock = `${workFile(data, 'o/n')}.lock`;
+  mkdirSync(lock, { recursive: true });
+  busyInTime(() => claim(data, 'o/n', entry('feat/1-a')));
+  const old = new Date(Date.now() - 60_000);
+  utimesSync(lock, old, old); // a stale folder cannot be read, so it is put back, never taken
+  busyInTime(() => claim(data, 'o/n', entry('feat/1-a')));
+  assert.ok(existsSync(lock));
+  rmSync(lock, { recursive: true });
+
+  writeFileSync(lock, 'someone');
+  busyInTime(() => withLockFs({ statSync: failing('EPERM') }, () => claim(data, 'o/n', entry('feat/1-a'))));
+  utimesSync(lock, old, old);
+  busyInTime(() => withLockFs({ renameSync: failing('EBUSY') }, () => claim(data, 'o/n', entry('feat/1-a'))));
+  rmSync(lock);
+  busyInTime(() => withLockFs({ openSync: failing('EACCES') }, () => claim(data, 'o/n', entry('feat/1-a'))));
+  assert.deepEqual(readWork(data, 'o/n'), []);
+});
+
+test('release leaves alone a lock that now holds another taker\'s token', () => {
+  const data = tempDir();
+  const lock = `${workFile(data, 'o/n')}.lock`;
+  let swapped = false;
+  const realClose = lockFs.closeSync;
+  withLockFs({
+    closeSync: (fd) => {
+      realClose(fd);
+      if (!swapped) {
+        swapped = true;
+        writeFileSync(lock, 'another-taker'); // as if this taker's lock had been taken over
+      }
+    },
+  }, () => claim(data, 'o/n', entry('feat/1-a')));
+  assert.equal(readFileSync(lock, 'utf8'), 'another-taker');
+  assert.equal(readWork(data, 'o/n').length, 1);
+});
+
+test('a takeover that moved a new holder\'s lock, not the stale one, gives it back and waits', () => {
+  const data = tempDir();
+  const lock = `${workFile(data, 'o/n')}.lock`;
+  mkdirSync(dirname(lock), { recursive: true });
+  writeFileSync(lock, 'stale-token');
+  const old = new Date(Date.now() - 60_000);
+  utimesSync(lock, old, old);
+  const realRename = lockFs.renameSync;
+  let raced = false;
+  busyInTime(() => withLockFs({
+    renameSync: (from, to) => {
+      if (!raced && from === lock) {
+        raced = true;
+        writeFileSync(lock, 'new-holder'); // another taker got there first
+      }
+      return realRename(from, to);
+    },
+  }, () => claim(data, 'o/n', entry('feat/1-a'))));
+  assert.equal(readFileSync(lock, 'utf8'), 'new-holder', 'the new holder\'s lock is back in place');
+  assert.deepEqual(readdirSync(dirname(lock)).sort(), ['o__n.json.lock']);
+  assert.deepEqual(readWork(data, 'o/n'), []);
 });
 
 // The board
@@ -201,6 +289,49 @@ test('board: an entry claimed while the board is being read survives its clean-u
   });
   assert.deepEqual(rows, []);
   assert.deepEqual(readWork(p.data, 'o/n').map((e) => e.branch), ['feat/7-late']);
+});
+
+test('board: while another session holds the lock it still lists the board, and leaves the clean-up for next time', () => {
+  const p = project();
+  branchWith(p, 'feat/1-a', { 'a.txt': 'a\n' });
+  branchWith(p, 'feat/2-b', { 'b.txt': 'b\n' });
+  claim(p.data, 'o/n', ours(p, 'feat/1-a'));
+  claim(p.data, 'o/n', ours(p, 'feat/2-b'));
+  setState(p.data, 'o/n', 'feat/1-a', 'handed-over');
+  p.git('merge', '-q', '--ff-only', 'feat/1-a');
+  const before = readFileSync(workFile(p.data, 'o/n'), 'utf8');
+  const lock = `${workFile(p.data, 'o/n')}.lock`;
+  writeFileSync(lock, 'another-session');
+  assert.deepEqual(board(p.dir, p.data).map((r) => r.branch), ['feat/2-b']);
+  assert.equal(readFileSync(workFile(p.data, 'o/n'), 'utf8'), before, 'nothing written');
+  const r = cli(p.dir, p.data, 'list');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /feat\/2-b/);
+  rmSync(lock);
+  board(p.dir, p.data);
+  assert.deepEqual(readWork(p.data, 'o/n').map((e) => e.branch), ['feat/2-b'], 'cleaned up once the lock is free');
+});
+
+test('claim: seen when the branch already exists in the claiming clone, so a deleted branch leaves no entry', () => {
+  const p = project();
+  claim(p.data, 'o/n', ours(p, 'feat/8-later'));
+  assert.equal(readWork(p.data, 'o/n')[0].seen, false, 'no branch yet');
+  branchWith(p, 'feat/9-now', { 'n.txt': 'n\n' });
+  assert.equal(claim(p.data, 'o/n', ours(p, 'feat/9-now')).seen, true);
+  p.git('branch', '-D', 'feat/9-now'); // shipped and deleted with no board reading in between
+  assert.deepEqual(board(p.dir, p.data).map((r) => r.branch), ['feat/8-later']);
+  assert.deepEqual(readWork(p.data, 'o/n').map((e) => e.branch), ['feat/8-later']);
+});
+
+test('claim: a re-claim from another clone sets seen by that clone, not the old one', () => {
+  const p = project();
+  branchWith(p, 'feat/9-now', { 'n.txt': 'n\n' });
+  assert.equal(claim(p.data, 'o/n', ours(p, 'feat/9-now')).seen, true);
+  const other = tempRepo();
+  const moved = claim(p.data, 'o/n', entry('feat/9-now', { clone: cloneOf(other.dir) }));
+  assert.equal(moved.seen, false, 'the branch is not in the other clone');
+  assert.equal(moved.clone.toLowerCase(), cloneOf(other.dir).toLowerCase());
+  assert.equal(claim(p.data, 'o/n', ours(p, 'feat/9-now')).seen, true, 'and back in this clone, it is there');
 });
 
 test('board: a handed-over entry whose branch is merged into main is removed', () => {

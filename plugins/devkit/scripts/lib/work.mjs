@@ -1,4 +1,5 @@
-import { closeSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { closeSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { branchNames, touches } from '../overlap.mjs';
 import { roleFile } from './role.mjs';
@@ -108,10 +109,98 @@ function writeFile(file, entries) {
 const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 /**
+ * The file calls the lock makes, gathered so a test can make one fail.
+ * Not for other use.
+ */
+export const lockFs = { openSync, writeSync, closeSync, statSync, renameSync, readFileSync, rmSync };
+
+/** Thrown when another session holds the board's lock for longer than the wait. */
+export class BoardBusyError extends Error {
+  constructor(lock) {
+    super(`the board is busy: another session holds ${lock}; try again`);
+    this.name = 'BoardBusyError';
+  }
+}
+
+/** Make the lock file holding `token`; false when it exists. Other failures throw. */
+function makeLock(lock, token) {
+  let fd;
+  try {
+    fd = lockFs.openSync(lock, 'wx');
+  } catch (err) {
+    if (err.code === 'EEXIST') return false;
+    throw err;
+  }
+  try {
+    lockFs.writeSync(fd, token);
+  } finally {
+    lockFs.closeSync(fd);
+  }
+  return true;
+}
+
+/** The token a lock file holds, or null when it cannot be read. */
+function tokenOf(path) {
+  try {
+    return lockFs.readFileSync(path, 'utf8');
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Take the board's lock, a file beside it holding this taker's random token.
+ * Waits up to two seconds, then throws BoardBusyError. A lock older than
+ * thirty seconds is stale: it is moved aside and, only if what was moved is
+ * the stale lock looked at, removed. Only a lock that has just gone is
+ * retried at once; any other failure waits like a held lock, so this never spins.
+ * @returns {string} the token, for releaseLock
+ */
+function takeLock(lock) {
+  const token = randomUUID();
+  const until = Date.now() + LOCK_WAIT_MS;
+  for (;;) {
+    let again = false;
+    try {
+      if (makeLock(lock, token)) return token;
+      const { mtimeMs } = lockFs.statSync(lock);
+      if (Date.now() - mtimeMs > LOCK_STALE_MS) {
+        const stale = tokenOf(lock);
+        const aside = `${lock}.${randomUUID()}.stale`;
+        lockFs.renameSync(lock, aside);
+        const moved = tokenOf(aside);
+        if (moved !== null && moved === stale && lockFs.statSync(aside).mtimeMs === mtimeMs) {
+          lockFs.rmSync(aside, { force: true });
+          again = true;
+        } else if (moved === null) {
+          lockFs.renameSync(aside, lock); // unreadable: put it back as it was and wait
+        } else {
+          // A new holder's lock was moved, not the stale one: give it back if the place is free.
+          try {
+            makeLock(lock, moved);
+          } catch {
+            // nothing more to do: the wait below backs off
+          }
+          lockFs.rmSync(aside, { force: true });
+        }
+      }
+    } catch (err) {
+      again = err.code === 'ENOENT'; // the lock went away between two steps
+    }
+    if (again) continue;
+    if (Date.now() > until) throw new BoardBusyError(lock);
+    pause(LOCK_RETRY_MS);
+  }
+}
+
+/** Remove the lock only while it still holds this taker's token. */
+function releaseLock(lock, token) {
+  if (tokenOf(lock) === token) lockFs.rmSync(lock, { force: true });
+}
+
+/**
  * Run `change` on the board's entries under the board's lock, and write what
- * it returns, unless it returns null. The lock is a file beside the board,
- * waited for up to two seconds; one older than thirty seconds is stale and
- * taken over.
+ * it returns, unless it returns null.
  * @template T
  * @param {string} dataDir
  * @param {string} repo
@@ -122,41 +211,34 @@ function changeWork(dataDir, repo, change) {
   const file = workFile(dataDir, repo);
   const lock = `${file}.lock`;
   mkdirSync(dirname(file), { recursive: true });
-  const until = Date.now() + LOCK_WAIT_MS;
-  for (;;) {
-    try {
-      closeSync(openSync(lock, 'wx'));
-      break;
-    } catch (err) {
-      if (err.code !== 'EEXIST') throw err;
-    }
-    try {
-      if (Date.now() - statSync(lock).mtimeMs > LOCK_STALE_MS) {
-        // Move the stale lock aside first, so only one taker removes it.
-        const aside = `${lock}.${process.pid}.${Date.now()}.stale`;
-        renameSync(lock, aside);
-        rmSync(aside, { force: true });
-        continue;
-      }
-    } catch {
-      continue; // the lock went away, or another taker moved it: try again
-    }
-    if (Date.now() > until) throw new Error(`the board is busy: another session holds ${lock}; try again`);
-    pause(LOCK_RETRY_MS);
-  }
+  const token = takeLock(lock);
   try {
     const { entries, result } = change(readFile(file));
     if (entries) writeFile(file, entries);
     return result;
   } finally {
-    rmSync(lock, { force: true });
+    releaseLock(lock, token);
   }
+}
+
+/** Whether `branch` exists, locally or as origin's, in the clone whose git folder is `clone`. */
+function branchIn(clone, branch) {
+  return [`refs/heads/${branch}`, `refs/remotes/origin/${branch}`].some((ref) => {
+    try {
+      run('git', ['--git-dir', clone, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`]);
+      return true;
+    } catch {
+      return false;
+    }
+  });
 }
 
 /**
  * Put a branch on the board as `building`, replacing any entry for it. The
- * entry keeps its `since` and `seen`, and its `title`, `issues`, `paths` and
- * `clone` when they are not passed.
+ * entry keeps its `since`, and its `title`, `issues`, `paths` and `clone`
+ * when they are not passed. It is `seen` when its branch already exists in
+ * the claiming clone, or was seen before in the same clone. A branch or path
+ * with a line break or control character is refused.
  * @param {string} dataDir
  * @param {string} repo  owner/name
  * @param {{ branch: string, sessionId?: string | null, title?: string, issues?: number[], paths?: string[],
@@ -165,8 +247,13 @@ function changeWork(dataDir, repo, change) {
  */
 export function claim(dataDir, repo, { branch, sessionId, title, issues, paths, clone }) {
   if (!isPlain(branch)) throw new Error('a claim needs a branch name with no line breaks or control characters');
+  const bad = (paths ?? []).find((p) => !isPlain(p));
+  if (bad !== undefined) throw new Error(`a claimed path must be text with no line breaks or control characters, not ${JSON.stringify(bad)}`);
+  const existsNow = clone ? branchIn(clone, branch) : null;
   return changeWork(dataDir, repo, (entries) => {
     const old = entries.find((e) => e.branch === branch);
+    // A claim in a clone where the branch already exists counts as seen; one from another clone starts again.
+    const keepSeen = old?.seen && (!clone || sameClone(old.clone, clone));
     const entry = cleanEntry({
       branch,
       sessionId: sessionId ?? null,
@@ -176,7 +263,7 @@ export function claim(dataDir, repo, { branch, sessionId, title, issues, paths, 
       state: 'building',
       since: old?.since || new Date().toISOString(),
       clone: clone ?? old?.clone,
-      seen: old?.seen ?? false,
+      seen: Boolean(existsNow || keepSeen),
     });
     return { entries: [...entries.filter((e) => e.branch !== branch), entry], result: entry };
   });
@@ -291,13 +378,18 @@ export function board(projectDir, dataDir, { afterReading } = {}) {
   afterReading?.();
 
   if (done.size || nowSeen.size) {
-    // Re-read under the lock and change only the branches decided above.
-    changeWork(dataDir, repo, (entries) => ({
-      entries: entries
-        .filter((e) => done.get(e.branch) !== e.since)
-        .map((e) => (nowSeen.has(e.branch) && sameClone(e.clone, clone) ? { ...e, seen: true } : e)),
-      result: undefined,
-    }));
+    // Re-read under the lock and change only the branches decided above. When
+    // another session holds the lock, the clean-up waits for the next reading.
+    try {
+      changeWork(dataDir, repo, (entries) => ({
+        entries: entries
+          .filter((e) => done.get(e.branch) !== e.since)
+          .map((e) => (nowSeen.has(e.branch) && sameClone(e.clone, clone) ? { ...e, seen: true } : e)),
+        result: undefined,
+      }));
+    } catch (err) {
+      if (!(err instanceof BoardBusyError)) throw err;
+    }
   }
 
   const areas = rows.map((r) => [...r.paths.map(areaPath), ...r.files].filter(Boolean));

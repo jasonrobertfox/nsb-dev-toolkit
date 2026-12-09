@@ -119,7 +119,7 @@ test('startWork makes the worktree at the main ref, the board entry and the labe
   const p = project();
   p.git('commit', '-q', '--allow-empty', '-m', 'Local only, not on origin');
   rmSync(join(p.dir, '.git', 'info'), { recursive: true, force: true }); // the exclude file's folder is made when missing
-  const before ={ branch: p.git('branch', '--show-current'), status: p.git('status', '--porcelain') };
+  const before = { branch: p.git('branch', '--show-current'), status: p.git('status', '--porcelain') };
   const exec = execWith();
   const plan = planWork(p.dir, p.data, { ...ask, exec });
   const done = startWork(plan, { projectDir: p.dir, dataDir: p.data, exec });
@@ -248,6 +248,33 @@ test('planWork refuses when the board cannot be read, never passing it as clear'
   mkdirSync(workFile(p.data, 'o/n'), { recursive: true }); // a folder where the board file should be
   assert.throws(() => planWork(p.dir, p.data, { ...ask, exec: execWith() }), /could not read the board/);
   assert.throws(() => planWork(p.dir, p.data, { ...ask, paths: [], exec: execWith() }), /could not read the board/);
+});
+
+test('planWork refuses a path with a line break or control character before planning anything', () => {
+  const p = project();
+  const exec = execWith();
+  for (const bad of ['src/a\nb', 'src/\u0007bell', 'src/\u001b[31mred']) {
+    assert.throws(() => planWork(p.dir, p.data, { ...ask, paths: ['src/ok', bad], exec }), /line breaks or control characters/);
+  }
+  assert.equal(existsSync(join(p.data, 'work')), false, 'the board was not even read');
+});
+
+test('planWork plans while another session holds the board\'s lock for a moment', () => {
+  const p = project();
+  p.git('branch', 'feat/3-gone', 'main');
+  claim(p.data, 'o/n', { branch: 'feat/3-gone', sessionId: 'x', title: '#3 Gone', clone: cloneOf(p.dir) });
+  p.git('branch', '-D', 'feat/3-gone'); // so reading the board wants to tidy it
+  writeFileSync(`${workFile(p.data, 'o/n')}.lock`, 'another-session');
+  const plan = planWork(p.dir, p.data, { ...ask, exec: execWith() });
+  assert.equal(plan.branch, 'feat/12-bills-list');
+  assert.deepEqual(readWork(p.data, 'o/n').map((e) => e.branch), ['feat/3-gone'], 'the tidy waits for the lock');
+});
+
+test('startWork\'s board entry is seen at once, since its branch exists', () => {
+  const p = project();
+  const exec = execWith();
+  startWork(planWork(p.dir, p.data, { ...ask, exec }), { projectDir: p.dir, dataDir: p.data, exec });
+  assert.equal(readWork(p.data, 'o/n')[0].seen, true);
 });
 
 test('a title with quotes, $(…) and backticks never lands inside a command, and the branch is a clean slug', () => {

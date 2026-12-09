@@ -67,7 +67,8 @@ const sharedWith = (area, paths) => area.filter((a) => paths.some((p) => touches
 /**
  * Work out a batch: its branch, worktree, session title, brief, and the
  * board entries and unfinished branches that share files or folders with
- * `paths`. Changes nothing.
+ * `paths`. It makes nothing in the repository; reading the board may tidy
+ * it (see `board`). A path with a line break or control character is refused.
  * @param {string} projectDir
  * @param {string} dataDir
  * @param {{ type: string, issue: number, title: string, issues?: number[], paths?: string[], exec: Exec }} ask
@@ -77,6 +78,9 @@ export function planWork(projectDir, dataDir, { type, issue, title, issues = [],
   if (!TYPES.includes(type)) throw new Error(`the type must be feat, fix or chore, not "${type}"`);
   if (!Number.isInteger(issue) || issue <= 0) throw new Error(`the issue must be a positive whole number, not "${issue}"`);
   if (typeof title !== 'string' || !title.trim()) throw new Error('the work needs a title');
+  // eslint-disable-next-line no-control-regex
+  const bad = paths.find((p) => typeof p !== 'string' || /[\u0000-\u001f\u007f]/.test(p));
+  if (bad !== undefined) throw new Error(`a path must be text with no line breaks or control characters, not ${JSON.stringify(bad)}`);
 
   const { root } = mainCheckout(projectDir, exec);
   const { repo } = readSettings(root); // a project not on the toolkit is refused here, before anything else
