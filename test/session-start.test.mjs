@@ -1,0 +1,299 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { startLine } from '../plugins/devkit/hooks/session-start.mjs';
+import { takeRole } from '../plugins/devkit/scripts/lib/role.mjs';
+import { tempRepo } from './helpers.mjs';
+
+const HOOK = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'devkit', 'hooks', 'session-start.mjs');
+const PLUGIN_VERSION = JSON.parse(readFileSync(
+  join(dirname(HOOK), '..', '.claude-plugin', 'plugin.json'), 'utf8',
+)).version;
+
+const settings = {
+  toolkit: '0.1.0', project: 'Portal', repo: 'o/n', level: 'managed', keepEfforts: [],
+  branches: { main: 'main', production: null },
+  commands: { check: 'npm test', ship: null, patch: null, rollback: null, live: null },
+  guard: { commands: [] }, counters: {}, devServer: null,
+};
+const basics = { ...settings, level: 'basics' };
+const holder = { sessionId: 'mgr', title: 'Release manager (v0.53.0)', since: '2026-12-09T10:00:00.000Z' };
+const base = { settings, role: null, sessionId: 'abc', toolkitVersion: '0.1.0', unmerged: 0, isGitHubRepo: true };
+
+const lineCount = (text) => text.trimEnd().split('\n').length;
+
+// startLine: what it says in each case
+
+test('not a GitHub repo: nothing', () => {
+  assert.equal(startLine({ ...base, isGitHubRepo: false }), '');
+  assert.equal(startLine({ ...base, settings: null, isGitHubRepo: false }), '');
+});
+
+test('a GitHub repo with no settings file: not on the toolkit, and how to adopt it', () => {
+  const text = startLine({ ...base, settings: null });
+  assert.match(text, /not on the toolkit/);
+  assert.match(text, /bring this project up to standard/);
+  assert.match(text, /Session id: abc/);
+});
+
+test('basics: the project and its level, and no release manager suggestion under two unmerged worktrees', () => {
+  for (const unmerged of [0, 1]) {
+    const text = startLine({ ...base, settings: basics, unmerged });
+    assert.match(text, /Portal/);
+    assert.match(text, /basics/);
+    assert.doesNotMatch(text, /start a release manager/);
+    assert.match(text, /Session id: abc/);
+  }
+});
+
+test('basics with two or more unmerged worktrees suggests a release manager', () => {
+  const text = startLine({ ...base, settings: basics, unmerged: 2 });
+  assert.match(text, /start a release manager/);
+  assert.match(text, /\b2\b/);
+});
+
+test('managed, this session holds the role: it is the release manager', () => {
+  const text = startLine({ ...base, role: holder, sessionId: 'mgr' });
+  assert.match(text, /Portal/);
+  assert.match(text, /managed/);
+  assert.match(text, /This session is the release manager/);
+  assert.match(text, /Session id: mgr/);
+  assert.doesNotMatch(text, /never pushes main/);
+});
+
+test('managed, another session holds it: the holder, never pushes main, and this session id', () => {
+  const text = startLine({ ...base, role: holder });
+  assert.match(text, /Release manager \(v0\.53\.0\)/);
+  assert.match(text, /never pushes main/);
+  assert.match(text, /Session id: abc/);
+});
+
+test('managed, no holder: nobody holds the role, and this session id', () => {
+  const text = startLine({ ...base });
+  assert.match(text, /No session holds the release manager role/);
+  assert.match(text, /Session id: abc/);
+});
+
+test('settings older than the toolkit: behind, and how to bring it up', () => {
+  for (const s of [basics, settings]) {
+    const text = startLine({ ...base, settings: { ...s, toolkit: '0.1.0' }, toolkitVersion: '0.2.0' });
+    assert.match(text, /behind the toolkit/);
+    assert.match(text, /0\.1\.0/);
+    assert.match(text, /0\.2\.0/);
+    assert.match(text, /bring this project up to standard/);
+  }
+});
+
+test('settings at or past the toolkit, or not a version, are not behind', () => {
+  for (const toolkit of ['0.2.0', 'v0.2.0', '0.10.0', 'devkit']) {
+    const text = startLine({ ...base, settings: { ...settings, toolkit }, toolkitVersion: '0.2.0' });
+    assert.doesNotMatch(text, /behind/, toolkit);
+  }
+  assert.match(
+    startLine({ ...base, settings: { ...settings, toolkit: '0.9.0' }, toolkitVersion: '0.10.0' }),
+    /behind the toolkit/,
+  );
+});
+
+test('an invalid settings file: says it has problems and names the first', () => {
+  const text = startLine({ ...base, settings: null, settingsProblems: ['level is required', 'repo is wrong'] });
+  assert.match(text, /\.claude\/dev-toolkit\.json has problems/);
+  assert.match(text, /level is required/);
+  assert.doesNotMatch(text, /repo is wrong/);
+  assert.match(text, /Session id: abc/);
+});
+
+test('every case is six lines at most', () => {
+  const cases = [
+    { ...base, settings: null },
+    { ...base, settings: null, settingsProblems: ['x'] },
+    { ...base, settings: { ...basics, toolkit: '0.0.1' }, unmerged: 5 },
+    { ...base, settings: { ...settings, toolkit: '0.0.1' }, role: holder },
+    { ...base, settings: { ...settings, toolkit: '0.0.1' }, role: holder, sessionId: 'mgr' },
+    { ...base, settings: { ...settings, toolkit: '0.0.1' } },
+  ];
+  for (const input of cases) assert.ok(lineCount(startLine(input)) <= 6, startLine(input));
+});
+
+// The hook as a process
+
+const dataDirs = [];
+process.on('exit', () => {
+  for (const dir of dataDirs) rmSync(dir, { recursive: true, force: true });
+});
+
+function tempDir(prefix) {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  dataDirs.push(dir);
+  return dir;
+}
+
+function writeSettings(dir, obj) {
+  mkdirSync(join(dir, '.claude'), { recursive: true });
+  writeFileSync(join(dir, '.claude', 'dev-toolkit.json'), typeof obj === 'string' ? obj : JSON.stringify(obj));
+}
+
+/** A repo whose origin is on GitHub, with origin/main known locally. */
+function gitHubRepo(level) {
+  const repo = tempRepo();
+  repo.git('remote', 'add', 'origin', 'https://github.com/o/n.git');
+  repo.git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  if (level) {
+    writeSettings(repo.dir, {
+      toolkit: PLUGIN_VERSION, project: 'Portal', repo: 'o/n', level, commands: { check: 'npm test' },
+    });
+  }
+  return { ...repo, data: tempDir('devkit data ') };
+}
+
+function hook(data, input, env) {
+  const stdin = typeof input === 'string' ? input : JSON.stringify(input);
+  return spawnSync(process.execPath, [HOOK, '--data', data], {
+    input: stdin, encoding: 'utf8', env: env ?? process.env,
+  });
+}
+
+const start = (cwd, sessionId = 'abc') => ({ session_id: sessionId, cwd, hook_event_name: 'SessionStart' });
+
+function quiet(result) {
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, '');
+}
+
+function says(result) {
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(lineCount(result.stdout) <= 6, result.stdout);
+  return result.stdout;
+}
+
+test('the hook prints nothing in a folder that is not a git repo', () => {
+  quiet(hook(tempDir('devkit data '), start(tempDir('devkit not a repo '))));
+});
+
+test('the hook prints nothing in a repo with no origin, with no gh needed', () => {
+  const { dir } = tempRepo();
+  // A PATH holding only git itself: no gh, and nothing else to fall back on.
+  const gitOnly = spawnSync('git', ['--exec-path'], { encoding: 'utf8' }).stdout.trim();
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.toUpperCase() !== 'PATH'));
+  env.PATH = gitOnly;
+  quiet(hook(tempDir('devkit data '), start(dir), env));
+  // The same PATH is enough to say something in a GitHub repo, so the quiet above is not a missing git.
+  const gitHub = gitHubRepo(null);
+  assert.match(says(hook(gitHub.data, start(gitHub.dir), env)), /not on the toolkit/);
+});
+
+test('the hook prints nothing when origin is not on GitHub', () => {
+  const { dir, git } = tempRepo();
+  git('remote', 'add', 'origin', 'https://gitlab.com/o/n.git');
+  quiet(hook(tempDir('devkit data '), start(dir)));
+});
+
+test('the hook says a GitHub repo with no settings file is not on the toolkit', () => {
+  const { dir, data } = gitHubRepo(null);
+  assert.match(dir, / /, 'the project folder holds a space');
+  const text = says(hook(data, start(dir)));
+  assert.match(text, /not on the toolkit/);
+  assert.match(text, /bring this project up to standard/);
+  assert.match(text, /Session id: abc/);
+});
+
+test('the hook gives the basics level, and suggests a release manager for two unmerged worktrees', () => {
+  const { dir, data, git } = gitHubRepo('basics');
+  let text = says(hook(data, start(dir)));
+  assert.match(text, /Portal/);
+  assert.match(text, /basics/);
+  assert.doesNotMatch(text, /start a release manager/);
+  assert.doesNotMatch(text, /behind/);
+  assert.match(text, /Session id: abc/);
+
+  for (const name of ['feat/1-a', 'feat/2-b']) {
+    const at = join(tempDir('devkit worktree '), 'tree');
+    git('worktree', 'add', '-q', '-b', name, at);
+    spawnSync('git', ['commit', '-q', '--allow-empty', '-m', `Work on ${name}`], { cwd: at });
+  }
+  // a third worktree with nothing origin/main lacks does not count
+  git('worktree', 'add', '-q', '-b', 'feat/3-c', join(tempDir('devkit worktree '), 'tree'));
+  text = says(hook(data, start(dir)));
+  assert.match(text, /start a release manager/);
+  assert.match(text, /\b2\b/);
+});
+
+test('the hook tells the holder it is the release manager', () => {
+  const { dir, data } = gitHubRepo('managed');
+  takeRole(data, 'o/n', { sessionId: 'mgr', title: 'Release manager (v0.53.0)' });
+  const text = says(hook(data, start(dir, 'mgr')));
+  assert.match(text, /This session is the release manager/);
+  assert.match(text, /Session id: mgr/);
+});
+
+test('the hook tells another session who holds the role and that it never pushes main', () => {
+  const { dir, data } = gitHubRepo('managed');
+  takeRole(data, 'o/n', { sessionId: 'mgr', title: 'Release manager (v0.53.0)' });
+  const text = says(hook(data, start(dir, 'abc')));
+  assert.match(text, /Release manager \(v0\.53\.0\)/);
+  assert.match(text, /never pushes main/);
+  assert.match(text, /Session id: abc/);
+});
+
+test('the hook says when nobody holds the role', () => {
+  const { dir, data } = gitHubRepo('managed');
+  const text = says(hook(data, start(dir, 'abc')));
+  assert.match(text, /No session holds the release manager role/);
+  assert.match(text, /Session id: abc/);
+});
+
+test('the hook says the project is behind the toolkit', () => {
+  const { dir, data } = gitHubRepo(null);
+  writeSettings(dir, { toolkit: '0.0.1', project: 'Portal', repo: 'o/n', level: 'basics', commands: { check: 'x' } });
+  const text = says(hook(data, start(dir)));
+  assert.match(text, /behind the toolkit/);
+  assert.match(text, new RegExp(PLUGIN_VERSION.replace(/\./g, '\\.')));
+});
+
+test('the hook names the first problem of an invalid settings file and exits 0', () => {
+  const { dir, data } = gitHubRepo(null);
+  writeSettings(dir, { toolkit: '0.1.0', project: 'Portal', repo: 'o/n', commands: { check: 'x' } });
+  let text = says(hook(data, start(dir)));
+  assert.match(text, /\.claude\/dev-toolkit\.json has problems: level is required/);
+  assert.match(text, /Session id: abc/);
+
+  writeSettings(dir, '{ "toolkit": ');
+  text = says(hook(data, start(dir)));
+  assert.match(text, /has problems: not valid JSON/);
+});
+
+test('the hook reads its project from a cwd inside the repo', () => {
+  const { dir, data } = gitHubRepo('managed');
+  const text = says(hook(data, start(join(dir, '.claude'))));
+  assert.match(text, /No session holds/);
+});
+
+test('the hook prints nothing and exits 0 on garbage or missing input', () => {
+  const data = tempDir('devkit data ');
+  quiet(hook(data, 'not json {'));
+  quiet(hook(data, ''));
+  quiet(hook(data, 'null'));
+  const { dir } = gitHubRepo('managed');
+  const noData = spawnSync(process.execPath, [HOOK], { input: JSON.stringify(start(dir)), encoding: 'utf8' });
+  quiet(noData);
+});
+
+test('the hook never calls the network: no gh in its source, and git runs no remote command', () => {
+  // gh: a source check, since run() starts programs without a shell and so a
+  // stand-in gh script on the PATH would not be found on Windows anyway.
+  const source = readFileSync(HOOK, 'utf8');
+  assert.doesNotMatch(source, /['"`]gh['"`]/);
+
+  // git: every git command the hook runs is traced, and none reaches a remote.
+  const { dir, data, git } = gitHubRepo('basics');
+  git('worktree', 'add', '-q', '-b', 'feat/1-a', join(tempDir('devkit worktree '), 'tree'));
+  const trace = join(tempDir('devkit trace '), 'git trace.txt');
+  says(hook(data, start(dir), { ...process.env, GIT_TRACE: trace }));
+  const commands = readFileSync(trace, 'utf8');
+  assert.match(commands, /remote/, 'the trace holds the hook\'s git commands');
+  assert.doesNotMatch(commands, /\b(fetch|ls-remote|pull|push|remote-https|remote update)\b/);
+});
