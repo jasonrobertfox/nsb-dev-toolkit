@@ -30,6 +30,7 @@
 - Shipping has two weights, set per project as `shipping`: `light` (the default) or `full`. Light is: check, Jason's yes, the project's ship command, see it live, tag, close the issues; no release branch, milestone, review pass or batching is required. Full adds the release branch, the milestone, `/code-review` and `/security-review`, and a required rollback command. No skill or script makes a light project do a full step, and `adopt` never raises a project's weight.
 - Checks run through `scripts/check.mjs`, never the raw `commands.check`: a pass on exactly this code is not run again. No skill tells a session to run the check twice on unchanged code.
 - The release manager merges, checks and ships only work marked handed over on the board (`scripts/work.mjs`); no skill tells any session to run a check on another session's work in progress. In a full project the check runs once after the batch's last merge.
+- In a managed project work starts at the release manager: it sets up each batch with `scripts/start-work.mjs` and starts or briefs the work session. The release manager does no feature work itself.
 - Skill text is plain and short, in the voice of the portal's `ship-a-change` skill. No skill tells a session to push `main` except `release-manager`.
 
 ## Review Focus
@@ -584,3 +585,24 @@ This task is done with Jason, in a session opened in `C:\Software Development\ns
 - [ ] **Step 3:** Implement.
 - [ ] **Step 4:** Run. Expected: PASS; `claude plugin validate` clean.
 - [ ] **Step 5:** Commit: "A board of work in flight that every session reads at start".
+
+---
+
+### Task 18: Setting up a batch of work in one step (runs after Task 17)
+
+**Files:**
+- Create: `plugins/devkit/scripts/start-work.mjs`, `plugins/devkit/templates/work-brief.md`, `test/start-work.test.mjs`
+
+**Interfaces:**
+- Consumes: `readSettings`, `branchName`, `sessionTitle`, `claim` and `board` from Task 17, `overlap` from Task 16, `setStatus` from Task 4, `run`, `isMain`, `tempRepo`, `fakeExec`.
+- Produces:
+  - `planWork(projectDir, dataDir, { type, issue, title, issues?, paths?, exec }): { branch, worktree, sessionTitle, brief, clashes: { branch: string, shared: string[] }[] }` — changes nothing. `worktree` is `<main checkout root>/.claude/worktrees/<branch with / as ->`. `clashes` lists board entries and unfinished branches that share files or folders with `paths`. Refuses plainly: a branch or worktree of that name already exists; the type is not feat, fix or chore; the issue is not a positive whole number.
+  - `startWork(plan, { projectDir, dataDir, exec, force?: boolean }): { branch, worktree, sessionTitle, brief }` — refuses when `plan.clashes` is not empty unless `force`; then `git fetch origin <main>` (a failed fetch is reported and it carries on from the local ref), `git worktree add <worktree> -b <branch> origin/<main>`, the board entry (state `building`, no session id yet), and each issue's status label set to `building` (a label failure is reported, not fatal). If the worktree step fails nothing else is done.
+  - `templates/work-brief.md` with placeholders `{{title}}`, `{{branch}}`, `{{issues}}`, `{{paths}}`, `{{check}}`: the first message of a work session. It says: the issues this session answers; the area it owns and that it touches nothing outside it without one message to the release manager first; every commit ends `Reports: #n`; while building, run only the focused tests for what it changes; when the work is done, show it to the owner, and on his OK use the `hand-over` skill; it never pushes the main or production branch and never merges a pull request. Under 30 lines.
+  - Command line: `node start-work.mjs --type <feat|fix|chore> --issue <n> --title "<t>" [--issues 12,13] [--paths <a> <b> …] [--force] [--dry-run] [--json] --cwd <dir> --data <dir>`. Prints the worktree folder, the branch, the session title, then the brief. With clashes and no `--force`: prints them and exits 2, having made nothing.
+
+- [ ] **Step 1: Write the failing tests.** In a temp repo with a fake `gh`: planWork gives `feat/12-bills-list`, the worktree path under the main checkout's root (also when run from inside another worktree), the title `#12 Bills list`, a brief naming the issues, the paths and the check command, with no `{{` left; it makes nothing. startWork makes the worktree on the new branch at the main ref, the board entry with state `building`, and calls the label change for each issue; the main checkout's branch and status are unchanged. A clash (another board entry claiming the same folder) refuses and makes nothing; with force it proceeds. An existing branch refuses. A failing label call still returns, with the failure named. A failing fetch still makes the worktree from the local ref. Command line as a process in a folder with a space: `--dry-run` prints the plan and makes nothing; a clash exits 2. The brief template is under 30 lines and never says "git push origin main".
+- [ ] **Step 2:** Run. Expected: FAIL.
+- [ ] **Step 3:** Implement.
+- [ ] **Step 4:** Run. Expected: PASS; `claude plugin validate` clean.
+- [ ] **Step 5:** Commit: "One step sets up a batch of work: branch, worktree, board entry, brief".

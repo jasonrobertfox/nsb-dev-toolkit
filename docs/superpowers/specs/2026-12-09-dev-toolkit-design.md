@@ -131,6 +131,20 @@ Jason: the portal's manager ran whole test suites while work was still in progre
 - **The release manager acts only on what is handed over.** It reads the board, merges and checks handed-over branches only, and never runs a check, a build or a merge on work still marked `building`. In a full project it starts integrating when Jason says the batch is closed.
 - **Local, not GitHub.** The board lives in the plugin's data folder, shared by all sessions on this computer, so reading it needs no network. The issue's status label stays the record on GitHub.
 
+### Work starts at the release manager (Jason, Dec 9)
+
+Jason: "i should be talking to the release manager about what work i'm gonna do and then it creates the work sessions and when the work is actually done in the session, it gets handed to the release manager for final integration."
+
+In a managed project the release manager is the one session Jason plans with, and the only one that starts work:
+
+1. **Jason says what he wants done.** The release manager splits it into batches, one per area of the app, and reads the board so no two batches claim the same files. Where two would, it says so and Jason decides: one batch, or one after the other.
+2. **It sets each batch up in one step** (`start-work.mjs`): the issues, the branch off `origin/main`, the worktree, the entry on the board, and a written brief: the issues, the area the session owns, what done looks like, and the hand-over rule.
+3. **It starts a session in that worktree with the brief** and the standard title, where it can start sessions; otherwise it gives Jason the folder and the brief to paste into a new session.
+4. **The work session builds, in its area only.** It does not ask leave, it does not run the whole check while building, and it messages the release manager for one thing only before it is done: needing a file outside its area.
+5. **When Jason has looked and said OK, the session hands over** with one note. The release manager integrates, checks, and ships, as above.
+
+The release manager does no feature work itself. A session Jason opens himself in a managed project is told at start to take its work to the release manager; if he tells it to go ahead anyway, `start-feature` runs the same one step and puts the work on the board. In a basics project there is no release manager and `start-feature` works as before.
+
 ### The release manager
 
 The portal's practice, made general: the only session that pushes `main` or ships; hands out shared numbers; lends the dev server; in a full project assembles the release branch (in a light one merges each handed-over branch into `main` and ships it); runs the checks; asks Jason about every finished branch that is not going; ships on his yes with the project's own command; confirms production runs it; tags; closes the issues; refreshes the dashboard; writes one line to the Keep effort; cleans up; then hands the role to a fresh session.
