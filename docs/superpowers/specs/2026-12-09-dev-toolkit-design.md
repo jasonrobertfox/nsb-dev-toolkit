@@ -112,7 +112,7 @@ Jason: portal sessions run the tests three and five times in a row, and it makes
 - **One way to run the check:** `check.mjs` runs the project's `commands.check` and keeps a receipt for the exact code it ran on (every tracked and untracked file as it stands, not just the last commit) and the exact command. Asked again on the same code, it prints the receipt and returns at once without running anything. Skills call `check.mjs`, never the raw command.
 - **Receipts are shared** by every session and worktree of the project. A branch that passed in its own session and is then merged as a fast-forward is the same code, so the release manager's check is instant. A real merge or a rebase makes new code, and the check runs: that run is earned.
 - **A failure is remembered too.** Asked again on the same failing code, it says so and does not run unless told to with `--again` (for a flaky test). No retrying without a change.
-- **When the check runs:** while working, only the focused test for what is being changed; once before handing over; by whoever ships, once on the code that will ship, free if nothing changed. In a full project that is once after the last branch of the batch is merged, not after each merge; if it fails, the branches are tried one at a time to find which one. Never on work that has not been handed over. Never "to be sure", never because a subagent already ran it and the parent wants its own run, and not separately when the project's ship command runs the checks itself.
+- **When the check runs (superseded in part by "Five rules" below):** a work session runs only the tests for what it touched, once, and never the whole check; whoever ships runs the whole check once on the code that will ship, free if nothing changed. In a full project that is once after the last branch of the batch is merged, not after each merge; if it fails, the branches are tried one at a time to find which one. Never on work that has not been handed over. Never "to be sure", never because a subagent already ran it and the parent wants its own run, and not separately when the project's ship command runs the checks itself.
 
 ### Batches, overlap and one-way hand-over (Jason, Dec 9)
 
@@ -120,7 +120,7 @@ Jason: the portal's sessions talk across each other and overlap; he wants one se
 
 - **A batch is one session, one branch, one area of the app,** answering one or several issues. The branch is named for its lead issue; every commit names the issue it answers; the hand-over note lists them all.
 - **Overlap is shown, not discovered at merge.** `overlap.mjs` lists every other unfinished branch and the files it touches, and which of them this branch touches too. `start-feature` runs it before the work begins (against the area the work will touch) and `hand-over` runs it before handing over. It reads local refs only and only reports; deciding what to do is Jason's.
-- **Hand-over is one message, one way.** A batch session never asks leave to start and sends one note when Jason has OK'd the work. If the merge conflicts, the release manager sends the branch back to its session to rebase; it does not resolve another session's conflict.
+- **Hand-over is one message, one way.** A batch session never asks leave to start and sends one note when Jason has OK'd the work. A merge conflict is the release manager's to resolve as part of consolidating; where it cannot tell what the work intends, it asks Jason.
 
 ### Who is working on what (Jason, Dec 9)
 
@@ -143,7 +143,19 @@ In a managed project the release manager is the one session Jason plans with, an
 4. **The work session builds, in its area only.** It does not ask leave, it does not run the whole check while building, and it messages the release manager for one thing only before it is done: needing a file outside its area.
 5. **When Jason has looked and said OK, the session hands over** with one note. The release manager integrates, checks, and ships, as above.
 
-The release manager does no feature work itself. A session Jason opens himself in a managed project is told at start to take its work to the release manager; if he tells it to go ahead anyway, `start-feature` runs the same one step and puts the work on the board. In a basics project there is no release manager and `start-feature` works as before.
+The release manager starts no new feature work itself; the final adjustments and bug fixes of consolidating a release are its own (see "Five rules"). A session Jason opens himself in a managed project is told at start to take its work to the release manager; if he tells it to go ahead anyway, `start-feature` runs the same one step and puts the work on the board. In a basics project there is no release manager and `start-feature` works as before.
+
+### Five rules for testing, review and release size (Jason, Dec 9)
+
+Jason got the portal to agree to these and wants them as the standard. They replace anything above that says otherwise.
+
+1. **On a feature branch: run only the tests for what you touched, once.** A work session never runs the whole check, not even before handing over.
+2. **On the release candidate: run the full suite once, on a clean machine.** That is what CI is for. Where a project has CI that runs the checks on the candidate, that run is the one and nobody repeats it locally. Where it has none, the release manager runs `check.mjs` once.
+3. **A flaky test: fix it or set it aside with a note.** Never rerun until green. Setting aside means skipping the test with an issue filed for it and named in the skip.
+4. **Review: one pass.** Fix what is serious; everything else becomes follow-up issues, not more rounds.
+5. **Releases: smaller and more frequent,** not eight pieces in one. The release manager says so when a batch grows past about three pieces and proposes shipping what is ready.
+
+And with them: **the release manager makes the final adjustments and bug fixes while consolidating a release.** Merge conflicts, what the one review pass finds, and what the full suite turns up are fixed by the release manager on the candidate, not sent back to the work sessions. It still starts no new feature work.
 
 ### The release manager
 
