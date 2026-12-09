@@ -29,6 +29,7 @@
 - Sessions are remote controllable by default: nothing the toolkit writes into a project sets `remoteControlAtStartup` to `false`.
 - Shipping has two weights, set per project as `shipping`: `light` (the default) or `full`. Light is: check, Jason's yes, the project's ship command, see it live, tag, close the issues; no release branch, milestone, review pass or batching is required. Full adds the release branch, the milestone, `/code-review` and `/security-review`, and a required rollback command. No skill or script makes a light project do a full step, and `adopt` never raises a project's weight.
 - Checks run through `scripts/check.mjs`, never the raw `commands.check`: a pass on exactly this code is not run again. No skill tells a session to run the check twice on unchanged code.
+- The release manager merges, checks and ships only work marked handed over on the board (`scripts/work.mjs`); no skill tells any session to run a check on another session's work in progress. In a full project the check runs once after the batch's last merge.
 - Skill text is plain and short, in the voice of the portal's `ship-a-change` skill. No skill tells a session to push `main` except `release-manager`.
 
 ## Review Focus
@@ -559,3 +560,27 @@ This task is done with Jason, in a session opened in `C:\Software Development\ns
 - [ ] **Step 3:** Implement.
 - [ ] **Step 4:** Run. Expected: PASS.
 - [ ] **Step 5:** Commit: "A check that runs once on the same code, and a report of branches touching the same files".
+
+---
+
+### Task 17: The board of work in flight (runs after Tasks 15 and 16)
+
+**Files:**
+- Create: `plugins/devkit/scripts/lib/work.mjs`, `plugins/devkit/scripts/work.mjs`, `test/work.test.mjs`
+- Modify: `plugins/devkit/hooks/session-start.mjs`, `test/session-start.test.mjs`, `plugins/devkit/STANDARD.md`, `test/skills.test.mjs`
+
+**Interfaces:**
+- Consumes: `readSettings`, `run`, `isMain`, `overlap(projectDir, { paths })` from Task 16, `tempRepo`.
+- Produces:
+  - `readWork(dataDir, repo): Entry[]` where `Entry = { branch, sessionId, title, issues: number[], paths: string[], state: 'building' | 'handed-over', since: string }`. File: `<dataDir>/work/<owner>__<name>.json`. Unreadable or corrupt counts as empty. Writes are atomic.
+  - `claim(dataDir, repo, { branch, sessionId, title, issues, paths }): Entry` (replaces an entry for the same branch, keeps its `since`), `setState(dataDir, repo, branch, state): Entry` (throws plainly when the branch has no entry), `drop(dataDir, repo, branch): void`.
+  - `board(projectDir, dataDir): Row[]` — each entry whose branch still exists and is not merged into the main ref, with `files` (what the branch has changed, from `overlap`'s reading) and `overlapsWith: string[]` (other entries whose claimed paths or changed files share a file or a folder prefix with this one's). Entries whose branch is gone or merged are removed from the file as a side effect.
+  - Command line: `node work.mjs claim <branch> --session <id> --title "<t>" [--issues 12,13] [--paths <a> <b> …] --cwd <dir> --data <dir>`, `hand-over <branch>`, `drop <branch>`, `list [--json]`. `list` prints one line per row: branch, state, issues, area, the count of files changed, and `overlaps with <branch>` where it does; or "No work in flight." Bad arguments exit non-zero with a plain message.
+  - `startLine` gains `work?: { branch, paths, state }[]`: one more line, "In flight: feat/12-bills (src/bills), fix/14-login (handed over)", at most three then "+N more", left out when empty and never listing the session's own branch. The line limit rises from six to seven. The hook reads the file only: no git beyond what it already runs, no network.
+  - `STANDARD.md`, under sessions: claim your area at start with `work.mjs claim`; read the board before touching a file outside your area; the release manager acts only on handed-over work and never checks work in progress; in a full project it starts when the owner says the batch is closed. Its line cap stays 160.
+
+- [ ] **Step 1: Write the failing tests.** claim then readWork returns the entry; a second claim for the same branch replaces it and keeps `since`; setState to `handed-over`; setState on an unknown branch throws a plain message; drop removes it; a corrupt file reads as empty and the next claim rewrites it; two projects do not share a file. board: an entry whose branch was deleted is gone from the result and from the file; an entry whose branch is merged into main likewise; an entry with no commits yet is still listed, with `files: []`; two entries claiming `src/bills` and `src/bills/list.js` overlap; an entry's changed file inside another's claimed folder overlaps; unrelated areas do not. Command line as a process in a folder with a space: claim, list shows it, hand-over, list shows "handed over", drop, list says "No work in flight."; a missing `--session` exits non-zero without a stack trace. startLine: the "In flight:" line with two entries; four entries print three and "+1 more"; the session's own branch is left out; empty work adds no line; at most seven lines. STANDARD.md names `work.mjs` and says "handed over" and "work in progress"; still at most 160 lines.
+- [ ] **Step 2:** Run. Expected: FAIL.
+- [ ] **Step 3:** Implement.
+- [ ] **Step 4:** Run. Expected: PASS; `claude plugin validate` clean.
+- [ ] **Step 5:** Commit: "A board of work in flight that every session reads at start".

@@ -101,7 +101,7 @@ Jason: small apps must not lose their speed; only what other people use, mostly 
 
 - **Every project, both ways:** one check command and one ship command, named in the settings (`commands.check`, `commands.ship`) and the project's own. The order is always: run the check, Jason's yes, run the ship command, see that it is live, tag the version, close the issues. The toolkit never adds a step to a project's own ship command and never replaces it.
 - **Light (the default, and every new project):** exactly that order and nothing more. No release branch, no milestone, no staging step the project does not already have, no review pass required, no batching required. A fix ships as the next patch version and a feature as the next minor, each on its own if it is ready. With a release manager, handed-over branches are merged into `main` one at a time and shipped; without one, the session ships its own work. Minutes, not an afternoon.
-- **Full (the portal today):** work is batched on `release/vX.Y.0` under a milestone; each handed-over branch is merged one at a time with the checks run after each; `/code-review` and `/security-review` read the release before it ships; the project's own staging and soak rules apply; a rollback command is named and required; urgent fixes take the patch path.
+- **Full (the portal today):** work is batched on `release/vX.Y.0` under a milestone; the handed-over branches are merged one at a time and the check runs once, after the last; `/code-review` and `/security-review` read the release before it ships; the project's own staging and soak rules apply; a rollback command is named and required; urgent fixes take the patch path.
 - **Who moves a project to full:** only Jason, by saying so, normally when the first outside user arrives. `adopt` records how a project ships today and never raises its weight. The audit does not mark a light project down for having no milestone, staging or rollback command.
 - **Where each project starts (my call, for Jason to correct):** the portal is managed and full; the Analyzer is managed and light; everything else is basics and light.
 
@@ -112,7 +112,7 @@ Jason: portal sessions run the tests three and five times in a row, and it makes
 - **One way to run the check:** `check.mjs` runs the project's `commands.check` and keeps a receipt for the exact code it ran on (every tracked and untracked file as it stands, not just the last commit) and the exact command. Asked again on the same code, it prints the receipt and returns at once without running anything. Skills call `check.mjs`, never the raw command.
 - **Receipts are shared** by every session and worktree of the project. A branch that passed in its own session and is then merged as a fast-forward is the same code, so the release manager's check is instant. A real merge or a rebase makes new code, and the check runs: that run is earned.
 - **A failure is remembered too.** Asked again on the same failing code, it says so and does not run unless told to with `--again` (for a flaky test). No retrying without a change.
-- **When the check runs:** while working, only the focused test for what is being changed; once before handing over; by whoever ships, after each merge that changed the code and before the ship, each free if nothing changed. Never "to be sure", never because a subagent already ran it and the parent wants its own run, and not separately when the project's ship command runs the checks itself.
+- **When the check runs:** while working, only the focused test for what is being changed; once before handing over; by whoever ships, once on the code that will ship, free if nothing changed. In a full project that is once after the last branch of the batch is merged, not after each merge; if it fails, the branches are tried one at a time to find which one. Never on work that has not been handed over. Never "to be sure", never because a subagent already ran it and the parent wants its own run, and not separately when the project's ship command runs the checks itself.
 
 ### Batches, overlap and one-way hand-over (Jason, Dec 9)
 
@@ -121,6 +121,15 @@ Jason: the portal's sessions talk across each other and overlap; he wants one se
 - **A batch is one session, one branch, one area of the app,** answering one or several issues. The branch is named for its lead issue; every commit names the issue it answers; the hand-over note lists them all.
 - **Overlap is shown, not discovered at merge.** `overlap.mjs` lists every other unfinished branch and the files it touches, and which of them this branch touches too. `start-feature` runs it before the work begins (against the area the work will touch) and `hand-over` runs it before handing over. It reads local refs only and only reports; deciding what to do is Jason's.
 - **Hand-over is one message, one way.** A batch session never asks leave to start and sends one note when Jason has OK'd the work. If the merge conflicts, the release manager sends the branch back to its session to rebase; it does not resolve another session's conflict.
+
+### Who is working on what (Jason, Dec 9)
+
+Jason: the portal's manager ran whole test suites while work was still in progress, and the sessions do not know what the others are working on.
+
+- **A board every session can read.** `work.mjs` keeps, per project, one entry per piece of work in flight: the branch, the session and its title, the issues, the area it claims (folders or files), and whether it is `building` or `handed-over`. `start-feature` writes the entry before the first edit, so a session with no commits yet is still visible; `hand-over` marks it handed over; it leaves the board when its branch is merged or deleted.
+- **Every session sees it at start.** The start line lists the work in flight (branch, area, state). `work.mjs list` prints the full board with the files each branch has actually changed and where two entries overlap.
+- **The release manager acts only on what is handed over.** It reads the board, merges and checks handed-over branches only, and never runs a check, a build or a merge on work still marked `building`. In a full project it starts integrating when Jason says the batch is closed.
+- **Local, not GitHub.** The board lives in the plugin's data folder, shared by all sessions on this computer, so reading it needs no network. The issue's status label stays the record on GitHub.
 
 ### The release manager
 
