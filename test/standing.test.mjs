@@ -98,6 +98,16 @@ test('a project: live version and date, next release, items furthest along first
   assert.deepEqual(exec.calls, ['gh issue list --repo o/portal --state open --limit 200 --json number,title,labels,url']);
 });
 
+test('progress counts the pieces in progress: back, waiting on a look, building', () => {
+  const r = project(['v0.46.0']);
+  const s = standing(r.dir, ghIssues([
+    issue(1, ['in-release']), issue(2, ['handed-over']), issue(3, ['handed-over']),
+    issue(4, ['to-look']), issue(5, ['building']), issue(6, ['planned']), issue(7, []),
+  ]));
+  assert.deepEqual(s.progress, { total: 5, back: 3, waiting: 1, building: 1 });
+  assert.deepEqual(standing(r.dir, ghIssues([issue(6, ['planned'])])).progress, { total: 0, back: 0, waiting: 0, building: 0 });
+});
+
 test('everything handed over and nothing still being built or looked at: ready to ship on his yes', () => {
   const r = project(['v0.46.0']);
   const s = standing(r.dir, ghIssues([issue(146, ['handed-over']), issue(150, ['planned']), issue(147, ['in-release'])]));
@@ -196,7 +206,7 @@ test('the CLI prints the project in the dashboard\'s text form, or as JSON', asy
   const lines = printed.join('\n').split('\n');
   assert.equal(lines[0], 'NEEDS YOU');
   assert.match(lines[1], /^ {2}Portal {2}#143 Work in hand {2}waiting on your look$/);
-  assert.ok(lines.some((l) => /^Portal {2}live v0\.46\.0 \(2026-12-08\) {2}next v0\.47\.0$/.test(l)), lines.join('\n'));
+  assert.ok(lines.some((l) => /^Portal {2}next v0\.47\.0 {2}□ {2}0 of 1 back {2}live v0\.46\.0 \(2026-12-08\)$/.test(l)), lines.join('\n'));
   printed.length = 0;
   await main(['--cwd', r.dir, '--json'], { exec, out: (t) => printed.push(t) });
   assert.equal(JSON.parse(printed.join('\n')).project, 'Portal');

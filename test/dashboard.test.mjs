@@ -141,46 +141,75 @@ test('no projects: an empty list, and the text says how one starts', () => {
 
 // A made-up dashboard for the renderers.
 const AT = '2026-12-09T15:04:00.000Z';
+const gh = (repo, n) => `https://github.com/o/${repo}/issues/${n}`;
 const portalStanding = {
   project: 'NSB portal', repo: 'o/portal', level: 'managed', shipping: 'light',
   live: { version: 'v0.46.0', date: '2026-12-08' }, next: 'v0.47.0',
   items: [
-    { number: 147, title: 'Waiting sheets', status: 'in-release', url: 'https://github.com/o/portal/issues/147' },
-    { number: 146, title: 'Log time from chat', status: 'handed-over', url: 'https://github.com/o/portal/issues/146' },
-    { number: 143, title: 'Work in hand', status: 'to-look', url: 'https://github.com/o/portal/issues/143' },
+    { number: 147, title: 'Waiting sheets', status: 'in-release', url: gh('portal', 147) },
+    { number: 146, title: 'Log time from chat', status: 'handed-over', url: gh('portal', 146) },
+    { number: 143, title: 'Work in hand', status: 'to-look', url: gh('portal', 143) },
   ],
+  progress: { total: 3, back: 2, waiting: 1, building: 0 },
   later: 3,
-  needsYou: [{ number: 143, title: 'Work in hand', why: 'waiting on your look', url: 'https://github.com/o/portal/issues/143' }],
+  needsYou: [{ number: 143, title: 'Work in hand', why: 'waiting on your look', url: gh('portal', 143) }],
   readAt: AT, problems: [],
 };
 const timberStanding = {
   project: 'Timber Frame Analyzer', repo: 'o/timber', level: 'basics', shipping: 'light',
   live: { version: 'v0.52.0', date: '2026-12-05' }, next: 'v0.53.0',
-  items: [{ number: 12, title: 'App rename', status: 'building', url: 'https://github.com/o/timber/issues/12' }],
+  items: [{ number: 12, title: 'App rename', status: 'building', url: gh('timber', 12) }],
+  progress: { total: 1, back: 0, waiting: 0, building: 1 },
   later: 0, needsYou: [], readAt: AT, problems: [],
 };
 const sample = {
   root: 'C:/Projects', at: AT,
   projects: [portalStanding, timberStanding],
   needsYou: [
-    { project: 'NSB portal', number: 143, title: 'Work in hand', why: 'waiting on your look', url: 'https://github.com/o/portal/issues/143' },
+    { project: 'NSB portal', number: 143, title: 'Work in hand', why: 'waiting on your look', url: gh('portal', 143) },
     { project: 'NSB portal', number: null, title: 'v0.47.0', why: 'everything is back: ready to ship on your yes', url: null },
   ],
 };
 
-test('renderText: what needs him, then each project with its items, aligned', () => {
+/** A project whose every piece is back, with the ready-to-ship entry standing gives it. */
+const readyStanding = {
+  ...timberStanding,
+  items: [
+    { number: 20, title: 'Joinery table', status: 'in-release', url: gh('timber', 20) },
+    { number: 21, title: 'Beam sizes', status: 'handed-over', url: gh('timber', 21) },
+  ],
+  progress: { total: 2, back: 2, waiting: 0, building: 0 },
+  needsYou: [{ number: null, title: 'v0.53.0', why: 'everything is back: ready to ship on your yes', url: null }],
+};
+
+/** `n` pieces with the given statuses, in order. */
+function pieces(counts) {
+  const items = [];
+  for (const [status, n] of counts) {
+    for (let i = 0; i < n; i++) items.push({ number: items.length + 1, title: `Piece ${items.length + 1}`, status, url: gh('big', items.length + 1) });
+  }
+  return items;
+}
+
+/** The section of the page for the project whose headline names `project`. */
+function sectionOf(page, project) {
+  const sections = page.split('<section class="project">').slice(1).map((s) => s.split('</section>')[0]);
+  return sections.find((s) => s.includes(`<span class="proj">${project}</span>`));
+}
+
+test('renderText: what needs him, then each project led by its next release, a small bar and the count', () => {
   assert.equal(renderText(sample), [
     'NEEDS YOU',
     '  NSB portal  #143 Work in hand  waiting on your look',
     '  NSB portal  v0.47.0            everything is back: ready to ship on your yes',
     '',
-    'NSB portal             live v0.46.0 (2026-12-08)  next v0.47.0',
+    'NSB portal             next v0.47.0  ■■□  2 of 3 back  live v0.46.0 (2026-12-08)',
     '  #147 Waiting sheets      in release',
     '  #146 Log time from chat  handed over',
     '  #143 Work in hand        waiting on your look',
     '  later: 3 not started',
     '',
-    'Timber Frame Analyzer  live v0.52.0 (2026-12-05)  next v0.53.0',
+    'Timber Frame Analyzer  next v0.53.0  □    0 of 1 back  live v0.52.0 (2026-12-05)',
     '  #12  App rename          building',
   ].join('\n'));
 });
@@ -190,14 +219,19 @@ test('renderText: nothing waiting, nothing in flight, nothing shipped, problems,
   const d = {
     root: 'C:/Projects', at: AT, needsYou: [],
     projects: [
-      { ...timberStanding, items: [], live: null, next: 'v0.1.0' },
-      { ...portalStanding, items: [{ ...portalStanding.items[0], title: long }], later: 0, problems: ['could not read the version tags: boom'] },
+      { ...timberStanding, items: [], progress: { total: 0, back: 0, waiting: 0, building: 0 }, live: null, next: 'v0.1.0' },
+      { ...portalStanding, items: [{ ...portalStanding.items[0], title: long }], progress: { total: 1, back: 1, waiting: 0, building: 0 }, later: 0, problems: ['could not read the version tags: boom'] },
       { project: 'broken', folder: 'C:/Projects/broken', problems: ['.claude/dev-toolkit.json is invalid: not valid JSON'] },
     ],
   };
   const lines = renderText(d).split('\n');
   assert.equal(lines[0], 'NEEDS YOU: nothing');
-  assert.ok(lines.includes('Timber Frame Analyzer  nothing shipped yet        next v0.1.0'), lines.join('\n'));
+  const timber = lines.find((l) => l.startsWith('Timber'));
+  const portal = lines.find((l) => l.startsWith('NSB portal'));
+  assert.match(timber, /^Timber Frame Analyzer  next v0\.1\.0 +nothing shipped yet$/, 'nothing in progress: no bar');
+  assert.ok(!timber.includes('□') && !timber.includes('back'));
+  assert.equal(timber.indexOf('nothing shipped'), portal.indexOf('live '), 'the columns line up');
+  assert.match(portal, /next v0\.47\.0  ■  1 of 1 back  live/);
   assert.ok(lines.includes('  nothing in flight'));
   const cut = lines.find((l) => l.startsWith('  #147 '));
   assert.ok(cut.includes(`${long.slice(0, 47)}…`), cut);
@@ -208,9 +242,17 @@ test('renderText: nothing waiting, nothing in flight, nothing shipped, problems,
   assert.ok(!lines.some((l) => l.includes('later:')));
 });
 
+test('renderText: a long release keeps its bar small, scaled to twelve cells', () => {
+  const items = pieces([['in-release', 15], ['building', 15]]);
+  const d = { ...sample, needsYou: [], projects: [{ ...portalStanding, items, progress: { total: 30, back: 15, waiting: 0, building: 15 } }] };
+  const header = renderText(d).split('\n').find((l) => l.startsWith('NSB portal'));
+  assert.match(header, /  ■{6}□{6}  15 of 30 back  /);
+});
+
 // The page
 
 const html = renderHtml(sample);
+const styleOf = (page) => /<style>([\s\S]*?)<\/style>/.exec(page)[1];
 
 test('the page: a complete document titled "Development standing", a plain search line after the title', () => {
   assert.ok(html.startsWith('<!DOCTYPE html>'));
@@ -223,25 +265,153 @@ test('the page: a complete document titled "Development standing", a plain searc
   assert.ok(sentences.length >= 2 && sentences.length <= 4, content);
   assert.match(content, /live version/);
   assert.match(content, /next release/);
+  assert.match(content, /progress bar/);
   for (const name of ['NSB', 'portal', 'Timber', 'Jason', 'o/portal', 'github']) {
     assert.ok(!content.toLowerCase().includes(name.toLowerCase()), `the search line names ${name}`);
   }
 });
 
-test('the page: one inline style, nothing external, no script, frame or form, the system font', () => {
+test('the page: one inline style, one font stylesheet from Google Fonts, nothing else external, no script, frame or form', () => {
   assert.equal(html.match(/<style>/g)?.length, 1);
-  for (const banned of [/<script/i, /<link/i, /<img/i, /<iframe/i, /<form/i, /<object/i, /@import/i, /url\(/i, /@font-face/i, /src=/i]) {
+  const links = html.match(/<link [^>]*>/g) ?? [];
+  assert.equal(links.length, 1, 'one external stylesheet at most');
+  assert.match(links[0], /^<link rel="stylesheet" href="https:\/\/fonts\.googleapis\.com\/css2\?[^"]*display=swap">$/);
+  assert.doesNotMatch(links[0], /family=(Inter|Space\+Grotesk)\b/);
+  for (const banned of [/<script/i, /<img/i, /<iframe/i, /<form/i, /<object/i, /<canvas/i, /<svg/i, /@import/i, /url\(/i, /@font-face/i, /src=/i, /gradient\(/i]) {
     assert.doesNotMatch(html, banned);
   }
-  assert.match(html, /font-family:\s*system-ui/);
 });
 
-test('the page: a phone viewport without viewport-fit, light and dark, no sideways scrolling', () => {
+test('the page: the plan is the :root block at the top of the style, and everything is styled through it', () => {
+  const style = styleOf(html).trim();
+  assert.ok(style.startsWith(':root {'), 'the :root block comes first');
+  const root = /^:root \{([^}]*)\}/.exec(style)[1];
+  const colours = [...root.matchAll(/--([a-z-]+):\s*#[0-9a-f]{6}/gi)].map((m) => m[1]);
+  const statuses = colours.filter((name) => name.startsWith('st-'));
+  const plain = colours.filter((name) => !name.startsWith('st-'));
+  assert.deepEqual(statuses.sort(), ['st-building', 'st-handed', 'st-look', 'st-release']);
+  assert.ok(plain.length >= 4 && plain.length <= 6, plain.join(', '));
+  assert.match(root, /--font-display:[^;]*sans-serif;/);
+  assert.match(root, /--font-body:[^;]*system-ui[^;]*sans-serif;/);
+  assert.match(root, /\/\* layout: [^*]+\*\//);
+  assert.match(root, /color-scheme: light;/);
+  const rest = style.slice(style.indexOf('}') + 1).replace(/:root[^{]*\{[^}]*\}/g, '');
+  assert.doesNotMatch(rest, /#[0-9a-f]{3,6}\b/i, 'colours outside the token blocks');
+  assert.match(rest, /body \{[^}]*background: var\(--bg\)/);
+  assert.match(rest, /font-family: var\(--font-display\)/);
+  assert.match(rest, /font-family: var\(--font-body\)/);
+  assert.match(rest, /font-variant-numeric: tabular-nums/);
+  assert.match(rest, /text-wrap: balance/);
+  assert.match(rest, /a:focus-visible \{[^}]*outline:/);
+});
+
+test('the page: dark under prefers-color-scheme unless light is chosen, and again under data-theme="dark"', () => {
+  const style = styleOf(html);
+  const media = /@media \(prefers-color-scheme: dark\) \{\s*:root:not\(\[data-theme="light"\]\) \{([^}]*)\}\s*\}/.exec(style);
+  const chosen = /:root\[data-theme="dark"\] \{([^}]*)\}/.exec(style);
+  assert.ok(media, 'the dark palette under prefers-color-scheme, guarded');
+  assert.ok(chosen, 'the dark palette under data-theme="dark"');
+  assert.equal(media[1].trim(), chosen[1].trim());
+  assert.match(chosen[1], /color-scheme: dark;/);
+  const light = /^\s*:root \{([^}]*)\}/.exec(style)[1];
+  const names = (block) => [...block.matchAll(/--([a-z-]+):\s*#/g)].map((m) => m[1]).sort();
+  assert.deepEqual(names(chosen[1]), names(light), 'the dark theme sets every colour the light one does');
+});
+
+test('the page: text keeps 4.5:1 on its background, and on every status chip, light and dark', () => {
+  const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const lum = (rgb) => {
+    const [r, g, b] = rgb.map((c) => c / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const ratio = (a, b) => {
+    const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+    return (hi + 0.05) / (lo + 0.05);
+  };
+  const style = styleOf(html);
+  const mix = /\.chip \{[^}]*background: color-mix\(in srgb, var\(--st\) (\d+)%, var\(--bg\)\)/.exec(style);
+  assert.ok(mix, 'a chip is its status colour mixed into the background');
+  const share = Number(mix[1]) / 100;
+  const blocks = [/^\s*:root \{([^}]*)\}/.exec(style)[1], /:root\[data-theme="dark"\] \{([^}]*)\}/.exec(style)[1]];
+  for (const block of blocks) {
+    const t = Object.fromEntries([...block.matchAll(/--([a-z-]+):\s*(#[0-9a-f]{6})/gi)].map((m) => [m[1], hex(m[2])]));
+    for (const name of ['ink', 'muted', 'accent']) {
+      assert.ok(ratio(t[name], t.bg) >= 4.5, `--${name} on --bg: ${ratio(t[name], t.bg).toFixed(2)}`);
+    }
+    for (const st of ['st-release', 'st-handed', 'st-look', 'st-building']) {
+      const chip = t[st].map((c, i) => Math.round(c * share + t.bg[i] * (1 - share)));
+      assert.ok(ratio(t.ink, chip) >= 4.5, `--ink on the ${st} chip: ${ratio(t.ink, chip).toFixed(2)}`);
+    }
+  }
+});
+
+test('the page: a phone viewport without viewport-fit, a side gutter, rows that stack, no sideways scrolling', () => {
   assert.match(html, /<meta name="viewport" content="width=device-width, initial-scale=1">/);
   assert.doesNotMatch(html, /viewport-fit/);
-  assert.match(html, /prefers-color-scheme:\s*dark/);
-  assert.match(html, /overflow-wrap:\s*anywhere/);
-  assert.match(html, /max-width:/);
+  const style = styleOf(html);
+  assert.match(style, /overflow-wrap: anywhere/);
+  assert.match(style, /main \{[^}]*max-width:[^}]*padding:[^;]*max\(1rem/);
+  assert.match(style, /gap:/);
+  assert.match(style, /@media \(max-width: [\d.]+rem\) \{[^@]*\.row \{/);
+});
+
+test('the page: each project leads with its next release, then a quieter live line with a short date', () => {
+  const portal = sectionOf(html, 'NSB portal');
+  assert.match(portal, /<h2[^>]*><span class="rel">v0\.47\.0<\/span> <span class="proj">NSB portal<\/span><\/h2>/);
+  assert.match(portal, /<p class="live">Live v0\.46\.0, shipped 8 Dec<\/p>/);
+  assert.ok(portal.indexOf('class="rel"') < portal.indexOf('class="live"'));
+  assert.doesNotMatch(html, /2026-12-08</, 'the page shows dates in the short form');
+});
+
+test('the page: one bar segment per piece, in list order, coloured by status, with a caption and the same aria-label', () => {
+  const big = { ...portalStanding, items: [...portalStanding.items, { number: 150, title: 'Crew calendar', status: 'building', url: gh('portal', 150) }], progress: { total: 4, back: 2, waiting: 1, building: 1 } };
+  const page = renderHtml({ ...sample, needsYou: [], projects: [big] });
+  const portal = sectionOf(page, 'NSB portal');
+  const bar = /<div class="bar" role="img" aria-label="([^"]*)">([\s\S]*?)<\/div>/.exec(portal);
+  assert.ok(bar, 'a bar with role="img" and an aria-label');
+  assert.equal(bar[1], '2 of 4 back · 1 waiting on your look · 1 building');
+  const segs = [...bar[2].matchAll(/<span class="seg st-([a-z-]+)"><\/span>/g)].map((m) => m[1]);
+  assert.deepEqual(segs, ['in-release', 'handed-over', 'to-look', 'building']);
+  assert.match(portal, /<p class="caption">2 of 4 back · 1 waiting on your look · 1 building<\/p>/);
+  const chips = [...portal.matchAll(/<span class="chip st-([a-z-]+)">([^<]*)<\/span>/g)].map((m) => [m[1], m[2]]);
+  assert.deepEqual(chips, [
+    ['in-release', 'in release'], ['handed-over', 'handed over'], ['to-look', 'waiting on your look'], ['building', 'building'],
+  ]);
+  const style = styleOf(page);
+  for (const [cls, token] of [['in-release', 'release'], ['handed-over', 'handed'], ['to-look', 'look'], ['building', 'building']]) {
+    assert.match(style, new RegExp(`\\.st-${cls} \\{ --st: var\\(--st-${token}\\); \\}`));
+  }
+  assert.match(style, /\.seg \{[^}]*background: var\(--st\)/);
+});
+
+test('the page: everything back fills the bar and says it is ready to ship on his yes', () => {
+  const page = renderHtml({ ...sample, needsYou: [], projects: [readyStanding] });
+  const block = sectionOf(page, 'Timber Frame Analyzer');
+  const bar = /<div class="bar" role="img" aria-label="([^"]*)">([\s\S]*?)<\/div>/.exec(block);
+  assert.equal(bar[1], 'All 2 back: ready to ship on your yes');
+  assert.deepEqual([...bar[2].matchAll(/st-([a-z-]+)/g)].map((m) => m[1]), ['in-release', 'handed-over']);
+  assert.match(block, /<p class="caption ready">All 2 back: ready to ship on your yes<\/p>/);
+  assert.match(styleOf(page), /\.caption\.ready \{[^}]*color: var\(--accent\)/);
+  const notCalled = renderHtml({ ...sample, needsYou: [], projects: [{ ...readyStanding, needsYou: [] }] });
+  assert.match(sectionOf(notCalled, 'Timber Frame Analyzer'), /<p class="caption">All 2 back<\/p>/, 'no ready call that standing did not make');
+});
+
+test('the page: nothing in progress is an empty track and says so', () => {
+  const page = renderHtml({ ...sample, needsYou: [], projects: [{ ...timberStanding, items: [], progress: { total: 0, back: 0, waiting: 0, building: 0 } }] });
+  const block = sectionOf(page, 'Timber Frame Analyzer');
+  assert.match(block, /<div class="bar empty" role="img" aria-label="Nothing in progress"><\/div>/);
+  assert.match(block, /<p class="caption">Nothing in progress<\/p>/);
+});
+
+test('the page: beyond 24 pieces the bar is one proportional block per status', () => {
+  const items = pieces([['in-release', 10], ['handed-over', 8], ['to-look', 2], ['building', 5]]);
+  const page = renderHtml({ ...sample, needsYou: [], projects: [{ ...portalStanding, items, progress: { total: 25, back: 18, waiting: 2, building: 5 } }] });
+  const bar = /<div class="bar" role="img" aria-label="([^"]*)">([\s\S]*?)<\/div>/.exec(sectionOf(page, 'NSB portal'));
+  assert.equal(bar[1], '18 of 25 back · 2 waiting on your look · 5 building');
+  const blocks = [...bar[2].matchAll(/<span class="seg st-([a-z-]+)" style="flex-grow: (\d+)"><\/span>/g)].map((m) => [m[1], Number(m[2])]);
+  assert.deepEqual(blocks, [['in-release', 10], ['handed-over', 8], ['to-look', 2], ['building', 5]]);
+  const exactly24 = renderHtml({ ...sample, needsYou: [], projects: [{ ...portalStanding, items: items.slice(0, 24), progress: { total: 24, back: 18, waiting: 2, building: 4 } }] });
+  assert.equal(sectionOf(exactly24, 'NSB portal').match(/class="seg /g).length, 24);
 });
 
 test('the page: text from a project or GitHub is escaped', () => {
@@ -254,9 +424,10 @@ test('the page: text from a project or GitHub is escaped', () => {
       next: `v1<b>`,
       live: { version: '<v>', date: '2026-12-08' },
       items: [{ number: 1, title: evil, status: 'to-look', url: 'https://github.com/o/portal/issues/1?a="b"&c' }],
+      progress: { total: 1, back: 0, waiting: 1, building: 0 },
       problems: [`problem ${evil}`],
     }, { project: `<i>broken</i>`, folder: 'x', problems: [evil] }],
-    needsYou: [{ project: `${evil} project`, number: 1, title: evil, why: 'waiting on your look' }],
+    needsYou: [{ project: `${evil} project`, number: 1, title: evil, why: 'waiting on your look', url: null }],
   };
   const page = renderHtml(d);
   assert.doesNotMatch(page, /<script/i);
@@ -275,7 +446,7 @@ test('the page: issue numbers link to GitHub, and only to GitHub', () => {
       { number: 6, title: 'Script', status: 'building', url: 'javascript:alert(1)' },
       { number: 7, title: 'Lookalike', status: 'building', url: 'https://github.com.evil.example/x' },
       { number: 8, title: 'Userinfo', status: 'building', url: 'https://github.com@evil.example/x' },
-    ] }],
+    ], progress: { total: 4, back: 0, waiting: 0, building: 4 } }],
   };
   const page = renderHtml(d);
   assert.ok(!page.includes('example.com'));
@@ -285,62 +456,41 @@ test('the page: issue numbers link to GitHub, and only to GitHub', () => {
   assert.equal(page.match(/<a /g), null);
 });
 
-test('the page: needs you first, then each project, then when it was built', () => {
-  const needs = html.indexOf('Needs you');
-  const portal = html.indexOf('NSB portal</h2>');
-  const timber = html.indexOf('Timber Frame Analyzer</h2>');
+test('the page: needs you first and set off with one accent edge, then each project, then when it was built', () => {
+  const needs = html.indexOf('<section class="needs">');
+  const portal = html.indexOf('<span class="proj">NSB portal</span>');
+  const timber = html.indexOf('<span class="proj">Timber Frame Analyzer</span>');
   const built = html.indexOf('Built ');
   assert.ok(needs !== -1 && needs < portal && portal < timber && timber < built, `${needs} ${portal} ${timber} ${built}`);
-  assert.match(html, /Live v0\.46\.0 \(2026-12-08\)/);
-  assert.match(html, /next v0\.47\.0/);
-  assert.match(html, /Waiting sheets/);
-  assert.match(html, /in release/);
-  assert.match(html, /Later: 3 not started/);
-  assert.doesNotMatch(html, /Later: \d+ planned/);
+  assert.match(html, /<h2>Needs you<\/h2>/);
   assert.match(html, /Release v0\.47\.0/);
   assert.match(html, /everything is back: ready to ship on your yes/);
-  assert.match(html, new RegExp(`Read <time datetime="${AT}">`));
+  const needsRule = /\.needs \{([^}]*)\}/.exec(styleOf(html))[1];
+  assert.match(needsRule, /border-left: [^;]*var\(--st-look\)/);
+  assert.doesNotMatch(needsRule, /background|box-shadow/, 'one device, not three');
+  const portalBlock = sectionOf(html, 'NSB portal');
+  assert.match(portalBlock, /Later: 3 not started/);
+  assert.match(portalBlock, new RegExp(`Read <time datetime="${AT}">`));
   assert.match(html, new RegExp(`Built <time datetime="${AT}">`));
   assert.doesNotMatch(html, /in flight/, 'the page says "in progress", consistently');
 });
 
-test('the page: nothing waiting, nothing shipped, nothing in progress, problems, no projects', () => {
+test('the page: nothing waiting is one quiet line; a problem is a plain warning; no projects', () => {
   const d = {
     ...sample, needsYou: [],
     projects: [
-      { ...timberStanding, items: [], live: null, problems: ['could not read the issues on GitHub: offline'] },
+      { ...timberStanding, items: [], progress: { total: 0, back: 0, waiting: 0, building: 0 }, live: null, problems: ['could not read GitHub issues: offline'] },
       { project: 'broken', folder: 'x', problems: ['settings are invalid'] },
     ],
   };
   const page = renderHtml(d);
-  assert.match(page, /Nothing is waiting on you/);
-  assert.match(page, /Nothing shipped yet/);
-  assert.match(page, /could not read the issues on GitHub: offline/);
-  assert.match(page, /settings are invalid/);
+  assert.match(page, /<p class="needs-none">Nothing is waiting on you\.<\/p>/);
+  assert.doesNotMatch(page, /<section class="needs">/);
+  assert.match(page, /<p class="live">Nothing shipped yet<\/p>/);
+  assert.match(page, /<p class="warn"><strong>Problem:<\/strong> could not read GitHub issues: offline<\/p>/);
+  assert.match(page, /<p class="warn"><strong>Problem:<\/strong> settings are invalid<\/p>/);
   const none = renderHtml({ ...sample, projects: [], needsYou: [] });
   assert.match(none, /No project under C:\/Projects uses the toolkit yet/);
-  const quiet = renderHtml({ ...sample, needsYou: [], projects: [{ ...timberStanding, items: [] }] });
-  assert.match(quiet, /Nothing in progress/);
-});
-
-test('the page: text keeps 4.5:1 contrast on its background, light and dark', () => {
-  const lum = (hex) => {
-    const [r, g, b] = [0, 2, 4].map((i) => parseInt(hex.slice(i + 1, i + 3), 16) / 255)
-      .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  };
-  const ratio = (a, b) => {
-    const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
-    return (hi + 0.05) / (lo + 0.05);
-  };
-  const blocks = [...html.matchAll(/--bg:\s*(#[0-9a-f]{6});([^}]*)/gi)];
-  assert.equal(blocks.length, 2, 'one colour set for light, one for dark');
-  for (const [, bg, rest] of blocks) {
-    for (const name of ['text', 'muted', 'link']) {
-      const fg = new RegExp(`--${name}:\\s*(#[0-9a-f]{6})`, 'i').exec(rest)[1];
-      assert.ok(ratio(fg, bg) >= 4.5, `--${name} ${fg} on ${bg}: ${ratio(fg, bg).toFixed(2)}`);
-    }
-  }
 });
 
 // The command line

@@ -18,6 +18,7 @@ import { nextVersion } from './next-version.mjs';
  *   live: { version: string, date: string } | null,
  *   next: string,
  *   items: { number: number, title: string, status: string, url: string }[],
+ *   progress: { total: number, back: number, waiting: number, building: number },
  *   later: number,
  *   needsYou: { number: number | null, title: string, why: string, url: string | null }[],
  *   readAt: string,
@@ -131,6 +132,13 @@ export function standing(projectDir, exec, now = new Date()) {
   const known = allIssues && next !== 'unknown';
   if (known && someBack && !someOut) needsYou.push({ number: null, title: next, why: READY_TO_SHIP, url: null });
 
+  const progress = {
+    total: items.length,
+    back: items.filter((item) => rank(item.status) >= rank(HANDED_OVER)).length,
+    waiting: items.filter((item) => item.status === TO_LOOK).length,
+    building: items.filter((item) => item.status === BUILDING).length,
+  };
+
   return {
     project: settings.project,
     repo: settings.repo,
@@ -139,6 +147,7 @@ export function standing(projectDir, exec, now = new Date()) {
     live,
     next,
     items,
+    progress,
     later,
     needsYou,
     readAt: now.toISOString(),

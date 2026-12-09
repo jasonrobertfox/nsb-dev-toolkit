@@ -131,6 +131,28 @@ const widest = (texts) => Math.max(0, ...texts.map((t) => t.length));
 const isRead = (p) => Array.isArray(p.items);
 const liveText = (p) => (p.live ? `live ${p.live.version} (${p.live.date})` : 'nothing shipped yet');
 
+const BACK = new Set(['handed-over', 'in-release']);
+/** A project's progress: from standing, or counted from its items. */
+function progressOf(p) {
+  if (p.progress) return p.progress;
+  const items = p.items ?? [];
+  return {
+    total: items.length,
+    back: items.filter((i) => BACK.has(i.status)).length,
+    waiting: items.filter((i) => i.status === 'to-look').length,
+    building: items.filter((i) => i.status === 'building').length,
+  };
+}
+
+const TEXT_BAR_CELLS = 12;
+/** ■ for each piece back, □ for each not; scaled to twelve cells past twelve; empty with nothing in progress. */
+function textBar(back, total) {
+  if (total === 0) return '';
+  const cells = Math.min(total, TEXT_BAR_CELLS);
+  const filled = total <= TEXT_BAR_CELLS ? back : Math.round((back / total) * cells);
+  return '■'.repeat(filled) + '□'.repeat(cells - filled);
+}
+
 /**
  * The dashboard as plain text: what needs Jason, then each project.
  * @param {Dashboard} d
@@ -152,16 +174,27 @@ export function renderText(d) {
 
   const read = d.projects.filter(isRead);
   const items = read.flatMap((p) => p.items);
-  const nw = widest(d.projects.map((p) => p.project));
-  const lw = widest(read.map(liveText));
   const numW = widest(items.map((i) => `#${i.number}`));
   const tw = widest(items.map((i) => cut(i.title)));
+
+  // Each header is columns: name, next release, a small bar, the count, what is live.
+  // A column no project fills is left out; an empty cell is padded.
+  const headers = new Map(read.map((p) => {
+    const { total, back } = progressOf(p);
+    return [p, [p.project, `next ${p.next}`, textBar(back, total), total ? `${back} of ${total} back` : '', liveText(p)]];
+  }));
+  const widths = [0, 1, 2, 3].map((col) => widest([...headers.values()].map((h) => h[col])));
+  widths[0] = widest(d.projects.map((p) => p.project));
 
   for (const p of d.projects) {
     const lines = [];
     if (!isRead(p)) lines.push(p.project);
     else {
-      lines.push(`${p.project.padEnd(nw)}  ${liveText(p).padEnd(lw)}  next ${p.next}`);
+      const cells = headers.get(p);
+      lines.push([0, 1, 2, 3].filter((col) => widths[col] > 0)
+        .map((col) => cells[col].padEnd(widths[col]))
+        .concat(cells[4])
+        .join('  '));
       for (const i of p.items) {
         lines.push(`  ${`#${i.number}`.padEnd(numW)} ${cut(i.title).padEnd(tw)}  ${statusWords(i.status)}`);
       }
@@ -188,103 +221,182 @@ function issueRef(number, url) {
     : text;
 }
 
-/** An ISO time as local "YYYY-MM-DD HH:MM", in a <time> element. */
-function when(iso) {
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const p2 = (n) => String(n).padStart(2, '0');
+
+/** "8 Dec" from YYYY-MM-DD, with the year when it is not `year`. */
+function shortDate(isoDate, year) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate ?? '');
+  if (!m) return String(isoDate);
+  const shown = `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]}`;
+  return Number(m[1]) === year ? shown : `${shown} ${m[1]}`;
+}
+
+/** An ISO time in local time as "9 Dec, 15:04" (with the year when asked), in a <time> element. */
+function when(iso, { withYear = false } = {}) {
   const t = new Date(iso);
-  const p2 = (n) => String(n).padStart(2, '0');
   const shown = Number.isNaN(t.getTime())
     ? iso
-    : `${t.getFullYear()}-${p2(t.getMonth() + 1)}-${p2(t.getDate())} ${p2(t.getHours())}:${p2(t.getMinutes())}`;
+    : `${t.getDate()} ${MONTHS[t.getMonth()]}${withYear ? ` ${t.getFullYear()}` : ''}, ${p2(t.getHours())}:${p2(t.getMinutes())}`;
   return `<time datetime="${esc(iso)}">${esc(shown)}</time>`;
 }
 
-/** One row: what it is on the left, its status (with a small marker) on the right. */
-const row = (what, status, marker, note = '') => `<li class="row"><span class="what">${what}${note}</span>`
-  + `<span class="status"><span class="dot m-${marker}" aria-hidden="true"></span>${status}</span></li>`;
+const SEARCH = 'A standing page for software projects. For each project it shows the next release with a progress bar '
+  + 'of its pieces of work, the live version and each piece in progress. '
+  + 'It also lists what is waiting for a look or a yes to ship.';
 
-const SEARCH = 'A standing page for software projects. For each project it shows the live version, '
-  + 'the next release and the work in progress. It also lists what is waiting for a look or a yes to ship.';
+// One stylesheet from Google Fonts, the page's only outside load; the font
+// tokens fall back to faces every phone and desktop has.
+const FONTS = 'https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600&family=Barlow:wght@400;500;600&display=swap';
+
+// Neutrals lean slightly toward the pine accent. The four status colours:
+// in release (deep pine), handed over (light pine), waiting on his look (ochre), building (slate).
+const LIGHT = {
+  bg: '#f4f6f5', ink: '#18211d', muted: '#536059', rule: '#d5ddd8', accent: '#1c6a4e',
+  'st-release': '#237a55', 'st-handed': '#6db592', 'st-look': '#c98418', 'st-building': '#8592a3',
+};
+const DARK = {
+  bg: '#121816', ink: '#e4ebe7', muted: '#9aa8a1', rule: '#2b3531', accent: '#7fcfa8',
+  'st-release': '#56c08f', 'st-handed': '#2f7f5e', 'st-look': '#e0a03c', 'st-building': '#66748a',
+};
+const tokens = (palette) => Object.entries(palette).map(([name, value]) => `--${name}: ${value};`).join(' ');
+
+/** Each status's class, the token it colours with, and its words. */
+const STATUS_TOKENS = { 'in-release': 'release', 'handed-over': 'handed', 'to-look': 'look', building: 'building', planned: 'building' };
 
 const STYLE = `
-:root { color-scheme: light dark;
-  --bg: #ffffff; --text: #1b1b1b; --muted: #5c5c5c; --link: #0b57d0; --rule: #e4e4e4;
-  --m-planned: #9e9e9e; --m-building: #e0a100; --m-to-look: #d9480f; --m-handed-over: #7048e8; --m-in-release: #2f9e44; }
-@media (prefers-color-scheme: dark) { :root {
-  --bg: #141414; --text: #ececec; --muted: #a6a6a6; --link: #8ab4f8; --rule: #2e2e2e;
-  --m-planned: #8a8a8a; --m-building: #f2c94c; --m-to-look: #ff8a5c; --m-handed-over: #a78bfa; --m-in-release: #5fd47a; } }
+:root { color-scheme: light; ${tokens(LIGHT)}
+  --font-display: "Barlow Semi Condensed", "Arial Narrow", "Roboto Condensed", system-ui, sans-serif;
+  --font-body: "Barlow", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  /* layout: a ruled header, the one set-off "Needs you" list, then project blocks in a grid (one column on a phone, two on a wide screen), each led by its next release and its bar */ }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { color-scheme: dark; ${tokens(DARK)} } }
+:root[data-theme="dark"] { color-scheme: dark; ${tokens(DARK)} }
+${Object.entries(STATUS_TOKENS).map(([status, token]) => `.st-${status} { --st: var(--st-${token}); }`).join('\n')}
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
-body { margin: 0; background: var(--bg); color: var(--text);
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font-body);
   font-size: 1rem; line-height: 1.5; overflow-wrap: anywhere; }
-main { max-width: 42rem; margin: 0 auto; padding: 1.5rem 1rem 2.5rem; }
-h1 { font-size: 1.5rem; line-height: 1.25; margin: 0 0 1.5rem; }
-h2 { font-size: 1.125rem; line-height: 1.3; margin: 0; }
-section { margin: 0 0 2.25rem; }
-p { margin: 0.25rem 0 0; }
-.meta, .later, .read, footer { color: var(--muted); }
-.read { font-size: 0.875rem; margin-top: 0.5rem; }
-a { color: var(--link); }
-ul { list-style: none; margin: 0.75rem 0 0; padding: 0; }
-.row { display: grid; grid-template-columns: 1fr auto; gap: 0.125rem 1rem; padding: 0.625rem 0; border-top: 1px solid var(--rule); }
-.row:last-child { border-bottom: 1px solid var(--rule); }
-.num { font-variant-numeric: tabular-nums; margin-right: 0.375rem; }
+main { max-width: 68rem; margin: 0 auto; padding: 1.75rem max(1rem, 4vw) 2.5rem; }
+h1, h2 { font-family: var(--font-display); font-weight: 600; line-height: 1.15; margin: 0; text-wrap: balance; }
+h1 { font-size: 1.75rem; letter-spacing: 0.01em; padding-bottom: 0.75rem; border-bottom: 2px solid var(--ink); margin-bottom: 1.75rem; }
+p { margin: 0; }
+a { color: var(--accent); text-underline-offset: 0.15em; }
+a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+ul { list-style: none; margin: 0; padding: 0; }
+.num, .rel, .caption, time { font-variant-numeric: tabular-nums; }
+.needs { border-left: 4px solid var(--st-look); padding: 0.125rem 0 0.125rem 1rem; margin-bottom: 2.75rem; }
+.needs h2 { font-size: 1.25rem; margin-bottom: 0.5rem; }
+.needs ul { max-width: 40rem; }
+.needs-none { color: var(--muted); margin-bottom: 2.25rem; }
+.nrow { display: grid; grid-template-columns: 1fr auto; gap: 0.125rem 1rem; align-items: baseline; padding: 0.375rem 0; }
 .where { display: block; color: var(--muted); font-size: 0.875rem; }
-.status { color: var(--muted); text-align: right; }
-.dot { display: inline-block; width: 0.5rem; height: 0.5rem; border-radius: 50%; margin-right: 0.4rem; vertical-align: 0.1em; }
-.m-planned { background: var(--m-planned); } .m-building { background: var(--m-building); }
-.m-to-look { background: var(--m-to-look); } .m-handed-over { background: var(--m-handed-over); }
-.m-in-release { background: var(--m-in-release); }
-.problems li { margin-top: 0.5rem; }
-.problems li::before { content: "Problem: "; font-weight: 600; }
-footer { font-size: 0.875rem; border-top: 1px solid var(--rule); padding-top: 1rem; }
-@media (max-width: 30rem) {
-  .row { grid-template-columns: 1fr; }
-  .status { text-align: left; }
+.why { color: var(--ink); font-weight: 500; text-align: right; }
+.projects { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 27rem), 1fr)); gap: 2.75rem 3.5rem; }
+.project { min-width: 0; border-top: 1px solid var(--rule); padding-top: 1rem; }
+.project h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.125rem 0.75rem; }
+.rel { font-size: 1.875rem; letter-spacing: 0.01em; }
+.proj { font-family: var(--font-body); font-size: 1.0625rem; font-weight: 500; }
+.live { color: var(--muted); font-size: 0.9375rem; margin-top: 0.25rem; }
+.progress { margin-top: 1rem; }
+.bar { display: flex; gap: 2px; height: 0.625rem; }
+.bar.empty { background: var(--rule); border-radius: 2px; }
+.seg { flex: 1 1 0; min-width: 2px; background: var(--st); }
+.seg:first-child { border-radius: 2px 0 0 2px; }
+.seg:last-child { border-radius: 0 2px 2px 0; }
+.caption { margin-top: 0.5rem; font-size: 0.9375rem; color: var(--muted); }
+.caption.ready { color: var(--accent); font-weight: 600; }
+.rows { margin-top: 1rem; }
+.row { display: grid; grid-template-columns: 3.25rem 1fr auto; gap: 0.25rem 0.75rem; align-items: baseline; padding: 0.5rem 0; border-top: 1px solid var(--rule); }
+.row:last-child { border-bottom: 1px solid var(--rule); }
+.num { color: var(--muted); }
+.chip { justify-self: end; font-size: 0.8125rem; font-weight: 500; line-height: 1.6; padding: 0 0.5rem; border-radius: 999px; white-space: nowrap; color: var(--ink); background: color-mix(in srgb, var(--st) 22%, var(--bg)); }
+.quiet { color: var(--muted); font-size: 0.875rem; margin-top: 0.75rem; }
+.warn { margin-top: 0.75rem; }
+footer { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--rule); color: var(--muted); font-size: 0.875rem; }
+@media (max-width: 34rem) {
+  .row { grid-template-columns: 3.25rem 1fr; }
+  .chip { grid-column: 2; justify-self: start; }
+  .nrow { grid-template-columns: 1fr; }
+  .why { text-align: left; }
 }
 `;
 
 function needsYouSection(d) {
-  const body = d.needsYou.length === 0
-    ? '<p>Nothing is waiting on you.</p>'
-    : `<ul>${d.needsYou.map((n) => {
-      const what = n.number === null
-        ? `Release ${esc(n.title)}`
-        : `<span class="num">${issueRef(n.number, n.url)}</span>${esc(n.title)}`;
-      const marker = n.number === null ? 'in-release' : 'to-look';
-      return row(what, esc(n.why), marker, `<span class="where">${esc(n.project)}</span>`);
-    }).join('\n')}</ul>`;
-  return `<section>\n<h2>Needs you</h2>\n${body}\n</section>`;
+  if (d.needsYou.length === 0) return '<p class="needs-none">Nothing is waiting on you.</p>';
+  const rows = d.needsYou.map((n) => {
+    const what = n.number === null
+      ? `Release ${esc(n.title)}`
+      : `<span class="num">${issueRef(n.number, n.url)}</span> ${esc(n.title)}`;
+    return `<li class="nrow"><span class="what">${what}<span class="where">${esc(n.project)}</span></span><span class="why">${esc(n.why)}</span></li>`;
+  });
+  return `<section class="needs">\n<h2>Needs you</h2>\n<ul>\n${rows.join('\n')}\n</ul>\n</section>`;
 }
 
-function projectSection(p) {
-  const parts = [`<h2>${esc(p.project)}</h2>`];
-  if (isRead(p)) {
-    const live = p.live ? `Live ${esc(p.live.version)} (${esc(p.live.date)})` : 'Nothing shipped yet';
-    parts.push(`<p class="meta">${live} · next ${esc(p.next)}</p>`);
-    if (p.items.length > 0) {
-      parts.push(`<ul>${p.items.map((i) => row(
-        `<span class="num">${issueRef(i.number, i.url)}</span>${esc(i.title)}`,
-        esc(statusWords(i.status)),
-        Object.hasOwn(STATUS_WORDS, i.status) ? i.status : 'planned',
-      )).join('\n')}</ul>`);
-    } else if (p.problems.length === 0) parts.push('<p>Nothing in progress.</p>');
-    if (p.later > 0) parts.push(`<p class="later">Later: ${p.later} not started</p>`);
+const MAX_SEGMENTS = 24;
+const statusClass = (status) => (Object.hasOwn(STATUS_TOKENS, status) ? status : 'building');
+
+/** The release's bar and its caption, the caption also being the bar's label. */
+function progressBlock(p) {
+  const { total, back, waiting, building } = progressOf(p);
+  if (total === 0) {
+    return '<div class="progress"><div class="bar empty" role="img" aria-label="Nothing in progress"></div>'
+      + '<p class="caption">Nothing in progress</p></div>';
   }
-  if (p.problems.length > 0) parts.push(`<ul class="problems">${p.problems.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`);
-  if (isRead(p)) parts.push(`<p class="read">Read ${when(p.readAt)}</p>`);
-  return `<section>\n${parts.join('\n')}\n</section>`;
+  const ready = back === total && (p.needsYou ?? []).some((n) => n.number === null);
+  let caption;
+  if (back === total) caption = ready ? `All ${total} back: ready to ship on your yes` : `All ${total} back`;
+  else {
+    caption = [`${back} of ${total} back`, waiting && `${waiting} waiting on your look`, building && `${building} building`]
+      .filter(Boolean).join(' · ');
+  }
+  let segs;
+  if (p.items.length <= MAX_SEGMENTS) {
+    segs = p.items.map((i) => `<span class="seg st-${statusClass(i.status)}"></span>`);
+  } else {
+    // Past 24 pieces, one block per status, as wide as its share.
+    const counts = new Map();
+    for (const i of p.items) counts.set(statusClass(i.status), (counts.get(statusClass(i.status)) ?? 0) + 1);
+    segs = [...counts].map(([cls, n]) => `<span class="seg st-${cls}" style="flex-grow: ${n}"></span>`);
+  }
+  return `<div class="progress"><div class="bar" role="img" aria-label="${esc(caption)}">${segs.join('')}</div>`
+    + `<p class="caption${ready ? ' ready' : ''}">${esc(caption)}</p></div>`;
+}
+
+function projectSection(p, year) {
+  const parts = [];
+  if (!isRead(p)) parts.push(`<h2><span class="proj">${esc(p.project)}</span></h2>`);
+  else {
+    const rel = p.next === 'unknown' ? 'Next release unknown' : esc(p.next);
+    parts.push(`<h2><span class="rel">${rel}</span> <span class="proj">${esc(p.project)}</span></h2>`);
+    parts.push(p.live
+      ? `<p class="live">Live ${esc(p.live.version)}, shipped ${esc(shortDate(p.live.date, year))}</p>`
+      : '<p class="live">Nothing shipped yet</p>');
+    parts.push(progressBlock(p));
+    if (p.items.length > 0) {
+      parts.push(`<ul class="rows">\n${p.items.map((i) => `<li class="row"><span class="num">${issueRef(i.number, i.url)}</span>`
+        + `<span class="title">${esc(i.title)}</span>`
+        + `<span class="chip st-${statusClass(i.status)}">${esc(statusWords(i.status))}</span></li>`).join('\n')}\n</ul>`);
+    }
+  }
+  for (const problem of p.problems) parts.push(`<p class="warn"><strong>Problem:</strong> ${esc(problem)}</p>`);
+  if (isRead(p)) {
+    const later = p.later > 0 ? `Later: ${p.later} not started · ` : '';
+    parts.push(`<p class="quiet">${later}Read ${when(p.readAt)}</p>`);
+  }
+  return `<section class="project">\n${parts.join('\n')}\n</section>`;
 }
 
 /**
- * The dashboard as one complete, self-contained HTML page.
+ * The dashboard as one complete HTML page; its only outside load is the font stylesheet.
  * @param {Dashboard} d
  * @returns {string}
  */
 export function renderHtml(d) {
-  const sections = d.projects.length === 0
-    ? [needsYouSection(d), `<section>\n<p>No project under ${esc(d.root)} uses the toolkit yet. To start one, open it in Claude Code and run /devkit:adopt.</p>\n</section>`]
-    : [needsYouSection(d), ...d.projects.map(projectSection)];
+  const built = new Date(d.at);
+  const year = Number.isNaN(built.getTime()) ? new Date().getFullYear() : built.getFullYear();
+  const body = d.projects.length === 0
+    ? `<p>No project under ${esc(d.root)} uses the toolkit yet. To start one, open it in Claude Code and run /devkit:adopt.</p>`
+    : `<div class="projects">\n${d.projects.map((p) => projectSection(p, year)).join('\n')}\n</div>`;
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -292,13 +404,15 @@ export function renderHtml(d) {
 <title>Development standing</title>
 <meta name="claude:search" content="${esc(SEARCH)}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="${esc(FONTS)}">
 <style>${STYLE}</style>
 </head>
 <body>
 <main>
 <h1>Development standing</h1>
-${sections.join('\n')}
-<footer>Built ${when(d.at)}</footer>
+${needsYouSection(d)}
+${body}
+<footer>Built ${when(d.at, { withYear: true })}</footer>
 </main>
 </body>
 </html>
