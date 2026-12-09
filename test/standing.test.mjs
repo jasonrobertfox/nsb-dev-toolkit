@@ -1,0 +1,175 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { STATUS_LABELS } from '../plugins/devkit/scripts/labels.mjs';
+import { run } from '../plugins/devkit/scripts/lib/run.mjs';
+import { SettingsError } from '../plugins/devkit/scripts/lib/settings.mjs';
+import { main, standing } from '../plugins/devkit/scripts/standing.mjs';
+import { fakeExec, tempRepo } from './helpers.mjs';
+
+const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'devkit', 'scripts', 'standing.mjs');
+
+const settings = { toolkit: '0.1.0', project: 'Portal', repo: 'o/portal', level: 'managed', commands: { check: 'npm test' } };
+
+function write(dir, file, content) {
+  mkdirSync(dirname(join(dir, file)), { recursive: true });
+  writeFileSync(join(dir, file), typeof content === 'string' ? content : JSON.stringify(content, null, 2));
+}
+
+/** A commit made on a fixed date, so its tag's date is known. */
+function commitOn(repo, date, message) {
+  const before = process.env.GIT_COMMITTER_DATE;
+  process.env.GIT_COMMITTER_DATE = `${date}T12:00:00`;
+  try {
+    repo.git('commit', '--allow-empty', '-m', message);
+  } finally {
+    if (before === undefined) delete process.env.GIT_COMMITTER_DATE;
+    else process.env.GIT_COMMITTER_DATE = before;
+  }
+}
+
+/** A repo with settings and the given version tags, each on its own commit dated `date`. */
+function project(tags = [], { date = '2026-12-08', project: name = 'Portal', repo = 'o/portal' } = {}) {
+  const r = tempRepo();
+  write(r.dir, '.claude/dev-toolkit.json', { ...settings, project: name, repo });
+  r.git('add', '.');
+  r.git('commit', '-m', 'Settings');
+  for (const tag of tags) {
+    commitOn(r, date, `Release ${tag}`);
+    r.git('tag', tag);
+  }
+  return r;
+}
+
+const issue = (number, labels, title = `Issue ${number}`) => ({
+  number, title, labels: labels.map((name) => ({ name })), url: `https://github.com/o/portal/issues/${number}`,
+});
+
+/** git runs for real; gh answers from the table. */
+function execWith(table) {
+  const gh = fakeExec(table);
+  const exec = (cmd, args, opts) => (cmd === 'git' ? run(cmd, args, opts) : gh(cmd, args, opts));
+  exec.calls = gh.calls;
+  return exec;
+}
+const ghIssues = (issues) => execWith({ 'gh issue list': JSON.stringify(issues) });
+
+test('the status order follows the labels, furthest along first', () => {
+  assert.deepEqual(STATUS_LABELS, ['planned', 'building', 'to-look', 'handed-over', 'in-release']);
+});
+
+test('a project: live version and date, next release, items furthest along first, later', () => {
+  const r = project(['v0.45.0', 'v0.46.0', 'not-a-version']);
+  const exec = ghIssues([
+    issue(150, ['planned']),
+    issue(146, ['handed-over'], 'Log time from chat'),
+    issue(160, []),
+    issue(143, ['bug', 'to-look'], 'Work in hand'),
+    issue(147, ['in-release'], 'Waiting sheets'),
+    issue(161, ['bug']),
+    issue(149, ['building', 'handed-over']),
+  ]);
+  const tagsBefore = r.git('tag', '--list');
+  const statusBefore = r.git('status', '--porcelain');
+
+  const s = standing(r.dir, exec);
+
+  assert.equal(r.git('tag', '--list'), tagsBefore);
+  assert.equal(r.git('status', '--porcelain'), statusBefore);
+  assert.equal(s.project, 'Portal');
+  assert.equal(s.repo, 'o/portal');
+  assert.equal(s.level, 'managed');
+  assert.equal(s.shipping, 'light');
+  assert.deepEqual(s.live, { version: 'v0.46.0', date: '2026-12-08' });
+  assert.equal(s.next, 'v0.47.0');
+  assert.deepEqual(s.items.map((i) => [i.number, i.status]), [
+    [147, 'in-release'], [146, 'handed-over'], [149, 'handed-over'], [143, 'to-look'], [150, 'planned'],
+  ]);
+  assert.deepEqual(s.items[0], { number: 147, title: 'Waiting sheets', status: 'in-release', url: 'https://github.com/o/portal/issues/147' });
+  assert.equal(s.later, 2);
+  assert.deepEqual(s.needsYou, [{ number: 143, title: 'Work in hand', why: 'waiting on your look' }]);
+  assert.deepEqual(s.problems, []);
+  assert.ok(!Number.isNaN(Date.parse(s.readAt)));
+  assert.deepEqual(exec.calls, ['gh issue list --repo o/portal --state open --limit 200 --json number,title,labels,url']);
+});
+
+test('everything handed over and nothing still being built or looked at: ready to ship on his yes', () => {
+  const r = project(['v0.46.0']);
+  const s = standing(r.dir, ghIssues([issue(146, ['handed-over']), issue(150, ['planned']), issue(147, ['in-release'])]));
+  assert.deepEqual(s.needsYou, [{ number: null, title: 'v0.47.0', why: 'everything is back: ready to ship on your yes' }]);
+});
+
+test('something still being built: nothing is ready to ship', () => {
+  const r = project(['v0.46.0']);
+  const s = standing(r.dir, ghIssues([issue(146, ['handed-over']), issue(148, ['building'])]));
+  assert.deepEqual(s.needsYou, []);
+});
+
+test('only planned work: nothing waits on him', () => {
+  const r = project(['v0.46.0']);
+  assert.deepEqual(standing(r.dir, ghIssues([issue(150, ['planned'])])).needsYou, []);
+});
+
+test('no version tag: nothing live, and the next release is v0.1.0', () => {
+  const r = project([]);
+  const s = standing(r.dir, ghIssues([]));
+  assert.equal(s.live, null);
+  assert.equal(s.next, 'v0.1.0');
+  assert.deepEqual(s.items, []);
+  assert.equal(s.later, 0);
+});
+
+test('a failing gh does not throw: no items and one plain problem', () => {
+  const r = project(['v0.46.0']);
+  const s = standing(r.dir, execWith({ 'gh issue list': new Error('gh issue list failed: not logged in') }));
+  assert.deepEqual(s.items, []);
+  assert.equal(s.later, 0);
+  assert.deepEqual(s.needsYou, []);
+  assert.equal(s.problems.length, 1);
+  assert.match(s.problems[0], /could not read the issues/);
+  assert.deepEqual(s.live, { version: 'v0.46.0', date: '2026-12-08' });
+});
+
+test('a failing tag read does not throw: nothing known as live, and one problem', () => {
+  const r = project(['v0.46.0']);
+  const exec = (cmd, args, opts) => {
+    if (cmd === 'git') throw new Error('git tag --list failed: not a git repository');
+    return JSON.stringify([issue(146, ['handed-over'])]);
+  };
+  const s = standing(r.dir, exec);
+  assert.equal(s.live, null);
+  assert.equal(s.problems.length, 1);
+  assert.match(s.problems[0], /could not read the version tags/);
+  assert.equal(s.items.length, 1);
+});
+
+test('missing or invalid settings throw SettingsError', () => {
+  const r = tempRepo();
+  assert.throws(() => standing(r.dir, ghIssues([])), SettingsError);
+  write(r.dir, '.claude/dev-toolkit.json', '{ not json');
+  assert.throws(() => standing(r.dir, ghIssues([])), SettingsError);
+});
+
+test('the CLI prints the project in the dashboard\'s text form, or as JSON', async () => {
+  const r = project(['v0.46.0']);
+  const exec = ghIssues([issue(143, ['to-look'], 'Work in hand')]);
+  const printed = [];
+  await main(['--cwd', r.dir], { exec, out: (t) => printed.push(t) });
+  const lines = printed.join('\n').split('\n');
+  assert.equal(lines[0], 'NEEDS YOU');
+  assert.match(lines[1], /^ {2}Portal {2}#143 Work in hand {2}waiting on your look$/);
+  assert.ok(lines.some((l) => /^Portal {2}live v0\.46\.0 \(2026-12-08\) {2}next v0\.47\.0$/.test(l)), lines.join('\n'));
+  printed.length = 0;
+  await main(['--cwd', r.dir, '--json'], { exec, out: (t) => printed.push(t) });
+  assert.equal(JSON.parse(printed.join('\n')).project, 'Portal');
+});
+
+test('the CLI explains bad settings and fails, from a path with a space', () => {
+  const r = tempRepo();
+  const res = spawnSync(process.execPath, [SCRIPT, '--cwd', r.dir], { encoding: 'utf8' });
+  assert.equal(res.status, 1);
+  assert.match(res.stderr, /dev-toolkit\.json is missing/);
+});
