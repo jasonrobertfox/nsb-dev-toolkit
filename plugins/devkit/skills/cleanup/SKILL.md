@@ -7,17 +7,17 @@ description: 'Use when Jason says "clean up", "sweep", "stale worktrees", "old b
 
 It removes only what is already safe on main. It never uses a forced removal, never touches a branch that is not merged, and tells no other session anything.
 
-1. Find the folders open sessions are using: with a tool that lists this app's sessions if you have one, else ask Jason which sessions are open. Each folder is a `--keep`.
+1. Find the folders open sessions are using: with a tool that lists this app's sessions if you have one, else ask Jason which sessions are open. Each folder is a `--keep`. If you cannot tell which sessions are open, do not apply: show the dry run and stop.
 2. Dry run, which changes nothing:
 
        node "${CLAUDE_PLUGIN_ROOT}/scripts/cleanup.mjs" --cwd . --data "${CLAUDE_PLUGIN_DATA}" --keep "<folder>" "<folder>"
 
    Tell Jason in plain words what would go, what stays and why, and which merged branches are on GitHub.
-3. On his yes, the same command with `--apply`:
+3. On his yes, the same command with the same `--keep` folders and `--apply`. It removes worktrees and branches here and nothing on GitHub:
 
        node "${CLAUDE_PLUGIN_ROOT}/scripts/cleanup.mjs" --cwd . --data "${CLAUDE_PLUGIN_DATA}" --keep "<folder>" --apply
 
    Say what was removed and what could not be, with the reason given.
-4. Merged branches on GitHub are deleted only on a second, separate yes:
+4. Merged branches on GitHub are deleted only on a second, separate yes. This deletes them on GitHub and removes nothing here:
 
-       node "${CLAUDE_PLUGIN_ROOT}/scripts/cleanup.mjs" --cwd . --data "${CLAUDE_PLUGIN_DATA}" --keep "<folder>" --apply --remote
+       node "${CLAUDE_PLUGIN_ROOT}/scripts/cleanup.mjs" --cwd . --data "${CLAUDE_PLUGIN_DATA}" --apply --remote

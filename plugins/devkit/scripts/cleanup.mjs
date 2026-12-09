@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 // Sweep up worktrees and branches whose work is already on the main branch.
 // A dry run unless --apply; it never forces a removal and never loses work.
+// --apply sweeps this clone's worktrees and branches and never touches origin;
+// --apply --remote deletes only the merged branches on origin and removes nothing here.
 // Usage: node cleanup.mjs --cwd <dir> --data <dir> [--keep <folder> …] [--apply] [--remote] [--json]
 
-import { existsSync, lstatSync, readdirSync, realpathSync, rmdirSync, unlinkSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, realpathSync, rmdirSync, statSync, unlinkSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { isMain } from './lib/main.mjs';
 import { run } from './lib/run.mjs';
@@ -16,9 +18,10 @@ import { drop, readWork } from './lib/work.mjs';
 /** @typedef {{ path: string, head: string | null, branch: string | null, locked: boolean, bare: boolean }} Tree */
 
 /**
- * Folders that are only ever rebuilt (installed packages, build output,
- * caches). A worktree may hold them ignored and still be removed; any other
- * ignored file keeps it, since git would delete it and it is not on main.
+ * Names of folders that are only ever rebuilt (installed packages, build
+ * output, caches). A worktree may hold such a folder when git ignores it whole
+ * and still be removed; any other ignored file keeps it, since git would
+ * delete it and it is not on main.
  */
 const REBUILT = new Set([
   'node_modules', 'dist', 'build', 'out', 'coverage', '.next', '.nuxt', '.svelte-kit', '.turbo', '.vite',
@@ -127,17 +130,25 @@ function isAncestor(git, ref, mainRef) {
   }
 }
 
-/** Whether a path is a link (a symlink or, on Windows, a junction). */
-function isLink(path) {
+/**
+ * Whether a path is a link to a folder (a directory symlink or, on Windows, a
+ * junction), or a link whose target is gone. The sweep removes these as links
+ * before git removes a worktree, since git would delete through them.
+ */
+function isFolderLink(path) {
   try {
-    return lstatSync(path).isSymbolicLink();
+    if (!lstatSync(path).isSymbolicLink()) return false;
   } catch {
     return false;
   }
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return true; // its target is gone
+  }
 }
 
-/** The `node_modules` entries a sweep removes as links only: at the root and one folder down. */
-const linkSpots = (rel) => /^(?:[^/]+\/)?node_modules\/?$/.test(rel);
+const noSlash = (p) => p.replace(/\/$/, '');
 
 /**
  * Why a worktree's folder cannot be removed without losing something, or
@@ -160,7 +171,7 @@ function unsafeFolder(exec, folder) {
     if (!(kind in FIELDS) || e[1] !== ' ') continue;
     if (kind === '2') skipNext = true;
     const path = e.split(' ').slice(FIELDS[kind]).join(' ');
-    if (kind === '?' && linkSpots(path) && isLink(join(folder, path))) continue; // removed as a link before git removes the worktree
+    if (kind === '?' && isFolderLink(join(folder, noSlash(path)))) continue; // removed as a link before git removes the worktree
     changed.push(path);
   }
   if (changed.length) {
@@ -170,7 +181,9 @@ function unsafeFolder(exec, folder) {
   const ignored = git('ls-files', '--others', '--ignored', '--exclude-standard', '--directory', '-z')
     .split('\0')
     .filter(Boolean)
-    .filter((p) => !p.split('/').some((part) => REBUILT.has(part)));
+    // Exempt only a wholly ignored folder (git shows it as `name/`) whose own name is a rebuilt one, and a folder link.
+    .filter((p) => !(p.endsWith('/') && REBUILT.has(noSlash(p).split('/').pop())))
+    .filter((p) => !isFolderLink(join(folder, noSlash(p))));
   if (ignored.length) {
     return `its worktree holds files git ignores that are not on main and would be deleted: ${ignored.slice(0, 3).join(', ')}${ignored.length > 3 ? ', …' : ''}`;
   }
@@ -259,39 +272,52 @@ function removeLink(path) {
   }
 }
 
-/** Remove the `node_modules` links at a worktree's root and one folder down: the links only. */
-function removeNodeModulesLinks(folder) {
-  const spots = [join(folder, 'node_modules')];
-  for (const entry of readdirSync(folder, { withFileTypes: true })) {
-    if (entry.isDirectory() && !entry.isSymbolicLink()) spots.push(join(folder, entry.name, 'node_modules'));
+/**
+ * Remove every folder link (junction or directory symlink) anywhere in a
+ * worktree, the link only: the walk reads each entry with lstat, never goes
+ * through a link and skips `.git`. Git would delete the files a link points
+ * at when it removes the worktree. Throws, naming the link, when one cannot
+ * be removed; the caller then leaves the worktree where it is.
+ * @returns {number} how many links were removed
+ */
+function removeFolderLinks(folder) {
+  let count = 0;
+  const stack = [folder];
+  while (stack.length) {
+    const dir = stack.pop();
+    for (const name of readdirSync(dir)) {
+      if (dir === folder && name === '.git') continue;
+      const path = join(dir, name);
+      const stat = lstatSync(path);
+      if (stat.isSymbolicLink()) {
+        if (!isFolderLink(path)) continue;
+        try {
+          removeLink(path);
+        } catch (err) {
+          const before = count ? ` (${count} other folder link${count === 1 ? ' was' : 's were'} removed already: reinstall its packages to restore them)` : '';
+          throw new Error(`could not remove the link ${path}, so the worktree was not removed${before}: ${firstLine(err.message)}`);
+        }
+        count += 1;
+      } else if (stat.isDirectory()) {
+        stack.push(path);
+      }
+    }
   }
-  for (const spot of spots) if (isLink(spot)) removeLink(spot);
+  return count;
 }
 
-/**
- * Carry out a plan: for each entry, remove its worktree (never forced), delete
- * its branch (never forced) and take it off the board, after checking again
- * that its worktree is clean and its branch merged. One failure does not stop
- * the rest. With `remote`, also delete the merged branches on origin, each
- * checked again after a fresh fetch.
- * @param {string} projectDir
- * @param {Plan} plan
- * @param {{ remote?: boolean, dataDir?: string }} opts
- * @param {Exec} exec
- * @returns {{ removed: string[], failed: { what: string, error: string }[] }}
- */
-export function cleanup(projectDir, plan, { remote = false, dataDir } = {}, exec = run) {
+/** The local half of a sweep: each planned worktree and branch, checked again first. */
+function sweepHere(projectDir, plan, keep, dataDir, exec, removed, failed) {
   const look = lookAround(projectDir, dataDir, exec);
   const { root, git, repo, protectedBranches, protectedTree } = look;
   const mainRef = mainRefOf(look);
-  const removed = [];
-  const failed = [];
 
   for (const { branch, worktree } of plan.remove) {
     const what = branch ?? worktree;
     try {
       if (branch && protectedBranches.has(branch)) throw new Error(`${branch} is never removed`);
       if (worktree && protectedTree(worktree)) throw new Error('this worktree is never removed');
+      if (worktree && keep.some((k) => within(k, worktree))) throw new Error('an open session is using it');
       // Look again: the plan may be old.
       const tree = worktree ? worktrees(exec, root).find((t) => folderKey(t.path) === folderKey(worktree)) : null;
       const ref = branch ? `refs/heads/${branch}` : tree?.head;
@@ -305,8 +331,13 @@ export function cleanup(projectDir, plan, { remote = false, dataDir } = {}, exec
           if (tree.locked) throw new Error('its worktree is locked now');
           const unsafe = unsafeFolder(exec, worktree);
           if (unsafe) throw new Error(unsafe.replace(/^its worktree/, 'its worktree now'));
-          removeNodeModulesLinks(worktree);
-          git('worktree', 'remove', worktree);
+          const links = removeFolderLinks(worktree);
+          try {
+            git('worktree', 'remove', worktree);
+          } catch (err) {
+            const note = links ? `; its ${links} folder link${links === 1 ? ' was' : 's were'} removed first: reinstall its packages (for example npm install) to restore them` : '';
+            throw new Error(`${firstLine(err.message)}${note}`);
+          }
         } else {
           git('worktree', 'prune');
         }
@@ -332,30 +363,54 @@ export function cleanup(projectDir, plan, { remote = false, dataDir } = {}, exec
   } catch (err) {
     failed.push({ what: 'git worktree prune', error: firstLine(err.message) });
   }
+}
 
-  if (remote && plan.remote.length) {
-    let fetched = true;
+/** The remote half of a sweep: each planned branch on origin, checked again after a fresh fetch. */
+function sweepOrigin(projectDir, plan, dataDir, exec, removed, failed) {
+  if (!plan.remote.length) return;
+  const look = lookAround(projectDir, dataDir, exec);
+  const { git, protectedBranches } = look;
+  try {
+    git('fetch', '--prune', 'origin');
+  } catch (err) {
+    for (const name of plan.remote) failed.push({ what: `origin/${name}`, error: `could not fetch from origin first: ${firstLine(err.message)}` });
+    return;
+  }
+  const remoteMain = `refs/remotes/origin/${look.names.main}`;
+  for (const name of plan.remote) {
+    const what = `origin/${name}`;
     try {
-      git('fetch', '--prune', 'origin');
+      if (name === 'HEAD' || protectedBranches.has(name)) throw new Error(`${name} is never removed`);
+      const ref = `refs/remotes/origin/${name}`;
+      if (!look.exists(ref)) throw new Error('it is no longer on origin');
+      if (!isAncestor(git, ref, remoteMain)) throw new Error('it has commits not on main now');
+      git('push', 'origin', '--delete', name);
+      removed.push(what);
     } catch (err) {
-      fetched = false;
-      for (const name of plan.remote) failed.push({ what: `origin/${name}`, error: `could not fetch from origin first: ${firstLine(err.message)}` });
-    }
-    const remoteMain = `refs/remotes/origin/${look.names.main}`;
-    for (const name of fetched ? plan.remote : []) {
-      const what = `origin/${name}`;
-      try {
-        if (name === 'HEAD' || protectedBranches.has(name)) throw new Error(`${name} is never removed`);
-        const ref = `refs/remotes/origin/${name}`;
-        if (!look.exists(ref)) throw new Error('it is no longer on origin');
-        if (!isAncestor(git, ref, remoteMain)) throw new Error('it has commits not on main now');
-        git('push', 'origin', '--delete', name);
-        removed.push(what);
-      } catch (err) {
-        failed.push({ what, error: firstLine(err.message) });
-      }
+      failed.push({ what, error: firstLine(err.message) });
     }
   }
+}
+
+/**
+ * Carry out one half of a plan. Without `remote`: for each planned entry,
+ * after checking again that it is not kept for an open session, its branch is
+ * merged and its worktree clean, remove every folder link in the worktree,
+ * remove the worktree (never forced), delete the branch (never forced) and
+ * take it off the board; origin is never touched. With `remote`: delete only
+ * the merged branches on origin, each checked again after a fresh fetch, and
+ * remove nothing here. One failure does not stop the rest.
+ * @param {string} projectDir
+ * @param {Plan} plan
+ * @param {{ remote?: boolean, keep?: string[], dataDir?: string }} opts
+ * @param {Exec} exec
+ * @returns {{ removed: string[], failed: { what: string, error: string }[] }}
+ */
+export function cleanup(projectDir, plan, { remote = false, keep = [], dataDir } = {}, exec = run) {
+  const removed = [];
+  const failed = [];
+  if (remote) sweepOrigin(projectDir, plan, dataDir, exec, removed, failed);
+  else sweepHere(projectDir, plan, keep, dataDir, exec, removed, failed);
   return { removed, failed };
 }
 
@@ -397,34 +452,38 @@ function main(argv) {
   const flags = parse(argv);
   const cwd = flags.cwd ?? process.cwd();
   const plan = planCleanup(cwd, { keep: flags.keep, dataDir: flags.data }, run);
-  const done = flags.apply ? cleanup(cwd, plan, { remote: Boolean(flags.remote), dataDir: flags.data }, run) : null;
+  const remote = Boolean(flags.remote);
+  const done = flags.apply ? cleanup(cwd, plan, { remote, keep: flags.keep, dataDir: flags.data }, run) : null;
   if (flags.json) {
     console.log(JSON.stringify(done ? { plan, ...done } : plan, null, 2));
     return;
   }
 
-  const out = [];
-  for (const p of plan.problems) out.push(`Note: ${p}`);
-  if (!done) {
-    out.push(plan.remove.length ? `Would remove (${plan.remove.length}):` : 'Nothing to remove: no worktree or branch here has all its work on main.');
-    out.push(...plan.remove.map(itemLine));
-  } else {
+  const out = plan.problems.map((p) => `Note: ${p}`);
+  const remoteLines = plan.remote.map((r) => `  ${r}`);
+  if (done) {
     out.push(done.removed.length ? `Removed (${done.removed.length}):` : 'Removed nothing.');
     out.push(...done.removed.map((r) => `  ${r}`));
     if (done.failed.length) {
       out.push(`Could not remove (${done.failed.length}):`);
       out.push(...done.failed.map((f) => `  ${f.what}: ${f.error}`));
     }
+  } else if (remote) {
+    out.push(plan.remote.length ? `Would delete on GitHub (${plan.remote.length}), and nothing here:` : 'No merged branch on GitHub to delete.');
+    out.push(...remoteLines);
+  } else {
+    out.push(plan.remove.length ? `Would remove (${plan.remove.length}):` : 'Nothing to remove: no worktree or branch here has all its work on main.');
+    out.push(...plan.remove.map(itemLine));
   }
-  if (plan.kept.length) {
+  if (!remote && plan.kept.length) {
     out.push(`Kept (${plan.kept.length}):`);
     out.push(...plan.kept.map(itemLine));
   }
-  if (plan.remote.length && !(done && flags.remote)) {
-    out.push(`Merged branches on GitHub (${plan.remote.length}), deleted only with --apply --remote:`);
-    out.push(...plan.remote.map((r) => `  ${r}`));
+  if (!remote && plan.remote.length) {
+    out.push(`Merged branches on GitHub (${plan.remote.length}), deleted only by a separate --apply --remote:`);
+    out.push(...remoteLines);
   }
-  if (!done) out.push('This was a dry run: nothing was changed. Run again with --apply to remove what is listed.');
+  if (!done) out.push(`This was a dry run: nothing was changed. Run again with ${remote ? '--apply --remote' : '--apply'} to ${remote ? 'delete them on GitHub' : 'remove what is listed'}.`);
   console.log(out.join('\n'));
 }
 

@@ -42,24 +42,27 @@ function recording() {
   return exec;
 }
 
-/** A repo on the toolkit with a bare origin, a production branch, and a data folder. */
-function project() {
+const IGNORE = 'node_modules/\n.claude/worktrees/\n.env\ndist/\n';
+
+/** A repo on the toolkit with a bare origin (unless `origin: false`), a production branch, and a data folder. */
+function project({ ignore = IGNORE, origin: withOrigin = true } = {}) {
   const repo = tempRepo();
   write(repo.dir, '.claude/dev-toolkit.json', JSON.stringify({
     toolkit: '0.1.0', project: 'demo', repo: REPO, level: 'managed', commands: { check: 'npm test' },
     branches: { main: 'main', production: 'production' },
   }));
-  write(repo.dir, '.gitignore', 'node_modules/\n.claude/worktrees/\n.env\ndist/\n');
+  write(repo.dir, '.gitignore', ignore);
   write(repo.dir, 'pkg/index.txt', 'pkg\n');
   repo.git('add', '-A');
   repo.git('commit', '-q', '-m', 'Settings');
   repo.git('branch', 'production');
+  repo.data = tempDir('devkit data ');
+  if (!withOrigin) return repo;
   const origin = tempDir('devkit origin ');
   run('git', ['init', '-q', '--bare', '-b', 'main'], { cwd: origin });
   repo.git('remote', 'add', 'origin', origin);
   repo.git('push', '-q', 'origin', 'main', 'production');
   repo.git('fetch', '-q', 'origin');
-  repo.data = tempDir('devkit data ');
   repo.origin = origin;
   return repo;
 }
@@ -82,7 +85,7 @@ function commitIn(path, file, message) {
 /** Merge a branch into main and push main. */
 function ship(repo, branch) {
   repo.git('merge', '-q', '--ff-only', branch);
-  repo.git('push', '-q', 'origin', 'main');
+  if (repo.origin) repo.git('push', '-q', 'origin', 'main');
 }
 
 /** A branch with one commit, in a worktree, merged and pushed. */
@@ -163,6 +166,22 @@ test('a tracked change, a file git does not track and an ignored file each keep 
   assert.ok(find(plan.remove, 'feat/7-deps'), JSON.stringify(plan, null, 2));
 });
 
+test('an ignored file under a folder merely named like a rebuilt one keeps the worktree; a wholly ignored rebuilt folder does not', () => {
+  const repo = project({ ignore: `${IGNORE}*.secret\n*.sqlite\n` });
+  const tools = mergedWorktree(repo, 'feat/23-tools');
+  write(tools, 'tools/build/local.secret', 'mine\n');
+  const scripts = mergedWorktree(repo, 'feat/24-scripts');
+  write(scripts, 'scripts/.cache/db.sqlite', 'mine\n');
+  const built = mergedWorktree(repo, 'feat/25-built');
+  write(built, 'dist/deep/app.js', '//\n');
+  write(built, 'pkg/node_modules/x/index.js', '//\n');
+
+  const plan = planCleanup(repo.dir, { dataDir: repo.data }, recording());
+  assert.match(find(plan.kept, 'feat/23-tools').why, /tools\/build\/local\.secret/);
+  assert.match(find(plan.kept, 'feat/24-scripts').why, /scripts\/\.cache\/db\.sqlite/);
+  assert.ok(find(plan.remove, 'feat/25-built'), JSON.stringify(plan, null, 2));
+});
+
 test('a worktree an open session uses is kept, the folder given with the other slash and case', () => {
   const repo = project();
   const path = mergedWorktree(repo, 'feat/8-open');
@@ -229,21 +248,96 @@ test('the command line refuses wrong arguments', () => {
   assert.notEqual(noData.status, 0);
 });
 
-test('a node_modules link is removed as a link, and what it points at is still there', () => {
-  const repo = project();
-  const path = mergedWorktree(repo, 'feat/15-linked');
+const LINK = process.platform === 'win32' ? 'junction' : 'dir';
+
+/** A folder outside the repo holding two files, for links to point at. */
+function linkTarget() {
   const target = tempDir('devkit shared deps ');
   write(target, 'left-pad/index.js', 'keep me\n');
-  const kind = process.platform === 'win32' ? 'junction' : 'dir';
-  symlinkSync(target, join(path, 'node_modules'), kind);
-  symlinkSync(target, join(path, 'pkg', 'node_modules'), kind);
+  write(target, 'readme.txt', 'keep me too\n');
+  return target;
+}
+const targetIntact = (target) =>
+  existsSync(join(target, 'left-pad', 'index.js')) && existsSync(join(target, 'readme.txt'));
 
+/** Plan and apply; the worktree must be planned, removed, and every target left whole. */
+function sweepKeepsTargets(repo, branch, path, targets) {
   const plan = planCleanup(repo.dir, { dataDir: repo.data }, recording());
-  assert.ok(find(plan.remove, 'feat/15-linked'), JSON.stringify(plan, null, 2));
+  assert.ok(find(plan.remove, branch), JSON.stringify(plan, null, 2));
   const done = cleanup(repo.dir, plan, { dataDir: repo.data }, recording());
   assert.deepEqual(done.failed, []);
   assert.equal(existsSync(path), false);
-  assert.ok(existsSync(join(target, 'left-pad', 'index.js')));
+  for (const target of targets) assert.ok(targetIntact(target), `the files in ${target} were deleted`);
+}
+
+test('node_modules links at the root and one folder down are removed as links, and what they point at is still there', () => {
+  const repo = project();
+  const path = mergedWorktree(repo, 'feat/15-linked');
+  const target = linkTarget();
+  symlinkSync(target, join(path, 'node_modules'), LINK);
+  symlinkSync(target, join(path, 'pkg', 'node_modules'), LINK);
+  sweepKeepsTargets(repo, 'feat/15-linked', path, [target]);
+});
+
+test('a link two folders down, under a node_modules pattern with no trailing slash, leaves its target whole', () => {
+  const repo = project({ ignore: 'node_modules\n.claude/worktrees/\n' });
+  const path = mergedWorktree(repo, 'feat/26-deep');
+  commitIn(path, 'packages/app/index.txt', 'An app');
+  ship(repo, 'feat/26-deep');
+  const target = linkTarget();
+  symlinkSync(target, join(path, 'packages', 'app', 'node_modules'), LINK);
+  sweepKeepsTargets(repo, 'feat/26-deep', path, [target]);
+});
+
+test('a link inside a real ignored node_modules, and one inside an ignored dist, leave their targets whole', () => {
+  const repo = project();
+  const path = mergedWorktree(repo, 'feat/27-inside');
+  write(path, 'node_modules/.pnpm/real.js', '//\n');
+  const deps = linkTarget();
+  symlinkSync(deps, join(path, 'node_modules', 'left-pad'), LINK);
+  write(path, 'dist/app.js', '//\n');
+  const assets = linkTarget();
+  symlinkSync(assets, join(path, 'dist', 'assets'), LINK);
+  sweepKeepsTargets(repo, 'feat/27-inside', path, [deps, assets]);
+});
+
+test('a detached worktree is planned with no branch, and removed only when its HEAD is on main', () => {
+  const repo = project();
+  const onMain = join(repo.dir, '.claude', 'worktrees', 'detached-on-main');
+  repo.git('worktree', 'add', '-q', '--detach', onMain, 'main');
+  const ahead = join(repo.dir, '.claude', 'worktrees', 'detached-ahead');
+  repo.git('worktree', 'add', '-q', '--detach', ahead, 'main');
+  commitIn(ahead, 'ahead.txt', 'Not on main');
+
+  const plan = planCleanup(repo.dir, { dataDir: repo.data }, recording());
+  const byTree = (list, path) => list.find((e) => e.worktree && realpathSync.native(e.worktree) === realpathSync.native(path));
+  assert.equal(byTree(plan.remove, onMain)?.branch, null);
+  assert.match(byTree(plan.kept, ahead).why, /^1 commit not on main/);
+  const done = cleanup(repo.dir, plan, { dataDir: repo.data }, recording());
+  assert.deepEqual(done.failed, []);
+  assert.equal(existsSync(onMain), false);
+  assert.ok(existsSync(join(ahead, 'ahead.txt')));
+});
+
+test('a repository with no origin is swept against its local main, with the fetch named as a problem', () => {
+  const repo = project({ origin: false });
+  const path = mergedWorktree(repo, 'feat/28-local');
+  const plan = planCleanup(repo.dir, { dataDir: repo.data }, recording());
+  assert.match(plan.problems[0], /fetch/);
+  assert.deepEqual(plan.remote, []);
+  assert.ok(find(plan.remove, 'feat/28-local'));
+  const done = cleanup(repo.dir, plan, { dataDir: repo.data }, recording());
+  assert.deepEqual(done.failed, []);
+  assert.equal(existsSync(path), false);
+});
+
+test('a worktree given to keep at apply time is not removed', () => {
+  const repo = project();
+  const path = mergedWorktree(repo, 'feat/29-opened');
+  const plan = planCleanup(repo.dir, { dataDir: repo.data }, recording());
+  const done = cleanup(repo.dir, plan, { keep: [path], dataDir: repo.data }, recording());
+  assert.match(done.failed[0].error, /open session/);
+  assert.ok(existsSync(path));
 });
 
 test('a worktree that turns dirty between the plan and the apply is not removed', () => {
@@ -302,15 +396,34 @@ test('--remote deletes only the merged remote branches listed, and never without
 
   const plan = planCleanup(repo.dir, { dataDir: repo.data }, recording());
   assert.deepEqual(plan.remote, ['feat/20-pushed']);
+  const local = wtPath(repo, 'feat/20-pushed');
 
-  cleanup(repo.dir, plan, { dataDir: repo.data }, recording());
-  assert.ok(onOrigin(repo, 'feat/20-pushed'), 'deleted on origin without remote');
-
-  const done = cleanup(repo.dir, { ...plan, remove: [] }, { remote: true, dataDir: repo.data }, recording());
-  assert.deepEqual(done.failed, []);
+  // Remote alone: only origin changes, nothing here.
+  const remoteOnly = cleanup(repo.dir, plan, { remote: true, dataDir: repo.data }, recording());
+  assert.deepEqual(remoteOnly.failed, []);
+  assert.deepEqual(remoteOnly.removed, ['origin/feat/20-pushed']);
   assert.equal(onOrigin(repo, 'feat/20-pushed'), false);
+  assert.ok(existsSync(local) && branchExists(repo, 'feat/20-pushed'), 'the remote sweep removed something here');
   assert.ok(onOrigin(repo, 'feat/21-open'));
   assert.ok(onOrigin(repo, 'main') && onOrigin(repo, 'production'));
+});
+
+test('the local sweep never touches origin, and --apply --remote on the command line removes nothing here', () => {
+  const repo = project();
+  const path = mergedWorktree(repo, 'feat/30-both');
+  repo.git('push', '-q', 'origin', 'feat/30-both');
+
+  const out = spawnSync(process.execPath, [SCRIPT, '--cwd', repo.dir, '--data', repo.data, '--apply', '--remote'], { encoding: 'utf8' });
+  assert.equal(out.status, 0, out.stderr);
+  assert.equal(onOrigin(repo, 'feat/30-both'), false);
+  assert.ok(existsSync(path) && branchExists(repo, 'feat/30-both'), '--apply --remote removed something here');
+
+  repo.git('push', '-q', 'origin', 'feat/30-both');
+  const plan = planCleanup(repo.dir, { dataDir: repo.data }, recording());
+  const done = cleanup(repo.dir, plan, { dataDir: repo.data }, recording());
+  assert.deepEqual(done.failed, []);
+  assert.equal(existsSync(path), false);
+  assert.ok(onOrigin(repo, 'feat/30-both'), 'the local sweep deleted on origin');
 });
 
 test('a planned remote branch that gains a commit not on main is not deleted', () => {
@@ -321,7 +434,7 @@ test('a planned remote branch that gains a commit not on main is not deleted', (
   assert.deepEqual(plan.remote, ['feat/22-moved']);
   commitIn(path, 'late.txt', 'Pushed after the plan');
   run('git', ['push', '-q', 'origin', 'feat/22-moved'], { cwd: path });
-  const done = cleanup(repo.dir, { ...plan, remove: [] }, { remote: true, dataDir: repo.data }, recording());
+  const done = cleanup(repo.dir, plan, { remote: true, dataDir: repo.data }, recording());
   assert.equal(done.failed.length, 1);
   assert.ok(onOrigin(repo, 'feat/22-moved'));
 });
@@ -333,5 +446,6 @@ test('no command the sweep ran forces anything', () => {
   assert.ok(allCalls.some((c) => c.startsWith('git ') && c.includes(' push origin --delete ')));
   for (const call of allCalls) {
     assert.ok(!/(^|\s)--force\b|(^|\s)-D(\s|$)|(^|\s)-f(\s|$)/.test(call), `forced: ${call}`);
+    assert.ok(!/^git (-c \S+ )*(reset|clean|stash|checkout|restore)\b/.test(call), `ran ${call}`);
   }
 });

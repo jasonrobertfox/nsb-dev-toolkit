@@ -46,6 +46,13 @@ test('every flag on a cleanup.mjs line is one the script accepts, and the dry ru
   assert.ok(lines.some((l) => l.includes('--apply') && l.includes('--remote')), 'no remote step');
 });
 
+test('the cleanup skill applies with the same keep folders, stops when the open sessions are unknown, and keeps the remote step apart', () => {
+  assert.match(text, /same `--keep` folders/);
+  assert.match(text, /cannot tell which sessions are open, do not apply: show the dry run and stop/);
+  assert.match(text, /second, separate yes/);
+  assert.match(text, /removes nothing here/);
+});
+
 test('the cleanup skill never forces anything', () => {
   assert.ok(!text.includes('--force'));
   assert.ok(!text.includes('-D'));

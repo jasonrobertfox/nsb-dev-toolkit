@@ -3,7 +3,8 @@
 // and as the Markdown of a GitHub release page. It never creates the release.
 // Usage: node release-notes.mjs --cwd <dir> [--from <tag>] [--to <ref>] [--json] [--out <file>]
 
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import { isMain } from './lib/main.mjs';
 import { run } from './lib/run.mjs';
 import { readSettings, SettingsError } from './lib/settings.mjs';
@@ -94,12 +95,12 @@ export function shipped(projectDir, { from, to = 'HEAD' } = {}, exec = run) {
   return { from: start, to, issues: ascending(commits.flatMap((c) => c.issues)), commits, unreferenced };
 }
 
-/** The project's `owner/name`, or null when it has no settings file. */
+/** The project's `owner/name`, or null when its settings file is missing or invalid. */
 function repoOf(git) {
   try {
     return readSettings(git('rev-parse', '--show-toplevel')).repo;
   } catch (err) {
-    if (err instanceof SettingsError && err.code === 'missing') return null;
+    if (err instanceof SettingsError) return null;
     throw err;
   }
 }
@@ -109,14 +110,21 @@ function repoOf(git) {
 const oneLine = (text) => String(text).replace(/[\s\u0000-\u001f\u007f]+/g, ' ').trim();
 
 /**
+ * Other people's text made plain Markdown on one line: every character that
+ * Markdown or HTML would act on is escaped, and `@` written as `&#64;` so it
+ * mentions no one.
+ */
+export const plainText = (text) => oneLine(text).replace(/[\\`*_[\]<>#|~]/g, '\\$&').replace(/@/g, '&#64;');
+
+/**
  * An issue's title and whether it is labelled `bug`, read with gh; null when
  * gh cannot read it. The title is only ever returned, never put in a command.
  */
 function readIssue(exec, cwd, repo, n) {
-  const args = ['issue', 'view', String(n), ...(repo ? ['--repo', repo] : []), '--json', 'number,title,labels'];
+  const args = ['issue', 'view', String(n), '--repo', repo, '--json', 'number,title,labels'];
   try {
     const issue = JSON.parse(exec('gh', args, { cwd }));
-    const title = oneLine(issue?.title ?? '');
+    const title = plainText(issue?.title ?? '');
     if (!title) return null;
     const bug = Array.isArray(issue.labels) && issue.labels.some((l) => String(l?.name).toLowerCase() === 'bug');
     return { title, bug };
@@ -143,7 +151,7 @@ export function notes(projectDir, { from, to, version } = {}, exec = run) {
   const news = [];
   const fixes = [];
   for (const n of data.issues) {
-    const issue = readIssue(exec, projectDir, repo, n);
+    const issue = repo ? readIssue(exec, projectDir, repo, n) : null; // with no repo to name, gh is not asked
     if (!issue) news.push(`- #${n}`);
     else (issue.bug ? fixes : news).push(`- ${issue.title} (#${n})`);
   }
@@ -191,6 +199,7 @@ function main(argv) {
   }
   const text = notes(cwd, range, run);
   if (flags.out) {
+    mkdirSync(dirname(resolve(flags.out)), { recursive: true });
     writeFileSync(flags.out, text);
     console.log(`Wrote the release notes to ${flags.out}`);
     return;

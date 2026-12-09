@@ -181,9 +181,34 @@ test('a hostile issue title goes into the Markdown only, on one line, and into n
   const title = 'Run $(rm -rf /) and `whoami`\nthen more';
   const exec = execWith({ 5: { title } });
   const text = notes(repo.dir, {}, exec);
-  assert.ok(text.includes('- Run $(rm -rf /) and `whoami` then more (#5)\n'));
+  assert.ok(text.includes('- Run $(rm -rf /) and \\`whoami\\` then more (#5)\n'), text);
   for (const call of exec.calls) {
     for (const arg of call) assert.ok(!arg.includes('rm -rf') && !arg.includes('whoami'), `a command carried the title: ${call.join(' ')}`);
+  }
+});
+
+test('Markdown and HTML in a title render as plain text: no mention, no image, no tag, no code', () => {
+  const repo = project();
+  repo.git('tag', 'v0.1.0');
+  repo.commit('Add it\n\nReports: #6');
+  const title = 'Hi @someone ![x](http://evil.test/a.png) <details> `code *bold* _it_ [l] # h | t ~s~ a\\b';
+  const text = notes(repo.dir, {}, execWith({ 6: { title } }));
+  const line = text.split('\n').find((l) => l.endsWith('(#6)'));
+  assert.equal(line, '- Hi &#64;someone !\\[x\\](http://evil.test/a.png) \\<details\\> \\`code \\*bold\\* \\_it\\_ \\[l\\] \\# h \\| t \\~s\\~ a\\\\b (#6)');
+});
+
+test('with its settings file missing or invalid, notes lists issues by number and asks gh nothing', () => {
+  for (const settings of [null, '{ not json']) {
+    const repo = project();
+    if (settings === null) repo.git('rm', '-q', '.claude/dev-toolkit.json');
+    else writeFileSync(join(repo.dir, '.claude', 'dev-toolkit.json'), settings);
+    repo.git('commit', '-q', '-a', '-m', 'Settings changed');
+    repo.git('tag', 'v0.1.0');
+    repo.commit('Add it\n\nReports: #8');
+    const exec = execWith({ 8: { title: 'Never read' } });
+    const text = notes(repo.dir, {}, exec);
+    assert.match(text, /## What's new\n\n- #8\n/);
+    assert.ok(!exec.calls.some((c) => c[0] === 'gh'), 'gh was called');
   }
 });
 
@@ -201,8 +226,7 @@ test('the command line prints the Markdown, the JSON, and writes --out', () => {
   assert.equal(json.status, 0, json.stderr);
   assert.equal(JSON.parse(json.stdout).from, 'v0.1.0');
 
-  const out = join(repo.dir, 'notes folder', 'notes.md');
-  mkdirSync(dirname(out), { recursive: true });
+  const out = join(repo.dir, 'notes folder', 'not made yet', 'notes.md');
   const written = cli('--out', out);
   assert.equal(written.status, 0, written.stderr);
   assert.equal(readFileSync(out, 'utf8'), notes(repo.dir, {}, execWith()));
