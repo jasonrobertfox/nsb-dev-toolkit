@@ -1,0 +1,18 @@
+{
+  "toolkit": "0.1.0",
+  "project": "Timber Frame Analyzer",
+  "repo": "jasonrobertfox/japanese-carpentry-learn-build",
+  "level": "managed",
+  "keepEfforts": ["Joinery Library"],
+  "branches": { "main": "main", "production": "production" },
+  "commands": {
+    "check": "npm run typecheck && npm run lint && npm test",
+    "ship": null,
+    "patch": null,
+    "rollback": null,
+    "live": null
+  },
+  "guard": { "commands": [] },
+  "counters": {},
+  "devServer": { "command": "npm run dev", "oneAtATime": true }
+}
