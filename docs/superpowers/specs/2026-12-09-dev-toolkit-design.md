@@ -157,6 +157,8 @@ Jason got the portal to agree to these and wants them as the standard. They repl
 
 **Testing is local (Jason, Dec 9: "i want to do most of the testing locally here to avoid github minutes").** The toolkit never relies on GitHub Actions, never adds CI to a project, never asks for more of it, and no skill waits on a CI run. An earlier version of this section moved the full suite to CI on every pushed branch; Jason rejected that as overcomplicated. If a project already has a CI workflow it stays as the project has it; `adopt` points out where it repeats the local check and asks Jason whether to keep it.
 
+**Watching a ship (Jason, Dec 9: "when a release starts we should launch the github action page so we can see what is happening").** Where a project ships through a GitHub workflow, the release manager opens the repository's Actions page (`https://github.com/<owner>/<name>/actions`) for Jason as soon as it has run the ship command, in the browser it has, or gives him the link. It is for watching the deploy; nothing waits on it beyond the project's own `commands.live`.
+
 And with them: **the release manager makes the final adjustments and bug fixes while consolidating a release.** Merge conflicts, what the one review pass finds, and what the full suite turns up are fixed by the release manager on the candidate, not sent back to the work sessions. It still starts no new feature work.
 
 ### The release manager
