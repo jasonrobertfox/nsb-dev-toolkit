@@ -119,7 +119,7 @@ test('a board file that cannot be read throws, and a claim does not overwrite it
 test('a branch or path with a line break or control character is refused', () => {
   const data = tempDir();
   assert.throws(() => claim(data, 'o/n', entry('feat/1-a\nb')), /line breaks or control characters/);
-  for (const bad of ['src/bad\u0007', 'src/also\rbad', 'src/new\nline']) {
+  for (const bad of ['src/bad\u0007', 'src/also\rbad', 'src/new\nline', '']) {
     assert.throws(() => claim(data, 'o/n', entry('feat/1-a', { paths: ['src/ok', bad] })), /line breaks or control characters/);
   }
   assert.deepEqual(readWork(data, 'o/n'), [], 'a refused claim writes nothing');
@@ -197,6 +197,32 @@ test('a lock that is a folder, or a stat, open or rename that keeps failing, end
   rmSync(lock);
   busyInTime(() => withLockFs({ openSync: failing('EACCES') }, () => claim(data, 'o/n', entry('feat/1-a'))));
   assert.deepEqual(readWork(data, 'o/n'), []);
+});
+
+test('an open that keeps failing with ENOENT ends in "busy" after the wait, never looping on', () => {
+  const data = tempDir();
+  busyInTime(() => withLockFs({ openSync: failing('ENOENT') }, () => claim(data, 'o/n', entry('feat/1-a'))));
+  assert.deepEqual(readWork(data, 'o/n'), []);
+});
+
+test('the board\'s folder removed while a claim is waiting is made again, and the claim goes through', () => {
+  const data = tempDir();
+  const folder = dirname(workFile(data, 'o/n'));
+  const realOpen = lockFs.openSync;
+  let removed = false;
+  const started = Date.now();
+  withLockFs({
+    openSync: (path, flags) => {
+      if (!removed) {
+        removed = true;
+        rmSync(folder, { recursive: true, force: true }); // gone after changeWork made it
+      }
+      return realOpen(path, flags);
+    },
+  }, () => claim(data, 'o/n', entry('feat/1-a')));
+  assert.ok(removed);
+  assert.ok(Date.now() - started < 2000, 'within the wait');
+  assert.deepEqual(readWork(data, 'o/n').map((e) => e.branch), ['feat/1-a']);
 });
 
 test('release leaves alone a lock that now holds another taker\'s token', () => {

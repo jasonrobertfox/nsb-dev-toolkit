@@ -112,7 +112,7 @@ const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 
  * The file calls the lock makes, gathered so a test can make one fail.
  * Not for other use.
  */
-export const lockFs = { openSync, writeSync, closeSync, statSync, renameSync, readFileSync, rmSync };
+export const lockFs = { openSync, writeSync, closeSync, statSync, renameSync, readFileSync, rmSync, mkdirSync };
 
 /** Thrown when another session holds the board's lock for longer than the wait. */
 export class BoardBusyError extends Error {
@@ -152,44 +152,69 @@ function tokenOf(path) {
  * Take the board's lock, a file beside it holding this taker's random token.
  * Waits up to two seconds, then throws BoardBusyError. A lock older than
  * thirty seconds is stale: it is moved aside and, only if what was moved is
- * the stale lock looked at, removed. Only a lock that has just gone is
- * retried at once; any other failure waits like a held lock, so this never spins.
+ * the stale lock looked at, removed. The deadline is checked on every pass.
+ * Only a lock just released, or the board's folder just made again (once),
+ * skips the pause; any other failure waits like a held lock, so this never spins.
  * @returns {string} the token, for releaseLock
  */
 function takeLock(lock) {
   const token = randomUUID();
   const until = Date.now() + LOCK_WAIT_MS;
+  let remade = false;
   for (;;) {
-    let again = false;
+    let quick = false; // skip the pause: only when the lock was just released, or its folder just remade
+    let made = null;
     try {
-      if (makeLock(lock, token)) return token;
-      const { mtimeMs } = lockFs.statSync(lock);
-      if (Date.now() - mtimeMs > LOCK_STALE_MS) {
-        const stale = tokenOf(lock);
-        const aside = `${lock}.${randomUUID()}.stale`;
-        lockFs.renameSync(lock, aside);
-        const moved = tokenOf(aside);
-        if (moved !== null && moved === stale && lockFs.statSync(aside).mtimeMs === mtimeMs) {
-          lockFs.rmSync(aside, { force: true });
-          again = true;
-        } else if (moved === null) {
-          lockFs.renameSync(aside, lock); // unreadable: put it back as it was and wait
-        } else {
-          // A new holder's lock was moved, not the stale one: give it back if the place is free.
-          try {
-            makeLock(lock, moved);
-          } catch {
-            // nothing more to do: the wait below backs off
-          }
-          lockFs.rmSync(aside, { force: true });
+      made = makeLock(lock, token);
+    } catch (err) {
+      if (err.code === 'ENOENT' && !remade) {
+        // The board's folder went away: make it again, once, and retry under the same deadline.
+        remade = true;
+        try {
+          lockFs.mkdirSync(dirname(lock), { recursive: true });
+          quick = true;
+        } catch {
+          // wait below
         }
       }
-    } catch (err) {
-      again = err.code === 'ENOENT'; // the lock went away between two steps
     }
-    if (again) continue;
+    if (made) return token;
+    if (made === false) {
+      let step = 'stat';
+      try {
+        const { mtimeMs } = lockFs.statSync(lock);
+        if (Date.now() - mtimeMs > LOCK_STALE_MS) {
+          // Knowingly left: a stale lock replaced by a live one between the stat and the rename, with a third
+          // taker arriving before the put-back, can leave two holders. It needs a crashed holder and three
+          // sessions within microseconds; the board is advisory, and the cost is one lost board entry.
+          const stale = tokenOf(lock);
+          const aside = `${lock}.${randomUUID()}.stale`;
+          step = 'rename';
+          lockFs.renameSync(lock, aside);
+          step = 'check';
+          const moved = tokenOf(aside);
+          if (moved !== null && moved === stale && lockFs.statSync(aside).mtimeMs === mtimeMs) {
+            lockFs.rmSync(aside, { force: true });
+            quick = true;
+          } else if (moved === null) {
+            lockFs.renameSync(aside, lock); // unreadable: put it back as it was and wait
+          } else {
+            // A new holder's lock was moved, not the stale one: give it back if the place is free.
+            try {
+              makeLock(lock, moved);
+            } catch {
+              // nothing more to do: the wait below backs off
+            }
+            lockFs.rmSync(aside, { force: true });
+          }
+        }
+      } catch (err) {
+        // The lock was released between two steps: try again at once.
+        quick = err.code === 'ENOENT' && (step === 'stat' || step === 'rename');
+      }
+    }
     if (Date.now() > until) throw new BoardBusyError(lock);
-    pause(LOCK_RETRY_MS);
+    if (!quick) pause(LOCK_RETRY_MS);
   }
 }
 
@@ -248,7 +273,7 @@ function branchIn(clone, branch) {
 export function claim(dataDir, repo, { branch, sessionId, title, issues, paths, clone }) {
   if (!isPlain(branch)) throw new Error('a claim needs a branch name with no line breaks or control characters');
   const bad = (paths ?? []).find((p) => !isPlain(p));
-  if (bad !== undefined) throw new Error(`a claimed path must be text with no line breaks or control characters, not ${JSON.stringify(bad)}`);
+  if (bad !== undefined) throw new Error(`a claimed path must be text, not empty, with no line breaks or control characters, not ${JSON.stringify(bad)}`);
   const existsNow = clone ? branchIn(clone, branch) : null;
   return changeWork(dataDir, repo, (entries) => {
     const old = entries.find((e) => e.branch === branch);

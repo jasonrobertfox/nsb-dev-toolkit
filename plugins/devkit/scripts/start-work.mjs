@@ -79,8 +79,8 @@ export function planWork(projectDir, dataDir, { type, issue, title, issues = [],
   if (!Number.isInteger(issue) || issue <= 0) throw new Error(`the issue must be a positive whole number, not "${issue}"`);
   if (typeof title !== 'string' || !title.trim()) throw new Error('the work needs a title');
   // eslint-disable-next-line no-control-regex
-  const bad = paths.find((p) => typeof p !== 'string' || /[\u0000-\u001f\u007f]/.test(p));
-  if (bad !== undefined) throw new Error(`a path must be text with no line breaks or control characters, not ${JSON.stringify(bad)}`);
+  const bad = paths.find((p) => typeof p !== 'string' || p === '' || /[\u0000-\u001f\u007f]/.test(p));
+  if (bad !== undefined) throw new Error(`a path must be text, not empty, with no line breaks or control characters, not ${JSON.stringify(bad)}`);
 
   const { root } = mainCheckout(projectDir, exec);
   const { repo } = readSettings(root); // a project not on the toolkit is refused here, before anything else

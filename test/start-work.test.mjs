@@ -253,7 +253,7 @@ test('planWork refuses when the board cannot be read, never passing it as clear'
 test('planWork refuses a path with a line break or control character before planning anything', () => {
   const p = project();
   const exec = execWith();
-  for (const bad of ['src/a\nb', 'src/\u0007bell', 'src/\u001b[31mred']) {
+  for (const bad of ['src/a\nb', 'src/\u0007bell', 'src/\u001b[31mred', '']) {
     assert.throws(() => planWork(p.dir, p.data, { ...ask, paths: ['src/ok', bad], exec }), /line breaks or control characters/);
   }
   assert.equal(existsSync(join(p.data, 'work')), false, 'the board was not even read');
