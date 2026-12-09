@@ -49,6 +49,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       templates/dev-toolkit.json        a project's settings file
       templates/claude-md-section.md    the rules written into a project's CLAUDE.md, for cloud sessions
       templates/work-brief.md           the brief a work session starts from
+    plugins/devkit-panel/               the development standing as a panel beside the chat (its own README says how it works)
     test/                               one test file per module, run with npm test
 
 ## Test
@@ -65,7 +66,8 @@ Checked with Claude Code 2.1.92: validation passed with no warnings.
 
     claude plugin marketplace add "C:/Software Development/nsb-dev-toolkit"
     claude plugin install devkit@nsb
+    claude plugin install devkit-panel@nsb
 
-Then `claude plugin list` should show `devkit@nsb`.
+Then `claude plugin list` should show `devkit@nsb` and `devkit-panel@nsb`. The panel needs a Claude Code new enough to load a hooks module, so check it with that one: `claude plugin validate plugins/devkit-panel` and `claude plugin test plugins/devkit-panel`.
 
 Until the toolkit has its GitHub repository and `origin/main`, `/devkit:improve-toolkit` and the toolkit's own session-start line do nothing useful: the first works from `origin/main`, and the second only speaks in a repo whose origin is on GitHub.

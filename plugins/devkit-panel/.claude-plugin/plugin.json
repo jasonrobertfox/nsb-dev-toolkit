@@ -1,0 +1,7 @@
+{
+  "name": "devkit-panel",
+  "version": "0.1.0",
+  "description": "A panel beside the chat that shows where every project stands: the next release, how far along it is, and what is waiting on you.",
+  "author": { "name": "Never Stop Building" },
+  "types": "./types/index.d.ts"
+}

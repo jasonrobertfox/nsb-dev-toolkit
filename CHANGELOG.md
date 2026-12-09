@@ -8,6 +8,7 @@ The first version. Projects have to do nothing yet: each is brought onto the sta
 - Hooks: the session-start line (level, shipping, release manager, open release, work in flight, session id) and the guard that stops a push to `main` or `production` from any session but the release manager.
 - Scripts: `audit`, `check`, `cleanup`, `dashboard`, `labels`, `names`, `new-project`, `next-version`, `overlap`, `release-notes`, `role`, `standing`, `start-work` and `work`, with the shared `lib` modules.
 - Skills: `start-feature`, `hand-over`, `release-manager`, `adopt`, `improve-toolkit`, `cleanup` and `dashboard`.
+- A second plugin, `devkit-panel`: the development standing as a panel beside the chat in Claude Code, refreshed by itself from the same `dashboard` script.
 - Release notes: each ship publishes a GitHub release whose notes are written from the shipped commits, and closes the issues they name.
 - The sweep: after a ship, worktrees and branches whose work is already on the main branch are removed, after a dry run and Jason's yes, never with force.
 - The dashboard: one private page, "Development standing", rebuilt whole from every project after a ship and on request.

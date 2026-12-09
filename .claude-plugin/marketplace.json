@@ -8,6 +8,11 @@
       "name": "devkit",
       "source": "./plugins/devkit",
       "description": "Never Stop Building's development toolkit"
+    },
+    {
+      "name": "devkit-panel",
+      "source": "./plugins/devkit-panel",
+      "description": "The development standing as a panel beside the chat"
     }
   ]
 }
