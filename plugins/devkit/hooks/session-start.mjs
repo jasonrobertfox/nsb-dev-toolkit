@@ -25,25 +25,30 @@ function versionParts(text) {
   return match ? match.slice(1).map(Number) : null;
 }
 
+/** Compare two parsed versions: negative when `a` is older. */
+function compareParts(a, b) {
+  for (let i = 0; i < 3; i++) {
+    if (a[i] !== b[i]) return a[i] - b[i];
+  }
+  return 0;
+}
+
 /** Whether version `a` is older than `b`; false when either is not a version. */
 function isOlder(a, b) {
   const pa = versionParts(a);
   const pb = versionParts(b);
-  if (!pa || !pb) return false;
-  for (let i = 0; i < 3; i++) {
-    if (pa[i] !== pb[i]) return pa[i] < pb[i];
-  }
-  return false;
+  return Boolean(pa && pb) && compareParts(pa, pb) < 0;
 }
 
 /**
  * What a new session is told about its project; '' means print nothing.
  * `settingsProblems` is set when the settings file exists but is invalid.
+ * `openRelease` is a branch such as `release/v0.47.0`, named only in a managed project.
  * @param {{ settings: Settings | null, role: Role | null, sessionId: string, toolkitVersion: string,
- *   unmerged: number, isGitHubRepo: boolean, settingsProblems?: string[] }} input
+ *   unmerged: number, isGitHubRepo: boolean, openRelease?: string | null, settingsProblems?: string[] }} input
  * @returns {string}
  */
-export function startLine({ settings, role, sessionId, toolkitVersion, unmerged, isGitHubRepo, settingsProblems }) {
+export function startLine({ settings, role, sessionId, toolkitVersion, unmerged, isGitHubRepo, openRelease, settingsProblems }) {
   if (!isGitHubRepo) return '';
   const lines = [];
 
@@ -66,6 +71,7 @@ export function startLine({ settings, role, sessionId, toolkitVersion, unmerged,
     } else {
       lines.push(`${managed} No session holds the release manager role; ask Jason which session ships before pushing ${main}.`);
     }
+    if (openRelease) lines.push(`Open release: ${openRelease}`);
   }
 
   if (settings && isOlder(settings.toolkit, toolkitVersion)) {
@@ -91,11 +97,14 @@ function isGitHubRepo(cwd) {
 }
 
 /**
- * How many worktrees are on a branch with commits origin/<main> lacks,
- * counted from local refs only.
+ * How many worktrees hold feature work: on a branch other than main or
+ * production that has commits origin/<main> lacks. Local refs only.
+ * @param {string} cwd
+ * @param {Settings['branches']} branches
  */
-function unmergedWorktrees(cwd, main) {
+function unmergedWorktrees(cwd, { main, production }) {
   const upstream = `refs/remotes/origin/${main}`;
+  const live = [main, production].filter(Boolean).map((name) => `refs/heads/${name}`);
   try {
     run('git', ['rev-parse', '--verify', '--quiet', upstream], { cwd });
   } catch {
@@ -104,7 +113,8 @@ function unmergedWorktrees(cwd, main) {
   const branches = run('git', ['worktree', 'list', '--porcelain'], { cwd })
     .split('\n')
     .filter((line) => line.startsWith('branch '))
-    .map((line) => line.slice('branch '.length).trim());
+    .map((line) => line.slice('branch '.length).trim())
+    .filter((branch) => !live.includes(branch));
   let count = 0;
   for (const branch of branches) {
     try {
@@ -114,6 +124,32 @@ function unmergedWorktrees(cwd, main) {
     }
   }
   return count;
+}
+
+/**
+ * The highest `release/vX.Y.Z` among local branches and origin's
+ * remote-tracking ones, or null. Local refs only.
+ * @returns {string | null}
+ */
+function findOpenRelease(cwd) {
+  const refs = run('git', ['for-each-ref', '--format=%(refname)', 'refs/heads/release/', 'refs/remotes/origin/release/'], { cwd });
+  let best = null;
+  for (const ref of refs.split('\n')) {
+    const match = /^refs\/(?:heads|remotes\/origin)\/(release\/(v\d+\.\d+\.\d+))$/.exec(ref.trim());
+    if (!match) continue;
+    const parts = versionParts(match[2]);
+    if (!best || compareParts(parts, best.parts) > 0) best = { branch: match[1], parts };
+  }
+  return best?.branch ?? null;
+}
+
+/** The role holder, or null when there is none or its file cannot be read. */
+function roleOrNull(data, repo) {
+  try {
+    return readRole(data, repo);
+  } catch {
+    return null;
+  }
 }
 
 async function readStdin() {
@@ -144,13 +180,15 @@ async function main(argv) {
     if (err.code === 'invalid') settingsProblems = err.problems;
   }
 
+  const managed = settings?.level === 'managed';
   const text = startLine({
     settings,
-    role: settings?.level === 'managed' ? readRole(data, settings.repo) : null,
+    role: managed ? roleOrNull(data, settings.repo) : null,
     sessionId,
     toolkitVersion: toolkitVersion(),
-    unmerged: settings?.level === 'basics' ? unmergedWorktrees(project, settings.branches.main) : 0,
+    unmerged: settings?.level === 'basics' ? unmergedWorktrees(project, settings.branches) : 0,
     isGitHubRepo: true,
+    openRelease: managed ? findOpenRelease(project) : null,
     settingsProblems,
   });
   process.stdout.write(text);

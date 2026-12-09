@@ -107,14 +107,20 @@ test('an invalid settings file: says it has problems and names the first', () =>
   assert.match(text, /Session id: abc/);
 });
 
+test('managed: names the open release, or says nothing of one when there is none', () => {
+  assert.match(startLine({ ...base, openRelease: 'release/v0.47.0' }), /Open release: release\/v0\.47\.0/);
+  assert.doesNotMatch(startLine({ ...base, openRelease: null }), /release\//);
+  assert.doesNotMatch(startLine({ ...base, settings: basics, openRelease: 'release/v0.47.0' }), /Open release/);
+});
+
 test('every case is six lines at most', () => {
   const cases = [
     { ...base, settings: null },
     { ...base, settings: null, settingsProblems: ['x'] },
     { ...base, settings: { ...basics, toolkit: '0.0.1' }, unmerged: 5 },
-    { ...base, settings: { ...settings, toolkit: '0.0.1' }, role: holder },
-    { ...base, settings: { ...settings, toolkit: '0.0.1' }, role: holder, sessionId: 'mgr' },
-    { ...base, settings: { ...settings, toolkit: '0.0.1' } },
+    { ...base, settings: { ...settings, toolkit: '0.0.1' }, role: holder, openRelease: 'release/v0.1.0' },
+    { ...base, settings: { ...settings, toolkit: '0.0.1' }, role: holder, sessionId: 'mgr', openRelease: 'release/v0.1.0' },
+    { ...base, settings: { ...settings, toolkit: '0.0.1' }, openRelease: 'release/v0.1.0' },
   ];
   for (const input of cases) assert.ok(lineCount(startLine(input)) <= 6, startLine(input));
 });
@@ -236,6 +242,53 @@ test('the hook tells another session who holds the role and that it never pushes
   const text = says(hook(data, start(dir, 'abc')));
   assert.match(text, /Release manager \(v0\.53\.0\)/);
   assert.match(text, /never pushes main/);
+  assert.match(text, /Session id: abc/);
+});
+
+test('the hook names the open release from local and remote-tracking refs, the highest winning', () => {
+  const { dir, data, git } = gitHubRepo('managed');
+  assert.doesNotMatch(says(hook(data, start(dir))), /Open release/);
+
+  git('branch', 'release/v0.2.0');
+  assert.match(says(hook(data, start(dir))), /Open release: release\/v0\.2\.0\n/);
+
+  git('update-ref', 'refs/remotes/origin/release/v0.3.0', 'HEAD');
+  assert.match(says(hook(data, start(dir))), /Open release: release\/v0\.3\.0\n/);
+
+  git('branch', 'release/v0.9.0');
+  git('update-ref', 'refs/remotes/origin/release/v0.10.0', 'HEAD');
+  const text = says(hook(data, start(dir)));
+  assert.match(text, /Open release: release\/v0\.10\.0\n/);
+  assert.equal(text.match(/Open release/g).length, 1);
+});
+
+test('the hook names a release known only as origin/release/v0.3.0', () => {
+  const { dir, data, git } = gitHubRepo('managed');
+  git('update-ref', 'refs/remotes/origin/release/v0.3.0', 'HEAD');
+  assert.match(says(hook(data, start(dir))), /Open release: release\/v0\.3\.0\n/);
+});
+
+test('the hook does not count main or production worktrees as unmerged', () => {
+  const { dir, data, git } = gitHubRepo(null);
+  writeSettings(dir, {
+    toolkit: PLUGIN_VERSION, project: 'Portal', repo: 'o/n', level: 'basics', commands: { check: 'x' },
+    branches: { main: 'main', production: 'production' },
+  });
+  git('commit', '-q', '--allow-empty', '-m', 'Local main ahead of origin/main');
+  const production = join(tempDir('devkit worktree '), 'tree');
+  git('worktree', 'add', '-q', '-b', 'production', production);
+  spawnSync('git', ['commit', '-q', '--allow-empty', '-m', 'On production'], { cwd: production });
+  const feature = join(tempDir('devkit worktree '), 'tree');
+  git('worktree', 'add', '-q', '-b', 'feat/1-a', feature);
+  spawnSync('git', ['commit', '-q', '--allow-empty', '-m', 'Feature work'], { cwd: feature });
+  assert.doesNotMatch(says(hook(data, start(dir))), /start a release manager/);
+});
+
+test('the hook still prints when the role file cannot be read', () => {
+  const { dir, data } = gitHubRepo('managed');
+  mkdirSync(join(data, 'roles', 'o__n.json'), { recursive: true });
+  const text = says(hook(data, start(dir)));
+  assert.match(text, /No session holds the release manager role/);
   assert.match(text, /Session id: abc/);
 });
 
