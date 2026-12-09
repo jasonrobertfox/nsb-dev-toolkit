@@ -2,8 +2,7 @@
 // The next version from a repo's tags.
 // Usage: node next-version.mjs release|patch --cwd <dir>
 
-import { resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { isMain } from './lib/main.mjs';
 import { run } from './lib/run.mjs';
 
 const VERSION_TAG = /^v?(\d+)\.(\d+)\.(\d+)$/;
@@ -43,10 +42,7 @@ function main(argv) {
   console.log(nextVersion(tags, kind));
 }
 
-const samePath = (a, b) =>
-  process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b;
-
-if (process.argv[1] && samePath(resolve(process.argv[1]), fileURLToPath(import.meta.url))) {
+if (isMain(import.meta.url)) {
   try {
     main(process.argv.slice(2));
   } catch (err) {
