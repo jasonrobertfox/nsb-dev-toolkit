@@ -211,7 +211,9 @@ async function main(argv) {
   if (!data) return;
 
   const input = JSON.parse(await readStdin());
-  const cwd = typeof input?.cwd === 'string' && input.cwd ? input.cwd : process.cwd();
+  // Input that is not a hook's own object says nothing, wherever it is run from.
+  if (input === null || typeof input !== 'object') return;
+  const cwd =typeof input?.cwd === 'string' && input.cwd ? input.cwd : process.cwd();
   const sessionId = String(input?.session_id ?? '');
 
   const [project, gitDir] = run('git', ['rev-parse', '--show-toplevel', '--absolute-git-dir'], { cwd }).split(/\r?\n/);
