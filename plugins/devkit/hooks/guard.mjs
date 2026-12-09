@@ -19,17 +19,24 @@ import { SettingsError, readSettings } from '../scripts/lib/settings.mjs';
 // Reading a command line
 //
 // The command is cut into segments at the shell's separators (&& || ; | &,
-// newlines, parentheses and braces) and each segment into words, with quotes
-// removed. A segment pushes when one of its words runs git (`git`, `git.exe`,
-// or a path ending in either) and the first word after git's own options is
-// `push`. A segment merges a pull request when a word runs gh and its first
-// two words after gh's options are `pr merge`.
+// newlines, parentheses, and braces that stand as a block of their own) and
+// each segment into words, with quotes removed. A segment's command starts
+// after any `VAR=value` words and prefix programs (sudo, env, time, nohup,
+// command, exec, nice, timeout, wsl, and shell words such as `do` and `then`).
+// It pushes when that command is git (`git`, `git.exe`, or a path ending in
+// either) and the first word after git's own options is `push`; it merges a
+// pull request when it is gh and its first two words after gh's options are
+// `pr merge`; and it runs a guarded command when its words begin with it.
 //
 // - Each shell quotes its own way. Bash: `\` escapes the next character
 //   outside quotes and `$ \` " \` inside double quotes; backticks are command
 //   substitutions. PowerShell: the backtick escapes the next character outside
 //   single quotes; `\` is literal; `''` inside single quotes and `""` inside
 //   double quotes stand for the quote itself.
+// - Braces: a `{` inside a word (`HEAD@{1}`, `${x}`) is part of the word, and
+//   so is its `}`. Otherwise in bash a brace breaks a segment only when it is a
+//   word of its own (`{ git push; }`, not `{}` or `{#}`); in PowerShell `{`
+//   opens a script block and its `}` closes it. Braces never close a $(...).
 // - Outside quotes, a `#` at the start of a word starts a comment that runs to
 //   the end of its line.
 // - Quoted text, and a PowerShell here-string (@'...'@, @"..."@), is one word
@@ -39,16 +46,21 @@ import { SettingsError, readSettings } from '../scripts/lib/settings.mjs';
 //   (`bash <<EOF`): then the body is read as commands. `<<<` is a here-string,
 //   not a heredoc.
 // - A command substitution, $(...) or bash's `...`, is read as a command in
-//   its own right and its pushes count. In the outer command it is one opaque
+//   its own right, also inside `${...}`. In the outer command it is one opaque
 //   word; a push whose refspec holds one, or a `$` variable, counts as every
 //   branch.
+// - Text handed to another shell is read as a command in its own right, by
+//   that shell's rules: `sh|bash|zsh -c "..."`, `eval ...` and `cmd /c ...`
+//   by bash's, `pwsh|powershell -Command|-c "..."`, `iex` and
+//   `Invoke-Expression` by PowerShell's. Its pushes, merges and guarded
+//   commands count.
+// - xargs adds words of its own, so the command after its options is read as
+//   a command start: a git push there counts as every branch.
 // - A command that cannot be read counts as pushing every branch when its text
 //   holds both "git" and "push": unbalanced quotes, or an unclosed $(, `
-//   or heredoc. So does a segment that hands text to something else to run
-//   (`sh -c`, `pwsh -Command`, `cmd /c`, `eval`, `iex`) when the words it hands
-//   over hold the words git and push, and `xargs` when it runs `git push`.
-//   Erring toward stopping is right: the deny message tells the session what
-//   to do instead.
+//   or heredoc. So does handed text that cannot be read and holds the words
+//   git and push. Erring toward stopping is right: the deny message tells the
+//   session what to do instead.
 //
 // Known gaps, left as they are: brace expansion (`git push origin
 // {main,feat/1-x}`); a git alias for push; `git --config-env`; `Start-Process
@@ -72,8 +84,6 @@ const isGit = (word) => programName(word) === 'git';
 
 /** Shells: a heredoc that feeds one is read as commands. */
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'cmd', 'powershell', 'pwsh', 'wsl']);
-/** Words that hand the words after them to something else to run. */
-const RUNS_TEXT = new Set([...SHELLS, 'eval', 'iex', 'invoke-expression', 'xargs']);
 
 /**
  * Cut a command into segments of words. Substitutions and shell-fed heredocs
@@ -86,11 +96,23 @@ function readCommand(text, shell) {
   const bash = shell !== 'powershell';
   const segments = [];
   let sure = true;
+  /** Set when text handed to another shell cannot be read and holds the words git and push. */
+  let handedPush = false;
 
   const readInner = (inner) => {
     const read = readCommand(inner, shell);
     segments.push(...read.segments);
     if (!read.sure) sure = false;
+    if (read.handedPush) handedPush = true;
+  };
+
+  /** A segment that hands text to another shell to run: read that text too, by that shell's rules. */
+  const readHandedText = (words) => {
+    const handed = handedText(words);
+    if (!handed) return;
+    const read = readCommand(handed.text, handed.shell);
+    segments.push(...read.segments);
+    if (read.handedPush || (!read.sure && holdsGitPushWords(handed.text))) handedPush = true;
   };
 
   /**
@@ -103,6 +125,10 @@ function readCommand(text, shell) {
     let inWord = false;
     let quote = null;
     let depth = 0;
+    /** Braces opened inside the current word, such as `HEAD@{1}` or `${x}`: their `}` is part of the word. */
+    let wordBraces = 0;
+    /** PowerShell script blocks open: their `}` breaks a segment. */
+    let blocks = 0;
     /** @type {{ end: string, tabs: boolean, words: string[] }[]} heredocs whose bodies start at the next newline */
     const heredocs = [];
 
@@ -110,12 +136,18 @@ function readCommand(text, shell) {
       if (inWord) words.push(word);
       word = '';
       inWord = false;
+      wordBraces = 0;
     };
     const endSegment = () => {
       endWord();
-      if (words.length) segments.push(words);
+      if (words.length) {
+        segments.push(words);
+        readHandedText(words);
+      }
       words = [];
     };
+    /** Whether a bash brace at `i` is a word of its own: a group's `{` or `}`. */
+    const standsAlone = (i) => i + 1 >= text.length || /[\s;&|()<>]/.test(text[i + 1]);
 
     /** A $(...) or bash `...` at `i`: read it, leave an opaque word. Returns its last index. */
     const substitute = (i) => {
@@ -242,16 +274,18 @@ function readCommand(text, shell) {
         else i = escape(i);
       } else if ((bash && ch === '`') || (ch === '$' && next === '(')) {
         i = substitute(i);
-      } else if (ch === '$' && next === '{') {
-        const close = text.indexOf('}', i);
-        if (close === -1) {
-          sure = false;
-          i = text.length;
-        } else {
-          word += text.slice(i, close + 1);
-          inWord = true;
-          i = close;
-        }
+      } else if (ch === '{' && inWord) {
+        word += ch;
+        wordBraces++;
+      } else if (ch === '}' && wordBraces > 0) {
+        word += ch;
+        wordBraces--;
+      } else if (ch === '{' && (!bash || standsAlone(i))) {
+        endSegment();
+        blocks++;
+      } else if (ch === '}' && (bash ? standsAlone(i) && !inWord : blocks > 0)) {
+        endSegment();
+        blocks = Math.max(0, blocks - 1);
       } else if (ch === '#' && !inWord) {
         const newline = text.indexOf('\n', i);
         i = (newline === -1 ? text.length : newline) - 1;
@@ -270,12 +304,12 @@ function readCommand(text, shell) {
         endSegment();
       } else if (SPACE.has(ch)) {
         endWord();
-      } else if (ch === '(' || ch === '{') {
+      } else if (ch === '(') {
         depth++;
         endSegment();
-      } else if (ch === ')' || ch === '}') {
+      } else if (ch === ')') {
         endSegment();
-        if (ch === ')' && inSubstitution && depth === 0) break;
+        if (inSubstitution && depth === 0) break;
         depth = Math.max(0, depth - 1);
       } else {
         const separator = SEPARATORS.find((s) => text.startsWith(s, i));
@@ -294,7 +328,7 @@ function readCommand(text, shell) {
   }
 
   parse(0, false);
-  return { segments, sure };
+  return { segments, sure, handedPush };
 }
 
 /** Words that change the folder later segments run in. */
@@ -313,73 +347,148 @@ const PUSH_EVERYTHING = new Set(['--all', '--mirror', '--branches']);
 /** gh's own options that take the next word as their value. */
 const GH_OPTIONS_WITH_VALUE = new Set(['-R', '--repo']);
 
+/** xargs options that take the next word as their value. */
+const XARGS_OPTIONS_WITH_VALUE = new Set(['-I', '-L', '-n', '-P', '-s', '-d', '-E', '-a']);
+
 /**
- * The arguments after `push` when the segment runs `git push`, else null.
- * `elsewhere` is true when git is pointed at another checkout.
+ * Programs that run the command after them, with their options that take a
+ * value and the number of their own words that follow those options.
+ * @type {Record<string, { withValue: Set<string>, words: number }>}
+ */
+const PREFIXES = {
+  sudo: { withValue: new Set(['-u', '-g', '-C', '-D', '-h', '-p', '-r', '-t', '-U']), words: 0 },
+  env: { withValue: new Set(['-u', '-C', '-S']), words: 0 },
+  time: { withValue: new Set(['-f', '-o']), words: 0 },
+  nohup: { withValue: new Set(), words: 0 },
+  command: { withValue: new Set(), words: 0 },
+  exec: { withValue: new Set(['-a']), words: 0 },
+  nice: { withValue: new Set(['-n']), words: 0 },
+  timeout: { withValue: new Set(['-k', '-s']), words: 1 },
+  wsl: { withValue: new Set(['-d', '--distribution', '-u', '--user', '--cd']), words: 0 },
+  // shell words that come before a command
+  ...Object.fromEntries(['do', 'then', 'else', 'elif', 'if', 'while', 'until', '!'].map((w) => [w, { withValue: new Set(), words: 0 }])),
+};
+const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
+
+/**
+ * Where the command proper starts: after `VAR=value` words and prefix
+ * programs such as `sudo`, `env` and `nohup`, with their options.
  * @param {string[]} words
+ * @returns {number}
+ */
+function commandStart(words) {
+  let i = 0;
+  for (;;) {
+    while (i < words.length && ASSIGNMENT.test(words[i])) i++;
+    const prefix = i < words.length ? PREFIXES[programName(words[i])] : undefined;
+    if (!prefix) return i;
+    i++;
+    while (i < words.length && words[i].startsWith('-')) i += prefix.withValue.has(words[i]) ? 2 : 1;
+    i += prefix.words;
+  }
+}
+
+/**
+ * The commands a segment runs: the one at its start, and the one xargs runs.
+ * @param {string[]} words
+ * @returns {{ words: string[], viaXargs: boolean }[]}
+ */
+function commandsIn(words) {
+  const command = words.slice(commandStart(words));
+  const commands = [{ words: command, viaXargs: false }];
+  if (command.length && programName(command[0]) === 'xargs') {
+    let i = 1;
+    while (i < command.length && command[i].startsWith('-')) i += XARGS_OPTIONS_WITH_VALUE.has(command[i]) ? 2 : 1;
+    const inner = command.slice(i);
+    commands.push({ words: inner.slice(commandStart(inner)), viaXargs: true });
+  }
+  return commands;
+}
+
+/** Shells that run the text after `-c`. */
+const POSIX_SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh']);
+
+/**
+ * The text a segment hands to another shell to run, and that shell's rules:
+ * `bash -c "..."`, `eval ...`, `cmd /c ...` (bash rules); `pwsh -Command ...`,
+ * `iex ...`, `Invoke-Expression ...` (PowerShell rules).
+ * @param {string[]} words
+ * @returns {{ text: string, shell: Shell } | null}
+ */
+function handedText(words) {
+  const at = commandStart(words);
+  if (at >= words.length) return null;
+  const program = programName(words[at]);
+  const rest = words.slice(at + 1);
+  const after = (pattern) => {
+    const flag = rest.findIndex((w) => pattern.test(w));
+    return flag === -1 || flag + 1 >= rest.length ? null : rest.slice(flag + 1);
+  };
+  let handed = null;
+  let shell = 'bash';
+  if (POSIX_SHELLS.has(program)) {
+    const text = after(/^-[A-Za-z]*c[A-Za-z]*$/);
+    handed = text && text.slice(0, 1);
+  } else if (program === 'eval') {
+    handed = rest;
+  } else if (program === 'cmd') {
+    handed = after(/^\/[ck]$/i);
+  } else if (program === 'pwsh' || program === 'powershell') {
+    handed = after(/^-(c|command)$/i);
+    shell = 'powershell';
+  } else if (program === 'iex' || program === 'invoke-expression') {
+    handed = rest.filter((w) => !/^-command$/i.test(w));
+    shell = 'powershell';
+  }
+  return handed && handed.length ? { text: handed.join(' '), shell } : null;
+}
+
+/**
+ * The arguments after `push` when the command runs `git push`, else null.
+ * `elsewhere` is true when git is pointed at another checkout.
+ * @param {string[]} command  words starting at the program
  * @returns {{ args: string[], elsewhere: boolean } | null}
  */
-function gitPushIn(words) {
-  for (let at = 0; at < words.length; at++) {
-    if (!isGit(words[at])) continue;
-    let i = at + 1;
-    let elsewhere = false;
-    while (i < words.length && words[i].startsWith('-')) {
-      if (GIT_OPTIONS_ELSEWHERE.test(words[i])) elsewhere = true;
-      i += GIT_OPTIONS_WITH_VALUE.has(words[i]) ? 2 : 1;
-    }
-    if (words[i] === 'push') return { args: words.slice(i + 1), elsewhere };
+function gitPushIn(command) {
+  if (!command.length || !isGit(command[0])) return null;
+  let i = 1;
+  let elsewhere = false;
+  while (i < command.length && command[i].startsWith('-')) {
+    if (GIT_OPTIONS_ELSEWHERE.test(command[i])) elsewhere = true;
+    i += GIT_OPTIONS_WITH_VALUE.has(command[i]) ? 2 : 1;
   }
-  return null;
+  return command[i] === 'push' ? { args: command.slice(i + 1), elsewhere } : null;
 }
 
 /**
- * Whether the segment runs `gh pr merge`.
- * @param {string[]} words
+ * Whether the command runs `gh pr merge`.
+ * @param {string[]} command  words starting at the program
  * @returns {boolean}
  */
-function mergesPullRequest(words) {
-  for (let at = 0; at < words.length; at++) {
-    if (programName(words[at]) !== 'gh') continue;
-    const subcommand = [];
-    for (let i = at + 1; i < words.length && subcommand.length < 2; i++) {
-      if (!words[i].startsWith('-')) subcommand.push(words[i]);
-      else if (GH_OPTIONS_WITH_VALUE.has(words[i])) i++;
-    }
-    if (subcommand[0] === 'pr' && subcommand[1] === 'merge') return true;
+function mergesPullRequest(command) {
+  if (!command.length || programName(command[0]) !== 'gh') return false;
+  const subcommand = [];
+  for (let i = 1; i < command.length && subcommand.length < 2; i++) {
+    if (!command[i].startsWith('-')) subcommand.push(command[i]);
+    else if (GH_OPTIONS_WITH_VALUE.has(command[i])) i++;
   }
-  return false;
+  return subcommand[0] === 'pr' && subcommand[1] === 'merge';
 }
 
 /**
- * Whether the segment starts with the guarded command, word by word, after
- * any leading `VAR=value` words.
- * @param {string[]} words
+ * Whether the command is the guarded command, word by word.
+ * @param {string[]} command  words starting at the program
  * @param {string} guarded  like `npm run release`
  * @returns {boolean}
  */
-function startsWithCommand(words, guarded) {
-  const wanted = guarded.trim().split(/\s+/);
-  let at = 0;
-  while (at < words.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[at])) at++;
-  return wanted.every((word, i) => words[at + i] === word);
+function startsWithCommand(command, guarded) {
+  return guarded.trim().split(/\s+/).every((word, i) => command[i] === word);
 }
 
-/**
- * Whether the segment hands a `git push` to something else to run: a shell or
- * eval given text holding the words git and push, or xargs running git push.
- * @param {string[]} words
- * @returns {boolean}
- */
-function handsOverGitPush(words) {
-  return words.some((word, at) => {
-    const runner = programName(word);
-    if (!RUNS_TEXT.has(runner)) return false;
-    const rest = words.slice(at + 1);
-    if (runner === 'xargs') return gitPushIn(rest) !== null;
-    const tokens = rest.join(' ').split(/[\s;&|(){}'"`]+/);
-    return tokens.some(isGit) && tokens.includes('push');
-  });
+/** Whether text holds the words git (or a path to it) and push. */
+function holdsGitPushWords(text) {
+  const tokens = text.split(/[\s;&|(){}'"`]+/);
+  return tokens.some(isGit) && tokens.includes('push');
 }
 
 /**
@@ -439,26 +548,29 @@ function targetsOfPush(args, currentBranch) {
 const holdsGitPush = (text) => /git/i.test(text) && /push/i.test(text);
 
 /**
- * @param {{ segments: string[][], sure: boolean }} read
+ * @param {{ segments: string[][], sure: boolean, handedPush: boolean }} read
  * @param {string} command
  * @param {string} currentBranch
  * @returns {string[] | 'all'}
  */
-function targetsOfRead({ segments, sure }, command, currentBranch) {
-  if (!sure && holdsGitPush(command)) return 'all';
+function targetsOfRead({ segments, sure, handedPush }, command, currentBranch) {
+  if (handedPush || (!sure && holdsGitPush(command))) return 'all';
 
   const targets = [];
   let moved = false;
   for (const words of segments) {
-    if (handsOverGitPush(words)) return 'all';
-    if (CHANGES_FOLDER.has(words[0].toLowerCase())) moved = true;
-    const push = gitPushIn(words);
-    if (!push) continue;
-    // After a cd, or with git -C, a push with no refspec updates some other checkout's branch.
-    const branch = moved || push.elsewhere ? '' : currentBranch;
-    const found = targetsOfPush(push.args, branch);
-    if (found === 'all') return 'all';
-    targets.push(...found);
+    for (const { words: run, viaXargs } of commandsIn(words)) {
+      if (run.length && CHANGES_FOLDER.has(run[0].toLowerCase())) moved = true;
+      const push = gitPushIn(run);
+      if (!push) continue;
+      // xargs adds words of its own, so its push cannot be read.
+      if (viaXargs) return 'all';
+      // After a cd, or with git -C, a push with no refspec updates some other checkout's branch.
+      const branch = moved || push.elsewhere ? '' : currentBranch;
+      const found = targetsOfPush(push.args, branch);
+      if (found === 'all') return 'all';
+      targets.push(...found);
+    }
   }
   return targets;
 }
@@ -489,9 +601,9 @@ export function decide({ command, sessionId, settings, role, currentBranch, shel
   const live = [settings.branches.main, settings.branches.production].filter(Boolean);
   const targets = targetsOfRead(read, command, currentBranch);
   const pushesLive = targets === 'all' || targets.some((target) => live.includes(target));
-  const merges = read.segments.some(mergesPullRequest);
-  const runsGuarded = read.segments.some((words) =>
-    settings.guard.commands.some((guarded) => startsWithCommand(words, guarded)));
+  const commands = read.segments.flatMap((words) => commandsIn(words).map((c) => c.words));
+  const merges = commands.some(mergesPullRequest);
+  const runsGuarded = commands.some((run) => settings.guard.commands.some((guarded) => startsWithCommand(run, guarded)));
   if (!pushesLive && !merges && !runsGuarded) return { allow: true };
 
   const reason = role

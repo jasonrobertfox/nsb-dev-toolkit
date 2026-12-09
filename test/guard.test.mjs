@@ -182,6 +182,92 @@ test('a project\'s guarded commands match word by word at the start of a command
   }
 });
 
+// Fix round 2: braces inside words, text handed to another shell, prefix programs.
+
+test('a brace inside a word is part of the word', () => {
+  for (const shell of ['bash', 'powershell']) {
+    for (const command of ['git push origin HEAD@{1}:main', 'git push origin HEAD@{0}:production', 'git push origin @{u}:refs/heads/main']) {
+      assert.equal(allowIn(command, shell), false, `${command} (${shell})`);
+    }
+  }
+  assert.deepEqual(pushTargets('git push origin HEAD@{1}:main', 'x'), ['main']);
+  assert.deepEqual(pushTargets('git push origin HEAD@{1}:main', 'x', ps), ['main']);
+  for (const command of ['echo {#}; git push origin main', 'echo }#; git push origin main']) {
+    assert.equal(allowIn(command), false, command);
+  }
+  for (const [command, shell] of [['{ git push origin main; }', 'bash'], ['find . -exec rm {} \\; && git push origin main', 'bash'],
+    ['if git push origin main; then echo ok; fi', 'bash'], ['timeout 60 git push origin main', 'bash'],
+    ['$h = @{ a = 1 }; git push origin main', 'powershell'], ['if ($x) { $h = @{a=1}; git push origin main }', 'powershell']]) {
+    assert.equal(allowIn(command, shell), false, `${command} (${shell})`);
+  }
+});
+
+test('xargs with a replacement string still runs git push', () => {
+  for (const command of ['echo main | xargs -I{} git push origin {}', 'echo main | xargs -I {} git push origin {}']) {
+    assert.equal(allowIn(command), false, command);
+  }
+});
+
+test('a substitution inside ${...} is read', () => {
+  assert.equal(allowIn('echo ${x:-$(git push origin main)}'), false);
+  assert.equal(allowIn(': "${x:=$(git push origin main)}"'), false);
+});
+
+test('a brace does not hold a substitution open', () => {
+  assert.equal(allowIn('git commit -m "$(echo {)" && git push -u origin feat/1-x'), true);
+});
+
+test('text handed to another shell is read as a command, after sudo, env and the like', () => {
+  for (const command of ['bash -c "npm run release"', 'sudo npm run release', 'env CI=1 npm run release',
+    'bash -c "gh pr merge 12"', 'bash -c "git push origin main"', 'eval "git push origin main"',
+    'powershell -Command "git push origin main"', "bash -c 'cd x && git push origin production'",
+    'sudo -u deploy git push origin main', 'nohup git push origin main', 'time git push origin main',
+    'command git push origin main', 'exec git push origin main', 'sudo bash -c "git push origin main"',
+    'pwsh -c "git push origin main"', 'iex "git push origin main"', 'cmd /c "git push origin main"',
+    "bash -c 'git push origin \"main'"]) {
+    assert.equal(allowIn(command), false, command);
+  }
+  for (const command of ['bash -c "git push -u origin feat/1-x"', 'bash -c "echo git push origin main is blocked"',
+    'bash scripts/push-to-github.sh', 'git ls-files | xargs grep -l "git push"', 'sudo npm run release:notes',
+    'echo git push origin main', "bash -c 'echo \"unbalanced'"]) {
+    assert.equal(allowIn(command), true, command);
+  }
+  assert.equal(allowIn('powershell -Command "git push origin main"', 'powershell'), false);
+  assert.equal(allowIn('Invoke-Expression "git push origin main"', 'powershell'), false);
+});
+
+test('a feature session\'s everyday commands pass', () => {
+  const everyday = [
+    ['bash', "git add -A && git commit -m \"$(cat <<'EOF'\nThe guard reads braces (and doesn't push main)\n\nCo-Authored-By: X <x@y>\nEOF\n)\""],
+    ['bash', 'git push -u origin feat/12-guard'],
+    ['bash', "gh pr create --title \"Guard\" --body \"$(cat <<'EOF'\n## Summary\n- stops git push origin main\nEOF\n)\""],
+    ['bash', 'npm test'],
+    ['bash', 'npm run build && npm run lint'],
+    ['bash', 'find . -name "*.mjs" -not -path "./node_modules/*" | xargs grep -n "push"'],
+    ['bash', 'find . -type f -exec grep -l main {} \\;'],
+    ['bash', 'git stash push -m "wip on main"'],
+    ['bash', 'git stash pop'],
+    ['bash', 'git log origin/main..HEAD --oneline'],
+    ['bash', 'git rebase origin/main'],
+    ['bash', 'git fetch origin main:main'],
+    ['bash', 'git status && git diff --stat'],
+    ['bash', 'git checkout -b feat/12-guard origin/main'],
+    ['bash', 'git merge --ff-only origin/main'],
+    ['bash', 'grep -rn "git push" plugins/ | head -20'],
+    ['bash', 'node --test test/*.test.mjs 2>&1 | tail -5'],
+    ['powershell', "Get-ChildItem -Recurse -Filter *.mjs | Where-Object { $_.Name -match 'guard' } | ForEach-Object { $_.FullName }"],
+    ['powershell', "$h = @{ a = 1; b = 'main' }; $h.b"],
+    ['powershell', "git commit -m @'\nPush guard for main\n'@; git push -u origin feat/12-guard"],
+    ['powershell', 'Set-Location "C:\\Software Development\\portal"; npm run dev'],
+    ['powershell', 'git log origin/main..HEAD --oneline | Select-Object -First 5'],
+    ['powershell', 'gh pr create --title "Guard" --body "Stops git push origin main"'],
+    ['powershell', 'if (Test-Path .\\dist) { Remove-Item -Recurse .\\dist }; npm run build'],
+  ];
+  for (const [shell, command] of everyday) {
+    assert.equal(allowIn(command, shell, 'feat/12-guard'), true, `${command} (${shell})`);
+  }
+});
+
 test('a push with no refspec updates the current branch', () => {
   const at = (command, currentBranch) => decide({ command, sessionId: 'other', settings, role, currentBranch }).allow;
   assert.equal(at('git push', 'main'), false);
@@ -226,7 +312,7 @@ test('pushTargets names the branches a push would update', () => {
   assert.deepEqual(pushTargets('git push --repo origin -o ci.skip origin a', 'x'), ['a']);
   assert.equal(pushTargets('git push --all origin', 'x'), 'all');
   assert.equal(pushTargets('git push --mirror', 'x'), 'all');
-  assert.equal(pushTargets('eval "git push"', 'x'), 'all');
+  assert.deepEqual(pushTargets('eval "git push"', 'x'), ['x']);
 });
 
 test('the role holder, a basics project and a project with no settings may push', () => {
