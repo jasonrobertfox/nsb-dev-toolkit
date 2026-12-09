@@ -91,13 +91,23 @@ The portal's rule (its design study 52), made general. All of this is my call.
 ### Two levels (my proposal)
 
 - **Basics, from the first commit:** the repo on GitHub, the settings file, labels, tags, branch and session names, an issue per piece of work, the bug button if it is a web app, its Keep efforts named. With no release manager, the one session ships its own work on Jason's yes.
-- **Managed, once two sessions run at once or the project has real users:** a release manager session does all the shipping, milestones batch the work, and cleanup runs after each release. Turning it on is one setting.
+- **Managed, once two sessions run at once or the project has real users:** a release manager session does all the shipping, and cleanup runs after each ship. Turning it on is one setting. The level says who ships. How heavy a ship is, is a separate setting (next section).
 - **Who moves a project up:** Jason, by saying "start a release manager". The toolkit only suggests it, at session start, when it sees two worktrees holding unmerged work.
 - **A lark's first hours:** before the project is on GitHub it needs no issue at all. Once it is, `start-feature` makes the issue itself, without asking.
 
+### How heavy a ship is: light or full (Jason, Dec 9)
+
+Jason: small apps must not lose their speed; only what other people use, mostly the portal, gets the robust process. So the toolkit standardizes the order and the names of testing and shipping, never the weight. A second setting, `shipping`, says which way a project ships. It is separate from the level: the Analyzer has several sessions at once (so a release manager) and no outside users (so it ships light).
+
+- **Every project, both ways:** one check command and one ship command, named in the settings (`commands.check`, `commands.ship`) and the project's own. The order is always: run the check, Jason's yes, run the ship command, see that it is live, tag the version, close the issues. The toolkit never adds a step to a project's own ship command and never replaces it.
+- **Light (the default, and every new project):** exactly that order and nothing more. No release branch, no milestone, no staging step the project does not already have, no review pass required, no batching required. A fix ships as the next patch version and a feature as the next minor, each on its own if it is ready. With a release manager, handed-over branches are merged into `main` one at a time and shipped; without one, the session ships its own work. Minutes, not an afternoon.
+- **Full (the portal today):** work is batched on `release/vX.Y.0` under a milestone; each handed-over branch is merged one at a time with the checks run after each; `/code-review` and `/security-review` read the release before it ships; the project's own staging and soak rules apply; a rollback command is named and required; urgent fixes take the patch path.
+- **Who moves a project to full:** only Jason, by saying so, normally when the first outside user arrives. `adopt` records how a project ships today and never raises its weight. The audit does not mark a light project down for having no milestone, staging or rollback command.
+- **Where each project starts (my call, for Jason to correct):** the portal is managed and full; the Analyzer is managed and light; everything else is basics and light.
+
 ### The release manager
 
-The portal's practice, made general: the only session that pushes `main` or ships; hands out shared numbers; lends the dev server; assembles the release branch; runs the checks; asks Jason about every finished branch that is not going; ships on his yes with the project's own command; confirms production runs it; tags; closes the issues; refreshes the dashboard; writes one line to the Keep effort; cleans up; then hands the role to a fresh session.
+The portal's practice, made general: the only session that pushes `main` or ships; hands out shared numbers; lends the dev server; in a full project assembles the release branch (in a light one merges each handed-over branch into `main` and ships it); runs the checks; asks Jason about every finished branch that is not going; ships on his yes with the project's own command; confirms production runs it; tags; closes the issues; refreshes the dashboard; writes one line to the Keep effort; cleans up; then hands the role to a fresh session.
 
 ## The plugin
 
@@ -269,7 +279,7 @@ Builders run on Opus (Jason, Dec 9: "use opus for the builders").
 
 ## Who decided what
 
-**Jason:** the portal's branch model; GitHub issues as the record, no features file; a plugin he can change from any project; setup suggests a deploy process; sessions remote controllable by default; Keep feeds it without a separate requests card; every development project is a Keep effort; the dashboard lives in Claude; the bug button belongs in every web app; the "bring this project up to standard" sentence; Opus for builders.
+**Jason:** the portal's branch model; GitHub issues as the record, no features file; a plugin he can change from any project; setup suggests a deploy process; sessions remote controllable by default; small apps keep a light, fast ship and only what others use gets the full process; Keep feeds it without a separate requests card; every development project is a Keep effort; the dashboard lives in Claude; the bug button belongs in every web app; the "bring this project up to standard" sentence; Opus for builders.
 
 **My calls, for Jason to correct:** the names (`nsb-dev-toolkit`, `.claude/dev-toolkit.json`, the skill names, the status labels); the two levels and when a project moves up; renaming a deploy branch to `production`; milestone descriptions holding release notes; the sweep filing clear items without asking and marking the Keep line; checking Keep items off on ship; the morning sweep; the five deploy patterns; the build order; how patches fit; the portal's practice winning where the two differ; what guards a toolkit change; the push guard; which existing plugins it leans on and steers away from; how cleanup knows a worktree is in use.
 

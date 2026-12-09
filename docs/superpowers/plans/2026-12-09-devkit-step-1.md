@@ -27,6 +27,7 @@
 - Commit messages are one plain sentence saying what changed; a commit that fixes an issue ends with its own line `Reports: #n`. Never GitHub's closing words ("fixes #n").
 - Nothing outside the toolkit's own repo is changed without Jason's yes: creating a GitHub repo, labels, milestones, tags, branch renames, pushes to another project, anything in Keep.
 - Sessions are remote controllable by default: nothing the toolkit writes into a project sets `remoteControlAtStartup` to `false`.
+- Shipping has two weights, set per project as `shipping`: `light` (the default) or `full`. Light is: check, Jason's yes, the project's ship command, see it live, tag, close the issues; no release branch, milestone, review pass or batching is required. Full adds the release branch, the milestone, `/code-review` and `/security-review`, and a required rollback command. No skill or script makes a light project do a full step, and `adopt` never raises a project's weight.
 - Skill text is plain and short, in the voice of the portal's `ship-a-change` skill. No skill tells a session to push `main` except `release-manager`.
 
 ## Review Focus
@@ -519,3 +520,19 @@ This task is done with Jason, in a session opened in `C:\Software Development\ns
 - [ ] **Step 5:** The adopt branch is handed over and shipped by the release manager like any change. Only then, on Jason's yes: push `production` at the shipped commit, watch one green deploy from it, and delete `release` on GitHub and here.
 - [ ] **Step 6:** Tell Jason about the second clone and ask whether it should go; do not remove it.
 - [ ] **Step 7:** Note in the toolkit's `CHANGELOG.md` what the first adoption showed was wrong or missing, and fix it with `/devkit:improve-toolkit`.
+
+---
+
+### Task 15: Light and full shipping (runs after Task 9, before Task 10)
+
+**Files:**
+- Modify: `plugins/devkit/scripts/lib/settings.mjs`, `plugins/devkit/templates/dev-toolkit.json`, `plugins/devkit/scripts/audit.mjs`, `plugins/devkit/hooks/session-start.mjs`, `plugins/devkit/STANDARD.md`, `plugins/devkit/templates/claude-md-section.md` (only if it says anything about how heavy a ship is), and their tests `test/settings.test.mjs`, `test/audit.test.mjs`, `test/session-start.test.mjs`, `test/skills.test.mjs`.
+
+**Interfaces:**
+- Produces: `Settings.shipping: 'light' | 'full'` (default `'light'`). `validateSettings`: `shipping`, when present, must be one of the two; when it is `full`, `commands.ship` and `commands.rollback` are required. The audit's `milestone` check is ok when `shipping` is `light`, or an open milestone named `vX.Y.Z` exists (the level no longer decides it). The start line names both, e.g. "managed, ships light". `STANDARD.md` gains a section "Shipping" with the light steps and the full steps as numbered lists, which `hand-over` and `release-manager` point at; its "two levels" section says the level decides who ships and `shipping` decides how heavy.
+
+- [ ] **Step 1: Write the failing tests:** `readSettings` fills `shipping: 'light'`; `validateSettings` rejects `shipping: 'heavy'`; `full` without `commands.rollback` is a problem naming `commands.rollback`; `full` with both commands passes; `validateSettings({})` still returns 5 problems; the template still validates and says `"shipping": "light"`. Audit: a managed, light project with no milestone passes `milestone`; a basics, full project with no milestone fails it; still thirteen. Start line: "ships light" / "ships full" appears with the level, still at most six lines. `STANDARD.md`: has a "Shipping" section naming `light`, `full`, `commands.check`, `commands.ship`, `commands.rollback`, `/code-review`, `/security-review`; still under 140 lines (the limit rises from 120).
+- [ ] **Step 2:** Run. Expected: FAIL.
+- [ ] **Step 3:** Implement.
+- [ ] **Step 4:** Run. Expected: PASS; `claude plugin validate` clean.
+- [ ] **Step 5:** Commit: "Two weights of shipping: light by default, full where others use the app".
