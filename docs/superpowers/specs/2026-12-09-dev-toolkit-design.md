@@ -150,12 +150,12 @@ The release manager starts no new feature work itself; the final adjustments and
 Jason got the portal to agree to these and wants them as the standard. They replace anything above that says otherwise.
 
 1. **On a feature branch: run only the tests for what you touched, once.** A work session never runs the whole check, not even before handing over.
-2. **On the release candidate: run the full suite once, on a clean machine.** That is what CI is for. Where a project has CI that runs the checks on the candidate, that run is the one and nobody repeats it locally. Where it has none, the release manager runs `check.mjs` once.
+2. **On the release candidate: run the full suite once, locally.** The release manager runs `check.mjs` once, in a clean checkout of the candidate (nothing uncommitted). The receipt means it is not run again before the ship.
 3. **A flaky test: fix it or set it aside with a note.** Never rerun until green. Setting aside means skipping the test with an issue filed for it and named in the skip.
 4. **Review: one pass.** Fix what is serious; everything else becomes follow-up issues, not more rounds.
 5. **Releases: smaller and more frequent,** not eight pieces in one. The release manager says so when a batch grows past about three pieces and proposes shipping what is ready.
 
-**One rule under all five (Jason, Dec 9, asked for "the simplest and most quality thing"): the full suite is CI's job, never a session's.** Where a project has CI, it runs the full suite by itself on every pushed branch and on the candidate. No session runs the full suite, waits on it, or reruns it. The release manager looks at a handed-over branch's CI result before merging it, and ships a candidate CI has passed. That keeps the early signal of testing each branch without any session spending time on it. A project with no CI has no per-branch run: the release manager runs `check.mjs` once on the candidate, and that is all. `adopt` proposes, for a project that has CI, that its workflow run on every pushed branch.
+**Testing is local (Jason, Dec 9: "i want to do most of the testing locally here to avoid github minutes").** The toolkit never relies on GitHub Actions, never adds CI to a project, never asks for more of it, and no skill waits on a CI run. An earlier version of this section moved the full suite to CI on every pushed branch; Jason rejected that as overcomplicated. If a project already has a CI workflow it stays as the project has it; `adopt` points out where it repeats the local check and asks Jason whether to keep it.
 
 And with them: **the release manager makes the final adjustments and bug fixes while consolidating a release.** Merge conflicts, what the one review pass finds, and what the full suite turns up are fixed by the release manager on the candidate, not sent back to the work sessions. It still starts no new feature work.
 
