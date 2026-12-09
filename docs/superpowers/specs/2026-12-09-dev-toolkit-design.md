@@ -155,6 +155,8 @@ Jason got the portal to agree to these and wants them as the standard. They repl
 4. **Review: one pass.** Fix what is serious; everything else becomes follow-up issues, not more rounds.
 5. **Releases: smaller and more frequent,** not eight pieces in one. The release manager says so when a batch grows past about three pieces and proposes shipping what is ready.
 
+**One rule under all five (Jason, Dec 9, asked for "the simplest and most quality thing"): the full suite is CI's job, never a session's.** Where a project has CI, it runs the full suite by itself on every pushed branch and on the candidate. No session runs the full suite, waits on it, or reruns it. The release manager looks at a handed-over branch's CI result before merging it, and ships a candidate CI has passed. That keeps the early signal of testing each branch without any session spending time on it. A project with no CI has no per-branch run: the release manager runs `check.mjs` once on the candidate, and that is all. `adopt` proposes, for a project that has CI, that its workflow run on every pushed branch.
+
 And with them: **the release manager makes the final adjustments and bug fixes while consolidating a release.** Merge conflicts, what the one review pass finds, and what the full suite turns up are fixed by the release manager on the candidate, not sent back to the work sessions. It still starts no new feature work.
 
 ### The release manager

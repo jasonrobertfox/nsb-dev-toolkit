@@ -32,6 +32,7 @@
 - The release manager merges, checks and ships only work marked handed over on the board (`scripts/work.mjs`); no skill tells any session to run a check on another session's work in progress. In a full project the check runs once after the batch's last merge.
 - In a managed project work starts at the release manager: it sets up each batch with `scripts/start-work.mjs` and starts or briefs the work session. The release manager does no feature work itself.
 - Jason's five rules bind every skill: a work session runs only the tests for what it touched, once, never the whole check; the whole check runs once on the candidate (CI where the project has it, else `check.mjs`); a flaky test is fixed or set aside with a note, never rerun until green; review is one pass, the rest becomes follow-up issues; releases are small. The release manager makes the final adjustments and bug fixes of consolidating and starts no new feature work.
+- The full suite is CI's job, never a session's: where a project has CI it runs on every pushed branch and on the candidate by itself, and no skill tells a session to run the full suite, wait on it or rerun it; where a project has no CI, the release manager runs `check.mjs` once on the candidate.
 - Skill text is plain and short, in the voice of the portal's `ship-a-change` skill. No skill tells a session to push `main` except `release-manager`.
 
 ## Review Focus
