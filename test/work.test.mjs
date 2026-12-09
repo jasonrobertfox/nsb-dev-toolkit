@@ -1,0 +1,232 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { board, claim, drop, readWork, setState, workFile } from '../plugins/devkit/scripts/lib/work.mjs';
+import { tempRepo } from './helpers.mjs';
+
+const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'devkit', 'scripts', 'work.mjs');
+
+const madeDirs = [];
+process.on('exit', () => {
+  for (const dir of madeDirs) rmSync(dir, { recursive: true, force: true });
+});
+
+function tempDir(prefix = 'devkit data ') {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  madeDirs.push(dir);
+  return dir;
+}
+
+function write(dir, file, content) {
+  mkdirSync(dirname(join(dir, file)), { recursive: true });
+  writeFileSync(join(dir, file), content);
+}
+
+/** A repo with a settings file for `o/n`, committed on main. */
+function project() {
+  const repo = tempRepo();
+  write(repo.dir, '.claude/dev-toolkit.json', JSON.stringify({
+    toolkit: '0.1.0', project: 'Portal', repo: 'o/n', level: 'managed', commands: { check: 'npm test' },
+  }));
+  repo.git('add', '-A');
+  repo.git('commit', '-q', '-m', 'Settings');
+  return { ...repo, data: tempDir() };
+}
+
+/** Commit `files` on a new branch cut from main, then go back to main. */
+function branchWith(repo, name, files) {
+  repo.git('checkout', '-q', '-b', name, 'main');
+  for (const [file, content] of Object.entries(files)) write(repo.dir, file, content);
+  repo.git('add', '-A');
+  repo.git('commit', '-q', '-m', `Work on ${name}`);
+  repo.git('checkout', '-q', 'main');
+}
+
+const entry = (branch, more = {}) => ({ branch, sessionId: 's1', title: `#1 ${branch}`, issues: [1], paths: [], ...more });
+const row = (rows, branch) => rows.find((r) => r.branch === branch);
+
+// The file
+
+test('claim then readWork returns the entry, building, with a since', () => {
+  const data = tempDir();
+  const made = claim(data, 'o/n', entry('feat/12-bills', { issues: [12, 13], paths: ['src/bills'] }));
+  assert.equal(made.state, 'building');
+  assert.ok(made.since);
+  assert.deepEqual(readWork(data, 'o/n'), [made]);
+  assert.equal(made.issues.join(), '12,13');
+  assert.equal(made.paths.join(), 'src/bills');
+});
+
+test('a second claim for the same branch replaces it and keeps since, issues and paths not passed', async () => {
+  const data = tempDir();
+  const first = claim(data, 'o/n', { branch: 'feat/12-bills', sessionId: null, title: '#12 Bills', issues: [12], paths: ['src/bills'] });
+  await new Promise((r) => setTimeout(r, 5));
+  const second = claim(data, 'o/n', { branch: 'feat/12-bills', sessionId: 'abc', title: '#12 Bills' });
+  assert.equal(second.since, first.since);
+  assert.equal(second.sessionId, 'abc');
+  assert.deepEqual(second.issues, [12]);
+  assert.deepEqual(second.paths, ['src/bills']);
+  assert.deepEqual(readWork(data, 'o/n'), [second]);
+});
+
+test('setState marks an entry handed over, and a branch with no entry throws plainly', () => {
+  const data = tempDir();
+  claim(data, 'o/n', entry('feat/12-bills'));
+  assert.equal(setState(data, 'o/n', 'feat/12-bills', 'handed-over').state, 'handed-over');
+  assert.equal(readWork(data, 'o/n')[0].state, 'handed-over');
+  assert.throws(() => setState(data, 'o/n', 'feat/99-none', 'handed-over'), /no work on the board for feat\/99-none/);
+  assert.throws(() => setState(data, 'o/n', 'feat/12-bills', 'done'), /building or handed-over/);
+});
+
+test('drop removes the entry', () => {
+  const data = tempDir();
+  claim(data, 'o/n', entry('feat/12-bills'));
+  claim(data, 'o/n', entry('fix/14-login'));
+  drop(data, 'o/n', 'feat/12-bills');
+  assert.deepEqual(readWork(data, 'o/n').map((e) => e.branch), ['fix/14-login']);
+});
+
+test('a corrupt file reads as empty and the next claim rewrites it', () => {
+  const data = tempDir();
+  mkdirSync(dirname(workFile(data, 'o/n')), { recursive: true });
+  writeFileSync(workFile(data, 'o/n'), '{ not json');
+  assert.deepEqual(readWork(data, 'o/n'), []);
+  claim(data, 'o/n', entry('feat/12-bills'));
+  assert.equal(JSON.parse(readFileSync(workFile(data, 'o/n'), 'utf8')).length, 1);
+});
+
+test('two projects do not share a file', () => {
+  const data = tempDir();
+  claim(data, 'o/n', entry('feat/12-bills'));
+  assert.deepEqual(readWork(data, 'o/other'), []);
+  assert.notEqual(workFile(data, 'o/n'), workFile(data, 'o/other'));
+  assert.match(workFile(data, 'o/n'), /work[\\/]o__n\.json$/);
+});
+
+// The board
+
+test('board: an entry whose branch was deleted is gone from the result and from the file', () => {
+  const p = project();
+  branchWith(p, 'feat/1-a', { 'a.txt': 'a\n' });
+  claim(p.data, 'o/n', entry('feat/1-a'));
+  claim(p.data, 'o/n', entry('feat/2-gone'));
+  assert.deepEqual(board(p.dir, p.data).map((r) => r.branch), ['feat/1-a']);
+  assert.deepEqual(readWork(p.data, 'o/n').map((e) => e.branch), ['feat/1-a']);
+});
+
+test('board: a handed-over entry whose branch is merged into main is removed', () => {
+  const p = project();
+  branchWith(p, 'feat/1-a', { 'a.txt': 'a\n' });
+  claim(p.data, 'o/n', entry('feat/1-a'));
+  setState(p.data, 'o/n', 'feat/1-a', 'handed-over');
+  p.git('merge', '-q', '--ff-only', 'feat/1-a');
+  assert.deepEqual(board(p.dir, p.data), []);
+  assert.deepEqual(readWork(p.data, 'o/n'), []);
+});
+
+test('board: an entry with no commits yet is kept while building, with files []', () => {
+  const p = project();
+  p.git('branch', 'feat/3-new', 'main');
+  claim(p.data, 'o/n', entry('feat/3-new', { paths: ['src/new'] }));
+  const rows = board(p.dir, p.data);
+  assert.equal(rows.length, 1);
+  assert.deepEqual(rows[0].files, []);
+  assert.equal(rows[0].state, 'building');
+});
+
+test('board: lists the files a branch changed, also for the branch checked out', () => {
+  const p = project();
+  branchWith(p, 'feat/1-a', { 'src/a/x.js': 'x\n', 'src/a/y.js': 'y\n' });
+  claim(p.data, 'o/n', entry('feat/1-a'));
+  assert.deepEqual(row(board(p.dir, p.data), 'feat/1-a').files, ['src/a/x.js', 'src/a/y.js']);
+  p.git('checkout', '-q', 'feat/1-a');
+  assert.deepEqual(row(board(p.dir, p.data), 'feat/1-a').files, ['src/a/x.js', 'src/a/y.js']);
+});
+
+test('board: claims of a folder and a file in it overlap', () => {
+  const p = project();
+  p.git('branch', 'feat/1-a', 'main');
+  p.git('branch', 'feat/2-b', 'main');
+  claim(p.data, 'o/n', entry('feat/1-a', { paths: ['src/bills'] }));
+  claim(p.data, 'o/n', entry('feat/2-b', { paths: ['src/bills/list.js'] }));
+  const rows = board(p.dir, p.data);
+  assert.deepEqual(row(rows, 'feat/1-a').overlapsWith, ['feat/2-b']);
+  assert.deepEqual(row(rows, 'feat/2-b').overlapsWith, ['feat/1-a']);
+});
+
+test('board: a changed file inside another entry\'s claimed folder overlaps; unrelated areas do not', () => {
+  const p = project();
+  branchWith(p, 'feat/1-a', { 'src/bills/total.js': 't\n' });
+  p.git('branch', 'feat/2-b', 'main');
+  p.git('branch', 'feat/3-c', 'main');
+  claim(p.data, 'o/n', entry('feat/1-a', { paths: ['src/other'] }));
+  claim(p.data, 'o/n', entry('feat/2-b', { paths: ['src/bills/'] }));
+  claim(p.data, 'o/n', entry('feat/3-c', { paths: ['src/login'] }));
+  const rows = board(p.dir, p.data);
+  assert.deepEqual(row(rows, 'feat/1-a').overlapsWith, ['feat/2-b']);
+  assert.deepEqual(row(rows, 'feat/2-b').overlapsWith, ['feat/1-a']);
+  assert.deepEqual(row(rows, 'feat/3-c').overlapsWith, []);
+});
+
+// The command line
+
+function cli(cwd, data, ...args) {
+  return spawnSync(process.execPath, [SCRIPT, ...args, '--cwd', cwd, '--data', data], { encoding: 'utf8' });
+}
+
+test('the command line claims, lists, hands over and drops, in a folder with a space', () => {
+  const p = project();
+  assert.match(p.dir, / /);
+  branchWith(p, 'feat/12-bills', { 'src/bills/list.js': 'l\n' });
+  let r = cli(p.dir, p.data, 'claim', 'feat/12-bills', '--session', 'abc', '--title', '#12 Bills', '--issues', '12,13', '--paths', 'src/bills', 'src/money');
+  assert.equal(r.status, 0, r.stderr);
+
+  r = cli(p.dir, p.data, 'list');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /feat\/12-bills/);
+  assert.match(r.stdout, /building/);
+  assert.match(r.stdout, /#12, #13/);
+  assert.match(r.stdout, /src\/bills, src\/money/);
+  assert.match(r.stdout, /1 file changed/);
+
+  r = cli(p.dir, p.data, 'list', '--json');
+  assert.equal(JSON.parse(r.stdout)[0].sessionId, 'abc');
+
+  assert.equal(cli(p.dir, p.data, 'hand-over', 'feat/12-bills').status, 0);
+  assert.match(cli(p.dir, p.data, 'list').stdout, /handed over/);
+
+  assert.equal(cli(p.dir, p.data, 'drop', 'feat/12-bills').status, 0);
+  assert.match(cli(p.dir, p.data, 'list').stdout, /No work in flight\./);
+});
+
+test('the command line names overlaps in list', () => {
+  const p = project();
+  p.git('branch', 'feat/1-a', 'main');
+  p.git('branch', 'feat/2-b', 'main');
+  cli(p.dir, p.data, 'claim', 'feat/1-a', '--session', 'a', '--title', '#1 A', '--paths', 'src');
+  cli(p.dir, p.data, 'claim', 'feat/2-b', '--session', 'b', '--title', '#2 B', '--paths', 'src/x.js');
+  assert.match(cli(p.dir, p.data, 'list').stdout, /feat\/1-a .*overlaps with feat\/2-b/);
+});
+
+test('bad arguments exit non-zero with a plain message and no stack trace', () => {
+  const p = project();
+  for (const args of [
+    ['claim', 'feat/1-a', '--title', '#1 A'],
+    ['claim', '--session', 'a', '--title', '#1 A'],
+    ['claim', 'feat/1-a', '--session', 'a', '--title', '#1 A', '--issues', 'x'],
+    ['hand-over', 'feat/9-none'],
+    ['what'],
+  ]) {
+    const r = cli(p.dir, p.data, ...args);
+    assert.notEqual(r.status, 0, args.join(' '));
+    assert.ok(r.stderr.trim(), args.join(' '));
+    assert.doesNotMatch(r.stderr, /\n\s+at /, args.join(' '));
+  }
+  const r = cli(p.dir, p.data, 'claim', 'feat/1-a', '--title', '#1 A');
+  assert.match(r.stderr, /--session/);
+  assert.equal(existsSync(workFile(p.data, 'o/n')), false);
+});

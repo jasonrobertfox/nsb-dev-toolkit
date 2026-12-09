@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startLine } from '../plugins/devkit/hooks/session-start.mjs';
 import { takeRole } from '../plugins/devkit/scripts/lib/role.mjs';
+import { claim, workFile } from '../plugins/devkit/scripts/lib/work.mjs';
 import { tempRepo } from './helpers.mjs';
 
 const HOOK = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'devkit', 'hooks', 'session-start.mjs');
@@ -120,7 +121,31 @@ test('the level comes with how the project ships, light or full', () => {
   assert.match(startLine({ ...base, settings: { ...basics, shipping: 'full' } }), /basics level, ships full/);
 });
 
-test('every case is six lines at most', () => {
+const bills = { branch: 'feat/12-bills', paths: ['src/bills'], state: 'building' };
+const login = { branch: 'fix/14-login', paths: ['src/login'], state: 'handed-over' };
+
+test('the work in flight: each branch with its area, or handed over', () => {
+  const text = startLine({ ...base, work: [bills, login] });
+  assert.match(text, /^In flight: feat\/12-bills \(src\/bills\), fix\/14-login \(handed over\)$/m);
+});
+
+test('the work in flight names three and how many more', () => {
+  const work = [bills, login, { branch: 'feat/15-a', paths: [], state: 'building' }, { branch: 'feat/16-b', paths: ['x'], state: 'building' }];
+  const text = startLine({ ...base, work });
+  assert.match(text, /In flight: feat\/12-bills \(src\/bills\), fix\/14-login \(handed over\), feat\/15-a, \+1 more\n/);
+  assert.doesNotMatch(text, /feat\/16-b/);
+});
+
+test('the work in flight leaves out the session\'s own branch, and no work adds no line', () => {
+  const text = startLine({ ...base, work: [bills, login], branch: 'feat/12-bills' });
+  assert.match(text, /In flight: fix\/14-login \(handed over\)\n/);
+  assert.doesNotMatch(text, /feat\/12-bills/);
+  assert.doesNotMatch(startLine({ ...base, work: [] }), /In flight/);
+  assert.doesNotMatch(startLine({ ...base, work: [bills], branch: 'feat/12-bills' }), /In flight/);
+  assert.doesNotMatch(startLine({ ...base }), /In flight/);
+});
+
+test('every case is seven lines at most', () => {
   const cases = [
     { ...base, settings: null },
     { ...base, settings: null, settingsProblems: ['x'] },
@@ -130,7 +155,8 @@ test('every case is six lines at most', () => {
     { ...base, settings: { ...settings, toolkit: '0.0.1' }, openRelease: 'release/v0.1.0' },
     { ...base, settings: { ...settings, toolkit: '0.0.1', shipping: 'full' }, openRelease: 'release/v0.1.0' },
   ];
-  for (const input of cases) assert.ok(lineCount(startLine(input)) <= 6, startLine(input));
+  const work = [bills, login, bills, login, bills];
+  for (const input of cases) assert.ok(lineCount(startLine({ ...input, work })) <= 7, startLine({ ...input, work }));
 });
 
 // The hook as a process
@@ -180,7 +206,7 @@ function quiet(result) {
 
 function says(result) {
   assert.equal(result.status, 0, result.stderr);
-  assert.ok(lineCount(result.stdout) <= 6, result.stdout);
+  assert.ok(lineCount(result.stdout) <= 7, result.stdout);
   return result.stdout;
 }
 
@@ -358,4 +384,26 @@ test('the hook never calls the network: no gh in its source, and git runs no rem
   const commands = readFileSync(trace, 'utf8');
   assert.match(commands, /remote/, 'the trace holds the hook\'s git commands');
   assert.doesNotMatch(commands, /\b(fetch|ls-remote|pull|push|remote-https|remote update)\b/);
+});
+
+test('the hook names the work in flight from the board, leaving out its own branch', () => {
+  const { dir, data, git } = gitHubRepo('managed');
+  assert.doesNotMatch(says(hook(data, start(dir))), /In flight/);
+  claim(data, 'o/n', { branch: 'feat/12-bills', sessionId: null, title: '#12 Bills', issues: [12], paths: ['src/bills'] });
+  claim(data, 'o/n', { branch: 'fix/14-login', sessionId: 'x', title: '#14 Login', issues: [14], paths: [] });
+  assert.match(says(hook(data, start(dir))), /In flight: feat\/12-bills \(src\/bills\), fix\/14-login\n/);
+
+  git('add', '-A');
+  git('commit', '-q', '-m', 'Settings, so the worktree has them');
+  const tree = join(tempDir('devkit worktree '), 'tree');
+  git('worktree', 'add', '-q', '-b', 'feat/12-bills', tree);
+  assert.match(says(hook(data, start(tree))), /In flight: fix\/14-login\n/);
+});
+
+test('the hook still prints, with no in-flight line, when the board cannot be read', () => {
+  const { dir, data } = gitHubRepo('managed');
+  mkdirSync(workFile(data, 'o/n'), { recursive: true });
+  const text = says(hook(data, start(dir)));
+  assert.doesNotMatch(text, /In flight/);
+  assert.match(text, /Session id: abc/);
 });

@@ -56,7 +56,7 @@ Every one of Jason's software projects works the same way, and every devkit skil
 
 - A feature session is titled `#<issue> <few words>`, the release manager `Release manager (vX.Y.Z)`, and each project has one sidebar section.
   *Jason can find any session at a glance.*
-- Every session starts with a line giving the project's level and how it ships, which session holds the release manager role, the open release, and the session's own id.
+- Every session starts with a line giving the project's level and how it ships, which session holds the release manager role, the open release, the work in flight, and the session's own id.
   *A session knows where it stands before it changes anything.*
 - Sessions are remote controllable by default, and a project never sets `remoteControlAtStartup` to `false`.
   *Jason follows and steers sessions from his phone or claude.ai.*
@@ -70,6 +70,10 @@ Every one of Jason's software projects works the same way, and every devkit skil
   *One session per area keeps sessions from talking across each other.*
 - `node "${CLAUDE_PLUGIN_ROOT}/scripts/overlap.mjs" --cwd .` lists every other unfinished branch, the files it touches and which of them this branch touches too; `/devkit:start-feature` runs it before the work begins and `/devkit:hand-over` before handing over.
   *Overlap is seen early, not found at merge, and what to do about it is Jason's call.*
+- A session claims its area on the board at start with `node "${CLAUDE_PLUGIN_ROOT}/scripts/work.mjs" claim`, and reads the board (`work.mjs list`) before touching a file outside that area.
+  *Every session sees what the others are working on, even before their first commit.*
+- The release manager merges and checks only work marked handed over on the board, never work in progress, and in a project that ships `full` it starts when Jason says the batch is closed.
+  *A branch that is still changing is not ready to be tried.*
 - When Jason OKs the work, the feature session rebases on `origin/main`, runs the check, pushes its own branch and hands over with `/devkit:hand-over`, in one note.
   *The release manager receives a branch that is current and passes, and hand-over goes one way.*
 - A feature session never asks leave to start, and when its branch conflicts at merge, the release manager sends it back to that session to rebase instead of resolving it.

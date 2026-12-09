@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // The session-start line: a SessionStart hook that tells a new session where
 // its project stands against the toolkit: not adopted, basics, or managed and
-// who holds the release manager role; and whether it ships light or full.
+// who holds the release manager role; whether it ships light or full; and the
+// work in flight on the board.
 // Usage (as a hook, the hook's JSON on stdin): node session-start.mjs --data <dir>
 // What it prints goes into the session's context. It reads local git only and
 // never calls the network. Any error prints nothing and exits 0.
@@ -11,6 +12,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isMain } from '../scripts/lib/main.mjs';
 import { readRole } from '../scripts/lib/role.mjs';
+import { readWork } from '../scripts/lib/work.mjs';
 import { run } from '../scripts/lib/run.mjs';
 import { SETTINGS_FILE, SettingsError, readSettings } from '../scripts/lib/settings.mjs';
 
@@ -18,6 +20,7 @@ import { SETTINGS_FILE, SettingsError, readSettings } from '../scripts/lib/setti
 /** @typedef {import('../scripts/lib/role.mjs').Role} Role */
 
 const ADOPT = '"bring this project up to standard"';
+const IN_FLIGHT_SHOWN = 3;
 
 /** `0.12.3` or `v0.12.3` as numbers; null when it is not such a version. */
 function versionParts(text) {
@@ -41,14 +44,32 @@ function isOlder(a, b) {
 }
 
 /**
+ * The work in flight, other than this session's own branch, as one line; '' when there is none.
+ * @param {{ branch: string, paths: string[], state: string }[]} work
+ * @param {string | null | undefined} branch  this session's branch
+ */
+function inFlightLine(work, branch) {
+  const others = work.filter((w) => w.branch !== branch);
+  if (others.length === 0) return '';
+  const named = others.slice(0, IN_FLIGHT_SHOWN).map((w) => {
+    if (w.state === 'handed-over') return `${w.branch} (handed over)`;
+    return w.paths?.length ? `${w.branch} (${w.paths.join(', ')})` : w.branch;
+  });
+  if (others.length > IN_FLIGHT_SHOWN) named.push(`+${others.length - IN_FLIGHT_SHOWN} more`);
+  return `In flight: ${named.join(', ')}`;
+}
+
+/**
  * What a new session is told about its project; '' means print nothing.
  * `settingsProblems` is set when the settings file exists but is invalid.
  * `openRelease` is a branch such as `release/v0.47.0`, named only in a managed project.
+ * `work` is the board of work in flight; `branch` is this session's own, which it leaves out.
  * @param {{ settings: Settings | null, role: Role | null, sessionId: string, toolkitVersion: string,
- *   unmerged: number, isGitHubRepo: boolean, openRelease?: string | null, settingsProblems?: string[] }} input
+ *   unmerged: number, isGitHubRepo: boolean, openRelease?: string | null, settingsProblems?: string[],
+ *   work?: { branch: string, paths: string[], state: string }[], branch?: string | null }} input
  * @returns {string}
  */
-export function startLine({ settings, role, sessionId, toolkitVersion, unmerged, isGitHubRepo, openRelease, settingsProblems }) {
+export function startLine({ settings, role, sessionId, toolkitVersion, unmerged, isGitHubRepo, openRelease, settingsProblems, work, branch }) {
   if (!isGitHubRepo) return '';
   const lines = [];
 
@@ -77,6 +98,8 @@ export function startLine({ settings, role, sessionId, toolkitVersion, unmerged,
   if (settings && isOlder(settings.toolkit, toolkitVersion)) {
     lines.push(`The project is on toolkit ${settings.toolkit}, behind the toolkit's ${toolkitVersion}; say ${ADOPT} to bring it up.`);
   }
+  const inFlight = settings ? inFlightLine(work ?? [], branch) : '';
+  if (inFlight) lines.push(inFlight);
   lines.push(`Session id: ${sessionId || 'unknown'}`);
   return `${lines.join('\n')}\n`;
 }
@@ -143,6 +166,25 @@ function findOpenRelease(cwd) {
   return best?.branch ?? null;
 }
 
+/** The board's entries, or none when its file cannot be read. */
+function workOrNone(data, repo) {
+  try {
+    return readWork(data, repo);
+  } catch {
+    return [];
+  }
+}
+
+/** The branch HEAD names in a git folder, read from its HEAD file; null when detached or unreadable. */
+function headBranch(gitDir) {
+  try {
+    const match = /^ref: refs\/heads\/(.+)$/m.exec(readFileSync(join(gitDir, 'HEAD'), 'utf8'));
+    return match ? match[1].trim() : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The role holder, or null when there is none or its file cannot be read. */
 function roleOrNull(data, repo) {
   try {
@@ -168,7 +210,7 @@ async function main(argv) {
   const cwd = typeof input?.cwd === 'string' && input.cwd ? input.cwd : process.cwd();
   const sessionId = String(input?.session_id ?? '');
 
-  const project = run('git', ['rev-parse', '--show-toplevel'], { cwd });
+  const [project, gitDir] = run('git', ['rev-parse', '--show-toplevel', '--absolute-git-dir'], { cwd }).split(/\r?\n/);
   if (!isGitHubRepo(project)) return;
 
   let settings = null;
@@ -190,6 +232,8 @@ async function main(argv) {
     isGitHubRepo: true,
     openRelease: managed ? findOpenRelease(project) : null,
     settingsProblems,
+    work: settings ? workOrNone(data, settings.repo) : [],
+    branch: headBranch(gitDir),
   });
   process.stdout.write(text);
 }

@@ -124,6 +124,16 @@ test('STANDARD.md says how heavy a ship is, that checks run once, and how batche
   assert.match(section('The two levels'), /`shipping`/);
 });
 
+test('STANDARD.md says how sessions use the board of work in flight', () => {
+  const text = read('STANDARD.md');
+  const at = text.indexOf('\n## Sessions\n');
+  const sessions = text.slice(at, text.indexOf('\n## ', at + 1));
+  assert.ok(sessions.includes('scripts/work.mjs'), 'the Sessions section names work.mjs');
+  assert.match(sessions, /handed over/);
+  assert.match(sessions, /work in progress/);
+  assert.ok(text.split('\n').length <= 175, 'STANDARD.md is over 175 lines');
+});
+
 test('start-feature sets up the issue, label, branch and session, then brainstorms', () => {
   checkSkill('start-feature', {
     triggers: ['start a feature', 'new feature', 'fix #'],
