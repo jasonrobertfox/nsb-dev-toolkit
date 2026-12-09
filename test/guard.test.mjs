@@ -500,7 +500,7 @@ test('the hook never stops work by breaking', () => {
   }
 
   writeFileSync(join(dir, '.claude', 'dev-toolkit.json'), '{ broken');
-  assert.equal(hook(data, bash(dir, 'git push origin main')).status, 0);
+  assert.equal(hook(data, bash(dir, 'git push origin feat/1-x')).status, 0, 'a broken settings file stops only pushes of the live branches');
 });
 
 test('the hook reads a PowerShell command with PowerShell\'s quoting', () => {
@@ -512,4 +512,174 @@ test('the hook reads a PowerShell command with PowerShell\'s quoting', () => {
 test('the hook ignores tools other than Bash and PowerShell', () => {
   const { dir, data } = managedProject();
   assert.equal(hook(data, bash(dir, 'git push origin main', 'other', 'Write')).status, 0);
+});
+
+// Final fix wave: the folder a push runs in, a branch switched before a push, the ship commands, a broken settings file.
+
+/** Folders as the guard compares them. */
+const folderKey = (p) => p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+const TOOLKIT = 'C:/Software Development/nsb-dev-toolkit';
+const PORTAL = 'C:/Software Development/portal';
+const WORKTREE = 'C:/Software Development/portal/.claude/worktrees/feat-12-x';
+const UNADOPTED = 'C:/Software Development/scratch';
+const places = {
+  [folderKey(TOOLKIT)]: { root: TOOLKIT, settings: { ...basics, project: 'Dev toolkit', repo: 'o/toolkit' }, role: null, currentBranch: 'main' },
+  [folderKey(PORTAL)]: { root: PORTAL, settings, role, currentBranch: 'main' },
+  [folderKey(WORKTREE)]: { root: WORKTREE, settings, role, currentBranch: 'feat/12-x' },
+  [folderKey(UNADOPTED)]: { root: UNADOPTED, settings: null, role: null, currentBranch: 'main' },
+};
+const lookup = (dir) => places[folderKey(dir)] ?? null;
+/** Whether a session without the role may run the command from the folder `cwd`. */
+const from = (cwd, command, shell = 'bash') => {
+  const here = lookup(cwd);
+  return decide({ command, sessionId: 'other', settings: here.settings, role: here.role, currentBranch: here.currentBranch,
+    shell, cwd, lookup }).allow;
+};
+
+test('a push into another folder is judged by that folder\'s project, settings and role', () => {
+  for (const shell of ['bash', 'powershell']) {
+    assert.equal(from(WORKTREE, `git -C "${TOOLKIT}" push --atomic origin main v0.1.1`, shell), true, shell);
+    assert.equal(from(UNADOPTED, `git -C "${PORTAL}" push origin main`, shell), false, shell);
+    assert.equal(from(UNADOPTED, `git -C "${PORTAL}" push origin feat/12-x`, shell), true, shell);
+    assert.equal(from(UNADOPTED, `git push origin main`, shell), true, shell);
+  }
+  assert.equal(from(UNADOPTED, `cd "${PORTAL}" && git push origin main`), false);
+  assert.equal(from(UNADOPTED, `pushd "${PORTAL}" && git push origin main`), false);
+  assert.equal(from(UNADOPTED, `Set-Location "${PORTAL}"; git push origin main`, 'powershell'), false);
+  assert.equal(from(UNADOPTED, `Set-Location -Path "${PORTAL}"; git push origin main`, 'powershell'), false);
+  assert.equal(from(UNADOPTED, `pushd "${PORTAL}"; git push origin main`, 'powershell'), false);
+  assert.equal(from(WORKTREE, `cd "${TOOLKIT}" && git push origin main`), true);
+  assert.equal(from(WORKTREE, `Set-Location "${TOOLKIT}"; git push origin main`, 'powershell'), true);
+});
+
+test('a work session pushes its own branch after a cd into its worktree', () => {
+  assert.equal(from(PORTAL, `cd "${WORKTREE}" && git push -u origin HEAD`), true);
+  assert.equal(from(PORTAL, `cd "${WORKTREE}" && git push`), true);
+  assert.equal(from(PORTAL, `Set-Location "${WORKTREE}"; git push -u origin HEAD`, 'powershell'), true);
+  assert.equal(from(PORTAL, `cd .claude/worktrees/feat-12-x && git push -u origin HEAD`), true, 'a folder relative to the session');
+  assert.equal(from(WORKTREE, `cd "${PORTAL}" && git push`), false, 'the main checkout is on main');
+});
+
+test('a folder that cannot be resolved keeps the cautious answer', () => {
+  for (const command of ['cd $X && git push', 'cd "$(git rev-parse --show-toplevel)" && git push', 'git -C $DIR push',
+    '(cd somewhere && git push)', 'cd - && git push', `bash -c 'cd "${TOOLKIT}"' && git push origin main`,
+    `(cd "${TOOLKIT}") && git push origin main`]) {
+    assert.equal(from(WORKTREE, command), false, command);
+  }
+  assert.equal(from(WORKTREE, 'Set-Location $env:X; git push', 'powershell'), false);
+  assert.equal(from(WORKTREE, 'cd $X && git push origin feat/12-x'), true, 'a named branch is still read');
+});
+
+test('a branch switched earlier in the command is the one a later bare push is judged by', () => {
+  const at = (command, shell = 'bash', currentBranch = 'feat/1-x') =>
+    decide({ command, sessionId: 'other', settings, role, currentBranch, shell }).allow;
+  for (const shell of ['bash', 'powershell']) {
+    const and = shell === 'bash' ? ' && ' : '; ';
+    for (const command of [
+      ['git checkout main', 'git merge feat/1-x', 'git push'], ['git switch main', 'git push'],
+      ['git checkout -q main', 'git push origin'], ['git switch production', 'git push origin HEAD'],
+      ['git checkout -B main origin/main', 'git push'], ['git switch -c main', 'git push'],
+      ['git checkout $b', 'git push'], ['git switch -', 'git push'], ['git switch --detach', 'git push'],
+      ['git checkout -t origin/main', 'git push'],
+    ]) {
+      assert.equal(at(command.join(and), shell), false, `${command.join(and)} (${shell})`);
+    }
+    for (const command of [
+      ['git checkout -b feat/2-y origin/main', 'git push -u origin HEAD'], ['git switch -c fix/3-z', 'git push -u origin HEAD'],
+      ['git checkout -- notes.md', 'git push'], ['git checkout main -- notes.md', 'git push'],
+      ['git checkout main', 'git push origin feat/1-x'],
+    ]) {
+      assert.equal(at(command.join(and), shell), true, `${command.join(and)} (${shell})`);
+    }
+    assert.equal(at(['git checkout feat/1-x', 'git push'].join(and), shell, 'main'), true, `leaving main (${shell})`);
+  }
+  assert.deepEqual(pushTargets('git checkout main && git push', 'x'), ['main']);
+  assert.deepEqual(pushTargets('git switch -c feat/2-y; git push -u origin HEAD', 'x', ps), ['feat/2-y']);
+});
+
+test('the ship, patch and rollback commands are guarded like guard.commands, and npm.cmd is npm', () => {
+  const shipping = { ...settings, guard: { commands: [] },
+    commands: { ...settings.commands, ship: 'npm run deploy', patch: 'npx netlify deploy --prod', rollback: 'railway rollback' } };
+  const at = (command, shell = 'bash', s = shipping, sessionId = 'other') =>
+    decide({ command, sessionId, settings: s, role, currentBranch: 'feat/1-x', shell }).allow;
+  for (const shell of ['bash', 'powershell']) {
+    for (const command of ['npm run deploy', 'npm.cmd run deploy', 'NPM.CMD run deploy', 'npx netlify deploy --prod',
+      'npx.cmd netlify deploy --prod', 'railway rollback', 'cd x && npm run deploy']) {
+      assert.equal(at(command, shell), false, `${command} (${shell})`);
+    }
+    for (const command of ['npm run deploy:preview', 'npm run build', 'npx netlify status', 'railway logs']) {
+      assert.equal(at(command, shell), true, `${command} (${shell})`);
+    }
+    assert.equal(at('npm run deploy', shell, shipping, 'mgr'), true, 'the holder ships');
+    assert.equal(at('npm run deploy', shell, { ...shipping, level: 'basics' }), true, 'a basics project ships freely');
+    assert.equal(at('pnpm.cmd run release', shell, { ...shipping, guard: { commands: ['pnpm run release'] } }), false);
+    assert.equal(at('yarn.cmd release', shell, { ...shipping, guard: { commands: ['yarn release'] } }), false);
+  }
+  const twoSteps = { ...shipping, commands: { ...shipping.commands, ship: 'npm run build && npm run deploy:prod' } };
+  assert.equal(at('npm run build', 'bash', twoSteps), true);
+  assert.equal(at('npm run build && npm run deploy:prod', 'bash', twoSteps), false);
+  assert.equal(at('npm run build; npm run deploy:prod', 'powershell', twoSteps), false);
+});
+
+test('a broken settings file stops a push of the live branch names, with what to fix', () => {
+  const at = (command, shell = 'bash', currentBranch = 'feat/1-x') =>
+    decide({ command, sessionId: 'other', settings: null, problem: 'not valid JSON: x', role: null, currentBranch, shell });
+  for (const shell of ['bash', 'powershell']) {
+    for (const command of ['git push origin HEAD:main', 'git push origin master', 'git push origin production', 'git push',
+      'git push origin', 'git push --all']) {
+      const verdict = at(command, shell);
+      assert.equal(verdict.allow, false, `${command} (${shell})`);
+      assert.equal(verdict.reason, 'fix .claude/dev-toolkit.json first: not valid JSON: x');
+    }
+    for (const command of ['git push origin feat/1-x', 'git push -u origin fix/2-y', 'npm test', 'gh pr merge 12']) {
+      assert.equal(at(command, shell).allow, true, `${command} (${shell})`);
+    }
+  }
+});
+
+test('the hook judges a push by the folder the command names', () => {
+  const managed = managedProject();
+  const toolkit = tempRepo();
+  mkdirSync(join(toolkit.dir, '.claude'));
+  writeFileSync(join(toolkit.dir, '.claude', 'dev-toolkit.json'), JSON.stringify({
+    toolkit: '0.1.0', project: 'Toolkit', repo: 'o/toolkit', level: 'basics', commands: { check: 'npm test' },
+  }));
+  const plain = tempRepo();
+  const tree = join(managed.dir, '.claude', 'worktrees', 'feat-12-x');
+  managed.git('add', '-A');
+  managed.git('commit', '-q', '-m', 'Settings');
+  managed.git('worktree', 'add', '-q', '-b', 'feat/12-x', tree, 'main');
+  const fwd = (p) => p.replace(/\\/g, '/');
+
+  for (const tool of ['Bash', 'PowerShell']) {
+    const and = tool === 'Bash' ? ' && ' : '; ';
+    const cd = tool === 'Bash' ? 'cd' : 'Set-Location';
+    const allowed = [
+      hook(managed.data, bash(tree, `git -C "${fwd(toolkit.dir)}" push --atomic origin main v0.1.1`, 'other', tool)),
+      hook(managed.data, bash(managed.dir, `${cd} "${fwd(tree)}"${and}git push -u origin HEAD`, 'other', tool)),
+    ];
+    for (const result of allowed) assert.equal(result.status, 0, `${tool}: ${result.stderr}`);
+    const refused = hook(managed.data, bash(plain.dir, `git -C "${fwd(managed.dir)}" push origin main`, 'other', tool));
+    assert.equal(refused.status, 2, tool);
+    assert.match(refused.stderr, /No session holds the release manager role for Portal/);
+    const switched = hook(managed.data, bash(tree, `git switch main${and}git push`, 'other', tool));
+    assert.equal(switched.status, 2, tool);
+  }
+});
+
+test('the hook stops a live push when the settings file is broken, and allows everything when it is missing', () => {
+  const { dir, data } = managedProject();
+  writeFileSync(join(dir, '.claude', 'dev-toolkit.json'), '{ broken');
+  for (const tool of ['Bash', 'PowerShell']) {
+    const result = hook(data, bash(dir, 'git push origin HEAD:main', 'other', tool));
+    assert.equal(result.status, 2, tool);
+    assert.match(result.stderr, /^fix \.claude\/dev-toolkit\.json first: not valid JSON/);
+    assert.equal(hook(data, bash(dir, 'git push origin feat/1-x', 'other', tool)).status, 0, tool);
+  }
+  writeFileSync(join(dir, '.claude', 'dev-toolkit.json'), JSON.stringify({ toolkit: '0.1.0', project: 'Portal', repo: 'o/n', level: 'sometimes' }));
+  const invalid = hook(data, bash(dir, 'git push'));
+  assert.equal(invalid.status, 2);
+  assert.match(invalid.stderr, /fix \.claude\/dev-toolkit\.json first: .*level is required/);
+  rmSync(join(dir, '.claude', 'dev-toolkit.json'));
+  assert.equal(hook(data, bash(dir, 'git push origin main')).status, 0);
 });

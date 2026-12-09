@@ -7,6 +7,8 @@
 // A deny writes the reason to stderr and exits 2. Any error exits 0: the
 // guard never stops work by breaking.
 
+import { homedir } from 'node:os';
+import { isAbsolute, join, resolve } from 'node:path';
 import { isMain } from '../scripts/lib/main.mjs';
 import { readRole } from '../scripts/lib/role.mjs';
 import { run } from '../scripts/lib/run.mjs';
@@ -74,11 +76,31 @@ import { SettingsError, readSettings } from '../scripts/lib/settings.mjs';
 //   git and push. Erring toward stopping is right: the deny message tells the
 //   session what to do instead.
 //
+// Judging what was read
+//
+// - Each push, merge and guarded command is judged by the project of the
+//   folder it runs in: the session's own, or the one a `cd`, `pushd` or
+//   `Set-Location` before it, or its own `git -C`, names. That folder's
+//   settings, role holder and branch decide. A folder that cannot be told (a
+//   variable, a substitution, `cd -`, or a cd inside a subshell, a
+//   substitution or handed text) is judged as the session's own with its
+//   branch unknown, so a push there with no refspec counts as every branch.
+// - A `git checkout <b>` or `git switch <b>` (also with -b, -B, -c, -C)
+//   earlier in the command sets the branch a later push with no refspec, in
+//   the same project, is judged by. One whose branch cannot be told (`-`,
+//   --detach, a variable) leaves it unknown: every branch.
+// - The guarded commands are `guard.commands` and the settings' ship, patch
+//   and rollback commands, when set; `npm.cmd`, `npx.cmd`, `pnpm.cmd` and
+//   `yarn.cmd` match as npm, npx, pnpm and yarn.
+// - A settings file that exists but cannot be used stops a push of main,
+//   master or production, or one with no refspec, for every session, saying
+//   what to fix. A missing settings file allows everything.
+//
 // Known gaps, left as they are: brace expansion (`git push origin
 // {main,feat/1-x}`); a git alias for push; `git --config-env`; `Start-Process
-// git`; a `GIT_DIR=` prefix pointing git at another checkout; a hook run from
-// a folder outside the project; and with push.default=matching a bare push
-// updates more than the current branch, which the guard does not see.
+// git`; a `GIT_DIR=` prefix pointing git at another checkout; and with
+// push.default=matching a bare push updates more than the current branch,
+// which the guard does not see.
 
 const SEPARATORS = ['&&', '||', ';', '|', '&'];
 const SPACE = new Set([' ', '\t', '\r']);
@@ -100,11 +122,15 @@ const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'cmd', 'powe
 /**
  * Cut a command into segments of words. Substitutions and shell-fed heredocs
  * add their own segments. `sure` is false when some part could not be read.
+ * A segment that runs apart from the outer command (in parentheses, a
+ * substitution, or text handed to another shell) is marked `nested`: a cd
+ * there does not move the commands after it.
  * @param {string} text
  * @param {Shell} shell
- * @returns {{ segments: string[][], sure: boolean }}
+ * @param {boolean} [nested]  whether the whole text runs apart from the outer command
+ * @returns {{ segments: (string[] & { nested?: boolean })[], sure: boolean, handedPush: boolean }}
  */
-function readCommand(text, shell) {
+function readCommand(text, shell, nested = false) {
   const bash = shell !== 'powershell';
   const segments = [];
   let sure = true;
@@ -112,7 +138,7 @@ function readCommand(text, shell) {
   let handedPush = false;
 
   const readInner = (inner) => {
-    const read = readCommand(inner, shell);
+    const read = readCommand(inner, shell, true);
     segments.push(...read.segments);
     if (!read.sure) sure = false;
     if (read.handedPush) handedPush = true;
@@ -122,7 +148,7 @@ function readCommand(text, shell) {
   const readHandedText = (words) => {
     const handed = handedText(words);
     if (!handed) return;
-    const read = readCommand(handed.text, handed.shell);
+    const read = readCommand(handed.text, handed.shell, true);
     segments.push(...read.segments);
     if (read.handedPush || (!read.sure && holdsGitPushWords(handed.text))) handedPush = true;
   };
@@ -153,6 +179,7 @@ function readCommand(text, shell) {
     const endSegment = () => {
       endWord();
       if (words.length) {
+        if (nested || inSubstitution || depth > 0) words.nested = true;
         segments.push(words);
         readHandedText(words);
       }
@@ -317,8 +344,8 @@ function readCommand(text, shell) {
       } else if (SPACE.has(ch)) {
         endWord();
       } else if (ch === '(') {
-        depth++;
         endSegment();
+        depth++;
       } else if (ch === ')') {
         endSegment();
         if (inSubstitution && depth === 0) break;
@@ -345,11 +372,19 @@ function readCommand(text, shell) {
 
 /** Words that change the folder later segments run in. */
 const CHANGES_FOLDER = new Set(['cd', 'pushd', 'popd', 'chdir', 'set-location', 'sl']);
+/** Set-Location options that name the folder, and one that takes a value of another kind. */
+const LOCATION_PATH = new Set(['-path', '-literalpath', '-lp']);
+const LOCATION_OPTIONS_WITH_VALUE = new Set(['-stackname']);
 
 /** git's own options that take the next word as their value. */
 const GIT_OPTIONS_WITH_VALUE = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace']);
-/** git options that point it at another checkout. */
-const GIT_OPTIONS_ELSEWHERE = /^(-C|--git-dir|--work-tree)(=|$)/;
+/** git options that point it at a git folder or work tree the guard does not follow. */
+const GIT_OPTIONS_UNFOLLOWED = /^(--git-dir|--work-tree)(=|$)/;
+
+/** `git checkout` and `git switch` options that make a branch, named by the next word. */
+const SWITCH_CREATES = new Set(['-b', '-B', '-c', '-C', '--create', '--force-create', '--orphan']);
+/** `git switch` options that leave HEAD on no branch. */
+const SWITCH_DETACHES = new Set(['--detach', '-d']);
 
 /** `git push` options that take the next word as their value. */
 const PUSH_OPTIONS_WITH_VALUE = new Set(['--repo', '-o', '--push-option', '--receive-pack', '--exec']);
@@ -488,20 +523,92 @@ function handedText(words) {
 }
 
 /**
- * The arguments after `push` when the command runs `git push`, else null.
- * `elsewhere` is true when git is pointed at another checkout.
- * @param {string[]} command  words starting at the program
- * @returns {{ args: string[], elsewhere: boolean } | null}
+ * The folder `dir` names, seen from `base`: a full path, or null when it
+ * cannot be told (a variable, a substitution, `-`, or a relative path with
+ * no known base). Git Bash's `/c/...` is `C:/...` on Windows.
+ * @param {string | null} base  '' when the session's folder is not known
+ * @param {string | undefined} dir
+ * @returns {string | null}
  */
-function gitPushIn(command) {
+function folderOf(base, dir) {
+  if (!dir || dir === '-' || /[$*?]/.test(dir) || dir.includes(OPAQUE)) return null;
+  let path = dir;
+  if (path === '~' || /^~[\\/]/.test(path)) path = join(homedir(), path.slice(1));
+  else if (process.platform === 'win32' && /^\/[a-z](\/|$)/i.test(path)) path = `${path[1]}:/${path.slice(3)}`;
+  if (isAbsolute(path)) return resolve(path);
+  return base ? resolve(base, path) : null;
+}
+
+/**
+ * The folder a cd, pushd or Set-Location moves to; null when it cannot be told.
+ * @param {string | null} base
+ * @param {string[]} command  words starting at the program
+ * @returns {string | null}
+ */
+function movedTo(base, command) {
+  if (programName(command[0]) === 'popd') return null;
+  for (let i = 1; i < command.length; i++) {
+    const word = command[i];
+    const lower = word.toLowerCase();
+    if (LOCATION_PATH.has(lower)) return folderOf(base, command[i + 1]);
+    if (LOCATION_OPTIONS_WITH_VALUE.has(lower)) i++;
+    else if (REDIRECTION.test(word)) {
+      if (REDIRECTION_ALONE.test(word)) i++;
+    } else if (word !== '-' && word.startsWith('-')) continue;
+    else return folderOf(base, word);
+  }
+  return null; // a cd with no folder goes home in bash and nowhere in PowerShell: not told
+}
+
+/**
+ * A git command's folder, its subcommand and the words after it; null when
+ * the command is not git. `-C` moves the folder; `--git-dir` and
+ * `--work-tree` make it unknown.
+ * @param {string[]} command  words starting at the program
+ * @param {string | null} folder  the folder the command runs in
+ * @returns {{ folder: string | null, sub: string | undefined, args: string[] } | null}
+ */
+function gitIn(command, folder) {
   if (!command.length || !isGit(command[0])) return null;
+  let at = folder;
   let i = 1;
-  let elsewhere = false;
   while (i < command.length && command[i].startsWith('-')) {
-    if (GIT_OPTIONS_ELSEWHERE.test(command[i])) elsewhere = true;
+    if (command[i] === '-C') at = folderOf(at, command[i + 1]);
+    else if (GIT_OPTIONS_UNFOLLOWED.test(command[i])) at = null;
     i += GIT_OPTIONS_WITH_VALUE.has(command[i]) ? 2 : 1;
   }
-  return command[i] === 'push' ? { args: command.slice(i + 1), elsewhere } : null;
+  return { folder: at, sub: command[i], args: command.slice(i + 1) };
+}
+
+/** A branch name as a switch gives it; '' when it cannot be told. */
+const branchWord = (word) =>
+  (!word || /[$*~^:]/.test(word) || word.includes('@{') || word.includes(OPAQUE) ? '' : word.replace(/^refs\/heads\//, ''));
+
+/**
+ * The branch a `git checkout` or `git switch` leaves checked out: its name,
+ * '' when it cannot be told, or undefined when the command switches no branch
+ * (another subcommand, or a checkout of files).
+ * @param {string | undefined} sub
+ * @param {string[]} args
+ * @returns {string | undefined}
+ */
+function switchedTo(sub, args) {
+  if (sub !== 'checkout' && sub !== 'switch') return undefined;
+  const positionals = [];
+  let track = false;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (REDIRECTION.test(arg)) {
+      if (REDIRECTION_ALONE.test(arg)) i++;
+    } else if (arg === '--') return undefined; // files follow: no branch is switched
+    else if (SWITCH_CREATES.has(arg)) return branchWord(args[i + 1]);
+    else if (SWITCH_DETACHES.has(arg) || arg === '-') return '';
+    else if (arg === '-t' || arg === '--track' || arg.startsWith('--track=')) track = true;
+    else if (!arg.startsWith('-')) positionals.push(arg);
+  }
+  if (positionals.length !== 1) return positionals.length ? (sub === 'switch' ? '' : undefined) : undefined;
+  const name = branchWord(positionals[0]);
+  return track && name ? name.replace(/^[^/]+\//, '') : name;
 }
 
 /**
@@ -519,14 +626,22 @@ function mergesPullRequest(command) {
   return subcommand[0] === 'pr' && subcommand[1] === 'merge';
 }
 
+/** Script runners whose Windows `.cmd` file is the same program. */
+const SCRIPT_RUNNERS = new Set(['npm', 'npx', 'pnpm', 'yarn']);
+/** A program word as guarded commands compare it: `npm.cmd` is `npm`. */
+const runner = (word) => {
+  const name = programName(word ?? '').replace(/\.cmd$/, '');
+  return SCRIPT_RUNNERS.has(name) ? name : word;
+};
+
 /**
- * Whether the command is the guarded command, word by word.
+ * Whether the command starts with the guarded command's words, one by one.
  * @param {string[]} command  words starting at the program
- * @param {string} guarded  like `npm run release`
+ * @param {string[]} guarded  like `npm run release`, as words
  * @returns {boolean}
  */
 function startsWithCommand(command, guarded) {
-  return guarded.trim().split(/\s+/).every((word, i) => command[i] === word);
+  return guarded.length > 0 && guarded.every((word, i) => (i === 0 ? runner(command[0]) === runner(word) : command[i] === word));
 }
 
 /** Whether text holds the words git (or a path to it) and push. */
@@ -610,70 +725,252 @@ function commandsAnywhere(words) {
 const holdsGitPush = (text) => /git/i.test(text) && /push/i.test(text);
 
 /**
- * @param {{ segments: string[][], sure: boolean, handedPush: boolean }} read
- * @param {string} command
- * @param {string} currentBranch
- * @returns {string[] | 'all'}
+ * The project a command runs in: its settings (null when it has none), what
+ * is wrong with a settings file that cannot be used, its role holder, its
+ * branch ('' when unknown) and its top folder. A cautious place is the
+ * session's own, standing in for a folder that cannot be told.
+ * @typedef {{ settings: Settings | null, problem?: string, role: Role | null, currentBranch: string,
+ *   root?: string, cautious?: boolean }} Place
  */
-function targetsOfRead({ segments, sure, handedPush }, command, currentBranch) {
-  if (handedPush || (!sure && holdsGitPush(command))) return 'all';
 
-  const targets = [];
-  let moved = false;
+/**
+ * Every command a read command runs, in order, with the folder it runs in: a
+ * path, '' for the session's folder when that is not known, or null when it
+ * cannot be told. A cd, pushd or Set-Location moves the folder for the
+ * commands after it; one that runs apart (a subshell, a substitution, handed
+ * text) makes it unknown.
+ * @param {{ segments: (string[] & { nested?: boolean })[] }} read
+ * @param {string | undefined} cwd
+ * @returns {{ words: string[], folder: string | null, viaXargs: boolean, net: boolean }[]}
+ */
+function walk({ segments }, cwd) {
+  const runs = [];
+  let folder = cwd ?? '';
   for (const words of segments) {
-    const runs = [...commandsIn(words), ...commandsAnywhere(words).map((run) => ({ words: run, viaXargs: false, net: true }))];
-    for (const { words: run, viaXargs, net } of runs) {
-      if (!net && run.length && CHANGES_FOLDER.has(run[0].toLowerCase())) moved = true;
-      const push = gitPushIn(run);
-      if (!push) continue;
-      // xargs adds words of its own, so its push cannot be read.
-      if (viaXargs) return 'all';
-      // After a cd, or with git -C, a push with no refspec updates some other checkout's branch.
-      const branch = moved || push.elsewhere ? '' : currentBranch;
-      const found = targetsOfPush(push.args, branch);
-      if (found === 'all') return 'all';
-      targets.push(...found);
+    for (const { words: command, viaXargs } of commandsIn(words)) {
+      if (!command.length) continue;
+      if (!viaXargs && CHANGES_FOLDER.has(programName(command[0]))) {
+        folder = words.nested ? null : movedTo(folder, command);
+        continue;
+      }
+      runs.push({ words: command, folder, viaXargs, net: false });
     }
+    for (const command of commandsAnywhere(words)) runs.push({ words: command, folder, viaXargs: false, net: true });
   }
-  return targets;
+  return runs;
 }
 
 /**
+ * What a read command does, in order: each push with the place it updates and
+ * the branches it updates, and each command it runs with its place. A
+ * `git checkout` or `git switch` sets the branch a later push with no
+ * refspec in the same place is judged by; one whose branch cannot be told
+ * makes it unknown, which counts as every branch.
+ * @param {ReturnType<typeof readCommand>} read
+ * @param {string | undefined} cwd
+ * @param {(folder: string | null) => Place} placeOf
+ */
+function actions(read, cwd, placeOf) {
+  const found = [];
+  const switched = new Map();
+  const keyOf = (place, folder) => (place.cautious ? null : place.root ?? (folder === (cwd ?? '') ? '' : folder));
+  for (const run of walk(read, cwd)) {
+    const place = placeOf(run.folder);
+    const git = gitIn(run.words, run.folder);
+    if (git) {
+      const at = git.folder === run.folder ? place : placeOf(git.folder);
+      const key = keyOf(at, git.folder);
+      const to = run.net || key === null ? undefined : switchedTo(git.sub, git.args);
+      if (to !== undefined) switched.set(key, to);
+      if (git.sub === 'push') {
+        const branch = at.problem || key === null ? '' : switched.has(key) ? switched.get(key) : at.currentBranch;
+        found.push({ kind: 'push', place: at, targets: run.viaXargs ? 'all' : targetsOfPush(git.args, branch) });
+      }
+    }
+    found.push({ kind: 'run', place, words: run.words, net: run.net });
+  }
+  return found;
+}
+
+/** Whether a read command could not be read and might push. */
+const unreadablePush = (read, command) => read.handedPush || (!read.sure && holdsGitPush(command));
+
+/**
  * The branch names a `git push` in the command would update; `[]` when it
- * holds no push; 'all' when it pushes every branch or cannot be read.
+ * holds no push; 'all' when it pushes every branch or cannot be read. A push
+ * after a cd, or with git -C, updates another checkout's branch: with no
+ * refspec it counts as every branch.
  * @param {string} command
  * @param {string} currentBranch  the checkout's branch; '' when unknown
  * @param {{ shell?: Shell }} [options]  the shell that runs the command; bash by default
  * @returns {string[] | 'all'}
  */
 export function pushTargets(command, currentBranch, { shell = 'bash' } = {}) {
-  return targetsOfRead(readCommand(command, shell), command, currentBranch);
+  const read = readCommand(command, shell);
+  if (unreadablePush(read, command)) return 'all';
+  const here = { settings: null, role: null, currentBranch };
+  const elsewhere = { ...here, currentBranch: '', cautious: true };
+  const targets = [];
+  for (const action of actions(read, undefined, (folder) => (folder === '' ? here : elsewhere))) {
+    if (action.kind !== 'push') continue;
+    if (action.targets === 'all') return 'all';
+    targets.push(...action.targets);
+  }
+  return targets;
 }
 
-/**
- * Whether the command may run.
- * @param {{ command: string, sessionId: string, settings: Settings | null, role: Role | null,
- *   currentBranch: string, shell?: Shell }} input
- * @returns {{ allow: boolean, reason?: string }}
- */
-export function decide({ command, sessionId, settings, role, currentBranch, shell = 'bash' }) {
-  if (!settings || settings.level === 'basics') return { allow: true };
-  if (role && sessionId && role.sessionId === sessionId) return { allow: true };
+/** Names a push is stopped for when the settings file cannot be read, as a best guess at the live branches. */
+const LIVE_NAMES = ['main', 'master', 'production'];
 
-  const read = readCommand(command, shell);
-  const live = [settings.branches.main, settings.branches.production].filter(Boolean);
-  const targets = targetsOfRead(read, command, currentBranch);
-  const pushesLive = targets === 'all' || targets.some((target) => live.includes(target));
-  const commands = read.segments.flatMap((words) => [...commandsIn(words).map((c) => c.words), ...commandsAnywhere(words)]);
-  const merges = commands.some(mergesPullRequest);
-  const runsGuarded = commands.some((run) => settings.guard.commands.some((guarded) => startsWithCommand(run, guarded)));
-  if (!pushesLive && !merges && !runsGuarded) return { allow: true };
+/** Whether the session holds the place's release manager role. */
+const holdsRole = (place, sessionId) => Boolean(place.role && sessionId && place.role.sessionId === sessionId);
 
-  const reason = role
+/** Whether only the release manager ships from this place, and this session does not hold the role. */
+const guardedHere = (place, sessionId) => place.settings?.level === 'managed' && !holdsRole(place, sessionId);
+
+/** The reason a session without the role is stopped in a place. */
+function refusal(place) {
+  const { settings, role } = place;
+  return role
     ? `Only the release manager ships here: "${role.title}" has held the role since ${role.since}. `
       + 'Hand your branch over with /devkit:hand-over. If this session is the release manager, retake the role with /devkit:release-manager.'
     : `No session holds the release manager role for ${settings.project}. Ask Jason which session ships before pushing.`;
-  return { allow: false, reason };
+}
+
+/**
+ * Why a push to `targets` in a place is stopped, or null when it may go.
+ * @param {Place} place
+ * @param {string[] | 'all'} targets
+ * @param {string} sessionId
+ * @returns {string | null}
+ */
+function pushRefusal(place, targets, sessionId) {
+  const hits = (names) => targets === 'all' || targets.some((target) => names.includes(target));
+  if (place.problem) return hits(LIVE_NAMES) ? `fix .claude/dev-toolkit.json first: ${place.problem}` : null;
+  if (!guardedHere(place, sessionId)) return null;
+  const { main, production } = place.settings.branches;
+  return hits([main, production].filter(Boolean)) ? refusal(place) : null;
+}
+
+/**
+ * A place's guarded commands, each as its steps' words: `guard.commands`,
+ * and the ship, patch and rollback commands when set.
+ * @param {Settings} settings
+ * @returns {string[][][]}
+ */
+function guardedCommands(settings) {
+  const { ship, patch, rollback } = settings.commands ?? {};
+  return [...(settings.guard?.commands ?? []), ship, patch, rollback]
+    .filter((text) => typeof text === 'string' && text.trim())
+    .map((text) => readCommand(text, 'bash').segments.map((words) => commandsIn(words)[0].words).filter((words) => words.length))
+    .filter((steps) => steps.length);
+}
+
+/**
+ * Whether a command runs one of the place's guarded commands. A guarded
+ * command of several steps (`npm run build && npm run deploy`) matches when
+ * its steps run one after the other.
+ */
+function runsGuarded(settings, action, structured) {
+  return guardedCommands(settings).some((steps) => {
+    if (steps.length === 1) return startsWithCommand(action.words, steps[0]);
+    const k = structured.indexOf(action);
+    return k !== -1 && steps.every((step, j) => k + j < structured.length && startsWithCommand(structured[k + j].words, step));
+  });
+}
+
+/**
+ * Whether the command may run. Each push, merge and guarded command is
+ * judged by the project of the folder it runs in: the session's own, or one
+ * named by `cd`, `pushd`, `Set-Location` or `git -C`, read through
+ * `lookup`. A folder that cannot be told, or that `lookup` cannot read, is
+ * judged as the session's own with its branch unknown. With no `lookup`,
+ * every other folder is judged that way.
+ * @param {{ command: string, sessionId: string, settings: Settings | null, role: Role | null,
+ *   currentBranch: string, shell?: Shell, problem?: string, cwd?: string, here?: Place,
+ *   lookup?: (folder: string) => Place | null }} input
+ * @returns {{ allow: boolean, reason?: string }}
+ */
+export function decide({ command, sessionId, settings, role, currentBranch, shell = 'bash', problem, cwd, here: given, lookup }) {
+  /** @type {Place} */
+  const here = given ?? { settings: settings ?? null, problem, role: role ?? null, currentBranch: currentBranch ?? '' };
+  if (!lookup && !here.problem && !guardedHere(here, sessionId)) return { allow: true };
+
+  const cache = new Map();
+  const placeOf = (folder) => {
+    if (folder === (cwd ?? '')) return here;
+    const cautious = { settings: here.settings, problem: here.problem, role: here.role, currentBranch: '', cautious: true };
+    if (folder === null || folder === '' || !lookup) return cautious;
+    if (!cache.has(folder)) {
+      let place = null;
+      try {
+        place = lookup(folder);
+      } catch {
+        // a folder that cannot be read is judged as the session's own
+      }
+      cache.set(folder, place ?? cautious);
+    }
+    return cache.get(folder);
+  };
+
+  const read = readCommand(command, shell);
+  const found = actions(read, cwd, placeOf);
+  if (unreadablePush(read, command)) found.unshift({ kind: 'push', place: here, targets: 'all' });
+  const structured = found.filter((action) => action.kind === 'run' && !action.net);
+  for (const action of found) {
+    if (action.kind === 'push') {
+      const reason = pushRefusal(action.place, action.targets, sessionId);
+      if (reason) return { allow: false, reason };
+    } else if (guardedHere(action.place, sessionId)
+      && (mergesPullRequest(action.words) || runsGuarded(action.place.settings, action, structured))) {
+      return { allow: false, reason: refusal(action.place) };
+    }
+  }
+  return { allow: true };
+}
+
+/**
+ * The project the folder belongs to, read from disk: null when the folder is
+ * not in a git checkout. Its branch is read only when asked for.
+ * @param {string} folder
+ * @param {string} data
+ * @returns {Place | null}
+ */
+function placeAt(folder, data) {
+  let root;
+  try {
+    root = run('git', ['rev-parse', '--show-toplevel'], { cwd: folder });
+  } catch {
+    return null;
+  }
+  let settings = null;
+  let problem;
+  try {
+    settings = readSettings(root);
+  } catch (err) {
+    if (!(err instanceof SettingsError)) throw err;
+    if (err.code !== 'missing') problem = err.problems.join('; ');
+  }
+  let role = null;
+  try {
+    role = settings ? readRole(data, settings.repo) : null;
+  } catch {
+    // a role file that cannot be read: no holder
+  }
+  let branch;
+  return {
+    settings, problem, role, root: resolve(root),
+    get currentBranch() {
+      if (branch === undefined) {
+        try {
+          branch = run('git', ['symbolic-ref', '--quiet', '--short', 'HEAD'], { cwd: folder });
+        } catch {
+          branch = ''; // detached HEAD: the branch is unknown
+        }
+      }
+      return branch;
+    },
+  };
 }
 
 async function readStdin() {
@@ -695,26 +992,10 @@ async function main(argv) {
   if (typeof command !== 'string') return;
   const cwd = typeof input.cwd === 'string' && input.cwd ? input.cwd : process.cwd();
 
-  const project = run('git', ['rev-parse', '--show-toplevel'], { cwd });
-  let settings;
-  try {
-    settings = readSettings(project);
-  } catch (err) {
-    if (err instanceof SettingsError && err.code === 'missing') return;
-    throw err;
-  }
-  if (settings.level === 'basics') return;
-
-  let currentBranch = '';
-  try {
-    currentBranch = run('git', ['symbolic-ref', '--quiet', '--short', 'HEAD'], { cwd });
-  } catch {
-    // detached HEAD: the branch is unknown
-  }
-
+  const lookup = (folder) => placeAt(folder, data);
   const verdict = decide({
-    command, sessionId: String(input.session_id ?? ''), settings, role: readRole(data, settings.repo),
-    currentBranch, shell,
+    command, sessionId: String(input.session_id ?? ''), settings: null, role: null, currentBranch: '', shell,
+    cwd: resolve(cwd), here: lookup(cwd) ?? { settings: null, role: null, currentBranch: '' }, lookup,
   });
   if (!verdict.allow) {
     process.stderr.write(`${verdict.reason}\n`);
