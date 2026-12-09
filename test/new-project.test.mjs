@@ -1,7 +1,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -34,12 +34,21 @@ const config = configAt('C:/Software Development');
 /**
  * A runner that sends git to the real `run` (with a test identity) and gh to a
  * fakeExec built from `ghTable`. Records every call, with its cwd, in order.
+ * `laterViews` answers the second and later `gh repo view` calls, in turn.
+ * `failGit` names a git subcommand that throws instead of running.
  */
-function testExec(ghTable) {
+function testExec(ghTable, { laterViews = [], failGit } = {}) {
   const gh = fakeExec(ghTable);
   const calls = [];
+  let views = 0;
   const exec = (cmd, args = [], opts = {}) => {
     calls.push({ key: `${cmd} ${args.join(' ')}`, cmd, args, cwd: opts.cwd });
+    if (cmd === 'gh' && args[0] === 'repo' && args[1] === 'view' && views++ > 0) {
+      const answer = laterViews.shift();
+      if (answer instanceof Error) throw answer;
+      return answer;
+    }
+    if (cmd === 'git' && args[0] === failGit) throw new Error(`git ${failGit} failed: simulated`);
     if (cmd === 'git') {
       return run('git', [
         '-c', 'user.name=Devkit Test', '-c', 'user.email=devkit-test@example.invalid',
@@ -107,6 +116,34 @@ test('planNewProject: a given slug names the folder and the repo', () => {
 test('planNewProject: every word of a long name goes into the slug', () => {
   const plan = planNewProject({ name: 'The Big Shop Tank Level Alarm Two', config, toolkitVersion: '0.1.0' });
   assert.equal(plan.repo, 'jasonrobertfox/the-big-shop-tank-level-alarm-two');
+});
+
+test('planNewProject: a name with $ signs is written as typed', () => {
+  const plan = planNewProject({ name: 'Cash $$ Tracker $& $1', config, toolkitVersion: '0.1.0' });
+  assert.equal(plan.repo, 'jasonrobertfox/cash-tracker-1');
+  assert.ok(plan.files['CLAUDE.md'].startsWith('# Cash $$ Tracker $& $1\n\n'));
+  assert.ok(plan.files['CLAUDE.md'].includes('## How Cash $$ Tracker $& $1 is worked on'));
+  assert.equal(JSON.parse(plan.files['.claude/dev-toolkit.json']).project, 'Cash $$ Tracker $& $1');
+});
+
+test('planNewProject: refuses a name with a control character', () => {
+  for (const name of ['Tank\nAlarm', 'Tank\tAlarm', 'Tank\rAlarm', 'Tank\u0000Alarm', 'Tank\u007fAlarm']) {
+    assert.throws(
+      () => planNewProject({ name, slug: 'tank-alarm', config, toolkitVersion: '0.1.0' }),
+      /control character/,
+      JSON.stringify(name),
+    );
+  }
+});
+
+test('planNewProject: only private repos', () => {
+  for (const visibility of ['public', 'internal', undefined]) {
+    assert.throws(
+      () => planNewProject({ name: 'Tank', config: { ...config, visibility }, toolkitVersion: '0.1.0' }),
+      /config\.json: visibility must be private/,
+      String(visibility),
+    );
+  }
 });
 
 test('planNewProject: refuses a bad name or slug', () => {
@@ -179,7 +216,10 @@ test('createProject: a repo already on GitHub is refused before any folder is ma
 test('createProject: gh repo create failing stops, keeps the folder and says what was made', () => {
   const root = projectsRoot();
   const plan = planNewProject({ name: 'Tank Level Alarm', config: configAt(root), toolkitVersion: '0.1.0' });
-  const exec = testExec({ ...notOnGitHub, 'gh repo create': new Error('gh repo create failed: HTTP 401 Bad credentials') });
+  const exec = testExec(
+    { ...notOnGitHub, 'gh repo create': new Error('gh repo create failed: HTTP 401 Bad credentials') },
+    { laterViews: [notOnGitHub['gh repo view']] },
+  );
 
   assert.throws(
     () => createProject(plan, exec),
@@ -189,13 +229,82 @@ test('createProject: gh repo create failing stops, keeps the folder and says wha
   assert.equal(run('git', ['log', '-1', '--format=%s'], { cwd: plan.dir }), FIRST_COMMIT);
 });
 
+test('createProject: gh repo create failing after the repo exists says so and how to finish', () => {
+  const root = projectsRoot();
+  const plan = planNewProject({ name: 'Tank Level Alarm', config: configAt(root), toolkitVersion: '0.1.0' });
+  const exec = testExec(
+    { ...notOnGitHub, 'gh repo create': new Error('gh repo create failed: failed to push') },
+    { laterViews: ['{"name":"tank-level-alarm"}'] },
+  );
+  let message = '';
+  assert.throws(() => createProject(plan, exec), (err) => { message = err.message; return true; });
+  assert.ok(message.includes(
+    'made the folder and the first commit; the GitHub repo jasonrobertfox/tank-level-alarm was created but the first commit may not have been pushed: gh repo create failed: failed to push.',
+  ), message);
+  assert.ok(message.includes(`To finish: \`git push -u origin main\` in ${plan.dir}.`), message);
+  assert.doesNotMatch(message, /was not created/);
+  const views = exec.calls.filter((call) => call.key === 'gh repo view jasonrobertfox/tank-level-alarm');
+  assert.equal(views.length, 2);
+  assert.equal(exec.calls.some((call) => call.key.startsWith('gh label')), false);
+  assert.ok(existsSync(plan.dir));
+});
+
+test('createProject: gh repo create failing with no repo on GitHub says it was not created', () => {
+  const root = projectsRoot();
+  const plan = planNewProject({ name: 'Tank Level Alarm', config: configAt(root), toolkitVersion: '0.1.0' });
+  const exec = testExec(
+    { ...notOnGitHub, 'gh repo create': new Error('gh repo create failed: HTTP 422') },
+    { laterViews: [new Error("gh repo view failed: GraphQL: Could not resolve to a Repository with the name 'jasonrobertfox/tank-level-alarm'.")] },
+  );
+  assert.throws(
+    () => createProject(plan, exec),
+    /made the folder and the first commit; the GitHub repo was not created: gh repo create failed: HTTP 422/,
+  );
+  assert.equal(exec.calls.filter((call) => call.key.startsWith('gh repo view')).length, 2);
+});
+
+test('createProject: gh repo create failing when GitHub cannot be asked says it could not tell', () => {
+  const root = projectsRoot();
+  const plan = planNewProject({ name: 'Tank Level Alarm', config: configAt(root), toolkitVersion: '0.1.0' });
+  const exec = testExec(
+    { ...notOnGitHub, 'gh repo create': new Error('gh repo create failed: connection reset') },
+    { laterViews: [new Error('gh repo view failed: error connecting to api.github.com')] },
+  );
+  assert.throws(
+    () => createProject(plan, exec),
+    /made the folder and the first commit; could not tell whether the GitHub repo was created; check `gh repo view jasonrobertfox\/tank-level-alarm`: gh repo create failed: connection reset/,
+  );
+});
+
+test('createProject: a failure mid-way says what was made and what failed, and keeps the folder', () => {
+  const root = projectsRoot();
+  const plan = planNewProject({ name: 'Tank Level Alarm', config: configAt(root), toolkitVersion: '0.1.0' });
+  const exec = testExec(notOnGitHub, { failGit: 'commit' });
+  assert.throws(
+    () => createProject(plan, exec),
+    /made the folder, wrote the files and made the git repo; the first commit was not made: git commit failed: simulated/,
+  );
+  assert.ok(existsSync(plan.dir));
+  for (const path of Object.keys(plan.files)) assert.ok(existsSync(join(plan.dir, path)), path);
+  assert.equal(exec.calls.some((call) => call.key.startsWith('gh repo create')), false);
+});
+
+test('createProject: a folder that cannot be made says nothing was made', () => {
+  const root = projectsRoot();
+  const plan = planNewProject({ name: 'Tank Level Alarm', config: configAt(root), toolkitVersion: '0.1.0' });
+  // A file where the projects folder should be: the project folder cannot be made inside it.
+  const blocked = { ...plan, dir: join(root, 'a file', 'tank-level-alarm') };
+  writeFileSync(join(root, 'a file'), '');
+  assert.throws(() => createProject(blocked, testExec(notOnGitHub)), /made nothing; the folder was not made: /);
+});
+
 test('createProject: the labels failing says the repo was made', () => {
   const root = projectsRoot();
   const plan = planNewProject({ name: 'Tank Level Alarm', config: configAt(root), toolkitVersion: '0.1.0' });
   const exec = testExec({ ...notOnGitHub, 'gh label list': new Error('gh label list failed: HTTP 502') });
   assert.throws(
     () => createProject(plan, exec),
-    /made the folder, the first commit and the GitHub repo; the status labels were not made: gh label list failed: HTTP 502/,
+    /made the folder, the first commit and the GitHub repo; not all the status labels were made: gh label list failed: HTTP 502/,
   );
   assert.ok(existsSync(plan.dir));
 });

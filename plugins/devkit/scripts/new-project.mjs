@@ -13,14 +13,15 @@ import { run } from './lib/run.mjs';
 import { SETTINGS_FILE } from './lib/settings.mjs';
 
 /** @typedef {import('./lib/run.mjs').Exec} Exec */
-/** @typedef {{ owner: string, projectsRoot: string, visibility: 'private' | 'public' | 'internal' }} ToolkitConfig */
+/** @typedef {{ owner: string, projectsRoot: string, visibility: 'private' }} ToolkitConfig */
 /** @typedef {{ dir: string, repo: string, visibility: string, files: Record<string, string> }} ProjectPlan */
 
 const PLUGIN = join(dirname(fileURLToPath(import.meta.url)), '..');
 const CLAUDE_MD_SECTION = readFileSync(join(PLUGIN, 'templates', 'claude-md-section.md'), 'utf8');
 
 const SLUG = /^[a-z0-9][a-z0-9-]*$/;
-const VISIBILITIES = ['private', 'public', 'internal'];
+const CONTROL = /[\u0000-\u001f\u007f]/;
+const NOT_FOUND = /Could not resolve to a Repository/i;
 const CHECK = 'echo no checks yet';
 const FIRST_COMMIT = "The project's first commit: the development toolkit's basics";
 const FIRST_VERSION = 'v0.1.0';
@@ -34,13 +35,12 @@ const FIRST_VERSION = 'v0.1.0';
 export function planNewProject({ name, slug, effort, config, toolkitVersion }) {
   const title = (name ?? '').trim();
   if (!title) throw new Error('the project needs a name');
+  if (CONTROL.test(title)) throw new Error('the project name must not hold a control character (a new line, a tab and the like)');
   const projectSlug = slug ?? slugOf(title, Infinity);
   if (!SLUG.test(projectSlug)) {
     throw new Error(`"${projectSlug}" is not a usable slug: use lower-case letters, digits and hyphens, or give one with --slug`);
   }
-  if (!VISIBILITIES.includes(config.visibility)) {
-    throw new Error(`visibility must be ${VISIBILITIES.join(', ')}, not "${config.visibility}"`);
-  }
+  if (config.visibility !== 'private') throw new Error('config.json: visibility must be private');
 
   const repo = `${config.owner}/${projectSlug}`;
   const keepEffort = (effort ?? '').trim();
@@ -58,7 +58,7 @@ export function planNewProject({ name, slug, effort, config, toolkitVersion }) {
     devServer: null,
   };
   const claudeMd = `# ${title}\n\n${
-    CLAUDE_MD_SECTION.replaceAll('{{project}}', title).replaceAll('{{check}}', CHECK)}`;
+    CLAUDE_MD_SECTION.replaceAll('{{project}}', () => title).replaceAll('{{check}}', () => CHECK)}`;
 
   return {
     dir: join(config.projectsRoot, projectSlug),
@@ -91,32 +91,60 @@ export function createProject(plan, exec) {
   }
   if (onGitHub) throw new Error(`${repo} is already on GitHub; nothing was made`);
 
+  /** What has been made so far, as the start of a failure message. */
+  let made = 'made nothing';
   /** Run one step; if it fails, say what was made before it and what was not. */
-  const step = (made, notMade, work) => {
+  const step = (notMade, work, nowMade) => {
     try {
       work();
     } catch (err) {
-      throw new Error(`${dir}: made ${made}; ${notMade}: ${err.message}`);
+      const what = typeof notMade === 'function' ? notMade(err) : `${notMade}: ${err.message}`;
+      throw new Error(`${dir}: ${made}; ${what}`);
     }
+    made = nowMade;
   };
 
-  mkdirSync(dir, { recursive: true });
   const paths = Object.keys(plan.files);
-  step('the folder', 'the first commit was not made', () => {
+  step('the folder was not made', () => mkdirSync(dir, { recursive: true }), 'made the folder');
+  step('the files were not all written', () => {
     for (const path of paths) {
       mkdirSync(dirname(join(dir, path)), { recursive: true });
       writeFileSync(join(dir, path), plan.files[path]);
     }
+  }, 'made the folder and wrote the files');
+  step('the git repo was not made', () => {
     exec('git', ['init', '-b', 'main'], { cwd: dir });
+  }, 'made the folder, wrote the files and made the git repo');
+  step('the first commit was not made', () => {
     exec('git', ['add', '--', ...paths], { cwd: dir });
     exec('git', ['commit', '-m', FIRST_COMMIT], { cwd: dir });
-  });
-  step('the folder and the first commit', 'the GitHub repo was not created', () => {
+  }, 'made the folder and the first commit');
+  step((err) => whatOfTheRepo(repo, dir, err, exec), () => {
     exec('gh', ['repo', 'create', repo, `--${plan.visibility}`, '--source', '.', '--push'], { cwd: dir });
-  });
-  step('the folder, the first commit and the GitHub repo', 'the status labels were not made', () => {
+  }, 'made the folder, the first commit and the GitHub repo');
+  step('not all the status labels were made', () => {
     ensureLabels(repo, exec);
-  });
+  }, 'made everything');
+}
+
+/**
+ * After `gh repo create` failed, asks GitHub once whether the repo got made
+ * anyway and says so, with gh's message.
+ * @param {string} repo
+ * @param {string} dir
+ * @param {Error} createError
+ * @param {Exec} exec
+ */
+function whatOfTheRepo(repo, dir, createError, exec) {
+  const message = createError.message;
+  try {
+    exec('gh', ['repo', 'view', repo]);
+  } catch (err) {
+    if (NOT_FOUND.test(err.message)) return `the GitHub repo was not created: ${message}`;
+    return `could not tell whether the GitHub repo was created; check \`gh repo view ${repo}\`: ${message}`;
+  }
+  return `the GitHub repo ${repo} was created but the first commit may not have been pushed: ${message}. `
+    + `To finish: \`git push -u origin main\` in ${dir}.`;
 }
 
 const OPTIONS = { '--name': 'name', '--slug': 'slug', '--effort': 'effort', '--projects-root': 'projectsRoot' };
