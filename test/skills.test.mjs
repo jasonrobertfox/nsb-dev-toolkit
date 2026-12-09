@@ -1,0 +1,96 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const PLUGIN = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'devkit');
+
+/** A file's text, by its path inside the plugin folder (or inside `root`). */
+export function read(relPath, root = PLUGIN) {
+  return readFileSync(join(root, relPath), 'utf8');
+}
+
+/** The `key: value` pairs of a file's leading `---` block; indented lines continue the value above. */
+function frontmatter(text) {
+  const block = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
+  if (!block) return null;
+  const fields = {};
+  let key = null;
+  for (const line of block[1].split(/\r?\n/)) {
+    const pair = /^([\w-]+):\s*(.*)$/.exec(line);
+    if (pair) {
+      key = pair[1];
+      fields[key] = pair[2];
+    } else if (key && /^\s+\S/.test(line)) {
+      fields[key] += ` ${line.trim()}`;
+    }
+  }
+  return fields;
+}
+
+/**
+ * Check a skill's SKILL.md: frontmatter with its name and a description holding
+ * every trigger; every script it names exists and is named; every `mustSay`
+ * regex matches and no `mustNotSay` regex does. Throws on the first miss.
+ */
+export function checkSkill(name, { triggers = [], scripts = [], mustSay = [], mustNotSay = [] } = {}, root = PLUGIN) {
+  const text = read(join('skills', name, 'SKILL.md'), root);
+  const fields = frontmatter(text);
+  assert.ok(fields, `${name}: SKILL.md has no frontmatter`);
+  assert.equal(fields.name, name, `${name}: frontmatter name`);
+  assert.ok(fields.description, `${name}: frontmatter has no description`);
+  for (const trigger of triggers) {
+    assert.ok(fields.description.includes(trigger), `${name}: description lacks "${trigger}"`);
+  }
+  for (const script of scripts) {
+    assert.ok(existsSync(join(root, script)), `${name}: ${script} does not exist`);
+    assert.ok(text.includes(script), `${name}: does not name ${script}`);
+  }
+  for (const pattern of mustSay) assert.match(text, pattern, `${name}: should say ${pattern}`);
+  for (const pattern of mustNotSay) assert.doesNotMatch(text, pattern, `${name}: should not say ${pattern}`);
+}
+
+test('checkSkill passes a good skill and stops a bad one', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'devkit skills '));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, 'skills', 'demo'), { recursive: true });
+  mkdirSync(join(root, 'scripts'));
+  writeFileSync(join(root, 'scripts', 'demo.mjs'), '');
+  writeFileSync(
+    join(root, 'skills', 'demo', 'SKILL.md'),
+    '---\nname: demo\ndescription: Use when Jason says "show a demo"\n  or "try it".\n---\n\nRun `scripts/demo.mjs`. Never push `main`.\n',
+  );
+  const good = { triggers: ['show a demo', 'try it'], scripts: ['scripts/demo.mjs'], mustSay: [/Never push `main`/], mustNotSay: [/fixes #/] };
+  checkSkill('demo', good, root);
+  assert.throws(() => checkSkill('demo', { ...good, triggers: ['ship it'] }, root), /lacks "ship it"/);
+  assert.throws(() => checkSkill('demo', { ...good, scripts: ['scripts/gone.mjs'] }, root), /does not exist/);
+  assert.throws(() => checkSkill('demo', { ...good, mustSay: [/release manager/] }, root), /should say/);
+  assert.throws(() => checkSkill('demo', { ...good, mustNotSay: [/push/] }, root), /should not say/);
+  writeFileSync(join(root, 'skills', 'demo', 'SKILL.md'), 'No frontmatter.\n');
+  assert.throws(() => checkSkill('demo', {}, root), /no frontmatter/);
+});
+
+test('STANDARD.md names the whole standard on one page', () => {
+  const text = read('STANDARD.md');
+  for (const word of [
+    'feat/', 'fix/', 'chore/', 'release/vX.Y.0', '`production`',
+    '`planned`', '`building`', '`to-look`', '`handed-over`', '`in-release`',
+    'Reports: #n', 'v0.1.0', 'patch', 'basics', 'managed',
+  ]) {
+    assert.ok(text.includes(word), `STANDARD.md lacks ${word}`);
+  }
+  assert.match(text, /remote controllable by default/i);
+  assert.match(text, /never sets `remoteControlAtStartup` to `false`/);
+  assert.match(text, /gh pr merge/);
+  assert.ok(text.split('\n').length < 120, 'STANDARD.md is 120 lines or more');
+});
+
+test('the CLAUDE.md section stands alone for a session without the plugin', () => {
+  const text = read('templates/claude-md-section.md');
+  for (const word of ['<!-- devkit:start -->', '<!-- devkit:end -->', 'never push `main`', 'Reports:', 'pull request', '{{check}}', '{{project}}', '/devkit:']) {
+    assert.ok(text.includes(word), `the section lacks ${word}`);
+  }
+  assert.ok(text.split('\n').length < 25, 'the section is 25 lines or more');
+});

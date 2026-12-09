@@ -1,0 +1,15 @@
+<!-- devkit:start -->
+## How {{project}} is worked on
+
+These rules hold in every session, including a cloud session that has no plugins.
+
+- Work on a branch named `feat/<issue>-<few-words>`, `fix/<issue>-<few-words>` or `chore/<issue>-<few-words>`, cut from `origin/main`; the name says which issue the work answers.
+- Shipping is one session's job, on Jason's yes: every other session, and every cloud session, must never push `main` or `production`, merge a pull request, or run the project's ship commands, so nothing reaches users by accident.
+- A commit message is one plain sentence saying what changed; a commit that fixes an issue ends with its own line `Reports: #n`.
+- Never write GitHub's closing words ("fixes #n", "closes #n"): they close the issue before the fix is live.
+- Before pushing, rebase on `origin/main` and run the project's checks, which must pass. The check command is `{{check}}`.
+- Push your own branch and open a draft pull request for it; leave it for Jason's look and for whoever ships.
+- Sessions stay remote controllable: never set `remoteControlAtStartup` to `false` in this project.
+
+A local session has the full toolkit as `/devkit:` skills (`/devkit:start-feature`, `/devkit:hand-over`, `/devkit:release-manager`); use them there.
+<!-- devkit:end -->
