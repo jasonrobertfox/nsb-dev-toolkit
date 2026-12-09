@@ -1,0 +1,13 @@
+{
+  "name": "nsb",
+  "owner": {
+    "name": "Never Stop Building"
+  },
+  "plugins": [
+    {
+      "name": "devkit",
+      "source": "./plugins/devkit",
+      "description": "Never Stop Building's development toolkit"
+    }
+  ]
+}
