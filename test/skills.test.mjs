@@ -87,6 +87,24 @@ test('STANDARD.md names the whole standard on one page', () => {
   assert.ok(text.split('\n').length < 120, 'STANDARD.md is 120 lines or more');
 });
 
+test('start-feature sets up the issue, label, branch and session, then brainstorms', () => {
+  checkSkill('start-feature', {
+    triggers: ['start a feature', 'new feature', 'fix #'],
+    scripts: ['scripts/labels.mjs', 'scripts/names.mjs'],
+    mustSay: [/building/, /origin\/main/, /superpowers:brainstorming/, /full/],
+    mustNotSay: [/git push origin main/, /node -e/, /fixes #/],
+  });
+});
+
+test('hand-over rebases, checks, pushes and hands the branch to whoever ships', () => {
+  checkSkill('hand-over', {
+    triggers: ['hand over', 'ready to ship'],
+    scripts: ['scripts/labels.mjs', 'scripts/role.mjs'],
+    mustSay: [/handed-over/, /Reports: #/, /rebase/, /shipping/, /STANDARD\.md/],
+    mustNotSay: [/git push origin main/, /node -e/, /fixes #/],
+  });
+});
+
 test('the CLAUDE.md section stands alone for a session without the plugin', () => {
   const text = read('templates/claude-md-section.md');
   for (const word of ['<!-- devkit:start -->', '<!-- devkit:end -->', 'never push `main`', 'Reports:', 'pull request', '{{check}}', '{{project}}', '/devkit:']) {
