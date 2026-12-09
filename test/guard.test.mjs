@@ -72,8 +72,6 @@ const readable = [
   'git commit -F - <<EOF\ngit push origin main\nEOF',
   'git commit -F - <<"EOF"\ngit push origin main\nEOF\ngit status',
   'git commit -F - <<-EOF\n\tgit push origin main\n\tEOF',
-  // a PowerShell here-string is quoted text
-  "git commit -m @'\nDon't push main\n'@",
   'echo "`date` and $(date)"',
 ];
 const unreadableOrPushing = [
@@ -113,6 +111,75 @@ test('a refspec held in a variable counts as every branch', () => {
   assert.equal(pushTargets('git push origin "${BRANCH}"', 'x'), 'all');
   assert.equal(pushTargets('git push origin $branch', 'x'), 'all');
   assert.deepEqual(pushTargets('git push $remote feat/1-x', 'x'), ['feat/1-x']);
+});
+
+// Fix round 1: comments, each shell's quoting, script blocks, here-strings, whole words.
+
+const ps = { shell: 'powershell' };
+const allowIn = (command, shell = 'bash', currentBranch = 'feat/1-x', sessionId = 'other', s = settings) =>
+  decide({ command, sessionId, settings: s, role, currentBranch, shell }).allow;
+
+test('a comment runs to the end of its line and does not swallow the next', () => {
+  for (const shell of ['bash', 'powershell']) {
+    assert.equal(allowIn("# Let's ship it\ngit push origin main\n# Don't forget tags", shell), false, shell);
+    assert.equal(allowIn("# don't touch main here\ngit push -u origin feat/1-x", shell), true, shell);
+    assert.equal(allowIn('git push -u origin feat/1-x  # then open a PR into main', shell), true, shell);
+  }
+  assert.deepEqual(pushTargets('git push origin feat#1', 'x'), ['feat#1']);
+});
+
+test('each shell has its own quoting', () => {
+  assert.equal(allowIn('Set-Location "C:\\Software Development\\portal\\"; git push -u origin feat/1-x', 'powershell'), true);
+  assert.equal(allowIn('git -C "C:\\Software Development\\portal\\" push -u origin feat/1-x', 'powershell'), true);
+  assert.equal(allowIn('git commit -m "Guard: stop `"git push`" to main"', 'powershell'), true);
+  assert.equal(allowIn("git commit -m 'Don''t push main'; git status", 'powershell'), true);
+  assert.equal(allowIn('git commit -m "say ""push main"" twice"', 'powershell'), true);
+  assert.equal(allowIn("git commit -m @'\nDon't push main\n'@", 'powershell'), true);
+  assert.equal(allowIn("git commit -m 'Don'\\''t push twice'", 'bash'), true);
+  assert.deepEqual(pushTargets('git push origin ma\\in', 'x'), ['main']);
+  assert.deepEqual(pushTargets('git push origin feat/1-x `\n  --force', 'x', ps), ['feat/1-x']);
+  for (const shell of ['bash', 'powershell']) assert.equal(allowIn('git push origin main', shell), false, shell);
+});
+
+test('script blocks break segments like parentheses', () => {
+  for (const command of ['if ($true) {git push origin main}', 'foreach ($b in 1) {git push origin main}', '& {git push origin main}']) {
+    assert.equal(allowIn(command, 'powershell'), false, command);
+  }
+  assert.equal(allowIn('git push origin ${BRANCH}'), false);
+});
+
+test('a bash here-string is not a heredoc', () => {
+  assert.equal(allowIn('git push -u origin feat/1-x && read v <<< "$x"'), true);
+});
+
+test('the runner rule matches git and push as whole words', () => {
+  assert.equal(allowIn('bash scripts/push-to-github.sh'), true);
+  assert.equal(allowIn('git ls-files | xargs grep -l "git push"'), true);
+  assert.equal(allowIn('bash -c "git push origin main"'), false);
+  assert.equal(allowIn('echo main | xargs git push origin'), false);
+});
+
+test('a pull request merge is shipping', () => {
+  for (const command of ['gh pr merge 12 --squash', 'cd x && gh pr merge --merge', 'gh.exe pr merge 12', 'gh -R o/n pr merge 12']) {
+    assert.equal(allowIn(command), false, command);
+    assert.match(decide({ command, sessionId: 'other', settings, role, currentBranch: 'x' }).reason, /Only the release manager ships here/);
+  }
+  assert.match(decide({ command: 'gh pr merge 12', sessionId: 'x', settings, role: null, currentBranch: 'x' }).reason, /No session holds/);
+  for (const command of ['gh pr create --title "merge the guard"', 'gh pr view 12']) assert.equal(allowIn(command), true, command);
+  assert.equal(allowIn('gh pr merge 12', 'bash', 'x', 'mgr'), true);
+  for (const command of ['gh pr merge 12 --squash', 'git push origin main']) {
+    assert.equal(allowIn(command, 'bash', 'main', 'other', basics), true, command);
+  }
+});
+
+test('a project\'s guarded commands match word by word at the start of a command', () => {
+  for (const command of ['npm run release', 'npm run release -- --draft', 'cd x && npm run release', 'CI=1 npm run release']) {
+    assert.equal(allowIn(command), false, command);
+  }
+  for (const command of ['npm run release:notes', 'git commit -m "docs: how npm run release works"',
+    'gh pr create --body "adds npm run release notes"']) {
+    assert.equal(allowIn(command), true, command);
+  }
 });
 
 test('a push with no refspec updates the current branch', () => {
@@ -289,6 +356,12 @@ test('the hook never stops work by breaking', () => {
 
   writeFileSync(join(dir, '.claude', 'dev-toolkit.json'), '{ broken');
   assert.equal(hook(data, bash(dir, 'git push origin main')).status, 0);
+});
+
+test('the hook reads a PowerShell command with PowerShell\'s quoting', () => {
+  const { dir, data } = managedProject();
+  const command = 'git -C "C:\\Software Development\\portal\\" push -u origin feat/1-x';
+  assert.equal(hook(data, bash(dir, command, 'other', 'PowerShell')).status, 0);
 });
 
 test('the hook ignores tools other than Bash and PowerShell', () => {
