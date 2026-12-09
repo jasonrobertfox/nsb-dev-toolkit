@@ -85,6 +85,7 @@ The portal's rule (its design study 52), made general. All of this is my call.
 ### Sessions
 
 - A feature session is titled `#<issue> <few words>`. The release manager is `Release manager (vX.Y.Z)`. Each project has one sidebar section.
+- Sessions are remote controllable by default, so Jason can follow and steer any of them from his phone or claude.ai (Jason, Dec 9). Two switches decide it, both on this computer and neither in a project: the desktop app's "Connect new sessions to Remote Control" (on today), and `remoteControlAtStartup: true` in `~/.claude/settings.json` for sessions started in a terminal. A project's own settings can only turn it off (`remoteControlAtStartup: false`), so the standard is that no project does, the audit checks it, and `adopt` says where the switches are. Cloud sessions are separate and already reachable from claude.ai.
 - A feature session never pushes `main` and never ships. It asks the release manager for anything shared (a migration number, the dev server). When Jason OKs the work it rebases, runs the project's checks, pushes its branch and hands over.
 
 ### Two levels (my proposal)
@@ -268,7 +269,7 @@ Builders run on Opus (Jason, Dec 9: "use opus for the builders").
 
 ## Who decided what
 
-**Jason:** the portal's branch model; GitHub issues as the record, no features file; a plugin he can change from any project; setup suggests a deploy process; Keep feeds it without a separate requests card; every development project is a Keep effort; the dashboard lives in Claude; the bug button belongs in every web app; the "bring this project up to standard" sentence; Opus for builders.
+**Jason:** the portal's branch model; GitHub issues as the record, no features file; a plugin he can change from any project; setup suggests a deploy process; sessions remote controllable by default; Keep feeds it without a separate requests card; every development project is a Keep effort; the dashboard lives in Claude; the bug button belongs in every web app; the "bring this project up to standard" sentence; Opus for builders.
 
 **My calls, for Jason to correct:** the names (`nsb-dev-toolkit`, `.claude/dev-toolkit.json`, the skill names, the status labels); the two levels and when a project moves up; renaming a deploy branch to `production`; milestone descriptions holding release notes; the sweep filing clear items without asking and marking the Keep line; checking Keep items off on ship; the morning sweep; the five deploy patterns; the build order; how patches fit; the portal's practice winning where the two differ; what guards a toolkit change; the push guard; which existing plugins it leans on and steers away from; how cleanup knows a worktree is in use.
 

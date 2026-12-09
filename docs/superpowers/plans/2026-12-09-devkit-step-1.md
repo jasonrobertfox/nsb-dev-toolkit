@@ -26,6 +26,7 @@
 - Versions: `vMAJOR.MINOR.PATCH`; a release is the next minor, a patch the next patch; a first version is `v0.1.0`.
 - Commit messages are one plain sentence saying what changed; a commit that fixes an issue ends with its own line `Reports: #n`. Never GitHub's closing words ("fixes #n").
 - Nothing outside the toolkit's own repo is changed without Jason's yes: creating a GitHub repo, labels, milestones, tags, branch renames, pushes to another project, anything in Keep.
+- Sessions are remote controllable by default: nothing the toolkit writes into a project sets `remoteControlAtStartup` to `false`.
 - Skill text is plain and short, in the voice of the portal's `ship-a-change` skill. No skill tells a session to push `main` except `release-manager`.
 
 ## Review Focus
@@ -318,12 +319,13 @@ What it says, each case one or two short sentences (wording is the builder's; th
 | `feedback` | no `package.json` at the root or one folder down depends on `react` without `nsb-feedback` |
 | `keep-efforts` | the settings name at least one |
 | `plugins` | the user's settings enable none of `feature-dev@…`, `commit-commands@…`, `git-workflow-toolkit@…` |
+| `remote-control` | neither `.claude/settings.json` nor `.claude/settings.local.json` in the project sets `remoteControlAtStartup` to `false`, and the user's settings set neither `disableRemoteControl` to `true` nor `remoteControlAtStartup` to `false`. `found` also says whether the user's settings set `remoteControlAtStartup` to `true` ("on for terminal sessions too") or leave it out ("left to the desktop app's switch") |
 | `toolkit-version` | the settings' `toolkit` equals `toolkitVersion` |
 
 - [ ] **Step 1: Write the failing tests,** each on a `tempRepo` with a `fakeExec` for `gh`:
 
 ```js
-test('a bare repo fails every check it can and still returns all twelve', ...);   // length 12; github-remote, settings, version-tag not ok
+test('a bare repo fails every check it can and still returns all thirteen', ...);   // length 13; github-remote, settings, version-tag not ok
 test('a branch named release is found', ...);                                      // production-branch.ok === false, change mentions 'production'
 test('a project with no package.json passes version-tag on a tag alone', ...);
 test('package.json 0.52.0 with no tag says to tag the live commit', ...);
@@ -332,9 +334,11 @@ test('gh failing marks status-labels and milestone "could not reach GitHub" and 
   const exec = fakeExec({ 'gh': new Error('HTTP 401') });
   const f = audit(dir, { exec, userSettingsPath, toolkitVersion: '0.1.0' });
   assert.equal(f.find((x) => x.id === 'status-labels').found, 'could not reach GitHub');
-  assert.equal(f.length, 12);
+  assert.equal(f.length, 13);
 });
 test('an enabled git-workflow-toolkit is found', ...);
+test('a project that turns Remote Control off is found', ...);                    // .claude/settings.json { remoteControlAtStartup: false } -> remote-control.ok === false, change says to remove the line
+test('Remote Control passes when nothing turns it off, and says whether terminal sessions connect too', ...);
 ```
 
 `exec` is used for `gh` only; the audit runs `git` itself against `projectDir`.
@@ -343,7 +347,7 @@ test('an enabled git-workflow-toolkit is found', ...);
 - [ ] **Step 3:** Implement. The audit only reads: no test may see it change the repo (assert `git status --porcelain` is unchanged after).
 - [ ] **Step 4:** Run. Expected: PASS.
 - [ ] **Step 5:** Run `node plugins/devkit/scripts/audit.mjs --cwd "C:/Software Development/nsb-truss-solver-app"`; expected: a table whose `production-branch`, `version-tag`, `status-labels`, `settings` rows are not ok. It changes nothing there.
-- [ ] **Step 6:** Commit: "The audit: a project against the standard, twelve checks, reading only".
+- [ ] **Step 6:** Commit: "The audit: a project against the standard, thirteen checks, reading only".
 
 ---
 
@@ -355,7 +359,7 @@ test('an enabled git-workflow-toolkit is found', ...);
 **Interfaces:**
 - Produces: `STANDARD.md`, which every skill points at instead of repeating; the template, which `adopt` writes into a project's `CLAUDE.md` between `<!-- devkit:start -->` and `<!-- devkit:end -->`.
 
-- [ ] **Step 1: Write the failing test:** `STANDARD.md` exists and names each of: the three branch prefixes, `release/vX.Y.0`, `production`, the five status labels, `Reports: #n`, `v0.1.0`, "patch", "basics", "managed"; it is under 120 lines. The template holds both markers and the words "never push `main`", "Reports:", "pull request"; it is under 25 lines.
+- [ ] **Step 1: Write the failing test:** `STANDARD.md` exists and names each of: the three branch prefixes, `release/vX.Y.0`, `production`, the five status labels, `Reports: #n`, `v0.1.0`, "patch", "basics", "managed"; it says sessions are remote controllable by default and that a project never sets `remoteControlAtStartup` to `false`; it is under 120 lines. The template holds both markers and the words "never push `main`", "Reports:", "pull request"; it is under 25 lines.
 - [ ] **Step 2:** Run `node --test test/skills.test.mjs`. Expected: FAIL.
 - [ ] **Step 3:** Write `STANDARD.md` from the spec's sections "The standard every project follows" (branches, versions, patches, issues, sessions, the two levels, the release manager), as rules, each with its one-line reason. Write the template: the rules a cloud session needs (branch names, never push `main`, the `Reports:` line, open a draft pull request, the project's check command), and one line saying a local session has the full toolkit as `/devkit:` skills.
 - [ ] **Step 4:** Run. Expected: PASS.
@@ -432,11 +436,11 @@ The skill must instruct, in order:
 4. In the repo, on `chore/<issue>-adopt-toolkit` in a worktree, with an issue made for it: write `.claude/dev-toolkit.json`; put the template between its markers in `CLAUDE.md` (make the file if there is none), then use `claude-md-management` to cut what `STANDARD.md` now covers, showing Jason the cut; replace any `release-manager-session.md` memory note with a pointer to `/devkit:release-manager` plus only the facts special to the project.
 5. Outside the repo, one at a time, each on his yes: `labels.mjs ensure`; the tag for the live version on the commit production runs; the milestone for the next release; the `production` rename (all of: the workflows, the docs, a new `production` branch at the old `release` commit, and deleting `release` only after one green deploy from `production`).
 6. A release under way is not interrupted: label and place its open issues; leave its branches' names; put off anything that touches shipping until it is out.
-7. Name the plugins the audit found that steer against the standard; turning one off is Jason's.
+7. Name the plugins the audit found that steer against the standard; turning one off is Jason's. Where `remote-control` is not ok, propose removing the line that turns it off. Say where the two switches are: the desktop app's "Connect new sessions to Remote Control" (Settings, Code), and `remoteControlAtStartup: true` in `~/.claude/settings.json` for terminal sessions; a project's own settings can only turn it off, never on. Changing either is Jason's, or done on his yes.
 8. Hand the branch over like any other change.
 9. For a folder that is not yet a repo: `git init -b main`, the settings at `basics`, `v0.1.0` as the first version, and `gh repo create --private` on his yes.
 
-- [ ] **Step 1: Write the failing test:** triggers `"bring this project up to standard"`, `"integrate our best practices toolkit"`, `"adopt the toolkit"`, `"new project"`; must say `/audit\.mjs/`, `/one at a time/`, `/production/`, `/claude-md-management/`, `/not interrupted/`; must not say `/git push origin main/`.
+- [ ] **Step 1: Write the failing test:** triggers `"bring this project up to standard"`, `"integrate our best practices toolkit"`, `"adopt the toolkit"`, `"new project"`; must say `/audit\.mjs/`, `/Remote Control/`, `/one at a time/`, `/production/`, `/claude-md-management/`, `/not interrupted/`; must not say `/git push origin main/`.
 - [ ] **Step 2:** Run. Expected: FAIL.
 - [ ] **Step 3:** Write the skill.
 - [ ] **Step 4:** Run. Expected: PASS; `claude plugin validate` clean.
