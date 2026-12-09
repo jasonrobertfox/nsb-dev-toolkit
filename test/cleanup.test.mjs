@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { cleanup, planCleanup } from '../plugins/devkit/scripts/cleanup.mjs';
+import { cleanup, planCleanup, walkFs } from '../plugins/devkit/scripts/cleanup.mjs';
 import { run } from '../plugins/devkit/scripts/lib/run.mjs';
 import { readWork, workFile } from '../plugins/devkit/scripts/lib/work.mjs';
 import { tempRepo } from './helpers.mjs';
@@ -299,6 +299,71 @@ test('a link inside a real ignored node_modules, and one inside an ignored dist,
   const assets = linkTarget();
   symlinkSync(assets, join(path, 'dist', 'assets'), LINK);
   sweepKeepsTargets(repo, 'feat/27-inside', path, [deps, assets]);
+});
+
+test('a directory link git tracks is left to git, and its target is untouched', (t) => {
+  const repo = project();
+  repo.git('config', 'core.symlinks', 'true');
+  const target = linkTarget();
+  try {
+    symlinkSync(target, join(repo.dir, 'shared'), 'dir');
+  } catch (err) {
+    t.skip(`a directory symlink cannot be created here (${err.code}); on Windows that needs Developer Mode or admin rights`);
+    return;
+  }
+  repo.git('add', 'shared');
+  repo.git('commit', '-q', '-m', 'A tracked link');
+  repo.git('push', '-q', 'origin', 'main');
+  assert.match(repo.git('ls-files', '-s', 'shared'), /^120000 /, 'git did not record a symlink');
+  const path = mergedWorktree(repo, 'feat/31-tracked-link');
+  assert.ok(lstatSync(join(path, 'shared')).isSymbolicLink(), 'git did not check the link out as a link');
+  sweepKeepsTargets(repo, 'feat/31-tracked-link', path, [target]);
+});
+
+test('a folder the link walk cannot read leaves the worktree, and says how many links went already', () => {
+  const repo = project();
+  const path = mergedWorktree(repo, 'feat/32-unreadable');
+  const target = linkTarget();
+  symlinkSync(target, join(path, 'node_modules'), LINK);
+  const plan = planCleanup(repo.dir, { dataDir: repo.data }, recording());
+  assert.ok(find(plan.remove, 'feat/32-unreadable'), JSON.stringify(plan, null, 2));
+
+  const original = walkFs.readdirSync;
+  let reads = 0;
+  walkFs.readdirSync = (dir, ...rest) => {
+    reads += 1;
+    if (reads > 1) throw Object.assign(new Error('EACCES: permission denied, scandir'), { code: 'EACCES' });
+    return original(dir, ...rest);
+  };
+  let done;
+  try {
+    done = cleanup(repo.dir, plan, { dataDir: repo.data }, recording());
+  } finally {
+    walkFs.readdirSync = original;
+  }
+  assert.equal(done.failed.length, 1);
+  assert.match(done.failed[0].error, /could not read the folder .*1 folder link was removed already: reinstall its packages/);
+  assert.ok(existsSync(join(path, 'pkg', 'index.txt')));
+  assert.ok(branchExists(repo, 'feat/32-unreadable'));
+  assert.ok(targetIntact(target));
+});
+
+test('a merged branch whose worktree is kept for an open session is neither listed nor deleted on origin', () => {
+  const repo = project();
+  const path = mergedWorktree(repo, 'feat/33-in-use');
+  repo.git('push', '-q', 'origin', 'feat/33-in-use');
+
+  const plan = planCleanup(repo.dir, { keep: [path], dataDir: repo.data }, recording());
+  assert.ok(!plan.remote.includes('feat/33-in-use'));
+  // Even a plan that lists it deletes nothing while the folder is kept.
+  const done = cleanup(repo.dir, { ...plan, remote: ['feat/33-in-use'] }, { remote: true, keep: [path], dataDir: repo.data }, recording());
+  assert.match(done.failed[0].error, /kept here: an open session is using it/);
+  assert.ok(onOrigin(repo, 'feat/33-in-use'));
+
+  const out = spawnSync(process.execPath, [SCRIPT, '--cwd', repo.dir, '--data', repo.data, '--keep', path, '--apply', '--remote'], { encoding: 'utf8' });
+  assert.equal(out.status, 0, out.stderr);
+  assert.ok(onOrigin(repo, 'feat/33-in-use'));
+  assert.ok(existsSync(path));
 });
 
 test('a detached worktree is planned with no branch, and removed only when its HEAD is on main', () => {

@@ -114,6 +114,7 @@ const oneLine = (text) => String(text).replace(/[\s\u0000-\u001f\u007f]+/g, ' ')
  * Markdown or HTML would act on is escaped, and `@` written as `&#64;` so it
  * mentions no one.
  */
+// `&#64;` relies on GitHub not treating an entity as a mention: to be confirmed on the first real release.
 export const plainText = (text) => oneLine(text).replace(/[\\`*_[\]<>#|~]/g, '\\$&').replace(/@/g, '&#64;');
 
 /**
@@ -155,7 +156,7 @@ export function notes(projectDir, { from, to, version } = {}, exec = run) {
     if (!issue) news.push(`- #${n}`);
     else (issue.bug ? fixes : news).push(`- ${issue.title} (#${n})`);
   }
-  const also = data.unreferenced.slice(0, ALSO_CHANGED_MAX).map((c) => `- ${oneLine(c.subject)}`);
+  const also = data.unreferenced.slice(0, ALSO_CHANGED_MAX).map((c) => `- ${plainText(c.subject)}`);
   const more = data.unreferenced.length - ALSO_CHANGED_MAX;
   if (more > 0) also.push(`- and ${more} more`);
 

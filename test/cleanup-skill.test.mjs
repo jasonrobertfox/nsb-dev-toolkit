@@ -53,6 +53,14 @@ test('the cleanup skill applies with the same keep folders, stops when the open 
   assert.match(text, /removes nothing here/);
 });
 
+test('every cleanup.mjs line passes --keep, and the remote step shows its dry run before applying', () => {
+  const lines = text.split('\n').filter((l) => l.includes('cleanup.mjs'));
+  for (const line of lines) assert.ok(line.includes('--keep'), `no --keep: ${line.trim()}`);
+  const remoteDry = lines.findIndex((l) => l.includes('--remote') && !l.includes('--apply'));
+  const remoteApply = lines.findIndex((l) => l.includes('--remote') && l.includes('--apply'));
+  assert.ok(remoteDry !== -1 && remoteDry < remoteApply, 'no remote dry run before the remote apply');
+});
+
 test('the cleanup skill never forces anything', () => {
   assert.ok(!text.includes('--force'));
   assert.ok(!text.includes('-D'));

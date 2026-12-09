@@ -193,17 +193,17 @@ function unsafeFolder(exec, folder) {
 /**
  * Which worktrees and local branches can go because all their work is on the
  * main branch, which stay and why, and which branches on origin are merged.
- * Fetches from origin first; changes nothing else.
+ * Fetches from origin first (unless `fetch` is false); changes nothing else.
  * @param {string} projectDir
- * @param {{ keep?: string[], dataDir?: string }} opts
+ * @param {{ keep?: string[], dataDir?: string, fetch?: boolean }} opts
  * @param {Exec} exec
  * @returns {Plan}
  */
-export function planCleanup(projectDir, { keep = [], dataDir } = {}, exec = run) {
+export function planCleanup(projectDir, { keep = [], dataDir, fetch = true } = {}, exec = run) {
   const look = lookAround(projectDir, dataDir, exec);
   const { trees, git, board, problems, protectedBranches, protectedTree } = look;
   try {
-    git('fetch', '--prune', 'origin');
+    if (fetch) git('fetch', '--prune', 'origin');
   } catch (err) {
     problems.unshift(`could not fetch from origin, so this plan uses what this clone last knew: ${firstLine(err.message)}`);
   }
@@ -272,30 +272,52 @@ function removeLink(path) {
   }
 }
 
+/** The file calls the link walk makes, gathered so a test can make one fail. Not for other use. */
+export const walkFs = { readdirSync, lstatSync };
+
 /**
  * Remove every folder link (junction or directory symlink) anywhere in a
  * worktree, the link only: the walk reads each entry with lstat, never goes
  * through a link and skips `.git`. Git would delete the files a link points
- * at when it removes the worktree. Throws, naming the link, when one cannot
- * be removed; the caller then leaves the worktree where it is.
+ * at when it removes the worktree. A link git tracks is left: git removes it
+ * itself, as a link, and removing it here would leave the worktree dirty.
+ * Throws when a folder cannot be read or a link cannot be removed, saying how
+ * many links went already; the caller then leaves the worktree where it is.
+ * @param {string} folder
+ * @param {Exec} exec
  * @returns {number} how many links were removed
  */
-function removeFolderLinks(folder) {
+function removeFolderLinks(folder, exec) {
+  const tracked = new Set(exec('git', ['-c', 'core.quotepath=off', 'ls-files', '-z'], { cwd: folder }).split('\0').filter(Boolean));
   let count = 0;
+  const fail = (what, err) => {
+    const before = count ? ` (${count} folder link${count === 1 ? ' was' : 's were'} removed already: reinstall its packages to restore them)` : '';
+    return new Error(`${what}, so the worktree was not removed${before}: ${firstLine(err.message)}`);
+  };
   const stack = [folder];
   while (stack.length) {
     const dir = stack.pop();
-    for (const name of readdirSync(dir)) {
+    let names;
+    try {
+      names = walkFs.readdirSync(dir);
+    } catch (err) {
+      throw fail(`could not read the folder ${dir}`, err);
+    }
+    for (const name of names) {
       if (dir === folder && name === '.git') continue;
       const path = join(dir, name);
-      const stat = lstatSync(path);
+      let stat;
+      try {
+        stat = walkFs.lstatSync(path);
+      } catch (err) {
+        throw fail(`could not read ${path}`, err);
+      }
       if (stat.isSymbolicLink()) {
-        if (!isFolderLink(path)) continue;
+        if (!isFolderLink(path) || tracked.has(relative(folder, path).replace(/\\/g, '/'))) continue;
         try {
           removeLink(path);
         } catch (err) {
-          const before = count ? ` (${count} other folder link${count === 1 ? ' was' : 's were'} removed already: reinstall its packages to restore them)` : '';
-          throw new Error(`could not remove the link ${path}, so the worktree was not removed${before}: ${firstLine(err.message)}`);
+          throw fail(`could not remove the link ${path}`, err);
         }
         count += 1;
       } else if (stat.isDirectory()) {
@@ -331,7 +353,7 @@ function sweepHere(projectDir, plan, keep, dataDir, exec, removed, failed) {
           if (tree.locked) throw new Error('its worktree is locked now');
           const unsafe = unsafeFolder(exec, worktree);
           if (unsafe) throw new Error(unsafe.replace(/^its worktree/, 'its worktree now'));
-          const links = removeFolderLinks(worktree);
+          const links = removeFolderLinks(worktree, exec);
           try {
             git('worktree', 'remove', worktree);
           } catch (err) {
@@ -365,8 +387,12 @@ function sweepHere(projectDir, plan, keep, dataDir, exec, removed, failed) {
   }
 }
 
-/** The remote half of a sweep: each planned branch on origin, checked again after a fresh fetch. */
-function sweepOrigin(projectDir, plan, dataDir, exec, removed, failed) {
+/**
+ * The remote half of a sweep: each planned branch on origin, checked again
+ * after a fresh fetch, and deleted only if a fresh plan with the same `keep`
+ * still lists it, so a branch kept here for any reason stays on origin too.
+ */
+function sweepOrigin(projectDir, plan, keep, dataDir, exec, removed, failed) {
   if (!plan.remote.length) return;
   const look = lookAround(projectDir, dataDir, exec);
   const { git, protectedBranches } = look;
@@ -376,11 +402,15 @@ function sweepOrigin(projectDir, plan, dataDir, exec, removed, failed) {
     for (const name of plan.remote) failed.push({ what: `origin/${name}`, error: `could not fetch from origin first: ${firstLine(err.message)}` });
     return;
   }
+  const now = planCleanup(projectDir, { keep, dataDir, fetch: false }, exec);
   const remoteMain = `refs/remotes/origin/${look.names.main}`;
   for (const name of plan.remote) {
     const what = `origin/${name}`;
     try {
       if (name === 'HEAD' || protectedBranches.has(name)) throw new Error(`${name} is never removed`);
+      const keptHere = now.kept.find((k) => k.branch === name);
+      if (keptHere) throw new Error(`it is kept here: ${keptHere.why}`);
+      if (!now.remote.includes(name)) throw new Error('it is no longer a merged branch on origin that can go');
       const ref = `refs/remotes/origin/${name}`;
       if (!look.exists(ref)) throw new Error('it is no longer on origin');
       if (!isAncestor(git, ref, remoteMain)) throw new Error('it has commits not on main now');
@@ -398,8 +428,9 @@ function sweepOrigin(projectDir, plan, dataDir, exec, removed, failed) {
  * merged and its worktree clean, remove every folder link in the worktree,
  * remove the worktree (never forced), delete the branch (never forced) and
  * take it off the board; origin is never touched. With `remote`: delete only
- * the merged branches on origin, each checked again after a fresh fetch, and
- * remove nothing here. One failure does not stop the rest.
+ * the merged branches on origin, each checked again after a fresh fetch and
+ * never one kept here (for `keep` or any other reason), and remove nothing
+ * here. One failure does not stop the rest.
  * @param {string} projectDir
  * @param {Plan} plan
  * @param {{ remote?: boolean, keep?: string[], dataDir?: string }} opts
@@ -409,7 +440,7 @@ function sweepOrigin(projectDir, plan, dataDir, exec, removed, failed) {
 export function cleanup(projectDir, plan, { remote = false, keep = [], dataDir } = {}, exec = run) {
   const removed = [];
   const failed = [];
-  if (remote) sweepOrigin(projectDir, plan, dataDir, exec, removed, failed);
+  if (remote) sweepOrigin(projectDir, plan, keep, dataDir, exec, removed, failed);
   else sweepHere(projectDir, plan, keep, dataDir, exec, removed, failed);
   return { removed, failed };
 }

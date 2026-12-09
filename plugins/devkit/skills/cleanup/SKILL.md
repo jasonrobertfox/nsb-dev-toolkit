@@ -18,6 +18,10 @@ It removes only what is already safe on main. It never uses a forced removal, ne
        node "${CLAUDE_PLUGIN_ROOT}/scripts/cleanup.mjs" --cwd . --data "${CLAUDE_PLUGIN_DATA}" --keep "<folder>" --apply
 
    Say what was removed and what could not be, with the reason given.
-4. Merged branches on GitHub are deleted only on a second, separate yes. This deletes them on GitHub and removes nothing here:
+4. Merged branches on GitHub are deleted only on a second, separate yes. First show them, with the same `--keep` folders:
 
-       node "${CLAUDE_PLUGIN_ROOT}/scripts/cleanup.mjs" --cwd . --data "${CLAUDE_PLUGIN_DATA}" --apply --remote
+       node "${CLAUDE_PLUGIN_ROOT}/scripts/cleanup.mjs" --cwd . --data "${CLAUDE_PLUGIN_DATA}" --keep "<folder>" --remote
+
+   On his yes to that list, delete them on GitHub; this removes nothing here:
+
+       node "${CLAUDE_PLUGIN_ROOT}/scripts/cleanup.mjs" --cwd . --data "${CLAUDE_PLUGIN_DATA}" --keep "<folder>" --apply --remote

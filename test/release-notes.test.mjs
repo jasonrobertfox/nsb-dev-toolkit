@@ -197,6 +197,14 @@ test('Markdown and HTML in a title render as plain text: no mention, no image, n
   assert.equal(line, '- Hi &#64;someone !\\[x\\](http://evil.test/a.png) \\<details\\> \\`code \\*bold\\* \\_it\\_ \\[l\\] \\# h \\| t \\~s\\~ a\\\\b (#6)');
 });
 
+test('commit subjects under Also changed are escaped like titles', () => {
+  const repo = project();
+  repo.git('tag', 'v0.1.0');
+  repo.commit('Thanks @name for <details> and [x](http://evil.test/)');
+  const text = notes(repo.dir, {}, execWith());
+  assert.ok(text.includes('- Thanks &#64;name for \\<details\\> and \\[x\\](http://evil.test/)\n'), text);
+});
+
 test('with its settings file missing or invalid, notes lists issues by number and asks gh nothing', () => {
   for (const settings of [null, '{ not json']) {
     const repo = project();
