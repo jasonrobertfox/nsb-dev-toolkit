@@ -10,6 +10,7 @@ export const SETTINGS_FILE = '.claude/dev-toolkit.json';
  *   project: string,
  *   repo: string,
  *   level: 'basics' | 'managed',
+ *   shipping: 'light' | 'full',
  *   keepEfforts: string[],
  *   branches: { main: string, production: string | null },
  *   commands: { check: string, ship: string | null, patch: string | null, rollback: string | null, live: string | null },
@@ -34,6 +35,9 @@ export class SettingsError extends Error {
 }
 
 const LEVELS = ['basics', 'managed'];
+const WEIGHTS = ['light', 'full'];
+/** The commands a project that ships `full` must name. */
+const FULL_COMMANDS = ['ship', 'rollback'];
 const REPO = /^[^/\s]+\/[^/\s]+$/;
 const OPTIONAL_COMMANDS = ['ship', 'patch', 'rollback', 'live'];
 
@@ -56,6 +60,9 @@ export function validateSettings(obj) {
   if (!isText(obj.repo)) problems.push('repo is required and must be text: "owner/name"');
   else if (!REPO.test(obj.repo)) problems.push(`repo must be "owner/name", not "${obj.repo}"`);
   if (!LEVELS.includes(obj.level)) problems.push('level is required and must be "basics" or "managed"');
+  if (obj.shipping !== undefined && !WEIGHTS.includes(obj.shipping)) {
+    problems.push('shipping must be "light" or "full"');
+  }
 
   const { commands } = obj;
   if (commands !== undefined && !isObject(commands)) {
@@ -65,6 +72,11 @@ export function validateSettings(obj) {
     for (const name of OPTIONAL_COMMANDS) {
       const v = commands?.[name];
       if (v != null && !isText(v)) problems.push(`commands.${name} must be text or null`);
+    }
+    if (obj.shipping === 'full') {
+      for (const name of FULL_COMMANDS) {
+        if (commands?.[name] == null) problems.push(`commands.${name} is required when shipping is "full"`);
+      }
     }
   }
 
@@ -141,6 +153,7 @@ export function readSettings(projectDir) {
     project: obj.project,
     repo: obj.repo,
     level: obj.level,
+    shipping: obj.shipping ?? 'light',
     keepEfforts: obj.keepEfforts ?? [],
     branches: { main: obj.branches?.main ?? 'main', production: obj.branches?.production ?? null },
     commands: {

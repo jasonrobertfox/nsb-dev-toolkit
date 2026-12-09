@@ -43,6 +43,7 @@ test('a valid file reads with defaults filled', () => {
   assert.deepEqual(settings.guard.commands, []);
   assert.deepEqual(settings.counters, {});
   assert.equal(settings.devServer, null);
+  assert.equal(settings.shipping, 'light');
 });
 
 test('every missing required field is named', () => {
@@ -61,6 +62,33 @@ test('repo must be owner/name', () => {
   assert.equal(problems.length, 1);
   assert.ok(problems[0].includes('repo'));
   assert.deepEqual(validateSettings(minimal()), []);
+});
+
+test('shipping is light or full, and full needs a ship and a rollback command', () => {
+  const heavy = validateSettings({ ...minimal(), shipping: 'heavy' });
+  assert.equal(heavy.length, 1);
+  assert.ok(heavy[0].includes('shipping'));
+
+  assert.deepEqual(validateSettings({ ...minimal(), shipping: 'light' }), []);
+
+  const noRollback = validateSettings({ ...minimal(), shipping: 'full', commands: { check: 'npm test', ship: 'npm run ship' } });
+  assert.equal(noRollback.length, 1);
+  assert.ok(noRollback[0].includes('commands.rollback'));
+
+  const neither = validateSettings({ ...minimal(), shipping: 'full' });
+  assert.equal(neither.length, 2);
+  assert.ok(neither.some((p) => p.includes('commands.ship')));
+
+  const full = { ...minimal(), shipping: 'full', commands: { check: 'npm test', ship: 'npm run ship', rollback: 'npm run rollback' } };
+  assert.deepEqual(validateSettings(full), []);
+});
+
+test('a full project reads as full', () => {
+  const { dir } = tempRepo();
+  writeSettings(dir, JSON.stringify({
+    ...minimal(), shipping: 'full', commands: { check: 'npm test', ship: 'npm run ship', rollback: 'npm run rollback' },
+  }));
+  assert.equal(readSettings(dir).shipping, 'full');
 });
 
 test('no file throws SettingsError code missing', () => {
@@ -89,4 +117,5 @@ test('the template is itself a valid settings file', () => {
   assert.deepEqual(validateSettings(template), []);
   assert.equal(template.level, 'managed');
   assert.deepEqual(template.branches, { main: 'main', production: 'production' });
+  assert.equal(template.shipping, 'light');
 });

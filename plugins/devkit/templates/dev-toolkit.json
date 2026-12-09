@@ -3,6 +3,7 @@
   "project": "Timber Frame Analyzer",
   "repo": "jasonrobertfox/japanese-carpentry-learn-build",
   "level": "managed",
+  "shipping": "light",
   "keepEfforts": ["Joinery Library"],
   "branches": { "main": "main", "production": "production" },
   "commands": {

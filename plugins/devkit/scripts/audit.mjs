@@ -153,11 +153,11 @@ const CHECKS = [
   },
   {
     id: 'milestone',
-    standard: 'managed: an open milestone named for the next release',
+    standard: 'ships full: an open milestone named for the next release',
     check(ctx) {
       const settings = ctx.needSettings();
       if (typeof settings === 'string') return notOk(settings, `write ${SETTINGS_FILE} first`);
-      if (settings.level === 'basics') return ok('level basics: no milestone needed');
+      if (settings.shipping === 'light') return ok('ships light: no milestone needed');
       const repo = ctx.repo();
       if (repo === null) return notOk('no GitHub repo to read', 'open a milestone once the repo is on GitHub');
       const titles = JSON.parse(ctx.gh(['api', `repos/${repo}/milestones?state=open&per_page=100`]))

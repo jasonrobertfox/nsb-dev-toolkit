@@ -18,7 +18,7 @@ const settings = {
   toolkit: '0.1.0', project: 'Portal', repo: 'o/n', level: 'managed', keepEfforts: [],
   branches: { main: 'main', production: null },
   commands: { check: 'npm test', ship: null, patch: null, rollback: null, live: null },
-  guard: { commands: [] }, counters: {}, devServer: null,
+  guard: { commands: [] }, counters: {}, devServer: null, shipping: 'light',
 };
 const basics = { ...settings, level: 'basics' };
 const holder = { sessionId: 'mgr', title: 'Release manager (v0.53.0)', since: '2026-12-09T10:00:00.000Z' };
@@ -113,6 +113,13 @@ test('managed: names the open release, or says nothing of one when there is none
   assert.doesNotMatch(startLine({ ...base, settings: basics, openRelease: 'release/v0.47.0' }), /Open release/);
 });
 
+test('the level comes with how the project ships, light or full', () => {
+  assert.match(startLine({ ...base, settings: basics }), /basics level, ships light/);
+  assert.match(startLine({ ...base }), /managed, ships light/);
+  assert.match(startLine({ ...base, settings: { ...settings, shipping: 'full' }, role: holder }), /managed, ships full/);
+  assert.match(startLine({ ...base, settings: { ...basics, shipping: 'full' } }), /basics level, ships full/);
+});
+
 test('every case is six lines at most', () => {
   const cases = [
     { ...base, settings: null },
@@ -121,6 +128,7 @@ test('every case is six lines at most', () => {
     { ...base, settings: { ...settings, toolkit: '0.0.1' }, role: holder, openRelease: 'release/v0.1.0' },
     { ...base, settings: { ...settings, toolkit: '0.0.1' }, role: holder, sessionId: 'mgr', openRelease: 'release/v0.1.0' },
     { ...base, settings: { ...settings, toolkit: '0.0.1' }, openRelease: 'release/v0.1.0' },
+    { ...base, settings: { ...settings, toolkit: '0.0.1', shipping: 'full' }, openRelease: 'release/v0.1.0' },
   ];
   for (const input of cases) assert.ok(lineCount(startLine(input)) <= 6, startLine(input));
 });
@@ -211,7 +219,7 @@ test('the hook gives the basics level, and suggests a release manager for two un
   const { dir, data, git } = gitHubRepo('basics');
   let text = says(hook(data, start(dir)));
   assert.match(text, /Portal/);
-  assert.match(text, /basics/);
+  assert.match(text, /basics level, ships light/);
   assert.doesNotMatch(text, /start a release manager/);
   assert.doesNotMatch(text, /behind/);
   assert.match(text, /Session id: abc/);
@@ -295,6 +303,7 @@ test('the hook still prints when the role file cannot be read', () => {
 test('the hook says when nobody holds the role', () => {
   const { dir, data } = gitHubRepo('managed');
   const text = says(hook(data, start(dir, 'abc')));
+  assert.match(text, /managed, ships light/);
   assert.match(text, /No session holds the release manager role/);
   assert.match(text, /Session id: abc/);
 });

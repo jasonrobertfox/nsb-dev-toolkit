@@ -84,7 +84,29 @@ test('STANDARD.md names the whole standard on one page', () => {
   assert.match(text, /remote controllable by default/i);
   assert.match(text, /never sets `remoteControlAtStartup` to `false`/);
   assert.match(text, /gh pr merge/);
-  assert.ok(text.split('\n').length < 120, 'STANDARD.md is 120 lines or more');
+  assert.ok(text.split('\n').length <= 160, 'STANDARD.md is over 160 lines');
+});
+
+test('STANDARD.md says how heavy a ship is, that checks run once, and how batches hand over', () => {
+  const text = read('STANDARD.md');
+  const section = (title) => {
+    const at = text.indexOf(`\n## ${title}\n`);
+    assert.notEqual(at, -1, `STANDARD.md has no "${title}" section`);
+    const next = text.indexOf('\n## ', at + 1);
+    return text.slice(at, next === -1 ? undefined : next);
+  };
+  const shipping = section('Shipping');
+  for (const word of ['`light`', '`full`', '`commands.check`', '`commands.ship`', '`commands.rollback`', '/code-review', '/security-review', 'release/vX.Y.0', 'scripts/next-version.mjs']) {
+    assert.ok(shipping.includes(word), `the Shipping section lacks ${word}`);
+  }
+  assert.match(shipping, /^1\. /m, 'the Shipping section has numbered steps');
+  assert.match(shipping, /after the last/, 'a full batch is checked once, after its last branch');
+  assert.doesNotMatch(text, /after each merge/, 'the check does not run after each merge');
+  const checking = section('Checking');
+  assert.ok(checking.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/check.mjs" --cwd . --data "${CLAUDE_PLUGIN_DATA}"'));
+  assert.match(checking, /--again/);
+  assert.ok(section('Sessions').includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/overlap.mjs" --cwd .'));
+  assert.match(section('The two levels'), /`shipping`/);
 });
 
 test('start-feature sets up the issue, label, branch and session, then brainstorms', () => {

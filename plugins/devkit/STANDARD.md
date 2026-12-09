@@ -8,7 +8,7 @@ Every one of Jason's software projects works the same way, and every devkit skil
   *One branch always tells the truth about what users have.*
 - Work happens on `feat/<issue>-<few-words>`, `fix/<issue>-<few-words>` or `chore/<issue>-<few-words>`, cut from `origin/main`, in its own git worktree (a second checkout of the same repo in its own folder).
   *The name says what kind of work it is and which issue it answers, and the worktree keeps sessions out of each other's files.*
-- A release is put together on `release/vX.Y.0` from the branches handed over, and reaches `main` on Jason's yes.
+- In a project that ships `full`, a release is put together on `release/vX.Y.0` from the branches handed over, and reaches `main` on Jason's yes.
   *Work is tried together before any of it goes live.*
 - A host that deploys from a long-lived branch deploys from `production`, never from a branch named `release`.
   *A branch named `release` is easily confused with `release/vX.Y.0`.*
@@ -39,7 +39,7 @@ Every one of Jason's software projects works the same way, and every devkit skil
 
 - Every piece of development work has a GitHub issue in its repo, made by `/devkit:start-feature`, the bug button or the Keep sweep, so Jason never files one by hand.
   *The issues are the record of what was asked for and what shipped.*
-- A milestone is a release, named like `v0.47.0`: an issue in it goes out in that release, and an issue with no milestone is not scheduled yet.
+- In a project that ships `full`, a milestone is a release, named like `v0.47.0`: an issue in it goes out in that release, and an issue with no milestone is not scheduled yet.
   *Anyone can see what the next release holds without asking.*
 - An open issue carries one status label at a time, one of `planned`, `building`, `to-look` (waiting for Jason to look at it in development), `handed-over` or `in-release`, and `scripts/labels.mjs` makes them in a repo.
   *Where each piece of work stands is visible on GitHub.*
@@ -56,7 +56,7 @@ Every one of Jason's software projects works the same way, and every devkit skil
 
 - A feature session is titled `#<issue> <few words>`, the release manager `Release manager (vX.Y.Z)`, and each project has one sidebar section.
   *Jason can find any session at a glance.*
-- Every session starts with a line giving the project's level, which session holds the release manager role, the open release, and the session's own id.
+- Every session starts with a line giving the project's level and how it ships, which session holds the release manager role, the open release, and the session's own id.
   *A session knows where it stands before it changes anything.*
 - Sessions are remote controllable by default, and a project never sets `remoteControlAtStartup` to `false`.
   *Jason follows and steers sessions from his phone or claude.ai.*
@@ -66,8 +66,14 @@ Every one of Jason's software projects works the same way, and every devkit skil
   *Shipping belongs to one session, so releases never collide.*
 - A feature session asks the release manager for anything shared, such as a migration number or the dev server.
   *Two sessions handing out the same number break each other.*
-- When Jason OKs the work, the feature session rebases on `origin/main`, runs the project's checks, pushes its own branch and hands over with `/devkit:hand-over`.
-  *The release manager receives a branch that is current and passes.*
+- A batch is one session, one branch and one area of the app, answering one or several issues: the branch is named for its lead issue, every commit names the issue it answers, and the hand-over note lists them all.
+  *One session per area keeps sessions from talking across each other.*
+- `node "${CLAUDE_PLUGIN_ROOT}/scripts/overlap.mjs" --cwd .` lists every other unfinished branch, the files it touches and which of them this branch touches too; `/devkit:start-feature` runs it before the work begins and `/devkit:hand-over` before handing over.
+  *Overlap is seen early, not found at merge, and what to do about it is Jason's call.*
+- When Jason OKs the work, the feature session rebases on `origin/main`, runs the check, pushes its own branch and hands over with `/devkit:hand-over`, in one note.
+  *The release manager receives a branch that is current and passes, and hand-over goes one way.*
+- A feature session never asks leave to start, and when its branch conflicts at merge, the release manager sends it back to that session to rebase instead of resolving it.
+  *Each session answers for its own work.*
 
 ## The two levels
 
@@ -77,8 +83,10 @@ Every one of Jason's software projects works the same way, and every devkit skil
   *The record starts on day one and costs nothing to keep.*
 - At basics there is no release manager, and the one session ships its own work on Jason's yes.
   *A single session cannot collide with itself.*
-- At managed, once two sessions run at once or the project has real users, a release manager session does all the shipping, milestones batch the work, and cleanup runs after each release.
+- At managed, once two sessions run at once or the project has real users, a release manager session does all the shipping, and cleanup runs after each ship.
   *Parallel work needs one place where it comes together.*
+- The level decides who ships; the separate `shipping` setting, `light` or `full`, decides how heavy a ship is (see Shipping).
+  *A project can have many sessions and still no outside users.*
 - Jason moves a project to managed by saying "start a release manager", and the toolkit only suggests it, at session start, when two worktrees hold unmerged work.
   *How a project is run is Jason's call.*
 - Before a project is on GitHub its work needs no issue, and once it is, `/devkit:start-feature` makes the issue itself without asking.
@@ -94,14 +102,52 @@ Every one of Jason's software projects works the same way, and every devkit skil
   *The guard needs to know which session may ship.*
 - The release manager hands out shared numbers and lends the dev server.
   *Shared things have one keeper.*
-- It assembles `release/vX.Y.0` from the handed-over branches, runs the checks, and asks Jason about every finished branch that is not going.
+- In a light project it merges each handed-over branch into `main` and ships it; in a full one it assembles `release/vX.Y.0`; either way it asks Jason about every finished branch that is not going.
   *Nothing finished is left behind without Jason knowing.*
-- It ships on Jason's yes with the project's own ship command, confirms production runs the new version, tags it, and closes the issues.
+- It ships the way the Shipping section says for the project's `shipping`.
   *A release is done when it is live and recorded.*
 - Then it refreshes the dashboard, writes one line to the Keep effort, cleans up, and hands the role to a fresh session.
   *Each release starts with a session that has a clear head.*
 - A change to the toolkit itself, from any project, goes through `/devkit:improve-toolkit`.
   *Every project gets the same fix.*
+
+## Shipping
+
+- A project's `shipping` in its settings is `light` (the default, and every new project) or `full`, and only Jason moves a project to `full`, normally when the first outside user arrives.
+  *Small apps keep their speed; only what other people use gets the robust process.*
+- Every project names its own `commands.check` and `commands.ship`, and the toolkit never adds a step to the ship command or replaces it.
+  *The order and the names are standard, the weight is the project's.*
+
+A light ship, which is a fix as the next patch or a feature as the next minor, each on its own when it is ready:
+
+1. Run the check (see Checking); a pass on this exact code is not run again, and when the project's ship command runs the checks itself there is no separate check.
+2. Jason's yes.
+3. Run `commands.ship`.
+4. See that it is live.
+5. Tag the version with the number from `scripts/next-version.mjs`: a fix is the next patch, a feature the next minor.
+6. Close the issues with the version.
+
+A full ship adds, before Jason's yes:
+
+1. The release branch `release/vX.Y.0` under a milestone of the same name.
+2. Each handed-over branch merged into it one at a time, then the check run once, after the last; if it fails, the branches are tried one at a time to find which.
+3. `/code-review` and `/security-review` read the release.
+4. The project's own staging and soak rules.
+5. A named `commands.rollback`, which a full project must have.
+
+- No skill or script makes a light project do a full step, `/devkit:adopt` never raises a project's weight, and urgent fixes in a full project take the patch path.
+  *A step the project did not choose is only delay.*
+
+## Checking
+
+- The check always runs through `node "${CLAUDE_PLUGIN_ROOT}/scripts/check.mjs" --cwd . --data "${CLAUDE_PLUGIN_DATA}"`, never the raw `commands.check`.
+  *It keeps a receipt for the exact code and command it ran, every tracked and untracked file as it stands.*
+- Asked again on the same code, it gives the receipt at once; receipts are shared by every session and worktree, so a fast-forward merge is checked for free and a real merge or rebase earns a new run.
+  *A check that passed on exactly this code is not run again, by anyone.*
+- A failure is remembered too, and runs again on the same code only with `--again`, for a flaky test.
+  *Retrying without a change only wastes time.*
+- While working, run only the focused test for what is changing; run the check once before handing over, and whoever ships runs it once on the code that will ship, never on work not handed over, never "to be sure", and never again because a subagent already ran it.
+  *Each run is earned by a change.*
 
 ## Cloud sessions
 

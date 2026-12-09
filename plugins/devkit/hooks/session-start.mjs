@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The session-start line: a SessionStart hook that tells a new session where
 // its project stands against the toolkit: not adopted, basics, or managed and
-// who holds the release manager role.
+// who holds the release manager role; and whether it ships light or full.
 // Usage (as a hook, the hook's JSON on stdin): node session-start.mjs --data <dir>
 // What it prints goes into the session's context. It reads local git only and
 // never calls the network. Any error prints nothing and exits 0.
@@ -57,13 +57,13 @@ export function startLine({ settings, role, sessionId, toolkitVersion, unmerged,
   } else if (!settings) {
     lines.push(`devkit: this project is not on the toolkit. To adopt it, say ${ADOPT}.`);
   } else if (settings.level === 'basics') {
-    lines.push(`devkit: ${settings.project} is at the basics level.`);
+    lines.push(`devkit: ${settings.project} is at the basics level, ships ${settings.shipping}.`);
     if (unmerged >= 2) {
       lines.push(`${unmerged} worktrees hold work not on origin/${settings.branches.main}; to have one session ship it, say "start a release manager".`);
     }
   } else {
     const main = settings.branches.main;
-    const managed = `devkit: ${settings.project} is managed.`;
+    const managed = `devkit: ${settings.project} is managed, ships ${settings.shipping}.`;
     if (role && role.sessionId === sessionId) {
       lines.push(`${managed} This session is the release manager ("${role.title}"): only it pushes ${main}.`);
     } else if (role) {

@@ -33,6 +33,7 @@ const settings = {
   branches: { main: 'main', production: 'production' },
   commands: { check: 'npm test' },
 };
+const full = { ...settings, shipping: 'full', commands: { check: 'npm test', ship: 'npm run ship', rollback: 'npm run rollback' } };
 
 function write(dir, file, content) {
   mkdirSync(dirname(join(dir, file)), { recursive: true });
@@ -188,7 +189,7 @@ test('a feat branch without an issue number does not fit', () => {
 test('gh failing marks status-labels and milestone "could not reach GitHub" and the rest still run', () => {
   const repo = tempRepo();
   repo.git('remote', 'add', 'origin', 'git@github.com:o/n.git');
-  write(repo.dir, '.claude/dev-toolkit.json', settings);
+  write(repo.dir, '.claude/dev-toolkit.json', full);
   const exec = fakeExec({ 'gh': new Error('HTTP 401') });
   const f = auditReadOnly(repo, { exec, userSettingsPath: NO_USER_SETTINGS, toolkitVersion: '0.1.0' });
   assert.equal(byId(f, 'status-labels').found, 'could not reach GitHub');
@@ -209,20 +210,34 @@ test('missing status labels are named', () => {
   assert.match(f.found, /to-look, handed-over, in-release/);
 });
 
-test('a managed project with no open version milestone is told which to open; basics needs none', () => {
+test('a full project with no open version milestone is told which to open, whatever its level', () => {
   const repo = tempRepo();
   repo.git('remote', 'add', 'origin', 'https://github.com/o/n.git');
   repo.git('tag', 'v0.3.0');
-  write(repo.dir, '.claude/dev-toolkit.json', settings);
-  const exec = fakeExec({ 'gh label list': '[]', 'gh api repos/o/n/milestones': JSON.stringify([{ title: 'Someday' }]) });
-  const f = byId(auditReadOnly(repo, { exec }), 'milestone');
-  assert.equal(f.ok, false);
-  assert.match(f.change, /v0\.4\.0/);
+  for (const level of ['managed', 'basics']) {
+    write(repo.dir, '.claude/dev-toolkit.json', { ...full, level });
+    const exec = fakeExec({ 'gh label list': '[]', 'gh api repos/o/n/milestones': JSON.stringify([{ title: 'Someday' }]) });
+    const findings = auditReadOnly(repo, { exec });
+    assert.equal(findings.length, 13);
+    const f = byId(findings, 'milestone');
+    assert.equal(f.ok, false, level);
+    assert.match(f.change, /v0\.4\.0/);
+  }
+});
 
-  write(repo.dir, '.claude/dev-toolkit.json', { ...settings, level: 'basics' });
-  const calls = fakeExec({ 'gh label list': '[]' });
-  assert.equal(byId(auditReadOnly(repo, { exec: calls }), 'milestone').ok, true);
-  assert.equal(calls.calls.some((c) => c.includes('milestones')), false);
+test('a light project needs no milestone, whatever its level, and gh is not asked', () => {
+  const repo = tempRepo();
+  repo.git('remote', 'add', 'origin', 'https://github.com/o/n.git');
+  for (const level of ['managed', 'basics']) {
+    write(repo.dir, '.claude/dev-toolkit.json', { ...settings, level });
+    const calls = fakeExec({ 'gh label list': '[]' });
+    const findings = auditReadOnly(repo, { exec: calls });
+    assert.equal(findings.length, 13);
+    const f = byId(findings, 'milestone');
+    assert.equal(f.ok, true, level);
+    assert.match(f.found, /light/);
+    assert.equal(calls.calls.some((c) => c.includes('milestones')), false);
+  }
 });
 
 test('a remote that is not GitHub fails github-remote and asks gh nothing', () => {
