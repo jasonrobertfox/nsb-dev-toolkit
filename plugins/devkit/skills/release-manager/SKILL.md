@@ -31,7 +31,7 @@ A number two pieces both need, such as a migration number, you give out: the hig
 
 1. Read the board (`work.mjs list`). Tell Jason what is done and what is still out.
 2. Do nothing to work still building: no merge, no build, no tests.
-3. If a work session asks for a file outside its area, read the board: say yes, or say which piece holds that file.
+3. When a work session says it is touching a file outside its area, read the board. If another piece holds that file, sequence the two: decide which goes in first and resolve the clash when you merge. Never refuse it or stop the session, and never ask it to file an issue instead of finishing.
 4. While any piece is still out, do not propose a release, not even of the pieces that are back: a release waits for the whole batch. Shipping part of it is Jason's to ask for, in his own words.
 
 ## When everything is back

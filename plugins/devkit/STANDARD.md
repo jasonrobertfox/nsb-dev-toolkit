@@ -64,7 +64,9 @@ Every one of Jason's software projects works the same way, and every devkit skil
   *A project's own settings can only turn it off.*
 - In a managed project a work session never pushes `main` and never ships; in a basics project the one session ships its own work.
   *Shipping belongs to one session, so releases never collide.*
-- A work session sends no message while it builds but one: to the release manager, for a file outside its area. Shared numbers come with the work, noted on its issue, and where `devServer.oneAtATime` is set it asks Jason before starting the dev server.
+- A work session finishes what it finds: a fault or loose end in what it builds is part of its piece, fixed there even outside its area, which is where it starts, not a fence; a GitHub issue is only for what Jason himself sets aside or a different feature that needs its own design, asked of him first, and never filed to avoid finishing.
+  *A loose end filed instead of finished is one more thing for Jason to reassess and remember.*
+- A work session sends no message while it builds but one line to the release manager before touching a file outside its area, saying which file and why; the release manager sequences any clash with another session, and the work session goes on. Shared numbers come with the work, noted on its issue, and where `devServer.oneAtATime` is set it asks Jason before starting the dev server.
   *Every message between sessions costs both of them.*
 - A batch is one session, one branch and one area of the app, answering one or several issues: the branch is named for its lead issue, every commit names the issue it answers, and the hand-over note lists them all.
   *One session per area keeps sessions from talking across each other.*

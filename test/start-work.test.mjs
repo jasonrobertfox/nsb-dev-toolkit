@@ -357,7 +357,7 @@ test('the brief template is under 30 lines and never pushes main', () => {
     assert.ok(text.includes(p), `the brief lacks ${p}`);
   }
   assert.match(text, /flaky: say so in your hand-over note, and do not rerun until it is green/);
-  assert.match(text, /one message/);
+  assert.doesNotMatch(text, /only message you send/, 'one line per file outside the area, not one message in all');
   assert.match(text, /never merge/i);
   // Only the branch (a slug) goes into a command line; the title, issues and paths stay in prose.
   for (const line of commandLines(text)) assert.doesNotMatch(line, /\{\{(title|issues|paths)\}\}/, line);
@@ -379,8 +379,26 @@ test('with no paths named, the brief says to claim the area on the board, not to
   const plan = planWork(p.dir, p.data, { ...ask, paths: [], exec: execWith() });
   const area = plan.brief.split('\n').find((l) => l.startsWith('Your area is'));
   assert.ok(area.includes(`node "${fwd(join(ROOT, 'scripts', 'work.mjs'))}" claim feat/12-bills-list --session <your session id> --paths`), area);
-  assert.doesNotMatch(area.split('. If you need')[0], /release manager/);
+  assert.doesNotMatch(area, /release manager/);
+  assert.match(plan.brief, /^Finish what you find\./m, 'finish what you find holds with no paths named too');
   assert.doesNotMatch(plan.brief, /\$\{/);
+});
+
+test('the brief says finish what you find: the area is where a session starts, not a fence', () => {
+  const p = project();
+  const brief = planWork(p.dir, p.data, { ...ask, exec: execWith() }).brief;
+  const finish = brief.split('\n').find((l) => l.startsWith('Finish what you find.'));
+  assert.ok(finish, 'the brief has a paragraph that starts "Finish what you find."');
+  assert.ok(brief.indexOf('Your area is src/bills.') < brief.indexOf(finish), 'it follows the area');
+  for (const words of [
+    /A fault or loose end you come across in what you're building is part of this piece: fix it here, even if it's outside your area\./,
+    /Your area is where you start, not a fence\./,
+    /Before touching a file outside it, send the release manager one line saying which file and why/,
+    /If another session holds that file, the release manager sequences the two; you don't stop\./,
+    /A GitHub issue is only for what Jason himself sets aside, or for a different feature that needs its own design\. Ask him before filing one\./,
+    /Never file an issue to avoid finishing\./,
+  ]) assert.match(finish, words);
+  assert.doesNotMatch(brief, /If you need a file outside it/, 'the old fence wording is gone');
 });
 
 test('the claim command in the brief runs as printed, from a plugin and a data folder with a space', async () => {

@@ -43,5 +43,6 @@ When the start line names a release manager, tell Jason that work in this projec
 - In a managed project, never push `main`: push only your own branch, and leave shipping to the release manager. In a basics project you ship your own work, on Jason's yes, through `/devkit:hand-over`.
 - A shared number, such as a migration number, comes from the release manager when it plans the work, noted on the issue; in a basics project, pick the next one yourself.
 - When `devServer.oneAtATime` is true, ask Jason before starting the dev server.
-- Send the release manager no message before you hand over, except one when you need a file outside your area.
+- Finish what you find: a fault or loose end in what you build is part of the piece, fixed here even outside your area, which is where you start, not a fence. File a GitHub issue only for what Jason himself sets aside or a different feature that needs its own design, after asking him, and never to avoid finishing.
+- Send the release manager no message before you hand over but one line before touching a file outside your area, saying which file and why; it sequences any clash with another session, and you go on.
 - When there is something for Jason to look at, label the issue `node "${CLAUDE_PLUGIN_ROOT}/scripts/labels.mjs" set <n> to-look --repo <repo>` and show it to him.

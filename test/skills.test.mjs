@@ -181,6 +181,26 @@ test('STANDARD.md says how sessions use the board of work in flight', () => {
   assert.ok(text.split('\n').length <= 200, 'STANDARD.md is over 200 lines');
 });
 
+test('STANDARD.md says a work session finishes what it finds, and its area is no fence', () => {
+  const text = read('STANDARD.md');
+  const at = text.indexOf('\n## Sessions\n');
+  const lines = text.slice(at, text.indexOf('\n## ', at + 1)).split('\n');
+  const finish = lines.findIndex((l) => l.startsWith('- A work session finishes what it finds'));
+  assert.notEqual(finish, -1, 'the Sessions section has the finish-what-you-find rule');
+  const rule = lines[finish];
+  assert.match(rule, /fault or loose end/);
+  assert.match(rule, /even outside its area/);
+  assert.match(rule, /where it starts, not a fence/);
+  assert.match(rule, /only for what Jason himself sets aside or a different feature that needs its own design/);
+  assert.match(rule, /asked of him first/);
+  assert.match(rule, /never filed to avoid finishing/);
+  assert.match(lines[finish + 1], /^ {2}\*[^*]+\*$/, 'the rule has its italic why on the next line');
+  const message = lines.find((l) => l.startsWith('- A work session sends no message while it builds'));
+  assert.match(message, /one line to the release manager before touching a file outside its area, saying which file and why/);
+  assert.match(message, /sequences any clash[^.]*goes on/);
+  assert.ok(text.split('\n').length <= 200, 'STANDARD.md is over 200 lines');
+});
+
 test('start-feature sets up the issue, label, branch and session, then brainstorms', () => {
   checkSkill('start-feature', {
     triggers: ['start a feature', 'new feature', 'fix #'],
@@ -193,6 +213,14 @@ test('start-feature sets up the issue, label, branch and session, then brainstor
   const startFeature = read('skills/start-feature/SKILL.md');
   assert.match(startFeature, /ask Jason before starting the dev server/i);
   assert.match(startFeature, /outside your area/);
+  const finish = startFeature.split('\n').find((l) => l.startsWith('- Finish what you find'));
+  assert.ok(finish, 'All along says finish what you find');
+  assert.match(finish, /fixed here even outside your area, which is where you start, not a fence/);
+  assert.match(finish, /only for what Jason himself sets aside or a different feature that needs its own design, after asking him, and never to avoid finishing/);
+  const message = startFeature.split('\n').find((l) => l.startsWith('- Send the release manager no message'));
+  assert.match(message, /but one line before touching a file outside your area, saying which file and why/);
+  assert.match(message, /sequences any clash[^.]*you go on/);
+  assert.doesNotMatch(startFeature, /except one when you need a file/, 'the old fence wording is gone');
   assert.match(startFeature, /In a managed project, never push `main`/);
   assert.match(startFeature, /In a basics project.*ship/);
   const allAlong = startFeature.slice(startFeature.indexOf('## All along'));
@@ -213,7 +241,10 @@ test('hand-over rebases, runs only its own tests, pushes and hands the branch to
   assert.match(handOver, /titled[^.]*role/, 'the note goes to the release manager found by its title');
   assert.match(handOver, /the session that started this one/);
   assert.match(handOver, /pass it on/);
+  const managedPath = handOver.slice(handOver.indexOf('## In a managed project'), handOver.indexOf('## In a basics project'));
+  assert.match(managedPath, /note holds[^\n]*anything you found and didn't finish, with why\. "Outside my area" is not a reason\./, 'the note lists what was found and not finished');
   const basicsPath = handOver.slice(handOver.indexOf('## In a basics project'));
+  assert.match(basicsPath, /yes to ship[^\n]*anything you found and didn't finish, with why/, 'the ask names what was found and not finished');
   const basicsOrder = ['whole check once', 'yes to ship', 'main checkout', '--ff-only', 'push'].map((w) => basicsPath.indexOf(w));
   assert.ok(basicsOrder.every((at, i) => at !== -1 && (i === 0 || at > basicsOrder[i - 1])), `check, then the yes, then merge in the main checkout, then push: ${basicsOrder}`);
   assert.match(basicsPath, /`commands\.shipRunsCheck`/);
@@ -245,7 +276,12 @@ test('release-manager plans the work, starts the sessions, integrates and ships'
   assert.match(back, /a fix after a failed check earns the next run/);
   assert.match(back, /staging/);
   assert.match(back, /`commands\.rollback`/);
-  assert.match(part('When work comes back'), /outside its area/);
+  const comesBack = part('When work comes back');
+  assert.match(comesBack, /outside its area/);
+  assert.match(comesBack, /sequence the two: decide which goes in first and resolve the clash when you merge/, 'a file outside an area is sequenced');
+  assert.match(comesBack, /Never refuse it or stop the session/);
+  assert.match(comesBack, /never ask it to file an issue instead of finishing/);
+  assert.doesNotMatch(comesBack, /say yes, or say which piece holds/, 'the release manager no longer refuses');
   assert.match(part('Starting the release session'), /git merge --ff-only origin\/main/);
   assert.match(back, /git merge --ff-only origin\/main/, 'the candidate starts from the latest main');
   assert.ok(back.indexOf('--ff-only') < back.indexOf('Merge the handed-over branches'), 'fast-forward before any piece is merged');

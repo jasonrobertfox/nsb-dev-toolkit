@@ -19,12 +19,12 @@ Start when Jason says the piece is done. Read `.claude/dev-toolkit.json` for `re
 ## In a managed project
 
 6. Find the release manager: `node "${CLAUDE_PLUGIN_ROOT}/scripts/role.mjs" show --data "${CLAUDE_PLUGIN_DATA}" --cwd .`. If no session holds the role, ask Jason which one does.
-7. Send it one note with your message tool (SendMessage or `send_message`): to the session titled with the name the role gives (the start line shows it), or else to the session that started this one. With no way to message it, give Jason the note and tell him in one line to pass it on. The note holds the branch; each issue `#<n>` and what the change does, in a sentence or two; whether each is a fix or a feature; and the tests you ran.
+7. Send it one note with your message tool (SendMessage or `send_message`): to the session titled with the name the role gives (the start line shows it), or else to the session that started this one. With no way to message it, give Jason the note and tell him in one line to pass it on. The note holds the branch; each issue `#<n>` and what the change does, in a sentence or two; whether each is a fix or a feature; the tests you ran; and anything you found and didn't finish, with why. "Outside my area" is not a reason.
 8. Stop there. Send no other message to any session, and never push `main`, merge, or run the ship command yourself.
 
 ## In a basics project
 
 6. Run the whole check once on the branch, as `STANDARD.md`'s Shipping and Checking sections say, and fix what breaks. When `commands.shipRunsCheck` is true the ship command runs it, so skip this.
-7. Then ask Jason for his yes to ship, naming the branch and what it does. If he says no or not yet, stop; the label stays `handed-over`.
+7. Then ask Jason for his yes to ship, naming the branch, what it does, and anything you found and didn't finish, with why. If he says no or not yet, stop; the label stays `handed-over`.
 8. On his yes, ship the way the Shipping section says for this project's `shipping`: in the main checkout (the first line of `git worktree list`), merge the branch into `main` with `git merge --ff-only <branch>`, or with a merge commit when it cannot fast-forward; then push `main` and run `commands.ship`. If `commands.ship` is null, ask Jason how this project ships instead of guessing.
 9. After the ship, close the issue with the version as the Shipping section says, and take the branch off the board with `node "${CLAUDE_PLUGIN_ROOT}/scripts/work.mjs" drop <branch> --cwd . --data "${CLAUDE_PLUGIN_DATA}"`.
