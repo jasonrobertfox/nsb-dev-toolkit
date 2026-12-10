@@ -293,10 +293,9 @@ function askOf(e: Record<string, unknown>) {
   return typeof e.ask === 'string' && e.ask.trim() !== '' ? e.ask : null
 }
 
-/** Reads the other sessions' records into the view, removing the stale ones. */
+/** Reads every waiting session's record into the view, this one's too, removing the stale ones. */
 async function readWaiting($: EngineInterface) {
   try {
-    const self = await $.session.id()
     const now = await $.clock.now()
     const found: Waiting[] = []
     for (const key of await $.store.keys()) {
@@ -315,7 +314,6 @@ async function readWaiting($: EngineInterface) {
         continue
       }
       const id = text(r.id, key.slice(WAIT_PREFIX.length))
-      if (id === self) continue
       const where = place(text(r.cwd))
       found.push({
         id,

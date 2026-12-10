@@ -267,7 +267,7 @@ test('a turn that ends asking him something leaves a record until the next turn 
   expect(kept(`waiting:${SELF}`)).toBeUndefined()
 })
 
-test("another session waiting is drawn under Needs you; this one's own and a stale one are not", async ($, on) => {
+test("every waiting session is drawn under Needs you, this one too; a stale one is not", async ($, on) => {
   const now = READ_AT + 5_000
   const { time, kept } = sessions(on, now, {
     'waiting:other': {
@@ -286,7 +286,7 @@ test("another session waiting is drawn under Needs you; this one's own and a sta
       seenAt: now - 1_000,
     },
     'waiting:gone': { id: 'gone', cwd: 'C:/x/old-one', title: null, waitingFor: 'input needed', seenAt: now - 121_000 },
-    [`waiting:${SELF}`]: { id: SELF, cwd: 'C:/x/me-myself', title: null, waitingFor: 'input needed', seenAt: now },
+    [`waiting:${SELF}`]: { id: SELF, cwd: 'C:/x/me-myself', title: null, waitingFor: 'permission prompt', seenAt: now },
   })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
@@ -305,7 +305,8 @@ test("another session waiting is drawn under Needs you; this one's own and a sta
     expect(titled?.text.length).toBe(80)
     expect((await ui.find({ type: 'Text', text: /timber-frame ·/ }))?.text).toBe('timber-frame · waiting on you')
     expect(await ui.find({ type: 'Text', text: /old-one/ })).toBeUndefined()
-    expect(await ui.find({ type: 'Text', text: /me-myself/ })).toBeUndefined()
+    // This session's own record is listed like any other: every panel shows the same.
+    expect(await ui.find({ type: 'Text', text: 'me-myself' })).toBeDefined()
     // Words from another session are never a link.
     expect(await ui.find({ type: 'Link', text: /Rename|work-in-hand/ })).toBeUndefined()
     await ui.unmount()
@@ -315,8 +316,8 @@ test("another session waiting is drawn under Needs you; this one's own and a sta
   expect(kept('waiting:other')).toBeDefined()
 
   const widget = await $.ui.mount({ ...PANE, surface: 'desktop', props: { ...PANE.props, placement: 'widget' } })
-  // Two issues from the reading and two waiting sessions.
-  expect((await widget.find({ type: 'Text' }))?.text).toBe('4 waiting on you')
+  // Two issues from the reading and three waiting sessions.
+  expect((await widget.find({ type: 'Text' }))?.text).toBe('5 waiting on you')
   await widget.unmount()
 })
 
