@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { ensureLabels } from './labels.mjs';
 import { isMain } from './lib/main.mjs';
 import { slug as slugOf } from './lib/names.mjs';
+import { filledSection } from './lib/section.mjs';
 import { run } from './lib/run.mjs';
 import { SETTINGS_FILE } from './lib/settings.mjs';
 
@@ -17,7 +18,6 @@ import { SETTINGS_FILE } from './lib/settings.mjs';
 /** @typedef {{ dir: string, repo: string, visibility: string, files: Record<string, string> }} ProjectPlan */
 
 const PLUGIN = join(dirname(fileURLToPath(import.meta.url)), '..');
-const CLAUDE_MD_SECTION = readFileSync(join(PLUGIN, 'templates', 'claude-md-section.md'), 'utf8');
 
 const SLUG = /^[a-z0-9][a-z0-9-]*$/;
 const CONTROL = /[\u0000-\u001f\u007f]/;
@@ -58,7 +58,7 @@ export function planNewProject({ name, slug, effort, config, toolkitVersion }) {
     devServer: null,
   };
   const claudeMd = `# ${title}\n\n${
-    CLAUDE_MD_SECTION.replaceAll('{{project}}', () => title).replaceAll('{{check}}', () => CHECK)}`;
+    filledSection({ project: title, commands: { check: CHECK } })}`;
 
   return {
     dir: join(config.projectsRoot, projectSlug),

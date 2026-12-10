@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Where a project stands against the toolkit's standard, check by check, and
 // what would change. It only reads: the project, its git refs, the user's
-// Claude settings, the desktop app's plugin lists and, through gh, the repo's labels and milestones and the
-// latest release of each shared NSB package it uses.
+// Claude settings, the desktop app's plugin lists and, through gh, the repo's
+// labels and milestones and the latest release of each shared NSB package it uses.
 // Usage: node audit.mjs --cwd <dir> [--json]
 
 import { readdirSync, readFileSync } from 'node:fs';
@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { STATUS_LABELS } from './labels.mjs';
 import { isMain } from './lib/main.mjs';
 import { run } from './lib/run.mjs';
+import { filledSection, olderVersion, sectionOf } from './lib/section.mjs';
 import { SETTINGS_FILE, SettingsError, readSettings } from './lib/settings.mjs';
 import { nextVersion } from './next-version.mjs';
 
@@ -19,9 +20,6 @@ import { nextVersion } from './next-version.mjs';
 /** @typedef {{ id: string, ok: boolean, found: string, change: string }} Finding */
 
 const VERSION_TAG = /^v(\d+)\.(\d+)\.(\d+)$/;
-const MARKER = '<!-- devkit:start -->';
-const END_MARKER = '<!-- devkit:end -->';
-const SECTION_TEMPLATE = join(dirname(fileURLToPath(import.meta.url)), '..', 'templates', 'claude-md-section.md');
 const REPLACED_PLUGINS = ['feature-dev', 'commit-commands', 'git-workflow-toolkit'];
 const FITTING_BRANCH = /^(feat|fix|chore)\/\d/;
 const MAX_LISTED = 10;
@@ -276,22 +274,14 @@ const CHECKS = [
     check(ctx) {
       const text = readTextOrNull(join(ctx.projectDir, 'CLAUDE.md'));
       if (text === null) return notOk('no CLAUDE.md', "write CLAUDE.md with the toolkit's section");
-      if (!text.includes(MARKER)) return notOk("CLAUDE.md without the toolkit's section", "add the toolkit's section to CLAUDE.md");
+      const have = sectionOf(text);
+      if (have === null) return notOk("CLAUDE.md without the toolkit's section", "add the toolkit's section to CLAUDE.md");
       // The section is a copy of the toolkit's template, so it falls behind when the template changes.
       const settings = ctx.needSettings();
       if (typeof settings === 'string') return ok("the toolkit's section is there; with no settings to fill it, it could not be compared");
-      const unix = (s) => s.replace(/\r\n/g, '\n');
-      const body = unix(text);
-      const start = body.indexOf(MARKER);
-      const end = body.indexOf(END_MARKER, start);
-      const have = (end === -1 ? body.slice(start) : body.slice(start, end + END_MARKER.length)).trim();
-      const want = unix(readFileSync(SECTION_TEMPLATE, 'utf8'))
-        .replaceAll('{{project}}', () => settings.project)
-        .replaceAll('{{check}}', () => settings.commands.check ?? '')
-        .trim();
-      if (have === want) return ok("the toolkit's section is there and current");
+      if (have === filledSection(settings).trim()) return ok("the toolkit's section is there and current");
       return notOk("the toolkit's section is older than the toolkit's",
-        "rewrite the section between its markers from the toolkit's template, filled for this project, as /devkit:adopt does");
+        "rewrite the section between its markers from the toolkit's template, filled for this project, as /devkit:refresh does");
     },
   },
   {
@@ -391,12 +381,13 @@ const CHECKS = [
   },
   {
     id: 'toolkit-version',
-    standard: "the settings' toolkit is the plugin's version",
+    standard: "the settings' toolkit is at least what projects need",
     check(ctx) {
       const settings = ctx.needSettings();
       if (typeof settings === 'string') return notOk(settings, `write ${SETTINGS_FILE} first`);
-      if (settings.toolkit === ctx.toolkitVersion) return ok(`toolkit ${settings.toolkit}`);
-      return notOk(`toolkit ${settings.toolkit}`, `bring the project up to toolkit ${ctx.toolkitVersion} and set toolkit to it`);
+      // Most toolkit releases ask nothing of projects: behind means older than what they need.
+      if (!olderVersion(settings.toolkit, ctx.projectsNeed)) return ok(`toolkit ${settings.toolkit}`);
+      return notOk(`toolkit ${settings.toolkit}, older than the ${ctx.projectsNeed} projects need`, 'bring it up with /devkit:refresh');
     },
   },
 ];
@@ -408,19 +399,20 @@ class GitHubUnreachable extends Error {}
  * Where a project stands against the standard: one finding per check,
  * always all fourteen, in order. It only reads.
  * @param {string} projectDir
- * @param {{ exec: Exec, userSettingsPath: string, desktopDataDir?: string | null, toolkitVersion: string,
+ * @param {{ exec: Exec, userSettingsPath: string, desktopDataDir?: string | null, projectsNeed?: string,
  *   shared?: { package: string, repo: string }[] }} opts
  *   `exec` is used for gh only; git is run directly against `projectDir`.
  *   `desktopDataDir` is the desktop app's data folder, which lists the plugins it turns on; null when not known.
+ *   `projectsNeed` is the lowest toolkit version a project may be on (config.json's `projectsNeed`).
  *   `shared` names the shared NSB packages and their repos (config.json's `shared`).
  * @returns {Finding[]}
  */
-export function audit(projectDir, { exec, userSettingsPath, desktopDataDir = null, toolkitVersion, shared = [] }) {
+export function audit(projectDir, { exec, userSettingsPath, desktopDataDir = null, projectsNeed = '', shared = [] }) {
   const git = (...args) => run('git', args, { cwd: projectDir });
   const releases = new Map();
   const ctx = {
     projectDir,
-    toolkitVersion,
+    projectsNeed,
     shared,
     /** The highest vX.Y.Z tag of a GitHub repo, or null when it has none; read once per repo. */
     latest(repo) {
@@ -532,7 +524,6 @@ export function formatTable(findings) {
 
 // The command line
 
-const PLUGIN_JSON = join(dirname(fileURLToPath(import.meta.url)), '..', '.claude-plugin', 'plugin.json');
 const CONFIG_JSON = join(dirname(fileURLToPath(import.meta.url)), '..', 'config.json');
 
 /** Where the desktop app keeps its data on Windows; null elsewhere, where it is not known. */
@@ -540,7 +531,7 @@ const defaultDesktopDataDir = () => (process.env.LOCALAPPDATA ? join(process.env
 
 /**
  * @param {string[]} argv
- * @param {{ exec?: Exec, out?: (text: string) => void, userSettingsPath?: string, desktopDataDir?: string | null, toolkitVersion?: string,
+ * @param {{ exec?: Exec, out?: (text: string) => void, userSettingsPath?: string, desktopDataDir?: string | null, projectsNeed?: string,
  *   shared?: { package: string, repo: string }[] }} [opts]
  */
 export function main(argv, opts = {}) {
@@ -548,12 +539,13 @@ export function main(argv, opts = {}) {
   const projectDir = cwdAt === -1 ? process.cwd() : argv[cwdAt + 1];
   if (!projectDir || projectDir.startsWith('--')) throw new Error('--cwd needs a folder');
   const out = opts.out ?? ((text) => console.log(text));
+  const config = JSON.parse(readFileSync(CONFIG_JSON, 'utf8'));
   const findings = audit(projectDir, {
     exec: opts.exec ?? run,
     userSettingsPath: opts.userSettingsPath ?? join(homedir(), '.claude', 'settings.json'),
     desktopDataDir: opts.desktopDataDir !== undefined ? opts.desktopDataDir : defaultDesktopDataDir(),
-    toolkitVersion: opts.toolkitVersion ?? JSON.parse(readFileSync(PLUGIN_JSON, 'utf8')).version,
-    shared: opts.shared ?? JSON.parse(readFileSync(CONFIG_JSON, 'utf8')).shared ?? [],
+    projectsNeed: opts.projectsNeed ?? String(config.projectsNeed ?? ''),
+    shared: opts.shared ?? config.shared ?? [],
   });
   out(argv.includes('--json') ? JSON.stringify(findings, null, 2) : formatTable(findings));
 }

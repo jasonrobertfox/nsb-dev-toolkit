@@ -371,13 +371,15 @@ test('Remote Control passes when nothing turns it off, and says whether terminal
   assert.equal(broken.ok, true, 'a user settings file that does not parse sets nothing');
 });
 
-test('a toolkit version behind the plugin is found', () => {
+test('a toolkit older than projectsNeed is found, and one only older than the newest is not', () => {
   const repo = tempRepo();
   write(repo.dir, '.claude/dev-toolkit.json', settings);
-  const f = byId(auditReadOnly(repo, { toolkitVersion: '0.2.0' }), 'toolkit-version');
+  const f = byId(auditReadOnly(repo, { projectsNeed: '0.2.0' }), 'toolkit-version');
   assert.equal(f.ok, false);
-  assert.match(f.found, /0\.1\.0/);
-  assert.match(f.change, /0\.2\.0/);
+  assert.equal(f.found, 'toolkit 0.1.0, older than the 0.2.0 projects need');
+  assert.match(f.change, /\/devkit:refresh/);
+  const newer = byId(auditReadOnly(repo, { projectsNeed: '0.1.0', toolkitVersion: '0.9.0' }), 'toolkit-version');
+  assert.deepEqual([newer.ok, newer.found], [true, 'toolkit 0.1.0']);
 });
 
 test('an older toolkit section in CLAUDE.md is found, and the change is to rewrite it from the template', () => {

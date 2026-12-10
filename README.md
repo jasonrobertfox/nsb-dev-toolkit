@@ -37,6 +37,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       scripts/lib/names.mjs             the naming rules the scripts share
       scripts/lib/role.mjs              reading and writing the release manager role
       scripts/lib/run.mjs               runs a command and returns its output
+      scripts/lib/section.mjs           the toolkit's CLAUDE.md section, and when a project is behind
       scripts/lib/settings.mjs          reads and checks a project's .claude/dev-toolkit.json
       scripts/lib/work.mjs              reading and writing the board
       skills/start-feature/             starts a piece of work, or claims one started from a brief
