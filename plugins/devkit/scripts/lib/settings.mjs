@@ -13,8 +13,7 @@ export const SETTINGS_FILE = '.claude/dev-toolkit.json';
  *   shipping: 'light' | 'full',
  *   keepEfforts: string[],
  *   branches: { main: string, production: string | null },
- *   commands: { check: string, ship: string | null, patch: string | null, rollback: string | null, live: string | null,
- *     shipRunsCheck: boolean },
+ *   commands: { check: string, ship: string | null, patch: string | null, rollback: string | null, live: string | null },
  *   guard: { commands: string[] },
  *   counters: Record<string, string>,
  *   devServer: { command: string, oneAtATime: boolean } | null,
@@ -73,9 +72,6 @@ export function validateSettings(obj) {
     for (const name of OPTIONAL_COMMANDS) {
       const v = commands?.[name];
       if (v != null && !isText(v)) problems.push(`commands.${name} must be text or null`);
-    }
-    if (commands?.shipRunsCheck !== undefined && typeof commands.shipRunsCheck !== 'boolean') {
-      problems.push('commands.shipRunsCheck must be true or false');
     }
     if (obj.shipping === 'full') {
       for (const name of FULL_COMMANDS) {
@@ -166,7 +162,6 @@ export function readSettings(projectDir) {
       patch: obj.commands.patch ?? null,
       rollback: obj.commands.rollback ?? null,
       live: obj.commands.live ?? null,
-      shipRunsCheck: obj.commands.shipRunsCheck ?? false,
     },
     guard: { commands: obj.guard?.commands ?? [] },
     counters: obj.counters ?? {},

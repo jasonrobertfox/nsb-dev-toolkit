@@ -171,8 +171,8 @@ A full ship, in this order:
   *A check that passed on exactly this code is not run again, by anyone.*
 - A work session runs only the tests for what it touched, once, and never the whole check unless Jason asks, not even before handing over; the one session of a basics project runs it once when it ships.
   *Each run is earned by a change, and the whole suite belongs to the code that ships.*
-- Testing is local, and the whole check runs once, on the candidate that will ship: whoever ships runs `check.mjs` on it in a clean checkout (nothing uncommitted), its receipt stands until the ship, a fix after a failed check earns the next run and nothing else does, and it never checks work still in progress.
-  *One clean run on what ships says everything more runs would.*
+- Testing is local, and the whole check runs once, on the candidate that will ship: whoever ships runs `check.mjs` on it in a clean checkout (nothing uncommitted), always, before `main` is pushed, even where the ship command or a workflow runs the checks again after the push; its receipt stands until the ship, a fix after a failed check earns the next run and nothing else does, and it never checks work still in progress.
+  *One clean run on what ships says everything more runs would, and a failure found after the push is already on `main`.*
 - A flaky test is fixed, or skipped with an issue filed for it and named in the skip: never rerun until green, and never `--again` to get a pass.
   *A test that passes on the second try has said nothing.*
 - Review is one pass: what is serious is fixed on the candidate, and everything else becomes follow-up issues, not more rounds.
@@ -181,7 +181,7 @@ A full ship, in this order:
   *A small release is quick to check and to undo.*
 - A release waits for the whole batch: while any piece is still out, the release manager does not propose shipping the pieces that are back, whether one or several. Shipping part of a batch is Jason's to ask for.
   *Every release costs a whole check and a ship; piece by piece, that is paid again each time.*
-- Nobody runs the check "to be sure" or again because a subagent already ran it, and a project whose ship command runs the checks itself says so with `commands.shipRunsCheck` set to `true` and gets no separate check.
+- Nobody runs the check "to be sure" or again because a subagent already ran it.
   *A second run on the same code says nothing new.*
 
 ## Cleanup

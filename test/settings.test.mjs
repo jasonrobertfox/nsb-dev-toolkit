@@ -38,7 +38,7 @@ test('a valid file reads with defaults filled', () => {
   assert.deepEqual(settings.branches, { main: 'main', production: null });
   assert.equal(settings.branches.production, null);
   assert.deepEqual(settings.commands, {
-    check: 'npm test', ship: null, patch: null, rollback: null, live: null, shipRunsCheck: false,
+    check: 'npm test', ship: null, patch: null, rollback: null, live: null,
   });
   assert.deepEqual(settings.guard.commands, []);
   assert.deepEqual(settings.counters, {});
@@ -116,20 +116,18 @@ test('the template is itself a valid settings file', () => {
   const template = JSON.parse(readFileSync(TEMPLATE, 'utf8'));
   assert.deepEqual(validateSettings(template), []);
   assert.equal(template.level, 'basics', 'adoption always lands at basics');
-  assert.equal(template.commands.shipRunsCheck, false);
+  assert.ok(!('shipRunsCheck' in template.commands), 'no setting skips the whole check before the push');
   assert.deepEqual(template.branches, { main: 'main', production: 'production' });
   assert.equal(template.shipping, 'light');
 });
 
-test('commands.shipRunsCheck is true or false, and false when left out', () => {
+test('a commands.shipRunsCheck left in a project\'s file is read past: nothing skips the check before the push', () => {
   for (const value of [true, false]) {
     assert.deepEqual(validateSettings({ ...minimal(), commands: { check: 'npm test', shipRunsCheck: value } }), []);
   }
-  for (const value of ['yes', 1, null]) {
-    const problems = validateSettings({ ...minimal(), commands: { check: 'npm test', shipRunsCheck: value } });
-    assert.deepEqual(problems, ['commands.shipRunsCheck must be true or false'], String(value));
-  }
   const { dir } = tempRepo();
   writeSettings(dir, JSON.stringify({ ...minimal(), commands: { check: 'npm test', ship: 'npm run release', shipRunsCheck: true } }));
-  assert.equal(readSettings(dir).commands.shipRunsCheck, true);
+  const { commands } = readSettings(dir);
+  assert.ok(!('shipRunsCheck' in commands), 'the old setting is not passed on to any script');
+  assert.equal(commands.ship, 'npm run release');
 });

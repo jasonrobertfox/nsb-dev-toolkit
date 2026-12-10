@@ -24,7 +24,7 @@ Start when Jason says the piece is done. Read `.claude/dev-toolkit.json` for `re
 
 ## In a basics project
 
-6. Run the whole check once on the branch, as `STANDARD.md`'s Shipping and Checking sections say, and fix what breaks. When `commands.shipRunsCheck` is true the ship command runs it, so skip this.
+6. Run the whole check once on the branch, as `STANDARD.md`'s Shipping and Checking sections say, and fix what breaks: always, before `main` is pushed, even where the ship command or a workflow runs the checks again after the push.
 7. Then ask Jason for his yes to ship, naming the branch, what it does, and anything you found and didn't finish, with why. If he says no or not yet, stop; the label stays `handed-over`.
 8. On his yes, ship the way the Shipping section says for this project's `shipping`: in the main checkout (the first line of `git worktree list`), merge the branch into `main` with `git merge --ff-only <branch>`, or with a merge commit when it cannot fast-forward; then push `main` and run `commands.ship`. If `commands.ship` is null, ask Jason how this project ships instead of guessing.
 9. After the ship, close the issue with the version as the Shipping section says, and take the branch off the board with `node "${CLAUDE_PLUGIN_ROOT}/scripts/work.mjs" drop <branch> --cwd . --data "${CLAUDE_PLUGIN_DATA}"`.

@@ -11,8 +11,7 @@
     "ship": null,
     "patch": null,
     "rollback": null,
-    "live": null,
-    "shipRunsCheck": false
+    "live": null
   },
   "guard": { "commands": [] },
   "counters": {},

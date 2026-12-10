@@ -150,7 +150,9 @@ test('STANDARD.md says how heavy a ship is, that checks run once, and how batche
   assert.doesNotMatch(text, /the release closes its issues/);
   assert.match(section('Issues, milestones and labels'), /In a project that ships `full`, the milestone's description/);
   const checking = section('Checking');
-  assert.match(checking, /runs the checks itself/, 'a ship command that checks needs no separate check');
+  assert.match(checking, /before `main` is pushed, even where the ship command or a workflow runs the checks again/,
+    'the whole check passes on the candidate before the push, whatever runs after it');
+  assert.doesNotMatch(checking, /gets no separate check/, 'a ship command that checks no longer excuses the check before the push');
   assert.match(checking, /only the tests for what it touched, once/, 'a work session runs only its own tests');
   assert.match(checking, /never the whole check/);
   assert.doesNotMatch(checking, /always checks its own work once/, 'a work session no longer checks before handing over');
@@ -169,7 +171,7 @@ test('STANDARD.md says how heavy a ship is, that checks run once, and how batche
   assert.ok(section('Sessions').includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/overlap.mjs" --cwd .'));
   assert.match(section('The two levels'), /`shipping`/);
   assert.match(section('The two levels'), /`\/devkit:adopt` always brings a project in at `basics`/);
-  assert.match(checking, /`commands\.shipRunsCheck`/, 'the Checking section names the setting');
+  assert.doesNotMatch(text, /shipRunsCheck/, 'no setting moves the whole check to after the push');
   assert.ok(light.indexOf('`package.json`') !== -1 && light.indexOf('`package.json`') < light.indexOf('push `main`'), 'the light list sets the version before the push');
   assert.match(shipping, /`cmd\.exe`[^.]*Git Bash/, 'the commands run under cmd.exe on Windows');
   assert.match(section('Issues, milestones and labels'), /Keep sweep \(a later step, not built yet\)/);
@@ -257,9 +259,11 @@ test('hand-over rebases, runs only its own tests, pushes and hands the branch to
   assert.match(managedPath, /note holds[^\n]*anything you found and didn't finish, with why\. "Outside my area" is not a reason\./, 'the note lists what was found and not finished');
   const basicsPath = handOver.slice(handOver.indexOf('## In a basics project'));
   assert.match(basicsPath, /yes to ship[^\n]*anything you found and didn't finish, with why/, 'the ask names what was found and not finished');
-  const basicsOrder = ['whole check once', 'yes to ship', 'main checkout', '--ff-only', 'push'].map((w) => basicsPath.indexOf(w));
+  const basicsOrder = ['whole check once', 'yes to ship', 'main checkout', '--ff-only', 'push `main`'].map((w) => basicsPath.indexOf(w));
   assert.ok(basicsOrder.every((at, i) => at !== -1 && (i === 0 || at > basicsOrder[i - 1])), `check, then the yes, then merge in the main checkout, then push: ${basicsOrder}`);
-  assert.match(basicsPath, /`commands\.shipRunsCheck`/);
+  assert.doesNotMatch(handOver, /shipRunsCheck/, 'no setting skips the whole check before the push');
+  assert.doesNotMatch(basicsPath, /skip this/, 'the basics path always runs the whole check before the yes');
+  assert.match(basicsPath, /before `main` is pushed, even where the ship command or a workflow runs the checks again/);
   assert.ok(handOver.split('\n').length < 60, 'hand-over is 60 lines or more');
 });
 
@@ -276,9 +280,8 @@ test('release-manager plans the work, starts the sessions, integrates and ships'
     mustSay: [/role\.mjs take/, /start-work\.mjs/, /work\.mjs list/, /check\.mjs/, /Jason's yes/i, /leave_off/,
       /never by hand/, /no new feature work/, /`shipping` is `full`/, /one review pass/, /never rerun/, /follow-up/, /nothing uncommitted/,
       /github\.com\/.*\/actions/, /Ready to release\?/, /--dry-run/, /`use_worktree: false`/, /under 60 characters/,
-      /gh issue list --repo <repo> --state open --search "<words>"/, /`commands\.shipRunsCheck`/,
-      /the ship command runs the check: it runs once, there/],
-    mustNotSay: [/gh run/, /\bCI\b/, /after each merge/, /node -e/, /fixes #/, /send(s)? (it|the branch) back/, /once more/],
+      /gh issue list --repo <repo> --state open --search "<words>"/, /before `main` is pushed/],
+    mustNotSay: [/shipRunsCheck/, /skip this step/, /gh run/, /\bCI\b/, /after each merge/, /node -e/, /fixes #/, /send(s)? (it|the branch) back/, /once more/],
   });
   const text = read('skills/release-manager/SKILL.md');
   const part = (title) => { const at = text.indexOf(`\n## ${title}\n`); const next = text.indexOf('\n## ', at + 1); return text.slice(at, next === -1 ? undefined : next); };
@@ -311,7 +314,10 @@ test('release-manager plans the work, starts the sessions, integrates and ships'
   assert.match(starting, /cd "<main checkout>"/);
   const planning = part('Planning the work with Jason');
   assert.ok(planning.indexOf('gh issue list') < planning.indexOf('gh issue create'), 'an existing issue is used before one is created');
-  assert.match(back, /`commands\.shipRunsCheck` is true[^\n]*skip/, 'the check is skipped when the ship command runs it');
+  assert.match(back, /check\.mjs[^\n]*always, before `main` is pushed[^\n]*even where the ship command or a workflow runs the checks again/,
+    'the whole check runs on the candidate before the push, whatever the ship command runs');
+  assert.doesNotMatch(back, /git push/, 'nothing is pushed before the check has run');
+  assert.match(part('Shipping'), /git push origin main/, 'the release is pushed only in Shipping, after the check and the yes');
   const after = part('Afterwards');
   assert.match(after, /\/devkit:cleanup/);
   assert.match(after, /--keep/);
@@ -404,7 +410,8 @@ test('adopt shows one table, waits for a yes, and brings a project up to standar
   assert.doesNotMatch(adopt, /`level` is `basics` unless/);
   assert.match(lastSection, /say 'this is the release session' in a new session to turn on the release manager/);
   assert.ok(adopt.indexOf('.git/info/exclude') !== -1 && adopt.indexOf('.git/info/exclude') < adopt.indexOf('worktree add'), 'the worktrees folder is excluded before adopt makes its worktree');
-  assert.match(adopt, /`commands\.shipRunsCheck`[^.]*`true`/, 'adopt sets shipRunsCheck when the ship script runs the check');
+  assert.doesNotMatch(adopt, /shipRunsCheck/, 'adopt sets nothing that skips the check before the push');
+  assert.match(adopt, /the whole check still runs on the candidate before `main` is pushed/, 'a ship script that checks does not excuse the check before the push');
   assert.ok(read('skills/adopt/SKILL.md').split('\n').length < 60, 'adopt is 60 lines or more');
 });
 
