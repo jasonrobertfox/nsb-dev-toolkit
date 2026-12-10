@@ -572,13 +572,16 @@ export const register: Register = on => {
 
     const needs = standing.needsYou
     const waits = needs.length + sessions.length
+    // The reading puts the active projects first; one with a session waiting on him moves above the rest.
+    const hasSession = (p: Project) => onItem.has(p) || onProject.has(p)
+    const projects = [...standing.projects].sort((a, b) => Number(hasSession(b)) - Number(hasSession(a)))
     if (e.props.placement === 'widget') {
       return (
         <Box flexDirection="column">
           <Text weight="semibold" color={waits > 0 ? 'warning' : undefined}>
             {waits === 0 ? 'Nothing is waiting on you' : `${waits} waiting on you`}
           </Text>
-          {standing.projects.map(p => (
+          {projects.map(p => (
             <Text dimColor wrap="truncate-end">
               {p.next ?? p.project} {p.progress.total > 0 ? `${p.progress.back}/${p.progress.total}` : ''}
             </Text>
@@ -587,7 +590,7 @@ export const register: Register = on => {
       )
     }
 
-    const bars = standing.projects.map(p => {
+    const bars = projects.map(p => {
       const said = caption(p, needs, askingIn(p)).words
       // An item a session is asking him about reads as waiting on him.
       const shown = p.items.map(item => (askedIn(p).has(item.number) ? { ...item, status: 'to-look' } : item))
@@ -601,11 +604,11 @@ export const register: Register = on => {
 
     return (
       <Box flexDirection="column" gap={1}>
-        {standing.projects.length === 0 && (
+        {projects.length === 0 && (
           <Text dimColor>No project uses the toolkit yet. Open one in Claude Code and run /devkit:adopt.</Text>
         )}
 
-        {standing.projects.map((p, at) => {
+        {projects.map((p, at) => {
           const said = caption(p, needs, askingIn(p))
 
           return (

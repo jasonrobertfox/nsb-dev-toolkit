@@ -141,8 +141,19 @@ export function dashboard({ root }, exec, now = new Date()) {
     for (const other of also.get(folder) ?? []) project.problems.push(`also found in ${other}`);
     return project;
   });
-  projects.sort((a, b) => Number(!isRead(a)) - Number(!isRead(b)));
+  projects.sort(byActivity);
   return { root, at: now.toISOString(), projects, needsYou: gatherNeedsYou(projects) };
+}
+
+/**
+ * The active projects first: those with something waiting on Jason, then the
+ * one with the newest commit on any branch; a project that could not be read
+ * comes last. Projects alike keep their order by name.
+ */
+export function byActivity(a, b) {
+  const waits = (p) => Array.isArray(p.needsYou) && p.needsYou.length > 0;
+  const worked = (p) => Date.parse(p.lastWork ?? '') || 0;
+  return Number(!isRead(a)) - Number(!isRead(b)) || Number(waits(b)) - Number(waits(a)) || worked(b) - worked(a);
 }
 
 // The text

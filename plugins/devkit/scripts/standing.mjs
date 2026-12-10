@@ -21,6 +21,7 @@ import { nextVersion } from './next-version.mjs';
  *   progress: { total: number, back: number, waiting: number, building: number },
  *   later: number,
  *   needsYou: { number: number | null, title: string, why: string, url: string | null }[],
+ *   lastWork: string | null,
  *   readAt: string,
  *   problems: string[],
  * }} Standing
@@ -94,6 +95,17 @@ export function standing(projectDir, exec, now = new Date()) {
     problems.push(problemLine('could not read the version tags', err));
   }
 
+  // When the project was last worked on, for putting the active ones first:
+  // its newest commit on any local branch. Only the order uses it, so a failure says nothing.
+  let lastWork = null;
+  try {
+    const newest = exec('git', ['for-each-ref', '--sort=-committerdate', '--count=1',
+      '--format=%(committerdate:iso-strict)', 'refs/heads/'], { cwd: projectDir }).trim();
+    lastWork = newest === '' ? null : newest;
+  } catch {
+    // no order to give: the project sorts with the ones never worked on
+  }
+
   let items = [];
   let later = 0;
   let allIssues = false;
@@ -152,6 +164,7 @@ export function standing(projectDir, exec, now = new Date()) {
     progress,
     later,
     needsYou,
+    lastWork,
     readAt: now.toISOString(),
     problems,
   };

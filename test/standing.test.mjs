@@ -99,6 +99,16 @@ test('a project: live version and date, next release, items furthest along first
   assert.deepEqual(exec.calls, ['gh issue list --repo o/portal --state open --limit 200 --json number,title,labels,url']);
 });
 
+test('lastWork is the newest commit on any local branch, for putting active projects first', () => {
+  const r = project(['v0.1.0']);
+  r.git('switch', '-c', 'feat/9-later');
+  commitOn(r, '2027-01-05', 'Later work on a branch');
+  r.git('switch', '-');
+  assert.match(standing(r.dir, ghIssues([])).lastWork, /^2027-01-05T12:00:00/);
+  const none = standing(r.dir, (cmd, args, opts) => (cmd === 'git' && args[0] === 'for-each-ref' ? '' : ghIssues([])(cmd, args, opts)));
+  assert.equal(none.lastWork, null);
+});
+
 test('progress counts the pieces in progress: back, waiting on a look, building', () => {
   const r = project(['v0.46.0']);
   const s = standing(r.dir, ghIssues([

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  dashboard, defaultRoot, main, projectsUnder, renderHtml, renderText,
+  byActivity, dashboard, defaultRoot, main, projectsUnder, renderHtml, renderText,
 } from '../plugins/devkit/scripts/dashboard.mjs';
 import { run } from '../plugins/devkit/scripts/lib/run.mjs';
 import { fakeExec } from './helpers.mjs';
@@ -119,6 +119,35 @@ test('dashboard: every project, the broken one with its problem, and what needs 
   assert.equal(portal.later, 1);
   assert.deepEqual(timber.items.map((i) => i.number), [12]);
   assert.deepEqual(d.needsYou, [{ project: 'NSB portal', number: 143, title: 'Work in hand', why: 'waiting on you', url: 'https://github.com/o/portal/issues/143' }]);
+});
+
+test('dashboard: the active projects first, waiting on him, then the newest commit', () => {
+  const root = tempDir();
+  const on = (date, make) => {
+    const before = process.env.GIT_COMMITTER_DATE;
+    process.env.GIT_COMMITTER_DATE = `${date}T12:00:00`;
+    try {
+      return make();
+    } finally {
+      if (before === undefined) delete process.env.GIT_COMMITTER_DATE;
+      else process.env.GIT_COMMITTER_DATE = before;
+    }
+  };
+  on('2026-01-05', () => project(root, 'alpha', { project: 'Alpha', repo: 'o/alpha' }));
+  on('2026-12-01', () => project(root, 'bravo', { project: 'Bravo', repo: 'o/bravo' }));
+  on('2025-06-01', () => project(root, 'charlie', { project: 'Charlie', repo: 'o/charlie' }));
+  on('2025-06-01', () => project(root, 'delta', { project: 'Delta', repo: 'o/delta' }));
+  const exec = execWith({
+    'gh issue list --repo o/alpha': '[]',
+    'gh issue list --repo o/bravo': '[]',
+    'gh issue list --repo o/charlie': JSON.stringify([issue('o/charlie', 4, ['to-look'])]),
+    'gh issue list --repo o/delta': '[]',
+  });
+  const d = dashboard({ root }, exec);
+  assert.deepEqual(d.projects.map((p) => p.project), ['Charlie', 'Bravo', 'Alpha', 'Delta']);
+  assert.match(d.projects[1].lastWork, /^2026-12-01T12:00:00/);
+  assert.equal(byActivity({ project: 'x', items: [], lastWork: null }, { project: 'y', items: [], lastWork: null }), 0, 'alike keeps their order');
+  assert.ok(byActivity({ project: 'broken' }, { project: 'y', items: [], lastWork: null }) > 0, 'unread last');
 });
 
 test('a failing gh for one project leaves the other intact', () => {

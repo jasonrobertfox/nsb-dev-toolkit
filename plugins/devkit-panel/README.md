@@ -3,7 +3,9 @@
 A panel beside the chat in Claude Code, titled "Development standing". It shows what `/devkit:dashboard` shows, without asking for it:
 
 - each project led by its next release, with the live version, a progress bar with one segment for each piece of work, and each piece with its status (links to the issues);
-- inside each project, the sessions waiting on you.
+- each piece as a small card, its title on one line cut where the card ends; a handed-over piece is filled with its bar segment's green;
+- inside each project, the sessions waiting on you;
+- the active projects first: one with a session waiting on you, then one with something else waiting on you, then the one with the newest commit on any branch.
 
 It opens by itself in the desktop app. In a terminal, type `/standing`. Minimized, it shrinks to one line for what needs you and one for each release.
 

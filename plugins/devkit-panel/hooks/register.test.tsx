@@ -368,6 +368,23 @@ test('each waiting session is drawn in its project, or under Other sessions; a s
   await widget.unmount()
 })
 
+test('a project with a session waiting on him is drawn above the others', async ($, on) => {
+  const now = READ_AT + 5_000
+  const { time } = sessions(on, now, {
+    'waiting:t': { cwd: 'C:/Software Development/timber-frame', title: null, waitingFor: 'input needed', seenAt: now - 1_000 },
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
+  const timber = texts.findIndex(t => /v0\.53\.0/.test(t))
+  const portal = texts.findIndex(t => /v0\.48\.0/.test(t))
+  expect(timber).toBeGreaterThan(-1)
+  expect(timber).toBeLessThan(portal)
+  await ui.unmount()
+})
+
 test('with no reading yet the panel says it is reading', async $ => {
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
 
