@@ -534,6 +534,19 @@ test('the brief template is under 30 lines and never pushes main', () => {
   assert.match(text, /flaky: say so in your hand-over note, and do not rerun until it is green/);
   assert.doesNotMatch(text, /only message you send/, 'one line per file outside the area, not one message in all');
   assert.match(text, /never merge/i);
+  // The chain: design, plan and Jason's OK, test-first building, the toolkit's testing and hand-over.
+  for (const p of ['{{design}}', '{{base}}', 'superpowers:writing-plans', 'docs/superpowers/plans/', 'superpowers:executing-plans',
+    'superpowers:test-driven-development', 'using-git-worktrees', '/devkit:hand-over']) {
+    assert.ok(text.includes(p), `the brief lacks ${p}`);
+  }
+  for (const words of [/wait for his OK/, /inline/, /failing, then passing/, /no other worktree/, /start no other session/,
+    /never `superpowers:finishing-a-development-branch`/, /names the design and plan/, /really two pieces/, /one plain line/]) {
+    assert.match(text, words);
+  }
+  assert.doesNotMatch(text, /Do not ask leave to start/, 'a session waits for Jason\'s OK on its plan');
+  assert.doesNotMatch(text, /^\d+\. Build\./m);
+  const chain = ['superpowers:writing-plans', 'superpowers:test-driven-development', '/devkit:hand-over'].map((w) => text.indexOf(w));
+  assert.ok(chain.every((at, i) => i === 0 || at > chain[i - 1]), `plan, then build test-first, then hand over: ${chain}`);
   // Only the branch (a slug) goes into a command line; the title, issues and paths stay in prose.
   for (const line of commandLines(text)) assert.doesNotMatch(line, /\{\{(title|issues|paths)\}\}/, line);
 });
