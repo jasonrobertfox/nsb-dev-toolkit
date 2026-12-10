@@ -5,7 +5,7 @@ description: 'Use every time you are about to ask Jason a question, for his feed
 
 # Ask Jason
 
-Every question that asks Jason to choose or for his feedback comes as one decision card, in every session and every project, so he always reads it the same way. One question at a time: the one whose answer changes the most goes first, and what the project or a sensible default already settles is not asked. A plain go-ahead (ship, push, delete) has nothing to choose between and keeps its one line and yes or no.
+Every question that asks Jason to choose or for his feedback comes as one decision card, in every session and every project, so he always reads it the same way. One question at a time: the one whose answer changes the most goes first, and what the project or a sensible default already settles is not asked. A plain go-ahead (ship, push, delete) has nothing to choose between and keeps its one line and yes or no. A question that asks him to describe something in his own words (what it is for, who uses it, what is wrong today) is one plain line with no options, not a card.
 
 ## The card
 
@@ -21,14 +21,14 @@ In this order, under these labels:
 
 - **Words**, when there is nothing to look at: the card as text in the chat, and its buttons in the session's question box (the next-step box, or AskUserQuestion with the recommended option first, its label ending "(Recommended)").
 - **Visual**, for a screen, a layout, a component, colors or where something sits on a page: the card drawn in the chat with the inline visual tool (`show_widget`), the alternatives side by side, the recommended one outlined, and a "Pick A" button under each that puts the pick in Jason's message box; the same buttons go in the question box. A session that cannot draw in the chat publishes the card as a private artifact page and gives the link.
-- **Big feature**, for several screens, a flow, or a new page or app: a real mockup, a clickable page published as a private artifact, which Jason can open on his phone and on claude.ai. The card sits at its top and each alternative can be clicked through, screen by screen. The chat carries the question, the link and the buttons. A prototype in the project's own code is built only when Jason asks for one.
+- **Big feature**, for several screens, a flow, or a new page or app: a real mockup, a clickable page published as a private artifact, which Jason can open on his phone and on claude.ai. The card sits at its top and each alternative can be clicked through, screen by screen. The chat carries the question, the link and the buttons. A prototype in the project's own code is built only when Jason asks for one. The mockup Jason picks is saved next to its design doc: the picked screens' files beside it and the page's link in it.
 
 A session that can neither draw in the chat nor publish a page writes the drawing as an HTML file and sends it to Jason.
 
 ## Never
 
 - Never ASCII art or a text drawing of anything visual: not in a message, a code block, an AskUserQuestion preview or a file. Draw it, or make the page.
-- Never a bare "what do you think?", a question with no alternatives, or two questions in one card.
+- Never a bare "what do you think?", a question with no alternatives, except one asking Jason to describe something, or two questions in one card.
 - Never a recommendation without its reason.
 
 When the card is in the chat, end the message with the question and its choices in one sentence, so Jason sees them when he follows the session from his phone.

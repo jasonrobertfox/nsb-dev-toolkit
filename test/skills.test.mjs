@@ -280,7 +280,9 @@ test('release-manager plans the work, starts the sessions, integrates and ships'
     mustSay: [/role\.mjs take/, /start-work\.mjs/, /work\.mjs list/, /check\.mjs/, /Jason's yes/i, /leave_off/,
       /never by hand/, /no new feature work/, /`shipping` is `full`/, /one review pass/, /never rerun/, /follow-up/, /nothing uncommitted/,
       /github\.com\/.*\/actions/, /Ready to release\?/, /--dry-run/, /`use_worktree: false`/, /under 60 characters/,
-      /gh issue list --repo <repo> --state open --search "<words>"/, /before `main` is pushed/],
+      /gh issue list --repo <repo> --state open --search "<words>"/, /before `main` is pushed/,
+      /superpowers:brainstorming/, /--design <doc>/, /--from <branch>/, /docs\/superpowers\/specs\//, /one plain line/, /\/devkit:ask/,
+      /handed over/, /never superpowers' browser-tab companion/, /a piece before any piece that builds on it/, /what was not built as designed/, /two pieces/],
     mustNotSay: [/shipRunsCheck/, /skip this step/, /gh run/, /\bCI\b/, /after each merge/, /node -e/, /fixes #/, /send(s)? (it|the branch) back/, /once more/],
   });
   const text = read('skills/release-manager/SKILL.md');
@@ -314,6 +316,8 @@ test('release-manager plans the work, starts the sessions, integrates and ships'
   assert.match(starting, /cd "<main checkout>"/);
   const planning = part('Planning the work with Jason');
   assert.ok(planning.indexOf('gh issue list') < planning.indexOf('gh issue create'), 'an existing issue is used before one is created');
+  assert.ok(planning.indexOf('superpowers:brainstorming') !== -1 && planning.indexOf('superpowers:brainstorming') < planning.indexOf('start-work.mjs'),
+    'each piece is designed before it is set up');
   assert.match(back, /check\.mjs[^\n]*always, before `main` is pushed[^\n]*even where the ship command or a workflow runs the checks again/,
     'the whole check runs on the candidate before the push, whatever the ship command runs');
   assert.doesNotMatch(back, /git push/, 'nothing is pushed before the check has run');
@@ -366,7 +370,8 @@ test('ask makes every question to Jason one decision card, drawn when it is visu
   checkSkill('ask', {
     triggers: ['ask Jason', 'decision', 'AskUserQuestion', 'next-step box', 'screen', 'layout', 'where something sits', 'never ASCII art'],
     mustSay: [/One question at a time/, /side by side/, /show_widget/, /private artifact/, /clickable page/, /on his phone/,
-      /\(Recommended\)/, /only when Jason asks for one/, /HTML file/, /plain go-ahead/],
+      /\(Recommended\)/, /only when Jason asks for one/, /HTML file/, /plain go-ahead/,
+      /one plain line with no options/, /describe/, /next to its design doc/],
     mustNotSay: [/node -e/, /fixes #/],
   });
   const text = read('skills/ask/SKILL.md');
@@ -377,6 +382,7 @@ test('ask makes every question to Jason one decision card, drawn when it is visu
   const sizes = text.slice(text.indexOf('## Its three sizes'), text.indexOf('## Never'));
   for (const size of ['**Words**', '**Visual**', '**Big feature**']) assert.ok(sizes.includes(size), `ask lacks the ${size} size`);
   assert.match(text.slice(text.indexOf('## Never')), /Never ASCII art[^.]*AskUserQuestion preview/);
+  assert.match(text.slice(text.indexOf('## Never')), /no alternatives, except/, 'a describe-it question is the one without alternatives');
   assert.ok(text.split('\n').length < 40, 'ask is 40 lines or more');
 });
 
