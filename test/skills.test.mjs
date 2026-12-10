@@ -418,10 +418,10 @@ test('every skill names only scripts that exist, and only release-manager, and i
   }
 });
 
-test("the toolkit's own settings file is basics, light, and valid", () => {
+test("the toolkit's own settings file is managed, light, and valid", () => {
   const settings = JSON.parse(readFileSync(join(REPO, '.claude', 'dev-toolkit.json'), 'utf8'));
   assert.deepEqual(validateSettings(settings), []);
-  assert.equal(settings.level, 'basics');
+  assert.equal(settings.level, 'managed');
   assert.equal(settings.shipping, 'light');
   assert.equal(settings.repo, 'jasonrobertfox/nsb-dev-toolkit');
   assert.equal(settings.commands.check, 'npm test');

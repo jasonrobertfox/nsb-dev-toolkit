@@ -2,7 +2,7 @@
   "toolkit": "0.3.0",
   "project": "NSB dev toolkit",
   "repo": "jasonrobertfox/nsb-dev-toolkit",
-  "level": "basics",
+  "level": "managed",
   "shipping": "light",
   "keepEfforts": [],
   "branches": { "main": "main", "production": null },

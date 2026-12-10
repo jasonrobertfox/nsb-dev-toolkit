@@ -11,7 +11,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
 ## Layout
 
     .claude-plugin/marketplace.json     the local marketplace "nsb", one plugin
-    .claude/dev-toolkit.json            the toolkit's own settings: basics, light, checked with npm test
+    .claude/dev-toolkit.json            the toolkit's own settings: managed, light, checked with npm test
     plugins/devkit/
       .claude-plugin/plugin.json        the plugin's name and version
       STANDARD.md                       the standard, one page
