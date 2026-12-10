@@ -288,7 +288,7 @@ test('release-manager plans the work, starts the sessions, integrates and ships'
       /github\.com\/.*\/actions/, /Ready to release\?/, /--dry-run/, /`use_worktree: false`/, /under 60 characters/,
       /gh issue list --repo <repo> --state open --search "<words>"/, /before `main` is pushed/,
       /superpowers:brainstorming/, /--design <doc>/, /--from <branch>/, /docs\/superpowers\/specs\//, /one plain line/, /\/devkit:ask/,
-      /handed over/, /never superpowers' browser-tab companion/, /a piece before any piece that builds on it/, /what was not built as designed/, /two pieces/],
+      /handed over/, /never superpowers' browser-tab companion/, /\/devkit:refresh/, /a piece before any piece that builds on it/, /what was not built as designed/, /two pieces/],
     mustNotSay: [/shipRunsCheck/, /skip this step/, /gh run/, /\bCI\b/, /after each merge/, /node -e/, /fixes #/, /send(s)? (it|the branch) back/, /once more/],
   });
   const text = read('skills/release-manager/SKILL.md');
@@ -421,6 +421,17 @@ test('STANDARD.md says each piece is designed, then planned, then built test-fir
   assert.ok(text.split('\n').length <= 215, 'STANDARD.md is over 215 lines');
 });
 
+test('refresh re-reads the rules, answers Jason first, and lets only the shipper bring the project up as one patch', () => {
+  checkSkill('refresh', {
+    triggers: ['the toolkit has been updated', 'refresh yourself', 'use the latest rules', 'refresh to the latest toolkit'],
+    scripts: ['scripts/refresh.mjs', 'scripts/check.mjs'],
+    mustSay: [/STANDARD\.md/, /CHANGELOG\.md/, /redo nothing/, /answer[^.]*first/, /work session stops/, /--dry-run/,
+      /fix\/\*-toolkit-refresh/, /Jason's yes/, /\/devkit:release-manager/, /\/devkit:hand-over/, /candidate/],
+    mustNotSay: [/node -e/, /fixes #/],
+  });
+  assert.ok(read('skills/refresh/SKILL.md').split('\n').length < 60, 'refresh is 60 lines or more');
+});
+
 test('STANDARD.md says how every session asks Jason', () => {
   const text = read('STANDARD.md');
   const at = text.indexOf('\n## Asking Jason\n');
@@ -467,7 +478,8 @@ test('improve-toolkit changes the toolkit in a worktree, tests it, and hands it 
     scripts: ['scripts/audit.mjs', 'scripts/next-version.mjs', 'scripts/names.mjs', 'scripts/work.mjs'],
     mustSay: [/worktree/, /CHANGELOG/, /reload-plugins/, /check out its tag/, /never in its main checkout/, /Jason's yes/,
       /whether projects have to do anything/, /`projectsNeed`/, /\/devkit:hand-over/, /managed/,
-      /superpowers:brainstorming/, /superpowers:writing-plans/, /test-first/, /only the tests for what you touched/, /`npm test` only if Jason asks/],
+      /superpowers:brainstorming/, /superpowers:writing-plans/, /test-first/, /only the tests for what you touched/, /`npm test` only if Jason asks/,
+      /next message/],
     mustNotSay: [/node -e/, /fixes #/, /gh run/, /first release/, /basics project/, /Run `npm test` in the worktree/],
   });
   const improve = read('skills/improve-toolkit/SKILL.md');
@@ -513,7 +525,7 @@ test('improve-toolkit changes the toolkit in a worktree, tests it, and hands it 
 });
 
 const FIRST_SKILLS = ['start-feature', 'hand-over', 'release-manager', 'adopt', 'improve-toolkit', 'cleanup', 'dashboard'];
-const SKILLS = [...FIRST_SKILLS, 'ask'];
+const SKILLS = [...FIRST_SKILLS, 'ask', 'refresh'];
 
 /** The options a script's command line accepts, read from its source. */
 function acceptedFlags(script) {
@@ -586,7 +598,7 @@ test('the README says what the toolkit is, how it is installed, and names every 
   }
   const scripts = readdirSync(join(PLUGIN, 'scripts')).filter((f) => f.endsWith('.mjs'));
   const lib = readdirSync(join(PLUGIN, 'scripts', 'lib')).filter((f) => f.endsWith('.mjs'));
-  for (const file of [...scripts, ...lib.map((f) => `lib/${f}`), ...SKILLS, 'session-start.mjs', 'guard.mjs', 'STANDARD.md']) {
+  for (const file of [...scripts, ...lib.map((f) => `lib/${f}`), ...SKILLS, 'session-start.mjs', 'guard.mjs', 'toolkit-update.mjs', 'STANDARD.md']) {
     assert.ok(text.includes(file), `the README's layout lacks ${file}`);
   }
 });

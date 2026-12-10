@@ -32,7 +32,7 @@ For the toolkit's release manager. The toolkit has no `commands.ship`, so where 
 2. Add an entry to `CHANGELOG.md` under that version: what changed, and whether projects have to do anything (and what, if so). Only when they do, raise `projectsNeed` in `plugins/devkit/config.json` to this version and say so in the entry; otherwise leave it, so no session is told its project is behind.
 3. Commit them in one sentence. Fast-forward the main checkout to the candidate with `git -C "C:/Software Development/nsb-dev-toolkit" merge --ff-only release/vX.Y.Z`, tag it with `git -C "C:/Software Development/nsb-dev-toolkit" tag vX.Y.Z`, and push the toolkit's `main` and the tag together: `git -C "C:/Software Development/nsb-dev-toolkit" push --atomic origin main vX.Y.Z`.
 4. Close the issues the release answers, with the version, as `/devkit:release-manager` says.
-5. Tell Jason it is live in each project at its next session start, or at once with `/reload-plugins`.
+5. Tell Jason it is live: a new session has it at once, and a session already running is told on his next message to it (a session started before the notice hook existed needs his words or `/reload-plugins`). Each project that is behind gets its own refresh patch from whoever ships for it, as `/devkit:refresh` says.
 6. Close the release with the one closing question in `/devkit:release-manager`'s Afterwards, run in the toolkit's main checkout.
 
 ## Putting the last good version back

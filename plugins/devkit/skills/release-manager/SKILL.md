@@ -15,7 +15,7 @@ Read `.claude/dev-toolkit.json` and `${CLAUDE_PLUGIN_ROOT}/STANDARD.md` first. Y
 4. Take the role: `node "${CLAUDE_PLUGIN_ROOT}/scripts/role.mjs" take ${CLAUDE_SESSION_ID} "<that name>" --data "${CLAUDE_PLUGIN_DATA}" --cwd .`, and set the session's title to it with your session tool; with none, tell Jason the title.
 5. The release manager runs on Fable. If this session is on another model, tell Jason in one line; changing it is his.
 6. If `level` is `basics`, ask Jason; on Jason's yes set it to `managed` in a one-sentence commit on `main`, and `git push origin main`.
-7. Check the project is current: `node "${CLAUDE_PLUGIN_ROOT}/scripts/audit.mjs" --cwd .`. Where `toolkit-version` or `shared-packages` (the feedback engine, `nsb-feedback`, among them) is behind, tell Jason in one line what is behind and its latest, and on his yes plan bringing it up as a piece of this release.
+7. Check the project is current: `node "${CLAUDE_PLUGIN_ROOT}/scripts/audit.mjs" --cwd .`. Where `toolkit-version` or `claude-md` is behind, bring the project up with `/devkit:refresh`, its own patch. Where `shared-packages` (the feedback engine, `nsb-feedback`, among them) is behind, tell Jason in one line what is behind and its latest, and on his yes plan bringing it up as a piece of this release.
 
 ## Planning the work with Jason
 
