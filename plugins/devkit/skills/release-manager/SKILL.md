@@ -24,13 +24,14 @@ Jason describes the features and bugs. Make one piece per area of the app, and r
 2. `node "${CLAUDE_PLUGIN_ROOT}/scripts/start-work.mjs" --type <feat|fix|chore> --issue <n> --title "<your few words>" --paths <folders> --dry-run --cwd . --data "${CLAUDE_PLUGIN_DATA}"`. If it exits 2, tell Jason which branches and files clash, and let him decide: one piece, one after the other, or go ahead with `--force`. Then run it without `--dry-run`; it prints the folder, the branch, the session title and the brief.
 3. Start a session in that folder as it is, with no new worktree of its own (with the app's session tool: `use_worktree: false`), the title (under 60 characters), and the brief as its first message, using whatever session-starting tool you have. Work sessions run on Opus unless Jason names another model for a piece: pass the newest Opus model id as the tool's `model`. With no such tool, or if it is refused, give Jason the folder and the brief to paste, and say to open it on Opus.
 
-A number two pieces both need, such as a migration number, you give out: the highest in its folder on `origin/main`, plus those given out, plus one, noted on the issue. You start no new feature work yourself.
+A number two pieces both need, such as a migration number, you give out: the highest in its folder on `origin/main`, plus those given out, plus one, noted on the issue. You start no new feature work yourself. When a new piece would take the batch past about three, say so once; Jason decides.
 
 ## When work comes back
 
 1. Read the board (`work.mjs list`). Tell Jason what is done and what is still out.
 2. Do nothing to work still building: no merge, no build, no tests.
 3. If a work session asks for a file outside its area, read the board: say yes, or say which piece holds that file.
+4. While any piece is still out, do not propose a release, not even of the pieces that are back: a release waits for the whole batch. Shipping part of it is Jason's to ask for, in his own words.
 
 ## When everything is back
 
@@ -40,7 +41,7 @@ A number two pieces both need, such as a migration number, you give out: the hig
 4. When `shipping` is `full`: one review pass, `/code-review` and `/security-review`. Fix what is serious; file the rest as follow-up issues (`gh issue create --repo <repo> --title "<a few words of your own>" --body-file <file>`). The project's own staging rules apply; name `commands.rollback` before the yes.
 5. Then run the whole check once, with nothing uncommitted: `node "${CLAUDE_PLUGIN_ROOT}/scripts/check.mjs" --cwd . --data "${CLAUDE_PLUGIN_DATA}"`. When `commands.shipRunsCheck` is true, skip this step and tell Jason: "the ship command runs the check: it runs once, there".
 6. Fix what breaks, on the candidate; a fix after a failed check earns the next run, and nothing else does. A flaky test is fixed, or skipped with an issue named in the skip: never rerun until green, and never `--again` to get a pass.
-7. Past about three pieces, say so and propose shipping what is ready. Then ask Jason: "Ready to release?"
+7. Then ask Jason: "Ready to release?"
 
 ## Shipping
 

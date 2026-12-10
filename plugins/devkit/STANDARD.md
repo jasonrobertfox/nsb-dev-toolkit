@@ -166,8 +166,10 @@ A full ship, in this order:
   *A test that passes on the second try has said nothing.*
 - Review is one pass: what is serious is fixed on the candidate, and everything else becomes follow-up issues, not more rounds.
   *Each round finds less and holds the release longer.*
-- Releases are small: when a batch grows past about three pieces, the release manager says so and proposes shipping what is ready.
+- Releases are small: when planning a piece would take the batch past about three pieces, the release manager says so, and Jason decides.
   *A small release is quick to check and to undo.*
+- A release waits for the whole batch: while any piece is still out, the release manager does not propose shipping the pieces that are back, whether one or several. Shipping part of a batch is Jason's to ask for.
+  *Every release costs a whole check and a ship; piece by piece, that is paid again each time.*
 - Nobody runs the check "to be sure" or again because a subagent already ran it, and a project whose ship command runs the checks itself says so with `commands.shipRunsCheck` set to `true` and gets no separate check.
   *A second run on the same code says nothing new.*
 
