@@ -216,11 +216,16 @@ test('start-feature sets up the issue, label, branch and session, then brainstor
     triggers: ['start a feature', 'new feature', 'fix #'],
     scripts: ['scripts/labels.mjs', 'scripts/names.mjs', 'scripts/start-work.mjs', 'scripts/work.mjs'],
     mustSay: [/building/, /origin\/main/, /superpowers:brainstorming/, /`shipping` is `full`/, /rebase --abort/, /--body-file/,
-      /start-work\.mjs/, /work\.mjs claim/, /release manager/, /--dry-run/],
+      /start-work\.mjs/, /work\.mjs claim/, /release manager/, /--dry-run/,
+      /superpowers:writing-plans/, /superpowers:executing-plans/, /superpowers:test-driven-development/, /docs\/superpowers\/specs\//,
+      /docs\/superpowers\/plans\//, /never `superpowers:finishing-a-development-branch`/],
     mustNotSay: [/git push origin main/, /node -e/, /fixes #/, /tell the release manager the feature has started/, /git worktree add/,
       /[Aa]sk the release manager for/, /Never push `main`/],
   });
   const startFeature = read('skills/start-feature/SKILL.md');
+  const fromBrief = startFeature.slice(startFeature.indexOf('## Started from a brief'), startFeature.indexOf('## In a managed project'));
+  assert.match(fromBrief, /read the design/, 'a session started from a brief reads its design first');
+  assert.match(fromBrief, /Jason's OK before any code/);
   assert.match(startFeature, /ask Jason before starting the dev server/i);
   assert.match(startFeature, /outside your area/);
   const finish = startFeature.split('\n').find((l) => l.startsWith('- Finish what you find'));
@@ -243,7 +248,8 @@ test('hand-over rebases, runs only its own tests, pushes and hands the branch to
     triggers: ['hand over', 'ready to ship'],
     scripts: ['scripts/labels.mjs', 'scripts/role.mjs', 'scripts/work.mjs'],
     mustSay: [/handed-over/, /Reports: #/, /rebase/, /`shipping`/, /STANDARD\.md/, /never on/, /Shipping section/,
-      /only the tests for what you touched/, /full suite only if Jason asks/, /work\.mjs hand-over/, /one note/],
+      /only the tests for what you touched/, /full suite only if Jason asks/, /work\.mjs hand-over/, /one note/,
+      /never `superpowers:finishing-a-development-branch`/, /names the design and plan files/],
     mustNotSay: [/git push origin main/, /node -e/, /fixes #/, /check\.mjs/, /\bCI\b/, /gh run/, /commands\.check`\s+(again|twice)/, /Run `commands\.check`/,
       /overlap\.mjs/, /to-look/],
   });
@@ -430,9 +436,10 @@ test('improve-toolkit changes the toolkit in a worktree, tests it, and hands it 
   checkSkill('improve-toolkit', {
     triggers: ['improve the toolkit', 'change the toolkit', 'fix the toolkit'],
     scripts: ['scripts/audit.mjs', 'scripts/next-version.mjs', 'scripts/names.mjs', 'scripts/work.mjs'],
-    mustSay: [/worktree/, /npm test/, /CHANGELOG/, /reload-plugins/, /check out its tag/, /never in its main checkout/, /Jason's yes/,
-      /whether projects have to do anything/, /`projectsNeed`/, /\/devkit:hand-over/, /managed/],
-    mustNotSay: [/node -e/, /fixes #/, /gh run/, /first release/, /basics project/],
+    mustSay: [/worktree/, /CHANGELOG/, /reload-plugins/, /check out its tag/, /never in its main checkout/, /Jason's yes/,
+      /whether projects have to do anything/, /`projectsNeed`/, /\/devkit:hand-over/, /managed/,
+      /superpowers:brainstorming/, /superpowers:writing-plans/, /test-first/, /only the tests for what you touched/, /`npm test` only if Jason asks/],
+    mustNotSay: [/node -e/, /fixes #/, /gh run/, /first release/, /basics project/, /Run `npm test` in the worktree/],
   });
   const improve = read('skills/improve-toolkit/SKILL.md');
   const gitCommands = gitCommandsIn(improve);
@@ -450,7 +457,7 @@ test('improve-toolkit changes the toolkit in a worktree, tests it, and hands it 
 
   // The work session: on the board, tested, compared, shown, then handed over; never merged, tagged or pushed.
   assert.match(work, /scripts\/work\.mjs" claim <branch>[^\n]*--cwd "C:\/Software Development\/nsb-dev-toolkit"/, 'the work session claims its branch on the toolkit\'s board');
-  const order = ['worktree add', 'work.mjs" claim', 'npm test', 'audit.mjs', 'Show Jason', '/devkit:hand-over'].map((w) => work.indexOf(w));
+  const order = ['worktree add', 'work.mjs" claim', 'only the tests for what you touched', 'audit.mjs', 'Show Jason', '/devkit:hand-over'].map((w) => work.indexOf(w));
   assert.ok(order.every((at, i) => at !== -1 && (i === 0 || at > order[i - 1])), `the work session's steps are in order: ${order}`);
   assert.match(work, /On Jason's yes[^\n]*\/devkit:hand-over/, 'it hands over on Jason\'s yes');
   assert.match(work, /hand-over`[^\n]*from the toolkit worktree/, 'it runs hand-over from the toolkit worktree');

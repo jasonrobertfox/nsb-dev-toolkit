@@ -14,8 +14,8 @@ The toolkit is `C:\Software Development\nsb-dev-toolkit`, a managed project unde
        git -C "C:/Software Development/nsb-dev-toolkit" worktree add -b <branch> "C:/Software Development/nsb-dev-toolkit/.claude/worktrees/<branch with / as ->" origin/main
        node "${CLAUDE_PLUGIN_ROOT}/scripts/work.mjs" claim <branch> --session <session id> --issues <n> --cwd "C:/Software Development/nsb-dev-toolkit" --data "${CLAUDE_PLUGIN_DATA}"
 
-4. Make the change, with a test for it where it is a script or hook. Commits are one plain sentence ending with its own line `Reports: #<n>`.
-5. Run `npm test` in the worktree once the change is done; it must be green.
+4. Design it with Jason by `superpowers:brainstorming` and commit the approved design doc in the worktree under `docs/superpowers/specs/`; write the plan with `superpowers:writing-plans` under `docs/superpowers/plans/` and wait for his OK; then build it inline, test-first, with `superpowers:executing-plans` and `superpowers:test-driven-development`, with a test for each script or hook it changes. Commits are one plain sentence ending with its own line `Reports: #<n>`.
+5. Run only the tests for what you touched, once; they must be green. The whole `npm test` only if Jason asks: the toolkit's release manager runs the whole check once, at release.
 6. See what the change would newly flag in each project. For every folder under `C:\Software Development` that has `.claude/dev-toolkit.json`, run the audit as it is live and as it would be, and compare (it only reads):
 
        node "${CLAUDE_PLUGIN_ROOT}/scripts/audit.mjs" --cwd "<project>"

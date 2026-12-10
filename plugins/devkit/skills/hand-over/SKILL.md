@@ -5,7 +5,7 @@ description: 'Use when Jason says "hand over", "ready to ship" or that a work se
 
 # Hand over
 
-Start when Jason says the piece is done. Read `.claude/dev-toolkit.json` for `repo`, `level`, `shipping` and `commands`, and `${CLAUDE_PLUGIN_ROOT}/STANDARD.md`.
+Start when Jason says the piece is done. Read `.claude/dev-toolkit.json` for `repo`, `level`, `shipping` and `commands`, and `${CLAUDE_PLUGIN_ROOT}/STANDARD.md`. This is how a piece ends, never `superpowers:finishing-a-development-branch`: no merge menu, no pull request.
 
 1. Commit everything, then `git fetch` and rebase on the branch yours started from: `git rebase origin/main`, or `git rebase origin/<that branch>` when your brief started it from another, such as a release candidate; a rebase on `origin/main` would flatten the candidate's merges into your branch. If the rebase stops on a conflict that is not plainly yours to resolve, run `git rebase --abort` and tell Jason.
 2. Run only the tests for what you touched, once, and see that they cover it well. Run the full suite only if Jason asks. A test that passes only on a rerun is flaky: tell Jason; never rerun it until it is green.
@@ -19,7 +19,7 @@ Start when Jason says the piece is done. Read `.claude/dev-toolkit.json` for `re
 ## In a managed project
 
 6. Find the release manager: `node "${CLAUDE_PLUGIN_ROOT}/scripts/role.mjs" show --data "${CLAUDE_PLUGIN_DATA}" --cwd .`. If no session holds the role, ask Jason which one does.
-7. Send it one note with your message tool (SendMessage or `send_message`): to the session titled with the name the role gives (the start line shows it), or else to the session that started this one. With no way to message it, give Jason the note and tell him in one line to pass it on. The note holds the branch; each issue `#<n>` and what the change does, in a sentence or two; whether each is a fix or a feature; the tests you ran; and anything you found and didn't finish, with why. "Outside my area" is not a reason.
+7. Send it one note with your message tool (SendMessage or `send_message`): to the session titled with the name the role gives (the start line shows it), or else to the session that started this one. With no way to message it, give Jason the note and tell him in one line to pass it on. The note holds the branch; each issue `#<n>` and what the change does, in a sentence or two; whether each is a fix or a feature; the tests you ran; and anything you found and didn't finish, with why. "Outside my area" is not a reason. It also names the design and plan files.
 8. Stop there. Send no other message to any session, and never push `main`, merge, or run the ship command yourself.
 
 ## In a basics project

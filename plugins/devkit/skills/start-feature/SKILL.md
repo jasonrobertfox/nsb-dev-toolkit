@@ -10,11 +10,11 @@ description: 'Use when Jason says "start a feature", "new feature" or "fix #" wi
 
 ## Started from a brief
 
-If this session was started from a work brief, it already sits in a worktree on a standard branch with an entry on the board. Put your session id on that entry, set the title the brief names, and build:
+If this session was started from a work brief, it already sits in a worktree on a standard branch with an entry on the board. Put your session id on that entry and set the title the brief names:
 
     node "${CLAUDE_PLUGIN_ROOT}/scripts/work.mjs" claim <branch> --session ${CLAUDE_SESSION_ID} --cwd . --data "${CLAUDE_PLUGIN_DATA}"
 
-If `${CLAUDE_SESSION_ID}` is empty, use the `Session id` from the start line. Set the title with your session tool (`mcp__ccd_session_mgmt__set_session_title` in the desktop app); with no such tool, or if it refuses, tell Jason the title to use. Nothing else: the issue, label and worktree are done.
+If `${CLAUDE_SESSION_ID}` is empty, use the `Session id` from the start line. Set the title with your session tool (`mcp__ccd_session_mgmt__set_session_title` in the desktop app); with no such tool, or if it refuses, tell Jason the title to use. Nothing else: the issue, label and worktree are done. Then follow the brief: read the design, write the plan and wait for Jason's OK before any code.
 
 ## In a managed project, not started from a brief
 
@@ -36,7 +36,7 @@ When the start line names a release manager, tell Jason that work in this projec
 
    If it exits 2, it names the branches and files the work would share: tell Jason, and let him decide (one batch, one after the other, or go ahead with `--force`). Then run it without `--dry-run`. It makes the branch off `origin/main`, the worktree, the entry on the board and the `building` label, and prints the worktree, the branch and the session title. Claim the entry with `work.mjs claim <branch> --session ${CLAUDE_SESSION_ID} --cwd <worktree> --data "${CLAUDE_PLUGIN_DATA}"`, and do all the work in that worktree.
 9. Set the session's title to the one printed, or `node "${CLAUDE_PLUGIN_ROOT}/scripts/names.mjs" title <n> "<your few words>"`, as in "Started from a brief".
-10. Continue with `superpowers:brainstorming` for the feature itself, unless it is a small fix you can make straight away.
+10. Then, in this session: design it with Jason by `superpowers:brainstorming` (a fix where everything is in the request is done straight away, as brainstorming says, and brainstorming ends early only when Jason says so in his own words, which the doc then says), and commit the approved design doc on the branch under `docs/superpowers/specs/`. Write the plan with `superpowers:writing-plans` under `docs/superpowers/plans/` and wait for Jason's OK. Build it inline with `superpowers:executing-plans`, test-first with `superpowers:test-driven-development`, with no review per task or for the branch and only the tests for what you touched. Then `/devkit:hand-over`, never `superpowers:finishing-a-development-branch`.
 
 ## All along
 
