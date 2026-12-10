@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { planWork, startWork } from '../plugins/devkit/scripts/start-work.mjs';
-import { claim, cloneOf, readWork, workFile } from '../plugins/devkit/scripts/lib/work.mjs';
+import { claim, cloneOf, readWork, setState, workFile } from '../plugins/devkit/scripts/lib/work.mjs';
 import { run } from '../plugins/devkit/scripts/lib/run.mjs';
 import { fakeExec, tempRepo } from './helpers.mjs';
 
@@ -86,6 +86,7 @@ test('planWork names the branch, the worktree, the title and the brief, and make
   assert.doesNotMatch(plan.brief, /check\.mjs/, 'a work session never runs the whole check');
   assert.match(plan.brief, /only the tests for what you touch, once/);
   assert.doesNotMatch(plan.brief, /\{\{/);
+  assert.doesNotMatch(plan.brief, /builds on/, 'a piece cut from main builds on nothing');
   assert.equal(existsSync(plan.worktree), false);
   assert.throws(() => p.git('rev-parse', '--verify', '--quiet', 'refs/heads/feat/12-bills-list'));
   assert.equal(p.git('status', '--porcelain'), before);
@@ -405,6 +406,62 @@ test('with origin and GitHub out of reach, the push and the link are named probl
   assert.equal(readWork(p.data, 'o/n')[0].branch, 'feat/12-bills-list');
   const labels = exec.calls.filter((c) => c.startsWith('gh issue edit')).map((c) => c.split(' --')[0]);
   assert.deepEqual(labels, ['gh issue edit 12', 'gh issue edit 13']);
+});
+
+// A piece that builds on another
+
+/** `feat/9-money`, a piece adding src/bills/money.js, on the board with src/bills in `state`, pushed unless `push` is false. */
+function builtOn(p, { state = 'handed-over', push = true } = {}) {
+  p.git('checkout', '-q', '-b', 'feat/9-money', 'main');
+  write(p.dir, 'src/bills/money.js', 'm\n');
+  p.git('add', '-A');
+  p.git('commit', '-q', '-m', 'Money');
+  p.git('checkout', '-q', 'main');
+  if (push) p.git('push', '-q', 'origin', 'feat/9-money');
+  claim(p.data, 'o/n', { branch: 'feat/9-money', sessionId: 'x', title: '#9 Money', issues: [9], paths: ['src/bills'], clone: cloneOf(p.dir) });
+  if (state === 'handed-over') setState(p.data, 'o/n', 'feat/9-money', 'handed-over');
+}
+
+test('a piece cut from a handed-over piece starts from its pushed branch, and that branch is no clash', () => {
+  const p = project();
+  builtOn(p);
+  const exec = execWith();
+  const plan = planWork(p.dir, p.data, { ...ask, from: 'feat/9-money', exec });
+  assert.deepEqual(plan.clashes, []);
+  assert.equal(plan.from, 'feat/9-money');
+  const r = cli(p, '--type', 'feat', '--issue', '12', '--title', 'Bills list', '--paths', 'src/bills', '--design', DESIGN, '--from', 'feat/9-money', '--dry-run');
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  assert.match(r.stdout, /Your piece builds on `feat\/9-money`/);
+  const done = startWork(plan, { projectDir: p.dir, dataDir: p.data, exec });
+  assert.equal(run('git', ['rev-parse', 'HEAD~1'], { cwd: done.worktree }), p.git('rev-parse', 'origin/feat/9-money'));
+  assert.ok(done.brief.includes('You answer #12, #13. Your piece builds on `feat/9-money`: your branch starts from it, '
+    + 'and when you hand over you rebase on `origin/feat/9-money`, not `origin/main`.'), done.brief);
+});
+
+test('a piece waits for the piece it builds on to be handed over', () => {
+  const p = project();
+  builtOn(p, { state: 'building' });
+  assert.throws(() => planWork(p.dir, p.data, { ...ask, from: 'feat/9-money', exec: execWith() }),
+    /feat\/9-money is still building: a piece that builds on it waits until it is handed over/);
+});
+
+test('a piece is cut only from a branch origin has', () => {
+  const p = project();
+  builtOn(p, { push: false });
+  const exec = execWith();
+  const plan = planWork(p.dir, p.data, { ...ask, from: 'feat/9-money', exec });
+  assert.throws(() => startWork(plan, { projectDir: p.dir, dataDir: p.data, exec }), /origin has no feat\/9-money/);
+  assert.equal(existsSync(plan.worktree), false);
+  assert.equal(p.git('branch', '--list', 'feat/12-bills-list'), '');
+  assert.equal(readWork(p.data, 'o/n').length, 1);
+  assert.deepEqual(exec.calls, []);
+});
+
+test('a from that is no branch name, or is main, is refused', () => {
+  const p = project();
+  for (const from of ['main', 'feat/9 money', 'x"y', '-x']) {
+    assert.throws(() => planWork(p.dir, p.data, { ...ask, from, exec: execWith() }), /another piece's branch/, from);
+  }
 });
 
 // The command line

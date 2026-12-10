@@ -4,7 +4,7 @@
 // committed on the branch and linked from the issue, the entry on the board,
 // the issues' status labels, and the brief that starts the work session.
 // Usage: node start-work.mjs --type <feat|fix|chore> --issue <n> --title "<t>" [--issues 12,13]
-//          [--paths <a> <b> …] [--design <file.md>] [--mockup <file> …]
+//          [--paths <a> <b> …] [--design <file.md>] [--mockup <file> …] [--from <branch>]
 //          [--force] [--dry-run] [--json] --cwd <dir> --data <dir>
 // A managed project's piece needs --design. Exits 2, having made nothing, when
 // the work clashes with other work and --force is not given.
@@ -25,7 +25,7 @@ import { overlap, touches } from './overlap.mjs';
 /**
  * @typedef {{ branch: string, worktree: string, title: string, sessionTitle: string, brief: string,
  *   issues: number[], paths: string[], clashes: { branch: string, shared: string[] }[],
- *   design: DesignFile | null, mockups: DesignFile[] }} Plan
+ *   design: DesignFile | null, mockups: DesignFile[], from: string | null }} Plan
  */
 
 const TYPES = ['feat', 'fix', 'chore'];
@@ -33,6 +33,8 @@ const PLUGIN = join(dirname(fileURLToPath(import.meta.url)), '..');
 const TEMPLATE = join(PLUGIN, 'templates', 'work-brief.md');
 const WORKTREES = '.claude/worktrees/';
 const SPECS = 'docs/superpowers/specs';
+/** A branch name the brief can print inside a code span and git can take as one argument. */
+const BRANCH = /^[A-Za-z0-9._][A-Za-z0-9._/-]*$/;
 /** A design or mockup file name the brief can print inside a code span. */
 const FILE_NAME = /^[A-Za-z0-9._-]+$/;
 
@@ -159,15 +161,17 @@ const sharedWith = (area, paths) => area.filter((a) => paths.some((p) => touches
  * and mockup files, and the board entries and unfinished branches that share
  * files or folders with `paths`. It makes nothing in the repository; reading
  * the board may tidy it (see `board`). A path with a line break or control
- * character is refused, and so is a managed piece with no design.
+ * character is refused, and so is a managed piece with no design, and a
+ * piece built on another that is still building.
  * @param {string} projectDir
  * @param {string} dataDir
  * @param {{ type: string, issue: number, title: string, issues?: number[], paths?: string[],
- *   design?: string, mockups?: string[], exec: Exec }} ask
+ *   design?: string, mockups?: string[], from?: string, exec: Exec }} ask
  *   `design` is the approved design doc and `mockups` the picked mockup's files, wherever they are now.
+ *   `from` is the branch of the piece this one builds on, cut from in place of the main branch; never a clash.
  * @returns {Plan}
  */
-export function planWork(projectDir, dataDir, { type, issue, title, issues = [], paths = [], design, mockups = [], exec }) {
+export function planWork(projectDir, dataDir, { type, issue, title, issues = [], paths = [], design, mockups = [], from, exec }) {
   if (!TYPES.includes(type)) throw new Error(`the type must be feat, fix or chore, not "${type}"`);
   if (!Number.isInteger(issue) || issue <= 0) throw new Error(`the issue must be a positive whole number, not "${issue}"`);
   if (typeof title !== 'string' || !title.trim()) throw new Error('the work needs a title');
@@ -176,8 +180,12 @@ export function planWork(projectDir, dataDir, { type, issue, title, issues = [],
   if (bad !== undefined) throw new Error(`a path must be text, not empty, with no line breaks or control characters, not ${JSON.stringify(bad)}`);
 
   const { root } = mainCheckout(projectDir, exec);
-  const { repo, level } = readSettings(root); // a project not on the toolkit is refused here, before anything else
+  const { repo, level, branches } = readSettings(root); // a project not on the toolkit is refused here, before anything else
   const files = designFiles(level, design, mockups);
+  const builtOn = from === undefined || from === null || from === '' ? null : String(from);
+  if (builtOn !== null && (!BRANCH.test(builtOn) || builtOn === branches.main || builtOn === branches.production)) {
+    throw new Error(`--from must name another piece's branch, not "${builtOn}"`);
+  }
   const branch = branchName(type, issue, title);
   const worktree = join(root, '.claude', 'worktrees', branch.replace(/\//g, '-'));
 
@@ -210,18 +218,23 @@ export function planWork(projectDir, dataDir, { type, issue, title, issues = [],
   } catch (err) {
     throw new Error(`could not read the board: ${err.message}`);
   }
+  const under = builtOn === null ? undefined : rows.find((row) => row.branch === builtOn);
+  if (under && under.state !== 'handed-over') {
+    throw new Error(`${builtOn} is still building: a piece that builds on it waits until it is handed over`);
+  }
 
   const clashes = [];
   if (area.length) {
     const onBoard = new Set();
     for (const row of rows) {
       onBoard.add(row.branch);
+      if (row.branch === builtOn) continue;
       const shared = [...new Set(sharedWith([...row.paths.map(normal), ...row.files], area))];
       if (shared.length) clashes.push({ branch: row.branch, shared });
     }
     for (const other of overlap(root, { paths: area })) {
       const name = other.branch.replace(/^origin\//, '');
-      if (onBoard.has(name)) continue;
+      if (onBoard.has(name) || name === builtOn) continue;
       const shared = sharedWith(other.files, area);
       if (shared.length) clashes.push({ branch: other.branch, shared });
     }
@@ -240,15 +253,17 @@ export function planWork(projectDir, dataDir, { type, issue, title, issues = [],
     data: printed(dataDir),
     repo,
     design: designLine(files),
+    base: builtOn === null ? '' : ` Your piece builds on \`${builtOn}\`: your branch starts from it, `
+      + `and when you hand over you rebase on \`origin/${builtOn}\`, not \`origin/${branches.main}\`.`,
   };
   const brief = readFileSync(TEMPLATE, 'utf8').replace(/\{\{(\w+)\}\}/g, (all, key) => fill[key] ?? all);
 
-  return { branch, worktree, title: title.trim(), sessionTitle: titled, brief, issues: allIssues, paths: area, clashes, ...files };
+  return { branch, worktree, title: title.trim(), sessionTitle: titled, brief, issues: allIssues, paths: area, clashes, ...files, from: builtOn };
 }
 
 /**
- * Make a planned batch: fetch the main branch, add the worktree on the new
- * branch at the main ref, commit the design and its mockup on it, put it on
+ * Make a planned batch: fetch the main branch (or the branch of the piece it
+ * builds on, which origin must have), add the worktree on the new branch there, commit the design and its mockup on it, put it on
  * the board as `building`, push it, link the design from the lead issue, take
  * the design's draft out of its checkout, and set each issue's status label to
  * `building`. A failed fetch, push, link, draft removal or label call is named
@@ -267,12 +282,24 @@ export function startWork(plan, { projectDir, dataDir, exec, force = false }) {
   const main = branches.main;
   const problems = [];
 
+  const start = plan.from ?? main;
+  let fetched = null;
   try {
-    exec('git', ['fetch', 'origin', main], { cwd: root });
+    exec('git', ['fetch', 'origin', start], { cwd: root });
   } catch (err) {
-    problems.push(`could not fetch origin/${main}, so the work starts from the local ref: ${err.message}`);
+    fetched = err;
   }
-  const base = refExists(exec, root, `refs/remotes/origin/${main}`) ? `origin/${main}` : main;
+  let base;
+  if (plan.from) {
+    if (!refExists(exec, root, `refs/remotes/origin/${plan.from}`)) {
+      throw new Error(`origin has no ${plan.from}: a piece is cut only from a pushed, handed-over branch${fetched ? ` (${fetched.message})` : ''}`);
+    }
+    if (fetched) problems.push(`could not fetch origin/${plan.from}, so the work starts from the one fetched before: ${fetched.message}`);
+    base = `origin/${plan.from}`;
+  } else {
+    if (fetched) problems.push(`could not fetch origin/${main}, so the work starts from the local ref: ${fetched.message}`);
+    base = refExists(exec, root, `refs/remotes/origin/${main}`) ? `origin/${main}` : main;
+  }
 
   const branchBefore = refExists(exec, root, `refs/heads/${plan.branch}`);
   try {
@@ -391,6 +418,7 @@ function main(argv) {
     paths: flags.paths ?? [],
     design: flags.design ? value(flags, 'design') : undefined,
     mockups: flags.mockup ?? [],
+    from: flags.from ? value(flags, 'from') : undefined,
     exec: run,
   });
 

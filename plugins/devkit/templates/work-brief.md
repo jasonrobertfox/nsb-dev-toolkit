@@ -1,6 +1,6 @@
 You are the work session titled {{title}}, on the branch {{branch}} in this worktree. The toolkit's standard is {{standard}}.
 
-You answer {{issues}}.
+You answer {{issues}}.{{base}}
 
 Your area is {{paths}}.
 
