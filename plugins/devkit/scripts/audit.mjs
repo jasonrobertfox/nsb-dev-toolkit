@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Where a project stands against the toolkit's standard, check by check, and
 // what would change. It only reads: the project, its git refs, the user's
-// Claude settings and, through gh, the repo's labels and milestones and the
+// Claude settings, the desktop app's plugin lists and, through gh, the repo's labels and milestones and the
 // latest release of each shared NSB package it uses.
 // Usage: node audit.mjs --cwd <dir> [--json]
 
@@ -120,6 +120,56 @@ function installedVersion(projectDir, file, name, spec) {
   if (versionParts(locked) !== null) return locked;
   const tagged = /\/refs\/tags\/v(\d+\.\d+\.\d+)\.(?:tar\.gz|zip)$/.exec(String(spec ?? ''));
   return tagged ? tagged[1] : null;
+}
+
+/** Every `manifest.json` in `dir` and up to `depth` folders below it. */
+function manifestsUnder(dir, depth) {
+  const found = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.isFile() && entry.name === 'manifest.json') found.push(join(dir, entry.name));
+    else if (entry.isDirectory() && depth > 0) found.push(...manifestsUnder(join(dir, entry.name), depth - 1));
+  }
+  return found;
+}
+
+/**
+ * The plugins the desktop app turns on, from its own plugin lists: each
+ * `<desktopDataDir>/<account>/rpm/…/manifest.json`, an entry named by its
+ * `.claude-plugin/plugin.json` beside the list, else by its display name.
+ * The layout is the app's own and not documented, so anything it cannot
+ * read is said, never taken for "none".
+ * @param {string | null} desktopDataDir
+ * @returns {{ names: string[] } | { unread: string }}
+ */
+function desktopPlugins(desktopDataDir) {
+  if (desktopDataDir === null) return { unread: 'where it keeps its plugins on this computer is not known' };
+  let accounts;
+  try {
+    accounts = readdirSync(desktopDataDir, { withFileTypes: true }).filter((e) => e.isDirectory());
+  } catch {
+    return { unread: `${desktopDataDir} is not there` };
+  }
+  const manifests = [];
+  for (const account of accounts) {
+    const rpm = join(desktopDataDir, account.name, 'rpm');
+    try {
+      manifests.push(...manifestsUnder(rpm, 3));
+    } catch {
+      // this account folder has no plugin lists
+    }
+  }
+  if (manifests.length === 0) return { unread: `no plugin list under ${desktopDataDir}` };
+  const names = [];
+  for (const manifest of manifests) {
+    const plugins = readJsonOrNull(manifest)?.plugins;
+    if (!Array.isArray(plugins)) return { unread: `${manifest} does not read as a plugin list` };
+    for (const entry of plugins) {
+      const own = readJsonOrNull(join(dirname(manifest), String(entry?.id), '.claude-plugin', 'plugin.json'))?.name;
+      const name = typeof own === 'string' ? own : String(entry?.displayName ?? '');
+      names.push(name.trim().toLowerCase().replace(/\s+/g, '-'));
+    }
+  }
+  return { names };
 }
 
 /** A short list, cut at ten with "and N more". */
@@ -281,12 +331,21 @@ const CHECKS = [
     standard: 'no plugin the toolkit replaces is on',
     check(ctx) {
       const enabled = ctx.userSettings()?.enabledPlugins;
-      const on = enabled && typeof enabled === 'object'
+      const user = enabled && typeof enabled === 'object'
         ? Object.keys(enabled).filter((name) => enabled[name] === true
           && REPLACED_PLUGINS.some((prefix) => name.startsWith(`${prefix}@`)))
         : [];
-      if (on.length === 0) return ok('none of them on');
-      return notOk(`on: ${on.join(', ')}`, `turn off ${on.join(', ')} in your user settings`);
+      const desktop = ctx.desktopPlugins();
+      const app = 'names' in desktop ? [...new Set(desktop.names.filter((name) => REPLACED_PLUGINS.includes(name)))] : [];
+      const unread = 'unread' in desktop ? `; could not tell for the desktop app: ${desktop.unread}` : '';
+      if (user.length === 0 && app.length === 0) {
+        return ok(unread ? `none on in your user settings${unread}` : 'none of them on');
+      }
+      const on = [...user, ...app.map((name) => `${name} (desktop app)`)];
+      const changes = [];
+      if (app.length) changes.push(`turn off ${app.join(', ')} in the desktop app's plugin settings`);
+      if (user.length) changes.push(`turn off ${user.join(', ')} in your user settings`);
+      return notOk(`on: ${on.join(', ')}${unread}`, changes.join(', and '));
     },
   },
   {
@@ -333,13 +392,14 @@ class GitHubUnreachable extends Error {}
  * Where a project stands against the standard: one finding per check,
  * always all fourteen, in order. It only reads.
  * @param {string} projectDir
- * @param {{ exec: Exec, userSettingsPath: string, toolkitVersion: string,
+ * @param {{ exec: Exec, userSettingsPath: string, desktopDataDir?: string | null, toolkitVersion: string,
  *   shared?: { package: string, repo: string }[] }} opts
  *   `exec` is used for gh only; git is run directly against `projectDir`.
+ *   `desktopDataDir` is the desktop app's data folder, which lists the plugins it turns on; null when not known.
  *   `shared` names the shared NSB packages and their repos (config.json's `shared`).
  * @returns {Finding[]}
  */
-export function audit(projectDir, { exec, userSettingsPath, toolkitVersion, shared = [] }) {
+export function audit(projectDir, { exec, userSettingsPath, desktopDataDir = null, toolkitVersion, shared = [] }) {
   const git = (...args) => run('git', args, { cwd: projectDir });
   const releases = new Map();
   const ctx = {
@@ -378,6 +438,7 @@ export function audit(projectDir, { exec, userSettingsPath, toolkitVersion, shar
     refs: once(() => lines(git('for-each-ref', '--format=%(refname)', 'refs/heads', 'refs/remotes'))),
     tags: once(() => lines(git('tag', '--list'))),
     userSettings: once(() => readJsonOrNull(userSettingsPath)),
+    desktopPlugins: once(() => desktopPlugins(desktopDataDir)),
     gh(args) {
       try {
         return exec('gh', args, { cwd: projectDir });
@@ -458,9 +519,12 @@ export function formatTable(findings) {
 const PLUGIN_JSON = join(dirname(fileURLToPath(import.meta.url)), '..', '.claude-plugin', 'plugin.json');
 const CONFIG_JSON = join(dirname(fileURLToPath(import.meta.url)), '..', 'config.json');
 
+/** Where the desktop app keeps its data on Windows; null elsewhere, where it is not known. */
+const defaultDesktopDataDir = () => (process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, 'Claude-Data') : null);
+
 /**
  * @param {string[]} argv
- * @param {{ exec?: Exec, out?: (text: string) => void, userSettingsPath?: string, toolkitVersion?: string,
+ * @param {{ exec?: Exec, out?: (text: string) => void, userSettingsPath?: string, desktopDataDir?: string | null, toolkitVersion?: string,
  *   shared?: { package: string, repo: string }[] }} [opts]
  */
 export function main(argv, opts = {}) {
@@ -471,6 +535,7 @@ export function main(argv, opts = {}) {
   const findings = audit(projectDir, {
     exec: opts.exec ?? run,
     userSettingsPath: opts.userSettingsPath ?? join(homedir(), '.claude', 'settings.json'),
+    desktopDataDir: opts.desktopDataDir !== undefined ? opts.desktopDataDir : defaultDesktopDataDir(),
     toolkitVersion: opts.toolkitVersion ?? JSON.parse(readFileSync(PLUGIN_JSON, 'utf8')).version,
     shared: opts.shared ?? JSON.parse(readFileSync(CONFIG_JSON, 'utf8')).shared ?? [],
   });

@@ -273,6 +273,66 @@ test('an enabled git-workflow-toolkit is found', () => {
   assert.match(f.change, /git-workflow-toolkit@market/);
 });
 
+/**
+ * A desktop app data folder whose plugin list holds `entries`, shaped like the app's own
+ * `rpm/<a>/<b>/manifest.json`; an entry with `pluginJson` also gets its `.claude-plugin/plugin.json`.
+ */
+function desktopData(entries) {
+  const dir = mkdtempSync(join(userDir, 'desktop '));
+  const lists = join(dir, 'claude_x', 'rpm', 'aa', 'bb');
+  const plugins = entries.map(({ pluginJson, ...entry }) => {
+    if (pluginJson) write(lists, `${entry.id}/.claude-plugin/plugin.json`, pluginJson);
+    return entry;
+  });
+  write(lists, 'manifest.json', { lastUpdated: 1, plugins });
+  return dir;
+}
+
+test('a plugin the desktop app turns on is found, named by its plugin.json', () => {
+  const desktopDataDir = desktopData([
+    { id: 'plugin_1', name: 'a1b2', displayName: 'Feature Dev', marketplaceName: 'claude-plugins-official', pluginJson: { name: 'feature-dev' } },
+    { id: 'plugin_2', name: 'c3d4', displayName: 'superpowers', marketplaceName: 'claude-plugins-official', pluginJson: { name: 'superpowers' } },
+  ]);
+  const f = byId(auditReadOnly(tempRepo(), { desktopDataDir }), 'plugins');
+  assert.equal(f.ok, false);
+  assert.equal(f.found, 'on: feature-dev (desktop app)');
+  assert.match(f.change, /turn off feature-dev in the desktop app's plugin settings/);
+});
+
+test('with no plugin.json, the display name names it, in any case and with spaces', () => {
+  for (const displayName of ['feature-dev', 'Feature Dev', 'FEATURE-DEV']) {
+    const desktopDataDir = desktopData([{ id: 'plugin_9', name: 'e5f6', displayName, marketplaceName: 'm' }]);
+    const f = byId(auditReadOnly(tempRepo(), { desktopDataDir }), 'plugins');
+    assert.equal(f.ok, false, displayName);
+    assert.equal(f.found, 'on: feature-dev (desktop app)', displayName);
+  }
+});
+
+test('desktop plugins that cannot be read say so, never "none of them on", and fail nothing', () => {
+  const empty = mkdtempSync(join(userDir, 'desktop empty '));
+  const broken = desktopData([]);
+  writeFileSync(join(broken, 'claude_x', 'rpm', 'aa', 'bb', 'manifest.json'), 'not json');
+  for (const desktopDataDir of [null, join(empty, 'not-there'), empty, broken]) {
+    const f = byId(auditReadOnly(tempRepo(), { desktopDataDir }), 'plugins');
+    assert.equal(f.ok, true, String(desktopDataDir));
+    assert.match(f.found, /^none on in your user settings; could not tell for the desktop app: ./, String(desktopDataDir));
+  }
+});
+
+test('nothing it replaces on anywhere is none of them on', () => {
+  const desktopDataDir = desktopData([{ id: 'plugin_2', name: 'c3d4', displayName: 'superpowers', marketplaceName: 'm' }]);
+  const f = byId(auditReadOnly(tempRepo(), { desktopDataDir }), 'plugins');
+  assert.deepEqual([f.ok, f.found], [true, 'none of them on']);
+});
+
+test('a plugin on in user settings and an unread desktop list are both said', () => {
+  const userSettingsPath = userSettings({ enabledPlugins: { 'feature-dev@m': true } });
+  const f = byId(auditReadOnly(tempRepo(), { userSettingsPath, desktopDataDir: null }), 'plugins');
+  assert.equal(f.ok, false);
+  assert.match(f.found, /^on: feature-dev@m; could not tell for the desktop app: /);
+  assert.match(f.change, /feature-dev@m in your user settings/);
+});
+
 test('a project that turns Remote Control off is found', () => {
   const repo = tempRepo();
   write(repo.dir, '.claude/settings.json', { remoteControlAtStartup: false });
@@ -344,7 +404,7 @@ test('a folder that is not a git repo still gets fourteen findings', () => {
 
 function runMain(argv, opts) {
   let text = '';
-  main(argv, { out: (s) => { text += `${s}\n`; }, userSettingsPath: NO_USER_SETTINGS, ...opts });
+  main(argv, { out: (s) => { text += `${s}\n`; }, userSettingsPath: NO_USER_SETTINGS, desktopDataDir: null, ...opts });
   return text;
 }
 
