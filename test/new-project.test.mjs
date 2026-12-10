@@ -352,8 +352,15 @@ test('the command line refuses bad arguments with a plain message and makes noth
 });
 
 test('config.json names the owner, the projects folder, the visibility, the toolkit version projects need and the shared packages', () => {
-  assert.deepEqual(JSON.parse(readFileSync(join(PLUGIN, 'config.json'), 'utf8')), {
-    owner: 'jasonrobertfox', projectsRoot: 'C:/Software Development', visibility: 'private', projectsNeed: '0.1.0',
+  const { projectsNeed, ...rest } = JSON.parse(readFileSync(join(PLUGIN, 'config.json'), 'utf8'));
+  assert.deepEqual(rest, {
+    owner: 'jasonrobertfox', projectsRoot: 'C:/Software Development', visibility: 'private',
     shared: [{ package: 'nsb-feedback', repo: 'jasonrobertfox/nsb-feedback' }],
   });
+  // A ship raises projectsNeed when projects have to do something, never past the toolkit's own version.
+  assert.match(projectsNeed, /^\d+\.\d+\.\d+$/);
+  const version = JSON.parse(readFileSync(join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8')).version;
+  const parts = (v) => v.split('.').map(Number);
+  const [a, b] = [parts(projectsNeed), parts(version)];
+  assert.ok(a[0] < b[0] || (a[0] === b[0] && (a[1] < b[1] || (a[1] === b[1] && a[2] <= b[2]))), `projectsNeed ${projectsNeed} is past the toolkit's ${version}`);
 });

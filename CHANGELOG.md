@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.0
+
+Every piece is designed, planned and built test-first with superpowers, and sessions and projects catch up with a toolkit update by themselves. Projects have to do something: their `CLAUDE.md` section gains the design-first line, so each is behind until its refresh patch ships. `projectsNeed` is 0.6.0. Whoever ships for the project runs `/devkit:refresh`, which brings the section and the toolkit version up as its own patch, on Jason's yes. Sessions started before this release have no update notice: Jason's words ("the toolkit has been updated, refresh yourself") or `/reload-plugins` bring them up.
+
+- Each piece is designed with Jason in the release session before its work session starts. Choices come as decision cards, small mockups go in the chat and big ones on a private page. `start-work` takes the approved design and its mockup, commits them on the new branch, and links the design from the issue. A piece that builds on another is cut from that one's handed-over branch, which is not counted as a clash.
+- A work session writes its plan with `superpowers:writing-plans` and waits for Jason's OK. It then builds test-first, runs only the tests it touched, and hands over with `/devkit:hand-over`. The toolkit wins every clash with superpowers: no per-task review and no repeated full-suite runs. A full project's release review also reads the designs.
+- The audit's plugin check also reads the plugins the desktop app turns on, and says when it cannot tell. Its `claude-md` check compares a project's section with the current template. Its `toolkit-version` check passes a project at or above `projectsNeed`.
+- A running session is told once, on Jason's next message, that the toolkit was updated: a new hook, `toolkit-update.mjs`, does this. A new skill, `/devkit:refresh`, has the session re-read the rules and follow them from then on. A new script, `refresh.mjs`, brings a project's section and toolkit version up. The start line names `/devkit:refresh` for a project that is behind.
+
 ## 0.5.1
 
 The whole check always runs before `main` is pushed. Projects have to do nothing: a project that set `commands.shipRunsCheck` (Japanese Carpentry, the portal) now gets the whole check on its candidate before the push, and its ship command still runs its own checks after; the line can be deleted from its settings whenever, as it is read past.
