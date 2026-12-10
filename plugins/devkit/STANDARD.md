@@ -79,6 +79,13 @@ Every one of Jason's software projects works the same way, and every devkit skil
 - A work session never asks leave to start, and a conflict at merge is the release manager's to resolve; where it cannot tell what the work intends, it asks Jason.
   *Nobody waits on a session that has moved on.*
 
+## Asking Jason
+
+- Every question that asks Jason to choose or for his feedback comes as one decision card, one at a time, made as `/devkit:ask` says: the question, the problem, two to four lettered alternatives, the recommendation with its evidence, and a button for each.
+  *Jason reads every question the same way and decides from what was found, not from a guess.*
+- A visual question is drawn, its alternatives side by side, in the chat or on a private page; a big feature gets a clickable page Jason can open on his phone; nothing is ever drawn in ASCII art.
+  *He looks at screens rather than reads about them, often from his phone.*
+
 ## The two levels
 
 - A project's level is the `level` in its settings file, `.claude/dev-toolkit.json`: `basics` or `managed`.

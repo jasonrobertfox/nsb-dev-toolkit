@@ -46,6 +46,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       skills/improve-toolkit/           changes the toolkit from any project, on a branch, on Jason's yes
       skills/cleanup/                   sweeps up finished worktrees and branches after a dry run and Jason's yes
       skills/dashboard/                 shows where every project stands and publishes the private page
+      skills/ask/                       how every session asks Jason: one decision card, drawn when visual
       templates/dev-toolkit.json        a project's settings file
       templates/claude-md-section.md    the rules written into a project's CLAUDE.md, for cloud sessions
       templates/work-brief.md           the brief a work session starts from
