@@ -23,7 +23,7 @@ export type Need = {
 export type Standing = { at: string; projects: Project[]; needsYou: Need[] }
 
 /** Another session waiting on the person, as its record in the store says, cut for showing. */
-export type Waiting = { id: string; label: string; project: string; why: string }
+export type Waiting = { id: string; label: string; project: string; why: string; ask: string | null }
 
 export type View = {
   standing: Standing | null

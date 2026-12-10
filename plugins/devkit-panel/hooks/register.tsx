@@ -27,7 +27,7 @@ const EMPTY: View = { standing: null, isReading: false, problem: null, waiting: 
 // Change the tag when View's fields change: it declines what an earlier
 // version stored, which outlives a reload.
 const view = atom({ plugin: 'devkit-panel', key: 'view' } as const, EMPTY, {
-  shape: 'view-2',
+  shape: 'view-3',
 })
 
 const WAIT_WORDS: Record<string, string> = {
@@ -35,6 +35,7 @@ const WAIT_WORDS: Record<string, string> = {
   'sandbox request': 'waiting on your approval',
   'worker request': 'waiting on your approval for a worker',
   'input needed': 'waiting on your answer',
+  answer: 'waiting on your answer',
   'goal proposal': 'waiting on your yes to a goal',
   'dialog open': 'waiting on an open dialog',
 }
@@ -231,23 +232,53 @@ function place(folder: string) {
   return { name: last, project: last }
 }
 
-// What this session waits on now (null: it waits on nothing), and its title
-// as the settings hooks' input last gave it.
-let waitingFor: string | null = null
+// Two sources say this session waits on the person, kept apart so that one
+// ending never wipes what the other holds:
+// - `session.state`: a prompt waits during a turn (null: it does not);
+// - the end of a turn that asked him something: `wrap_up`'s `ask`, noted while
+//   the turn runs (`turnAsk`) and held from its end until the next turn starts
+//   (`heldAsk`).
+// `asking` counts the main loop's AskUserQuestion calls in flight.
+let stateWaits: string | null = null
+let turnAsk: string | null = null
+let heldAsk: string | null = null
+let asking = 0
+// The session's title as the settings hooks' input last gave it.
 let title: string | null = null
 
+/** What this session waits on now, from both sources; null when nothing. */
+function current(): { waitingFor: string; ask: string | null } | null {
+  if (stateWaits !== null) return { waitingFor: stateWaits, ask: heldAsk }
+  if (heldAsk !== null) return { waitingFor: 'answer', ask: heldAsk }
+  if (asking > 0) return { waitingFor: 'answer', ask: null }
+
+  return null
+}
+
+// One write at a time, each from the state as it stands when it runs, so an
+// earlier write never lands after a later one.
+let writes: Promise<void> = Promise.resolve()
+
 /** Writes this session's record while it waits, or removes it; then reads them all. */
-async function noteSelf($: EngineInterface) {
+function noteSelf($: EngineInterface) {
+  writes = writes.then(() => writeSelf($))
+
+  return writes
+}
+
+async function writeSelf($: EngineInterface) {
   try {
     const id = await $.session.id()
-    if (waitingFor === null) {
+    const now = current()
+    if (now === null) {
       await $.store.delete(WAIT_PREFIX + id)
     } else {
       await $.store.set(WAIT_PREFIX + id, {
         id,
         cwd: await $.session.root(),
         title,
-        waitingFor,
+        waitingFor: now.waitingFor,
+        ask: now.ask,
         seenAt: await $.clock.now(),
       })
     }
@@ -255,6 +286,11 @@ async function noteSelf($: EngineInterface) {
     // the store was busy: the next tick writes it again
   }
   await readWaiting($)
+}
+
+/** The question a `wrap_up` call puts to the person, or null. */
+function askOf(e: Record<string, unknown>) {
+  return typeof e.ask === 'string' && e.ask.trim() !== '' ? e.ask : null
 }
 
 /** Reads the other sessions' records into the view, removing the stale ones. */
@@ -286,6 +322,7 @@ async function readWaiting($: EngineInterface) {
         label: cut(text(r.title) || where.name || 'A session'),
         project: cut(where.project),
         why: WAIT_WORDS[text(r.waitingFor)] ?? 'waiting on you',
+        ask: cut(r.ask) || null,
       })
     }
     found.sort((a, b) => a.label.localeCompare(b.label) || a.id.localeCompare(b.id))
@@ -307,7 +344,7 @@ export const register: Register = on => {
     $.clock.after(100, () => (void refresh($), void readWaiting($)))
     // While this session waits, each check also writes its record again, so
     // that one left by a crashed session goes stale.
-    $.clock.every(CHECK_MS, () => (void refresh($), void (waitingFor === null ? readWaiting($) : noteSelf($))))
+    $.clock.every(CHECK_MS, () => (void refresh($), void (current() === null ? readWaiting($) : noteSelf($))))
 
     return next(e)
   })
@@ -325,16 +362,51 @@ export const register: Register = on => {
   })
 
   // Waiting on the person, the session records itself for the other sessions'
-  // panels; busy or idle, it removes its record. Observed, never held up.
+  // panels; once neither source says it waits, it removes its record.
+  // Every hook here observes and passes the event on unchanged.
   on('session.state', ($, e, next) => {
-    waitingFor = e.status === 'waiting' ? (e.waitingFor ?? 'unknown') : null
+    stateWaits = e.status === 'waiting' ? (e.waitingFor ?? 'unknown') : null
     void noteSelf($)
 
     return next(e)
   })
 
+  // A turn that ends with a question for the person says so in the app's
+  // wrap_up call; a later wrap_up of the same turn without one takes it back.
+  on('tool.call', { tool: 'mcp__ccd_turn__wrap_up' }, ($, e, next) => {
+    if (e.agentId === undefined) turnAsk = askOf(e as Record<string, unknown>)
+
+    return next(e)
+  })
+
+  // A question asked mid-turn: waiting on his answer while the call is open.
+  on('tool.call', { tool: 'AskUserQuestion' }, async ($, e, next) => {
+    if (e.agentId !== undefined) return next(e)
+    asking += 1
+    void noteSelf($)
+    try {
+      return await next(e)
+    } finally {
+      asking -= 1
+      void noteSelf($)
+    }
+  })
+
+  // A new main turn, typed by him or started by the app, ends the wait.
+  on('turn.start', ($, e, next) => {
+    if (e.agentId === undefined && (turnAsk !== null || heldAsk !== null)) {
+      turnAsk = null
+      heldAsk = null
+      void noteSelf($)
+    }
+
+    return next(e)
+  })
+
   on('session.end', async ($, e, next) => {
-    waitingFor = null
+    stateWaits = null
+    turnAsk = null
+    heldAsk = null
     try {
       await $.store.delete(WAIT_PREFIX + e.sessionId)
     } catch {
@@ -356,7 +428,10 @@ export const register: Register = on => {
   on('turn.complete', ($, e, next) => {
     if (e.agentId === undefined) {
       void refresh($, AFTER_TURN_MS)
-      void readWaiting($)
+      // The turn ended asking him something: the session now waits on his answer.
+      heldAsk = turnAsk
+      turnAsk = null
+      void noteSelf($)
     }
 
     return next(e)
@@ -373,6 +448,11 @@ export const register: Register = on => {
         <Text dimColor size="footnote">
           {w.project} · {w.why}
         </Text>
+        {w.ask !== null && (
+          <Text dimColor size="footnote">
+            {w.ask}
+          </Text>
+        )}
       </Box>
     ))
 

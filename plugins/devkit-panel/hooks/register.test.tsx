@@ -190,6 +190,8 @@ function sessions(on: On, now: number, entries: Record<string, unknown> = {}) {
   on('session.state', (_, e) => ({ status: e.status }))
   on('classic.UserPromptSubmit', () => ({}))
   on('turn.complete', (_, e) => ({ text: e.answer }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('tool.call', () => ({ result: 'ok' }))
   on('session.id', () => ({ value: SELF }))
   on('session.root', () => ({ value: 'C:/Software Development/nsb-portal/.claude/worktrees/crew-calendar' }))
   const time = mock.clock(on, { now })
@@ -227,6 +229,44 @@ test('a session records itself while it waits and removes itself when busy or id
   }
 })
 
+const WRAP = 'mcp__ccd_turn__wrap_up'
+const DONE = { answer: 'Done.', durationMs: 1_000, isAborted: false, reason: 'answer' } as const
+
+test('a turn that ends asking him something leaves a record until the next turn starts', async ($, on) => {
+  const { time, kept } = sessions(on, READ_AT + 5_000)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+
+  await $.turn.start({ text: 'plan it', turnId: 't1' })
+  // The call passes on unchanged.
+  expect((await $.tool.call({ tool: WRAP, ask: 'Ship v0.48.0 now?' })).result).toBe('ok')
+  await $.turn.complete({ ...DONE, turnId: 't1' })
+  await time.advance(0)
+  expect(kept(`waiting:${SELF}`)?.waitingFor).toBe('answer')
+  expect(kept(`waiting:${SELF}`)?.ask).toBe('Ship v0.48.0 now?')
+
+  // The engine calls the finished turn idle: the record stays.
+  await $.session.state({ status: 'idle' })
+  await time.advance(0)
+  expect(kept(`waiting:${SELF}`)?.ask).toBe('Ship v0.48.0 now?')
+  // And it is written again while it waits.
+  const first = kept(`waiting:${SELF}`)?.seenAt as number
+  await time.advance(30_000)
+  expect(kept(`waiting:${SELF}`)?.seenAt as number).toBeGreaterThan(first)
+
+  // His answer starts the next turn: the record goes.
+  await $.turn.start({ text: 'yes', turnId: 't2' })
+  await time.advance(0)
+  expect(kept(`waiting:${SELF}`)).toBeUndefined()
+
+  // A wrap_up with no ask, or one taken back by a later call, leaves none.
+  await $.tool.call({ tool: WRAP, ask: 'Which one?' })
+  await $.tool.call({ tool: WRAP })
+  await $.turn.complete({ ...DONE, turnId: 't2' })
+  await time.advance(0)
+  expect(kept(`waiting:${SELF}`)).toBeUndefined()
+})
+
 test("another session waiting is drawn under Needs you; this one's own and a stale one are not", async ($, on) => {
   const now = READ_AT + 5_000
   const { time, kept } = sessions(on, now, {
@@ -234,7 +274,8 @@ test("another session waiting is drawn under Needs you; this one's own and a sta
       id: 'other',
       cwd: 'C:\\Software Development\\nsb-portal\\.claude\\worktrees\\work-in-hand',
       title: null,
-      waitingFor: 'input needed',
+      waitingFor: 'answer',
+      ask: `Ship v0.48.0 now, or wait for #151? ${'y'.repeat(200)}`,
       seenAt: now - 30_000,
     },
     'waiting:titled': {
@@ -256,6 +297,10 @@ test("another session waiting is drawn under Needs you; this one's own and a sta
     expect((await ui.find({ type: 'Text', text: /waiting on your answer/ }))?.text).toBe(
       'nsb-portal · waiting on your answer',
     )
+    // The question itself, cut short, as a third line.
+    const asked = await ui.find({ type: 'Text', text: /^Ship v0\.48\.0 now/ })
+    expect(asked?.text.length).toBe(80)
+    expect(await ui.find({ type: 'Link', text: /Ship/ })).toBeUndefined()
     const titled = await ui.find({ type: 'Text', text: /^Rename the app/ })
     expect(titled?.text.length).toBe(80)
     expect((await ui.find({ type: 'Text', text: /timber-frame ·/ }))?.text).toBe('timber-frame · waiting on you')
