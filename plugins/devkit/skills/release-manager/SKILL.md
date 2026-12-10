@@ -13,7 +13,8 @@ Read `.claude/dev-toolkit.json` and `${CLAUDE_PLUGIN_ROOT}/STANDARD.md` first. Y
 2. Start from the latest code: `git fetch` and `git status -sb`. When `main` is behind `origin/main`, run `git merge --ff-only origin/main`. If it cannot fast-forward, or changes you did not make are in the way, stop and tell Jason where things stand: never stash, reset or force.
 3. Name yourself: `node "${CLAUDE_PLUGIN_ROOT}/scripts/names.mjs" manager <version>`, with the version from `node "${CLAUDE_PLUGIN_ROOT}/scripts/next-version.mjs" release --cwd .`.
 4. Take the role: `node "${CLAUDE_PLUGIN_ROOT}/scripts/role.mjs" take ${CLAUDE_SESSION_ID} "<that name>" --data "${CLAUDE_PLUGIN_DATA}" --cwd .`, and set the session's title to it with your session tool; with none, tell Jason the title.
-5. If `level` is `basics`, ask Jason; on Jason's yes set it to `managed` in a one-sentence commit on `main`, and `git push origin main`.
+5. The release manager runs on Fable. If this session is on another model, tell Jason in one line; changing it is his.
+6. If `level` is `basics`, ask Jason; on Jason's yes set it to `managed` in a one-sentence commit on `main`, and `git push origin main`.
 
 ## Planning the work with Jason
 
@@ -21,7 +22,7 @@ Jason describes the features and bugs. Make one piece per area of the app, and r
 
 1. Its issue: the one Jason names, or an open one that already covers it (`gh issue list --repo <repo> --state open --search "<words>"`); only otherwise create one: `gh issue create --repo <repo> --title "<a few words of your own>" --body-file <a temp file with Jason's words>`.
 2. `node "${CLAUDE_PLUGIN_ROOT}/scripts/start-work.mjs" --type <feat|fix|chore> --issue <n> --title "<your few words>" --paths <folders> --dry-run --cwd . --data "${CLAUDE_PLUGIN_DATA}"`. If it exits 2, tell Jason which branches and files clash, and let him decide: one piece, one after the other, or go ahead with `--force`. Then run it without `--dry-run`; it prints the folder, the branch, the session title and the brief.
-3. Start a session in that folder as it is, with no new worktree of its own (with the app's session tool: `use_worktree: false`), the title (under 60 characters), and the brief as its first message, using whatever session-starting tool you have. With none, or if it is refused, give Jason the folder and the brief to paste.
+3. Start a session in that folder as it is, with no new worktree of its own (with the app's session tool: `use_worktree: false`), the title (under 60 characters), and the brief as its first message, using whatever session-starting tool you have. Work sessions run on Opus unless Jason names another model for a piece: pass the newest Opus model id as the tool's `model`. With no such tool, or if it is refused, give Jason the folder and the brief to paste, and say to open it on Opus.
 
 A number two pieces both need, such as a migration number, you give out: the highest in its folder on `origin/main`, plus those given out, plus one, noted on the issue. You start no new feature work yourself.
 
