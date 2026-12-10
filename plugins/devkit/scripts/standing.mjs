@@ -1,14 +1,16 @@
 #!/usr/bin/env node
 // Where one project stands: what is live, the next release, each open piece
 // of work by its status label, and what is waiting on Jason. It only reads:
-// the project's settings, its local version tags and, through gh, its open issues.
-// Usage: node standing.mjs --cwd <dir> [--json]
+// the project's settings, its local version tags, through gh its open issues
+// and, given the toolkit's data folder, its board of work in flight.
+// Usage: node standing.mjs --cwd <dir> [--data <dir>] [--json]
 
 import { homedir } from 'node:os';
 import { STATUS_LABELS } from './labels.mjs';
 import { isMain } from './lib/main.mjs';
 import { run } from './lib/run.mjs';
 import { readSettings } from './lib/settings.mjs';
+import { readWork } from './lib/work.mjs';
 import { nextVersion } from './next-version.mjs';
 
 /** @typedef {import('./lib/run.mjs').Exec} Exec */
@@ -21,10 +23,12 @@ import { nextVersion } from './next-version.mjs';
  *   progress: { total: number, back: number, waiting: number, building: number },
  *   later: number,
  *   needsYou: { number: number | null, title: string, why: string, url: string | null }[],
+ *   batches: Batch[],
  *   lastWork: string | null,
  *   readAt: string,
  *   problems: string[],
  * }} Standing
+ * @typedef {{ branch: string, title: string, state: string, issues: number[] }} Batch
  */
 
 const VERSION_TAG = /^v?(\d+)\.(\d+)\.(\d+)$/;
@@ -70,14 +74,36 @@ function highestVersion(tags) {
 const rank = (status) => STATUS_LABELS.indexOf(status);
 
 /**
+ * The sessions on the board that work on more than one of the project's
+ * items: each one's branch, title, state and the items it works on, in the
+ * order it claimed them, its lead issue first. An issue claimed by two
+ * sessions goes to the later claim, the board's last entry for it.
+ * @param {import('./lib/work.mjs').Entry[]} entries  the board, oldest claim first
+ * @param {{ number: number }[]} items
+ * @returns {Batch[]}
+ */
+export function batchesOf(entries, items) {
+  const open = new Set(items.map((item) => item.number));
+  const taken = new Set();
+  const batches = [];
+  for (const entry of [...entries].reverse()) {
+    const issues = [...new Set(entry.issues)].filter((n) => open.has(n) && !taken.has(n));
+    for (const n of issues) taken.add(n);
+    if (issues.length > 1) batches.unshift({ branch: entry.branch, title: entry.title, state: entry.state, issues });
+  }
+  return batches;
+}
+
+/**
  * Where one project stands. It reads; it changes nothing.
  * @param {string} projectDir
  * @param {Exec} exec  every git and gh call goes through it
  * @param {Date} [now]
+ * @param {{ dataDir?: string }} [opts]  dataDir: the toolkit's data folder, which holds the board; none, no batches
  * @returns {Standing}
  * @throws {import('./lib/settings.mjs').SettingsError} when the settings are missing or invalid
  */
-export function standing(projectDir, exec, now = new Date()) {
+export function standing(projectDir, exec, now = new Date(), { dataDir } = {}) {
   const settings = readSettings(projectDir);
   const problems = [];
 
@@ -144,6 +170,16 @@ export function standing(projectDir, exec, now = new Date()) {
   const known = allIssues && next !== 'unknown';
   if (known && someBack && !someOut) needsYou.push({ number: null, title: next, why: READY_TO_SHIP, url: null });
 
+  // The sessions working on several of its items, so a reader can show each as one.
+  let batches = [];
+  if (dataDir) {
+    try {
+      batches = batchesOf(readWork(dataDir, settings.repo), items);
+    } catch (err) {
+      problems.push(problemLine('could not read the board of work in flight', err));
+    }
+  }
+
   const progress = {
     total: items.length,
     back: items.filter((item) => rank(item.status) >= rank(HANDED_OVER)).length,
@@ -164,6 +200,7 @@ export function standing(projectDir, exec, now = new Date()) {
     progress,
     later,
     needsYou,
+    batches,
     lastWork,
     readAt: now.toISOString(),
     problems,
@@ -178,8 +215,11 @@ export async function main(argv, opts = {}) {
   const cwdAt = argv.indexOf('--cwd');
   const projectDir = cwdAt === -1 ? process.cwd() : argv[cwdAt + 1];
   if (!projectDir || projectDir.startsWith('--')) throw new Error('--cwd needs a folder');
+  const dataAt = argv.indexOf('--data');
+  const dataDir = dataAt === -1 ? undefined : argv[dataAt + 1];
+  if (dataAt !== -1 && (!dataDir || dataDir.startsWith('--'))) throw new Error('--data needs a folder');
   const out = opts.out ?? ((text) => console.log(text));
-  const s = standing(projectDir, opts.exec ?? run);
+  const s = standing(projectDir, opts.exec ?? run, new Date(), { dataDir });
   if (argv.includes('--json')) {
     out(JSON.stringify(s, null, 2));
     return;

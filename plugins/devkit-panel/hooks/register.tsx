@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { Elements, EngineInterface, Register, RenderChildren, RenderSurface } from 'claude-code'
 
-import type { Item, Need, Progress, Project, Standing, View, Waiting } from '../types'
+import type { Batch, Item, Need, Progress, Project, SavedLink, Standing, View, Waiting } from '../types'
 
 const PANE = 'standing'
 const TITLE = 'Development standing'
@@ -12,12 +12,15 @@ const CHECK_MS = 30_000
 // When a turn of this session ends, a reading older than this is taken again.
 const AFTER_TURN_MS = 15_000
 // Change the name when the kept reading gains a field the panel needs (here,
-// each project's folder): a session still running an earlier version keeps
+// each project's batches): a session still running an earlier version keeps
 // writing the old shape under the old name, and would overwrite this one.
-const STORE_KEY = 'standing-2'
+const STORE_KEY = 'standing-3'
 // Where the toolkit is cloned, for when this panel is not installed from it.
 const TOOLKIT = 'C:/Software Development/nsb-dev-toolkit'
 const SCRIPT = 'plugins/devkit/scripts/dashboard.mjs'
+// The devkit plugin's data folder under Claude's own folder: it holds the
+// toolkit's board of work in flight, which names the issues each session works on.
+const DEVKIT_DATA = 'plugins/data/devkit-nsb'
 
 // Each session waiting on the person keeps one record under its own key, so
 // sessions writing at once never touch each other's. A record not written
@@ -37,7 +40,7 @@ const EMPTY: View = { standing: null, isReading: false, problem: null, waiting: 
 // Change the tag when View's fields change: it declines what an earlier
 // version stored, which outlives a reload.
 const view = atom({ plugin: 'devkit-panel', key: 'view' } as const, EMPTY, {
-  shape: 'view-5',
+  shape: 'view-6',
 })
 
 const WAIT_WORDS: Record<string, string> = {
@@ -118,6 +121,14 @@ function pick(raw: unknown): Standing {
       status: text(i.status, 'building'),
       url: github(i.url),
     }))
+    const open = new Set(items.map(i => i.number))
+    // Only a session's issues that the project lists: a bubble holds two or more of them.
+    const batches: Batch[] = list(p.batches)
+      .map(b => ({
+        title: cut(b.title),
+        issues: [...new Set((Array.isArray(b.issues) ? b.issues : []).map(count))].filter(n => open.has(n)),
+      }))
+      .filter(b => b.issues.length > 1)
     const g = (p.progress ?? {}) as Record<string, unknown>
     const progress: Progress = {
       total: items.length,
@@ -135,6 +146,7 @@ function pick(raw: unknown): Standing {
       progress,
       later: count(p.later),
       problems: (Array.isArray(p.problems) ? p.problems : []).map(one => text(one)).filter(Boolean),
+      batches,
     }
   })
   const needsYou: Need[] = list(d.needsYou).map(n => ({
@@ -209,6 +221,29 @@ async function findScript($: EngineInterface) {
 }
 
 /**
+ * The folder the dashboard script reads the toolkit's board from: the devkit
+ * plugin's data folder, under CLAUDE_CONFIG_DIR or else the home folder's
+ * .claude. With no board there, this plugin's own folder, where none is
+ * found: every issue is then its own card, unless issues share a saved link.
+ */
+async function dataFolder($: EngineInterface) {
+  const config = await $.env.get('CLAUDE_CONFIG_DIR').catch(() => undefined)
+  const home = (await $.env.get('USERPROFILE').catch(() => undefined)) || (await $.env.get('HOME').catch(() => undefined))
+  for (const base of [config, home ? `${home}/.claude` : undefined]) {
+    if (!base) continue
+    const folder = `${base.replace(/[\\/]+$/, '')}/${DEVKIT_DATA}`
+    try {
+      await $.fs.stat(`${folder}/work`)
+      return folder
+    } catch {
+      // no board there: try the next place
+    }
+  }
+
+  return $.plugin.root
+}
+
+/**
  * Shows the reading the sessions share, taking a new one when it is older
  * than `maxAgeMs` (0 always takes a new one).
  */
@@ -219,13 +254,15 @@ async function refresh($: EngineInterface, maxAgeMs = FRESH_MS) {
     const kept = (await $.store.get(STORE_KEY)) as { at?: string; standing?: Standing } | undefined
     const age = kept?.at ? (await $.clock.now()) - Date.parse(kept.at) : Number.POSITIVE_INFINITY
     if (kept?.standing && age >= 0 && age < maxAgeMs) {
-      const standing = kept.standing
+      // Picked again: another session may have kept it, and nothing it lacks is drawn.
+      const standing = pick(kept.standing)
       await update($, view, v => ({ ...v, standing, isReading: false, problem: null }))
       return
     }
     await update($, view, v => ({ ...v, isReading: true }))
     const script = await findScript($)
-    const ran = await $.process.run(['node', script, '--data', $.plugin.root, '--json'], {
+    // With --json the script only reads: the data folder is where it finds the board.
+    const ran = await $.process.run(['node', script, '--data', await dataFolder($), '--json'], {
       timeoutMs: 120_000,
     })
     if (ran.exitCode !== 0) {
@@ -377,12 +414,14 @@ async function readWaiting($: EngineInterface) {
   try {
     const now = await $.clock.now()
     const found: Waiting[] = []
-    const links: Record<string, string> = {}
+    const links: Record<string, SavedLink> = {}
     for (const key of await $.store.keys()) {
       if (key.startsWith(LINK_PREFIX)) {
         const saved = ((await $.store.get(key)) ?? {}) as Record<string, unknown>
         // Only a link to a session in the app is kept: anything else is not opened.
-        if (typeof saved.link === 'string' && SESSION_LINK.test(saved.link)) links[key.slice(LINK_PREFIX.length)] = saved.link
+        if (typeof saved.link === 'string' && SESSION_LINK.test(saved.link)) {
+          links[key.slice(LINK_PREFIX.length)] = { link: saved.link, title: cut(saved.title) || null }
+        }
         continue
       }
       if (!key.startsWith(WAIT_PREFIX)) continue
@@ -458,6 +497,85 @@ function card({ Box }: Elements[RenderSurface], surface: string, status: string,
 /** The key a session's link is saved under for an issue: the project's folder and the issue's number. */
 const linkKey = (projectFolder: string, number: number) => `${same(projectFolder)}#${number}`
 
+// How far along each status is, as the toolkit's labels order them; any other counts as building.
+const STAGES = ['building', 'to-look', 'handed-over', 'in-release']
+const stage = (status: string) => Math.max(0, STAGES.indexOf(status))
+
+/** What one card of a project draws: one issue, or a session's several as one bubble. */
+type Piece = {
+  /** Its issues: the lead, then the rest in the reading's order. */
+  items: Item[]
+  /** The session's name, for a bubble; null for one issue's card. */
+  name: string | null
+  /** The issue that leads it: a batch's first, else its first in the list. */
+  lead: Item
+  /** The status it is at: a bubble's is its least far along issue's. */
+  status: string
+  /** Where a click goes: the session's saved link, else the lead issue on GitHub; null for nowhere. */
+  address: string | null
+}
+
+/**
+ * A project's issues as drawn, each in its place in the list: a card for
+ * each, except that a session's several are one bubble. A session's several
+ * are those its entry on the toolkit's board names, and those whose saved
+ * session links are the same. A bubble is named for the board's entry, else
+ * the title saved with the link, and sits where its least far along issue would.
+ */
+function piecesOf(p: Project, links: Readonly<Record<string, SavedLink>>): Piece[] {
+  const saved = (n: number) => (p.folder === null ? undefined : links[linkKey(p.folder, n)])
+  // Each issue points to another of its group, the group's first at its end.
+  const up = new Map(p.items.map(item => [item.number, item.number]))
+  const top = (n: number) => {
+    let at = n
+    for (let next = up.get(at); next !== undefined && next !== at; next = up.get(at)) at = next
+    return at
+  }
+  const join = (a: number, b: number) => {
+    const [ta, tb] = [top(a), top(b)]
+    if (ta !== tb) up.set(tb, ta)
+  }
+  for (const batch of p.batches) {
+    const own = batch.issues.filter(n => up.has(n))
+    for (const n of own.slice(1)) join(own[0] ?? n, n)
+  }
+  const firstWith = new Map<string, number>()
+  for (const item of p.items) {
+    const link = saved(item.number)?.link
+    if (link === undefined) continue
+    const first = firstWith.get(link)
+    if (first === undefined) firstWith.set(link, item.number)
+    else join(first, item.number)
+  }
+
+  const groups = new Map<number, Item[]>()
+  for (const item of p.items) groups.set(top(item.number), [...(groups.get(top(item.number)) ?? []), item])
+  const place = new Map(p.items.map((item, at) => [item, at]))
+  const pieces = [...groups.values()].map((items): Piece => {
+    const only = items[0] as Item
+    if (items.length === 1) {
+      return { items, name: null, lead: only, status: only.status, address: saved(only.number)?.link ?? only.url }
+    }
+    const numbers = new Set(items.map(i => i.number))
+    const batch = p.batches.find(b => b.issues.some(n => numbers.has(n)))
+    const lead = items.find(i => i.number === batch?.issues.find(n => numbers.has(n))) ?? only
+    const link = [lead, ...items].map(i => saved(i.number)).find(one => one !== undefined)
+    const least = Math.min(...items.map(i => stage(i.status)))
+
+    return {
+      // The lead first, as the session's name is its; then the rest in the list's order.
+      items: [lead, ...items.filter(i => i !== lead)],
+      name: batch?.title || link?.title || 'One session',
+      lead,
+      status: STAGES[least] ?? 'building',
+      address: link?.link ?? lead.url,
+    }
+  })
+  const first = (piece: Piece) => Math.min(...piece.items.map(i => place.get(i) ?? 0))
+
+  return pieces.sort((a, b) => stage(b.status) - stage(a.status) || first(a) - first(b))
+}
+
 /**
  * The key for the issue a folder works on, when it is a worktree named for one
  * (`<project>/.claude/worktrees/feat-7-look`); null for any other folder.
@@ -472,23 +590,27 @@ function issueKeyOf(folder: string) {
   return found ? linkKey(at.slice(0, cut), Number(found[1])) : null
 }
 
-// The issue this session last saved its link under, so each check writes it only when the session moves.
+// The issue this session last saved its link under, and the title saved with
+// it, so each check writes it only when the session moves or is named.
 let savedKey: string | null = null
+let savedTitle: string | null = null
 
 /**
  * Saves this session's link in the app under the issue its worktree works on,
- * so that issue's card opens it. A session often starts in the project's
- * folder and moves into the worktree later, so each check looks again: first
- * where it runs now, then where it started.
+ * with the session's title, so that issue's card opens it. A session often
+ * starts in the project's folder and moves into the worktree later, so each
+ * check looks again: first where it runs now, then where it started.
  */
 async function saveLink($: EngineInterface) {
   try {
     const id = await $.env.get('CLAUDE_CODE_HOST_SESSION_ID')
     if (id === undefined || !HOST_ID.test(id)) return
     const key = issueKeyOf(await $.session.cwd()) ?? issueKeyOf(await $.session.root())
-    if (key === null || key === savedKey) return
-    await $.store.set(LINK_PREFIX + key, { link: `claude://claude.ai/epitaxy/${id}`, seenAt: await $.clock.now() })
+    if (key === null || (key === savedKey && title === savedTitle)) return
+    const named = title
+    await $.store.set(LINK_PREFIX + key, { link: `claude://claude.ai/epitaxy/${id}`, title: named, seenAt: await $.clock.now() })
     savedKey = key
+    savedTitle = named
   } catch {
     // no link saved: the card opens the issue on GitHub instead
   }
@@ -623,6 +745,35 @@ export const register: Register = on => {
     // How many characters a line has room for, from the pane's width; null when unknown.
     const columns = typeof e.props.bodyColumns === 'number' && e.props.bodyColumns > 0 ? e.props.bodyColumns : null
     const room = (taken: number) => (columns === null ? null : Math.max(8, columns - taken))
+    /**
+     * An issue's one line: its status icon, its number, and its title cut where
+     * the card ends. `ink` is the words' colour on a green card, where the icon
+     * takes it too; on any other card a handed-over ✓ is the theme's green.
+     */
+    const issueLine = (item: Item, status: string, ink: string | undefined) => {
+      const icon = STATUS_ICON[status] ?? STATUS_ICON.building
+      // The card's border and padding take 4, the icon and the number theirs, and 2 spare.
+      const titleRoom = room(4 + 2 + String(item.number).length + 2 + 2)
+
+      return (
+        <Box flexDirection="row" gap={1} minWidth={0}>
+          <Text
+            color={ink ?? (status === 'handed-over' ? 'success' : icon?.color)}
+            dimColor={ink === undefined ? icon?.dim : undefined}
+          >
+            {icon?.glyph}
+          </Text>
+          <Text dimColor={ink === undefined} color={ink}>
+            #{item.number}
+          </Text>
+          <Box flexGrow={1} flexShrink={1} minWidth={0} overflow="hidden">
+            <Text wrap="truncate-end" color={ink}>
+              {fit(item.title, titleRoom)}
+            </Text>
+          </Box>
+        </Box>
+      )
+    }
     const sessions = v.waiting.map(w => describe(w, standing?.projects ?? []))
     // By project: what a waiting session asks about each item, and the
     // sessions on no item. Sessions of no project are listed at the bottom.
@@ -640,7 +791,6 @@ export const register: Register = on => {
       }
     }
     const askedIn = (p: Project) => onItem.get(p) ?? new Map<number, string>()
-    const askingIn = (p: Project) => new Set(askedIn(p).keys())
     const otherRows = elsewhere.map(one => markedRow(ui, <Text wrap="truncate-end">{one.otherName}</Text>, one.says))
 
     if (standing === null) {
@@ -662,6 +812,16 @@ export const register: Register = on => {
       )
     }
 
+    // Each project's cards: one for each issue, one bubble for a session's several.
+    const pieces = new Map(standing.projects.map(p => [p, piecesOf(p, v.links)]))
+    /** What a waiting session asks about a card: about its lead issue, else any of its others. */
+    const questionOf = (p: Project, piece: Piece) =>
+      [piece.lead, ...piece.items].map(i => askedIn(p).get(i.number)).find(says => says !== undefined)
+    // Every issue of a card a session asks him about reads as waiting on him: a bubble's all.
+    const askingIn = (p: Project) =>
+      new Set(
+        (pieces.get(p) ?? []).filter(piece => questionOf(p, piece) !== undefined).flatMap(piece => piece.items.map(i => i.number)),
+      )
     const needs = standing.needsYou
     const waits = needs.length + sessions.length
     // The reading puts the active projects first; one with a session waiting on him moves above the rest.
@@ -683,9 +843,10 @@ export const register: Register = on => {
     }
 
     const bars = projects.map(p => {
-      const said = caption(p, needs, askingIn(p)).words
+      const asking = askingIn(p)
+      const said = caption(p, needs, asking).words
       // An item a session is asking him about reads as waiting on him.
-      const shown = p.items.map(item => (askedIn(p).has(item.number) ? { ...item, status: 'to-look' } : item))
+      const shown = p.items.map(item => (asking.has(item.number) ? { ...item, status: 'to-look' } : item))
       if (e.surface === 'terminal') {
         return <Text>{shown.length === 0 ? '·' : barGlyphs(shown)}</Text>
       }
@@ -733,56 +894,87 @@ export const register: Register = on => {
               </Box>
               {p.items.length > 0 && (
                 <Box flexDirection="column" gap="xs" marginTop={1}>
-                  {p.items.map(item => {
-                    const says = askedIn(p).get(item.number)
-                    // An item a session asks him about reads as waiting on him, not as handed over.
-                    const status = says === undefined ? item.status : 'to-look'
-                    const icon = STATUS_ICON[status] ?? STATUS_ICON.building
+                  {(pieces.get(p) ?? []).map(piece => {
+                    const says = questionOf(p, piece)
+                    // A card a session asks him about reads as waiting on him, not as handed over.
+                    const status = says === undefined ? piece.status : 'to-look'
                     const ink = status === 'handed-over' ? HANDED_OVER_INK : undefined
-                    // One line each: the icon, the number, and the title cut where the card ends.
-                    // The card's border and padding take 4, the icon and the number theirs, and 2 spare.
-                    const titleRoom = room(4 + 2 + String(item.number).length + 2 + 2)
-                    const first = (
-                      <Box flexDirection="row" gap={1} minWidth={0}>
-                        <Text color={icon?.color} dimColor={icon?.dim}>
-                          {icon?.glyph}
-                        </Text>
-                        <Text dimColor={ink === undefined} color={ink}>
-                          #{item.number}
-                        </Text>
-                        <Box flexGrow={1} flexShrink={1} minWidth={0} overflow="hidden">
-                          <Text wrap="truncate-end" color={ink}>
-                            {fit(item.title, titleRoom)}
+                    // The question a session asks about it goes under its first line, on one line too.
+                    const question =
+                      says === undefined ? null : (
+                        <Box paddingLeft={2} minWidth={0} overflow="hidden">
+                          <Text dimColor size="footnote" wrap="truncate-end">
+                            {fit(says, room(4 + 2 + 2))}
                           </Text>
                         </Box>
+                      )
+                    // The whole card is the click: the session working on it, else the (lead) issue on GitHub.
+                    const address = piece.address
+                    const press = () => (address === null ? undefined : openAddress($, address))
+
+                    if (piece.name === null) {
+                      const item = piece.lead
+                      const first = issueLine(item, status, ink)
+
+                      return (
+                        <Button
+                          key={`card-${at}-${item.number}`}
+                          plain
+                          label={`#${item.number} ${cut(item.title)}, ${words(status)}`}
+                          onPress={press}
+                        >
+                          {card(
+                            ui,
+                            e.surface,
+                            status,
+                            question === null ? (
+                              first
+                            ) : (
+                              <Box flexDirection="column" minWidth={0}>
+                                {first}
+                                {question}
+                              </Box>
+                            ),
+                          )}
+                        </Button>
+                      )
+                    }
+
+                    // A session's several issues: one bubble, led by the session's name and how many, then a line for each.
+                    const many = `· ${piece.items.length} issues`
+                    // The card's border and padding take 4, the dot 2, the count its own and a space, and 2 spare.
+                    const nameRoom = room(4 + (says === undefined ? 0 : 2) + many.length + 1 + 2)
+                    const header = (
+                      <Box flexDirection="row" gap={1} minWidth={0}>
+                        {says !== undefined && <Text color="warning">●</Text>}
+                        <Box flexShrink={1} minWidth={0} overflow="hidden">
+                          <Text weight="semibold" color={ink} wrap="truncate-end">
+                            {fit(piece.name, nameRoom)}
+                          </Text>
+                        </Box>
+                        <Text dimColor={ink === undefined} color={ink}>
+                          {many}
+                        </Text>
                       </Box>
                     )
-                    // The question a session asks about it goes under it, on one line too.
-                    const row =
-                      says === undefined ? (
-                        first
-                      ) : (
-                        <Box flexDirection="column" minWidth={0}>
-                          {first}
-                          <Box paddingLeft={2} minWidth={0} overflow="hidden">
-                            <Text dimColor size="footnote" wrap="truncate-end">
-                              {fit(says, room(4 + 2 + 2))}
-                            </Text>
-                          </Box>
-                        </Box>
-                      )
-                    // The whole card is the click: the session working on it, else the issue on GitHub.
-                    const saved = p.folder === null ? undefined : v.links[linkKey(p.folder, item.number)]
-                    const address = saved ?? item.url
 
                     return (
                       <Button
-                        key={`card-${at}-${item.number}`}
+                        key={`bubble-${at}-${piece.lead.number}`}
                         plain
-                        label={`#${item.number} ${cut(item.title)}, ${words(status)}`}
-                        onPress={() => (address === null ? undefined : openAddress($, address))}
+                        label={`${piece.name}, ${piece.items.length} issues (${piece.items.map(i => `#${i.number}`).join(', ')}), ${words(status)}`}
+                        onPress={press}
                       >
-                        {card(ui, e.surface, status, row)}
+                        {card(
+                          ui,
+                          e.surface,
+                          status,
+                          <Box flexDirection="column" minWidth={0}>
+                            {header}
+                            {question}
+                            {piece.items.map(item => issueLine(item, item.status, ink))}
+                          </Box>,
+                        )}
                       </Button>
                     )
                   })}
