@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register } from 'claude-code'
+import type { Elements, EngineInterface, Register, RenderChildren, RenderSurface } from 'claude-code'
 
 import type { Item, Need, Progress, Project, Standing, View, Waiting } from '../types'
 
@@ -27,23 +27,23 @@ const EMPTY: View = { standing: null, isReading: false, problem: null, waiting: 
 // Change the tag when View's fields change: it declines what an earlier
 // version stored, which outlives a reload.
 const view = atom({ plugin: 'devkit-panel', key: 'view' } as const, EMPTY, {
-  shape: 'view-3',
+  shape: 'view-4',
 })
 
 const WAIT_WORDS: Record<string, string> = {
-  'permission prompt': 'waiting on your approval',
-  'sandbox request': 'waiting on your approval',
-  'worker request': 'waiting on your approval for a worker',
-  'input needed': 'waiting on your answer',
-  answer: 'waiting on your answer',
-  'goal proposal': 'waiting on your yes to a goal',
-  'dialog open': 'waiting on an open dialog',
+  'permission prompt': 'Waiting on your approval',
+  'sandbox request': 'Waiting on your approval',
+  'worker request': 'Waiting on your approval for a worker',
+  'input needed': 'Waiting on your answer',
+  answer: 'Waiting on your answer',
+  'goal proposal': 'Waiting on your yes to a goal',
+  'dialog open': 'Waiting on an open dialog',
 }
 
 const STATUS_WORDS: Record<string, string> = {
   planned: 'planned',
   building: 'building',
-  'to-look': 'waiting on your look',
+  'to-look': 'waiting on you',
   'handed-over': 'handed over',
   'in-release': 'in release',
 }
@@ -109,6 +109,7 @@ function pick(raw: unknown): Standing {
 
     return {
       project: text(p.project, 'A project'),
+      folder: typeof p.folder === 'string' && p.folder !== '' ? p.folder : null,
       next: typeof p.next === 'string' && p.next !== 'unknown' ? p.next : null,
       live: live ? { version: text(live.version), date: text(live.date) } : null,
       items,
@@ -128,15 +129,23 @@ function pick(raw: unknown): Standing {
   return { at: text(d.at, new Date().toISOString()), projects, needsYou }
 }
 
-/** The caption under a project's bar, and whether the release is ready. */
-function caption(p: Project, needs: readonly Need[]) {
-  const { total, back, waiting, building } = p.progress
+/** The caption under a project's bar, and whether the release is ready; an item asking him counts as waiting. */
+function caption(p: Project, needs: readonly Need[], asking: ReadonlySet<number>) {
+  const isAsking = (item: Item) => asking.has(item.number)
+  const { total, back, waiting, building } = p.items.some(isAsking)
+    ? {
+        total: p.items.length,
+        back: p.items.filter(i => !isAsking(i) && (i.status === 'in-release' || i.status === 'handed-over')).length,
+        waiting: p.items.filter(i => isAsking(i) || i.status === 'to-look').length,
+        building: p.items.filter(i => !isAsking(i) && i.status === 'building').length,
+      }
+    : p.progress
   if (total === 0) return { words: 'Nothing in progress', isReady: false }
   const isReady = needs.some(n => n.project === p.project && n.number === null && READY.test(n.why))
   if (isReady) return { words: `All ${total} back: ready to ship on your yes`, isReady }
   const parts = [
     `${back} of ${total} back`,
-    waiting > 0 ? `${waiting} waiting on your look` : '',
+    waiting > 0 ? `${waiting} waiting on you` : '',
     building > 0 ? `${building} building` : '',
   ]
 
@@ -222,14 +231,56 @@ function cut(value: unknown) {
   return line.length > CUT ? `${line.slice(0, CUT - 1)}…` : line
 }
 
-/** A folder's label and project: a worktree under `<project>/.claude/worktrees/<name>` is `<name>` of `<project>`. */
+/** A folder's worktree name, if it is in `<project>/.claude/worktrees/<name>`, and the folder name to show for its project. */
 function place(folder: string) {
   const parts = folder.split(/[\\/]+/).filter(Boolean)
   const at = parts.findIndex((part, i) => part === '.claude' && parts[i + 1] === 'worktrees' && i + 2 < parts.length)
-  if (at > 0) return { name: parts[at + 2] ?? '', project: parts[at - 1] ?? '' }
-  const last = parts.at(-1) ?? folder
+  if (at > 0) return { worktree: parts[at + 2] ?? null, project: parts[at - 1] ?? '' }
 
-  return { name: last, project: last }
+  return { worktree: null, project: parts.at(-1) ?? folder }
+}
+
+/** A folder spelled one way: each backslash as `/`, no trailing `/`, lower case. */
+const same = (folder: string) => folder.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+
+/** The project whose folder holds `folder` (the deepest, if several do), or null. */
+function projectOf(folder: string, projects: readonly Project[]) {
+  const at = same(folder)
+  let found: Project | null = null
+  for (const p of projects) {
+    const home = typeof p.folder === 'string' && p.folder !== '' ? same(p.folder) : null
+    if (home === null || !(at === home || at.startsWith(`${home}/`))) continue
+    if (found === null || home.length > same(found.folder ?? '').length) found = p
+  }
+
+  return found
+}
+
+const WORKTREE = /^[a-z]+-(\d+)(?:-(.+))?$/i
+
+/**
+ * How a waiting session reads: its project in the reading (null for none),
+ * the item of it the session works on (null for none), its name within the
+ * project, its name outside any, and its question or what it waits on.
+ */
+function describe(w: Waiting, projects: readonly Project[]) {
+  const where = place(w.folder)
+  const project = projectOf(w.folder, projects)
+  const found = where.worktree === null ? null : WORKTREE.exec(where.worktree)
+  const number = found ? Number(found[1]) : null
+  const item = number === null ? undefined : project?.items.find(i => i.number === number)
+  let name = 'Main session'
+  if (where.worktree !== null) {
+    name = found ? `#${number} ${(found[2] ?? '').replace(/-/g, ' ')}`.trim() : where.worktree
+  }
+
+  return {
+    project,
+    number: item === undefined ? null : item.number,
+    name: cut(name),
+    otherName: cut(where.worktree ?? where.project),
+    says: w.ask ?? WAIT_WORDS[w.waitingFor] ?? 'Waiting on you',
+  }
 }
 
 // Two sources say this session waits on the person, kept apart so that one
@@ -313,21 +364,38 @@ async function readWaiting($: EngineInterface) {
         }
         continue
       }
-      const id = text(r.id, key.slice(WAIT_PREFIX.length))
-      const where = place(text(r.cwd))
       found.push({
-        id,
-        label: cut(text(r.title) || where.name || 'A session'),
-        project: cut(where.project),
-        why: WAIT_WORDS[text(r.waitingFor)] ?? 'waiting on you',
+        id: text(r.id, key.slice(WAIT_PREFIX.length)),
+        folder: text(r.cwd).slice(0, 1_000),
+        title: cut(r.title) || null,
+        waitingFor: text(r.waitingFor),
         ask: cut(r.ask) || null,
       })
     }
-    found.sort((a, b) => a.label.localeCompare(b.label) || a.id.localeCompare(b.id))
+    found.sort((a, b) => a.folder.localeCompare(b.folder) || a.id.localeCompare(b.id))
     await update($, view, v => ({ ...v, waiting: found }))
   } catch {
     // the store could not be read: keep what is shown until the next tick
   }
+}
+
+/**
+ * A row marked as waiting on the person: a filled dot, then `first`, then a
+ * dim line of `says`. A session's words are text only, never a link, and
+ * already cut short.
+ */
+function markedRow({ Box, Text }: Elements[RenderSurface], first: RenderChildren, says: string) {
+  return (
+    <Box flexDirection="row" gap={1}>
+      <Text color="warning">●</Text>
+      <Box flexDirection="column" flexGrow={1} flexShrink={1}>
+        {first}
+        <Text dimColor size="footnote">
+          {says}
+        </Text>
+      </Box>
+    </Box>
+  )
 }
 
 export const register: Register = on => {
@@ -439,32 +507,30 @@ export const register: Register = on => {
     const { Box, Text, Link, Button } = $.ui.resolve(e)
     const v = await read($, view)
     const standing = v.standing
-    // Other sessions' words: text only, never a link, already cut short.
-    const others = v.waiting.map(w => (
-      <Box flexDirection="column" marginTop={1}>
-        <Text>{w.label}</Text>
-        <Text dimColor size="footnote">
-          {w.project} · {w.why}
-        </Text>
-        {w.ask !== null && (
-          <Text dimColor size="footnote">
-            {w.ask}
-          </Text>
-        )}
-      </Box>
-    ))
+    const ui = $.ui.resolve(e)
+    const sessions = v.waiting.map(w => describe(w, standing?.projects ?? []))
+    // By project: what a waiting session asks about each item, and the
+    // sessions on no item. Sessions of no project are listed at the bottom.
+    const onItem = new Map<Project, Map<number, string>>()
+    const onProject = new Map<Project, typeof sessions>()
+    const elsewhere = sessions.filter(one => one.project === null)
+    for (const one of sessions) {
+      if (one.project === null) continue
+      if (one.number === null) {
+        onProject.set(one.project, [...(onProject.get(one.project) ?? []), one])
+      } else {
+        const asked = onItem.get(one.project) ?? new Map<number, string>()
+        if (!asked.has(one.number)) asked.set(one.number, one.says)
+        onItem.set(one.project, asked)
+      }
+    }
+    const askedIn = (p: Project) => onItem.get(p) ?? new Map<number, string>()
+    const askingIn = (p: Project) => new Set(askedIn(p).keys())
+    const otherRows = elsewhere.map(one => markedRow(ui, <Text>{one.otherName}</Text>, one.says))
 
     if (standing === null) {
       return (
         <Box flexDirection="column" gap={1}>
-          {others.length > 0 && (
-            <Box flexDirection="column">
-              <Text weight="semibold" color="warning">
-                Needs you
-              </Text>
-              {others}
-            </Box>
-          )}
           <Text dimColor>{v.problem === null ? 'Reading your projects…' : 'The projects could not be read.'}</Text>
           {v.problem !== null && <Text color="warning">{v.problem}</Text>}
           {v.problem !== null && (
@@ -472,12 +538,13 @@ export const register: Register = on => {
               Try again
             </Button>
           )}
+          {sessions.map(one => markedRow(ui, <Text>{one.otherName}</Text>, one.says))}
         </Box>
       )
     }
 
     const needs = standing.needsYou
-    const waits = needs.length + others.length
+    const waits = needs.length + sessions.length
     if (e.props.placement === 'widget') {
       return (
         <Box flexDirection="column">
@@ -494,43 +561,25 @@ export const register: Register = on => {
     }
 
     const bars = standing.projects.map(p => {
-      const said = caption(p, needs).words
+      const said = caption(p, needs, askingIn(p)).words
+      // An item a session is asking him about reads as waiting on him.
+      const shown = p.items.map(item => (askedIn(p).has(item.number) ? { ...item, status: 'to-look' } : item))
       if (e.surface === 'terminal') {
-        return <Text>{p.items.length === 0 ? '·' : barGlyphs(p.items)}</Text>
+        return <Text>{shown.length === 0 ? '·' : barGlyphs(shown)}</Text>
       }
       const { Svg } = $.ui.resolve(e)
 
-      return <Svg source={barPicture(p.items)} alt={said} height={8} />
+      return <Svg source={barPicture(shown)} alt={said} height={8} />
     })
 
     return (
       <Box flexDirection="column" gap={1}>
-        <Box flexDirection="column">
-          <Text weight="semibold" color={waits > 0 ? 'warning' : undefined}>
-            Needs you
-          </Text>
-          {waits === 0 && <Text dimColor>Nothing is waiting on you.</Text>}
-          {others}
-          {needs.map(n => {
-            const label = n.number === null ? `Release ${n.title}` : `#${n.number} ${n.title}`
-
-            return (
-              <Box flexDirection="column" marginTop={1}>
-                {n.url === null ? <Text>{label}</Text> : <Link href={n.url} label={label} />}
-                <Text dimColor size="footnote">
-                  {n.project} · {n.why}
-                </Text>
-              </Box>
-            )
-          })}
-        </Box>
-
         {standing.projects.length === 0 && (
           <Text dimColor>No project uses the toolkit yet. Open one in Claude Code and run /devkit:adopt.</Text>
         )}
 
         {standing.projects.map((p, at) => {
-          const said = caption(p, needs)
+          const said = caption(p, needs, askingIn(p))
 
           return (
             <Box flexDirection="column" marginTop={1}>
@@ -544,6 +593,9 @@ export const register: Register = on => {
               <Text dimColor size="footnote">
                 {p.live === null ? 'Nothing shipped yet' : `Live ${p.live.version}, shipped ${shortDay(p.live.date)}`}
               </Text>
+              {(onProject.get(p) ?? []).map(one => (
+                <Box marginTop={1}>{markedRow(ui, <Text>{one.name}</Text>, one.says)}</Box>
+              ))}
               <Box marginTop={1} flexDirection="column">
                 {bars[at]}
                 <Text
@@ -555,21 +607,40 @@ export const register: Register = on => {
                   {said.words}
                 </Text>
               </Box>
-              {p.items.map(item => (
-                <Box flexDirection="row" gap={1}>
-                  {item.url === null ? (
+              {p.items.map(item => {
+                const number =
+                  item.url === null ? (
                     <Text dimColor>#{item.number}</Text>
                   ) : (
                     <Link href={item.url} label={`#${item.number}`} />
-                  )}
-                  <Box flexGrow={1} flexShrink={1}>
-                    <Text>{item.title}</Text>
+                  )
+                const says = askedIn(p).get(item.number)
+                // An item a session asks him about: marked, with the question under it.
+                if (says !== undefined) {
+                  const first = (
+                    <Box flexDirection="row" gap={1}>
+                      {number}
+                      <Box flexGrow={1} flexShrink={1}>
+                        <Text>{item.title}</Text>
+                      </Box>
+                    </Box>
+                  )
+
+                  return markedRow(ui, first, says)
+                }
+
+                return (
+                  <Box flexDirection="row" gap={1}>
+                    {number}
+                    <Box flexGrow={1} flexShrink={1}>
+                      <Text>{item.title}</Text>
+                    </Box>
+                    <Text size="footnote" color={statusColor(item.status)}>
+                      {words(item.status)}
+                    </Text>
                   </Box>
-                  <Text size="footnote" color={statusColor(item.status)}>
-                    {words(item.status)}
-                  </Text>
-                </Box>
-              ))}
+                )
+              })}
               {p.later > 0 && (
                 <Text dimColor size="footnote">
                   Later: {p.later} not started
@@ -583,6 +654,15 @@ export const register: Register = on => {
             </Box>
           )
         })}
+
+        {otherRows.length > 0 && (
+          <Box flexDirection="column" gap={1} marginTop={1}>
+            <Text dimColor size="footnote">
+              Other sessions
+            </Text>
+            {otherRows}
+          </Box>
+        )}
 
         <Box flexDirection="row" gap={2} marginTop={1} alignItems="center">
           <Text dimColor size="footnote">

@@ -4,6 +4,8 @@ export type Progress = { total: number; back: number; waiting: number; building:
 
 export type Project = {
   project: string
+  /** The project's folder, to tell which project a session's folder is in; null when the reading has none. */
+  folder: string | null
   next: string | null
   live: { version: string; date: string } | null
   items: Item[]
@@ -22,8 +24,11 @@ export type Need = {
 
 export type Standing = { at: string; projects: Project[]; needsYou: Need[] }
 
-/** Another session waiting on the person, as its record in the store says, cut for showing. */
-export type Waiting = { id: string; label: string; project: string; why: string; ask: string | null }
+/**
+ * A session waiting on the person, as its record in the store says. Named
+ * against the reading when drawn; its words are cut for showing.
+ */
+export type Waiting = { id: string; folder: string; title: string | null; waitingFor: string; ask: string | null }
 
 export type View = {
   standing: Standing | null

@@ -30,7 +30,7 @@ const TITLE_WIDTH = 48;
 const STATUS_WORDS = {
   planned: 'planned',
   building: 'building',
-  'to-look': 'waiting on your look',
+  'to-look': 'waiting on you',
   'handed-over': 'handed over',
   'in-release': 'in release',
 };
@@ -270,7 +270,7 @@ function when(iso, { withYear = false } = {}) {
 
 const SEARCH = 'A standing page for software projects. For each project it shows the next release with a progress bar '
   + 'of its pieces of work, the live version and each piece in progress. '
-  + 'It also lists what is waiting for a look or a yes to ship.';
+  + 'It also lists what is waiting on you, such as a yes to ship.';
 
 // One stylesheet from Google Fonts, the page's only outside load; the font
 // tokens fall back to faces every phone and desktop has.
@@ -373,7 +373,7 @@ function progressBlock(p) {
   let caption;
   if (back === total) caption = ready ? `All ${total} back: ready to ship on your yes` : `All ${total} back`;
   else {
-    caption = [`${back} of ${total} back`, waiting && `${waiting} waiting on your look`, building && `${building} building`]
+    caption = [`${back} of ${total} back`, waiting && `${waiting} waiting on you`, building && `${building} building`]
       .filter(Boolean).join(' · ');
   }
   let segs;

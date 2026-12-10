@@ -21,6 +21,7 @@ const READING = {
   projects: [
     {
       project: 'NSB portal',
+      folder: 'C:\\Software Development\\nsb-portal',
       next: 'v0.48.0',
       live: { version: 'v0.47.0', date: '2026-12-09' },
       items: [
@@ -34,6 +35,7 @@ const READING = {
     },
     {
       project: 'Timber Frame Analyzer',
+      folder: 'C:/Software Development/timber-frame',
       next: 'v0.53.0',
       live: null,
       items: [{ number: 12, title: 'App rename', status: 'handed-over', url: 'https://github.com/o/timber/issues/12' }],
@@ -43,7 +45,7 @@ const READING = {
     },
   ],
   needsYou: [
-    { project: 'NSB portal', number: 143, title: 'Work in hand', why: 'waiting on your look', url: 'https://github.com/o/portal/issues/143' },
+    { project: 'NSB portal', number: 143, title: 'Work in hand', why: 'waiting on you', url: 'https://github.com/o/portal/issues/143' },
     { project: 'Timber Frame Analyzer', number: null, title: 'v0.53.0', why: 'everything is back: ready to ship on your yes', url: null },
   ],
 }
@@ -80,7 +82,7 @@ test('the panel shows each next release, its progress and what needs you', async
 
     expect(await ui.find({ type: 'Text', text: /v0\.48\.0/ })).toBeDefined()
     expect((await ui.find({ type: 'Text', text: /of 3 back/ }))?.text).toBe(
-      '1 of 3 back · 1 waiting on your look · 1 building',
+      '1 of 3 back · 1 waiting on you · 1 building',
     )
     expect((await ui.find({ type: 'Text', text: /^All 1 back/ }))?.text).toBe(
       'All 1 back: ready to ship on your yes',
@@ -90,6 +92,12 @@ test('the panel shows each next release, its progress and what needs you', async
     expect(await ui.find({ type: 'Text', text: /Problem: could not read GitHub issues/ })).toBeDefined()
     // An address that is not GitHub's is shown as words, never as a link.
     expect(await ui.find({ type: 'Text', text: /^#143$/ })).toBeDefined()
+    // An item waiting on his look keeps its plain row and status word.
+    expect(await ui.find({ type: 'Text', text: 'waiting on you' })).toBeDefined()
+    // No section at the top, and with no session waiting nothing is marked.
+    expect(await ui.find({ type: 'Text', text: /Needs you|Nothing is waiting/ })).toBeUndefined()
+    expect(await ui.find({ type: 'Text', text: '●' })).toBeUndefined()
+    expect(await ui.find({ type: 'Text', text: 'Other sessions' })).toBeUndefined()
     await ui.unmount()
   }
   expect(runs).toBeGreaterThan(0)
@@ -267,57 +275,81 @@ test('a turn that ends asking him something leaves a record until the next turn 
   expect(kept(`waiting:${SELF}`)).toBeUndefined()
 })
 
-test("every waiting session is drawn under Needs you, this one too; a stale one is not", async ($, on) => {
+test('each waiting session is drawn in its project, or under Other sessions; a stale one is not', async ($, on) => {
   const now = READ_AT + 5_000
+  const at = (cwd: string, waitingFor: string, ask?: string) => ({ cwd, title: null, waitingFor, ask, seenAt: now - 1_000 })
+  const portal = 'C:/Software Development/nsb-portal'
   const { time, kept } = sessions(on, now, {
-    'waiting:other': {
-      id: 'other',
-      cwd: 'C:\\Software Development\\nsb-portal\\.claude\\worktrees\\work-in-hand',
-      title: null,
-      waitingFor: 'answer',
-      ask: `Ship v0.48.0 now, or wait for #151? ${'y'.repeat(200)}`,
-      seenAt: now - 30_000,
-    },
-    'waiting:titled': {
-      id: 'titled',
-      cwd: 'C:/Software Development/timber-frame',
-      title: `Rename the app ${'x'.repeat(200)}`,
-      waitingFor: 'something new',
-      seenAt: now - 1_000,
-    },
-    'waiting:gone': { id: 'gone', cwd: 'C:/x/old-one', title: null, waitingFor: 'input needed', seenAt: now - 121_000 },
-    [`waiting:${SELF}`]: { id: SELF, cwd: 'C:/x/me-myself', title: null, waitingFor: 'permission prompt', seenAt: now },
+    // A worktree for an item of the project: that item is marked, with the question.
+    'waiting:a': at(
+      'c:\\software development\\NSB-Portal\\.claude\\worktrees\\feat-151-crew-cal',
+      'answer',
+      `Ship v0.48.0 now, or wait for #151? ${'y'.repeat(200)}`,
+    ),
+    // An item already waiting on his look, that a session asks about too.
+    'waiting:f': at(`${portal}/.claude/worktrees/feat-143-work`, 'answer', 'Does it look right?'),
+    // A worktree whose number is not on the list: a row under the project's header.
+    'waiting:b': at(`${portal}/.claude/worktrees/chore-3-stored-keys-take-the-new`, 'permission prompt'),
+    // The project's main folder.
+    'waiting:d': at(`${portal}/`, 'input needed'),
+    // A worktree named some other way.
+    'waiting:c': at('C:/Software Development/timber-frame/.claude/worktrees/odd-name', 'something new'),
+    // Folders under no project of the reading: Other sessions.
+    'waiting:e': at('D:/elsewhere/sideline/.claude/worktrees/fix-9-tidy-up', 'input needed'),
+    [`waiting:${SELF}`]: at('C:/x/me-myself', 'permission prompt'),
+    'waiting:gone': { ...at('C:/x/old-one', 'input needed'), seenAt: now - 121_000 },
   })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
 
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
-    expect(await ui.find({ type: 'Text', text: 'work-in-hand' })).toBeDefined()
-    expect((await ui.find({ type: 'Text', text: /waiting on your answer/ }))?.text).toBe(
-      'nsb-portal · waiting on your answer',
-    )
-    // The question itself, cut short, as a third line.
-    const asked = await ui.find({ type: 'Text', text: /^Ship v0\.48\.0 now/ })
-    expect(asked?.text.length).toBe(80)
-    expect(await ui.find({ type: 'Link', text: /Ship/ })).toBeUndefined()
-    const titled = await ui.find({ type: 'Text', text: /^Rename the app/ })
-    expect(titled?.text.length).toBe(80)
-    expect((await ui.find({ type: 'Text', text: /timber-frame ·/ }))?.text).toBe('timber-frame · waiting on you')
-    expect(await ui.find({ type: 'Text', text: /old-one/ })).toBeUndefined()
-    // This session's own record is listed like any other: every panel shows the same.
-    expect(await ui.find({ type: 'Text', text: 'me-myself' })).toBeDefined()
-    // Words from another session are never a link.
-    expect(await ui.find({ type: 'Link', text: /Rename|work-in-hand/ })).toBeUndefined()
+    const line = async (first: string | RegExp) => (await ui.find({ type: 'Text', text: first }))?.text
+    expect(await line(/Needs you/)).toBeUndefined()
+    // One mark for each waiting session.
+    expect(await ui.findAll({ type: 'Text', text: '●' })).toHaveLength(7)
+
+    // The items asked about: their own lines, the question under them, no status word.
+    expect(await ui.find({ type: 'Link', text: '#151' })).toBeDefined()
+    expect(await line('Crew calendar')).toBeDefined()
+    expect(await line('building')).toBeUndefined()
+    expect((await line(/^Ship v0\.48\.0 now/))?.length).toBe(80)
+    expect(await line('Does it look right?')).toBeDefined()
+    // ...amber in the bar, and counted once each under waiting.
+    expect(await line(/of 3 back/)).toBe('1 of 3 back · 2 waiting on you')
+    if (surface === 'terminal') expect(await line(/^[■▣□]+$/)).toBe('■▣▣')
+
+    // Sessions of a project on no item of it, under its header.
+    expect(await line('#3 stored keys take the new')).toBeDefined()
+    expect(await line('Waiting on your approval')).toBeDefined()
+    expect(await line('Main session')).toBeDefined()
+    // ...between the header's lines and the bar's caption.
+    const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
+    const where = (text: string | RegExp) => texts.findIndex(t => (typeof text === 'string' ? t === text : text.test(t)))
+    expect(where('Main session')).toBeGreaterThan(where(/^Live v0\.47\.0/))
+    expect(where('Main session')).toBeLessThan(where(/of 3 back/))
+    // Other sessions come after every project.
+    expect(where('Other sessions')).toBeGreaterThan(where('App rename'))
+    expect(await line('Waiting on your answer')).toBeDefined()
+    expect(await line('odd-name')).toBeDefined()
+    expect(await line('Waiting on you')).toBeDefined()
+
+    // Sessions of no project, at the bottom.
+    expect(await line('Other sessions')).toBeDefined()
+    expect(await line('fix-9-tidy-up')).toBeDefined()
+    expect(await line('me-myself')).toBeDefined()
+    expect(await line(/old-one/)).toBeUndefined()
+    // Words from a session are never a link.
+    expect(await ui.find({ type: 'Link', text: /Ship|look right|tidy|myself/ })).toBeUndefined()
     await ui.unmount()
   }
   // The stale record is removed; the others stay.
   expect(kept('waiting:gone')).toBeUndefined()
-  expect(kept('waiting:other')).toBeDefined()
+  expect(kept('waiting:a')).toBeDefined()
 
+  // Two from the reading and seven waiting sessions.
   const widget = await $.ui.mount({ ...PANE, surface: 'desktop', props: { ...PANE.props, placement: 'widget' } })
-  // Two issues from the reading and three waiting sessions.
-  expect((await widget.find({ type: 'Text' }))?.text).toBe('5 waiting on you')
+  expect((await widget.find({ type: 'Text' }))?.text).toBe('9 waiting on you')
   await widget.unmount()
 })
 

@@ -14,7 +14,7 @@ import { nextVersion } from './next-version.mjs';
 /** @typedef {import('./lib/run.mjs').Exec} Exec */
 /**
  * @typedef {{
- *   project: string, repo: string, level: string, shipping: string,
+ *   project: string, folder: string, repo: string, level: string, shipping: string,
  *   live: { version: string, date: string } | null,
  *   next: string,
  *   items: { number: number, title: string, status: string, url: string }[],
@@ -29,7 +29,7 @@ import { nextVersion } from './next-version.mjs';
 const VERSION_TAG = /^v?(\d+)\.(\d+)\.(\d+)$/;
 const [PLANNED, BUILDING, TO_LOOK, HANDED_OVER] = STATUS_LABELS;
 
-export const WAITING_ON_LOOK = 'waiting on your look';
+export const WAITING_ON_LOOK = 'waiting on you';
 export const READY_TO_SHIP = 'everything is back: ready to ship on your yes';
 
 const ISSUE_LIMIT = 200;
@@ -141,6 +141,8 @@ export function standing(projectDir, exec, now = new Date()) {
 
   return {
     project: settings.project,
+    // The project's folder, so a reader can tell which project a session's folder is in.
+    folder: projectDir,
     repo: settings.repo,
     level: settings.level,
     shipping: settings.shipping,

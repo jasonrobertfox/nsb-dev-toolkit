@@ -83,6 +83,7 @@ test('a project: live version and date, next release, items furthest along first
   assert.equal(r.git('status', '--porcelain'), statusBefore);
   assert.equal(s.project, 'Portal');
   assert.equal(s.repo, 'o/portal');
+  assert.equal(s.folder, r.dir, 'the project names its folder');
   assert.equal(s.level, 'managed');
   assert.equal(s.shipping, 'light');
   assert.deepEqual(s.live, { version: 'v0.46.0', date: '2026-12-08' });
@@ -92,7 +93,7 @@ test('a project: live version and date, next release, items furthest along first
   ]);
   assert.deepEqual(s.items[0], { number: 147, title: 'Waiting sheets', status: 'in-release', url: 'https://github.com/o/portal/issues/147' });
   assert.equal(s.later, 3, 'planned and unlabelled issues are later');
-  assert.deepEqual(s.needsYou, [{ number: 143, title: 'Work in hand', why: 'waiting on your look', url: 'https://github.com/o/portal/issues/143' }]);
+  assert.deepEqual(s.needsYou, [{ number: 143, title: 'Work in hand', why: 'waiting on you', url: 'https://github.com/o/portal/issues/143' }]);
   assert.deepEqual(s.problems, []);
   assert.ok(!Number.isNaN(Date.parse(s.readAt)));
   assert.deepEqual(exec.calls, ['gh issue list --repo o/portal --state open --limit 200 --json number,title,labels,url']);
@@ -205,7 +206,7 @@ test('the CLI prints the project in the dashboard\'s text form, or as JSON', asy
   await main(['--cwd', r.dir], { exec, out: (t) => printed.push(t) });
   const lines = printed.join('\n').split('\n');
   assert.equal(lines[0], 'NEEDS YOU');
-  assert.match(lines[1], /^ {2}Portal {2}#143 Work in hand {2}waiting on your look$/);
+  assert.match(lines[1], /^ {2}Portal {2}#143 Work in hand {2}waiting on you$/);
   assert.ok(lines.some((l) => /^Portal {2}next v0\.47\.0 {2}□ {2}0 of 1 back {2}live v0\.46\.0 \(2026-12-08\)$/.test(l)), lines.join('\n'));
   printed.length = 0;
   await main(['--cwd', r.dir, '--json'], { exec, out: (t) => printed.push(t) });

@@ -118,7 +118,7 @@ test('dashboard: every project, the broken one with its problem, and what needs 
   assert.deepEqual(portal.live.version, 'v0.46.0');
   assert.equal(portal.later, 1);
   assert.deepEqual(timber.items.map((i) => i.number), [12]);
-  assert.deepEqual(d.needsYou, [{ project: 'NSB portal', number: 143, title: 'Work in hand', why: 'waiting on your look', url: 'https://github.com/o/portal/issues/143' }]);
+  assert.deepEqual(d.needsYou, [{ project: 'NSB portal', number: 143, title: 'Work in hand', why: 'waiting on you', url: 'https://github.com/o/portal/issues/143' }]);
 });
 
 test('a failing gh for one project leaves the other intact', () => {
@@ -162,7 +162,7 @@ const portalStanding = {
   ],
   progress: { total: 3, back: 2, waiting: 1, building: 0 },
   later: 3,
-  needsYou: [{ number: 143, title: 'Work in hand', why: 'waiting on your look', url: gh('portal', 143) }],
+  needsYou: [{ number: 143, title: 'Work in hand', why: 'waiting on you', url: gh('portal', 143) }],
   readAt: AT, problems: [],
 };
 const timberStanding = {
@@ -176,7 +176,7 @@ const sample = {
   root: 'C:/Projects', at: AT,
   projects: [portalStanding, timberStanding],
   needsYou: [
-    { project: 'NSB portal', number: 143, title: 'Work in hand', why: 'waiting on your look', url: gh('portal', 143) },
+    { project: 'NSB portal', number: 143, title: 'Work in hand', why: 'waiting on you', url: gh('portal', 143) },
     { project: 'NSB portal', number: null, title: 'v0.47.0', why: 'everything is back: ready to ship on your yes', url: null },
   ],
 };
@@ -210,13 +210,13 @@ function sectionOf(page, project) {
 test('renderText: what needs him, then each project led by its next release, a small bar and the count', () => {
   assert.equal(renderText(sample), [
     'NEEDS YOU',
-    '  NSB portal  #143 Work in hand  waiting on your look',
+    '  NSB portal  #143 Work in hand  waiting on you',
     '  NSB portal  v0.47.0            everything is back: ready to ship on your yes',
     '',
     'NSB portal             next v0.47.0  ■■□  2 of 3 back  live v0.46.0 (2026-12-08)',
     '  #147 Waiting sheets      in release',
     '  #146 Log time from chat  handed over',
-    '  #143 Work in hand        waiting on your look',
+    '  #143 Work in hand        waiting on you',
     '  later: 3 not started',
     '',
     'Timber Frame Analyzer  next v0.53.0  □    0 of 1 back  live v0.52.0 (2026-12-05)',
@@ -401,13 +401,13 @@ test('the page: one bar segment per piece, in list order, coloured by status, wi
   const portal = sectionOf(page, 'NSB portal');
   const bar = /<div class="bar" role="img" aria-label="([^"]*)">([\s\S]*?)<\/div>/.exec(portal);
   assert.ok(bar, 'a bar with role="img" and an aria-label');
-  assert.equal(bar[1], '2 of 4 back · 1 waiting on your look · 1 building');
+  assert.equal(bar[1], '2 of 4 back · 1 waiting on you · 1 building');
   const segs = [...bar[2].matchAll(/<span class="seg st-([a-z-]+)"><\/span>/g)].map((m) => m[1]);
   assert.deepEqual(segs, ['in-release', 'handed-over', 'to-look', 'building']);
-  assert.match(portal, /<p class="caption">2 of 4 back · 1 waiting on your look · 1 building<\/p>/);
+  assert.match(portal, /<p class="caption">2 of 4 back · 1 waiting on you · 1 building<\/p>/);
   const chips = [...portal.matchAll(/<span class="chip st-([a-z-]+)">([^<]*)<\/span>/g)].map((m) => [m[1], m[2]]);
   assert.deepEqual(chips, [
-    ['in-release', 'in release'], ['handed-over', 'handed over'], ['to-look', 'waiting on your look'], ['building', 'building'],
+    ['in-release', 'in release'], ['handed-over', 'handed over'], ['to-look', 'waiting on you'], ['building', 'building'],
   ]);
   const style = styleOf(page);
   for (const [cls, token] of [['in-release', 'release'], ['handed-over', 'handed'], ['to-look', 'look'], ['building', 'building']]) {
@@ -439,7 +439,7 @@ test('the page: beyond 24 pieces the bar is one proportional block per status', 
   const items = pieces([['in-release', 10], ['handed-over', 8], ['to-look', 2], ['building', 5]]);
   const page = renderHtml({ ...sample, needsYou: [], projects: [{ ...portalStanding, items, progress: { total: 25, back: 18, waiting: 2, building: 5 } }] });
   const bar = /<div class="bar" role="img" aria-label="([^"]*)">([\s\S]*?)<\/div>/.exec(sectionOf(page, 'NSB portal'));
-  assert.equal(bar[1], '18 of 25 back · 2 waiting on your look · 5 building');
+  assert.equal(bar[1], '18 of 25 back · 2 waiting on you · 5 building');
   const blocks = [...bar[2].matchAll(/<span class="seg st-([a-z-]+)" style="flex-grow: (\d+)"><\/span>/g)].map((m) => [m[1], Number(m[2])]);
   assert.deepEqual(blocks, [['in-release', 10], ['handed-over', 8], ['to-look', 2], ['building', 5]]);
   const exactly24 = renderHtml({ ...sample, needsYou: [], projects: [{ ...portalStanding, items: items.slice(0, 24), progress: { total: 24, back: 18, waiting: 2, building: 4 } }] });
@@ -459,7 +459,7 @@ test('the page: text from a project or GitHub is escaped', () => {
       progress: { total: 1, back: 0, waiting: 1, building: 0 },
       problems: [`problem ${evil}`],
     }, { project: `<i>broken</i>`, folder: 'x', problems: [evil] }],
-    needsYou: [{ project: `${evil} project`, number: 1, title: evil, why: 'waiting on your look', url: null }],
+    needsYou: [{ project: `${evil} project`, number: 1, title: evil, why: 'waiting on you', url: null }],
   };
   const page = renderHtml(d);
   assert.doesNotMatch(page, /<script/i);
