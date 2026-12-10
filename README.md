@@ -28,6 +28,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       scripts/new-project.mjs           a new project in one step: folder, settings, first commit, GitHub repo, labels
       scripts/next-version.mjs          the next version from the repo's tags
       scripts/overlap.mjs               which other unfinished branches touch the same files; only reports
+      scripts/refresh.mjs               brings a project's CLAUDE.md section and toolkit version up to the toolkit
       scripts/release-notes.mjs         what shipped since the last version, from the commits, as notes or data
       scripts/role.mjs                  who holds the release manager role
       scripts/standing.mjs              where one project stands: live, next, work in progress, what waits on Jason
