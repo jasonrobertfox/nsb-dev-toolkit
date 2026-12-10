@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0
+
+The panel's green means in the release, and a shipped release closes on one question. Projects have to do nothing: sessions that load the panel from the toolkit's folder pick it up by themselves, others at their next start or with `/reload-plugins`.
+
+- In the panel, a handed-over card or bubble is outlined in the bar's light green with its ✓, ready to integrate; an in-release card or bubble fills with the bar's dark green. A bubble takes its least far along issue's status.
+- Once a release has shipped, the release manager asks one closing question, close and clean up, or close and start the next release, and one yes does it all: the release's work sessions archived, the sweep here and on GitHub, the dashboard, the Keep line, and for the next release a fresh release manager session, detached, while the old one stops shipping and is archived. A sweep Jason asks for by itself keeps its dry run and its yeses.
+
 ## 0.4.0
 
 The toolkit is managed, the panel fits an eighth of the screen, and work sessions finish what they find. Projects have to do nothing: local sessions get it from the plugin at their next start or with `/reload-plugins`, and sessions already open save their link for the panel once they reload.
