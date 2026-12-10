@@ -12,9 +12,9 @@ const config = JSON.parse(readFileSync(join(pluginRoot, 'hooks', 'hooks.json'), 
 const entries = Object.entries(config.hooks).flatMap(([event, groups]) =>
   groups.flatMap((group) => group.hooks.map((hook) => ({ event, hook }))));
 
-test('hooks.json registers exactly the SessionStart and PreToolUse hooks', () => {
-  assert.deepEqual(Object.keys(config.hooks).sort(), ['PreToolUse', 'SessionStart']);
-  assert.equal(entries.length, 2);
+test('hooks.json registers exactly the SessionStart, PreToolUse and UserPromptSubmit hooks', () => {
+  assert.deepEqual(Object.keys(config.hooks).sort(), ['PreToolUse', 'SessionStart', 'UserPromptSubmit']);
+  assert.equal(entries.length, 3);
 });
 
 test('every hook is a plain command string with no args key', () => {
@@ -41,6 +41,7 @@ test('each command string runs through the platform shell and exits 0', () => {
     const inputs = {
       SessionStart: { session_id: 's1', cwd: repo.dir, hook_event_name: 'SessionStart', source: 'startup' },
       PreToolUse: { tool_name: 'Bash', tool_input: { command: 'git status' }, session_id: 's1', cwd: repo.dir },
+      UserPromptSubmit: { session_id: 's1', cwd: repo.dir, hook_event_name: 'UserPromptSubmit', prompt: 'hi' },
     };
     for (const { event, hook } of entries) {
       const command = hook.command

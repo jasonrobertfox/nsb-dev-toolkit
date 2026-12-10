@@ -19,6 +19,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       hooks/hooks.json                  which hook runs when
       hooks/session-start.mjs           the line every session starts with: level, shipping, release manager, work in flight, session id
       hooks/guard.mjs                   stops a push to main or production, a merge or a ship command from any session but the release manager
+      hooks/toolkit-update.mjs          tells a session once, on Jason's next message, that the toolkit changed while it ran
       scripts/audit.mjs                 where a project stands against the standard; only reads
       scripts/check.mjs                 runs the project's check once per state of the code and keeps a receipt
       scripts/cleanup.mjs               sweeps up worktrees and branches already on main; a dry run unless --apply
