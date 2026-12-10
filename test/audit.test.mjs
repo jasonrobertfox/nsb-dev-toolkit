@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,6 +10,9 @@ import { STATUS_LABELS } from '../plugins/devkit/scripts/labels.mjs';
 import { fakeExec, tempRepo } from './helpers.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'devkit', 'scripts', 'audit.mjs');
+const SECTION = readFileSync(join(dirname(SCRIPT), '..', 'templates', 'claude-md-section.md'), 'utf8');
+/** The toolkit's CLAUDE.md section as it stands today, filled for `project` and `check`. */
+const section = (project = 'Portal', check = 'npm test') => SECTION.replaceAll('{{project}}', () => project).replaceAll('{{check}}', () => check);
 
 const IDS = [
   'github-remote', 'settings', 'production-branch', 'version-tag', 'status-labels', 'milestone',
@@ -62,7 +65,7 @@ function goodProject() {
   write(repo.dir, '.claude/dev-toolkit.json', settings);
   write(repo.dir, 'package.json', { name: 'n', version: '0.3.0' });
   write(repo.dir, 'app/package.json', { dependencies: { react: '^19.0.0', 'nsb-feedback': '^1.0.0' } });
-  write(repo.dir, 'CLAUDE.md', '# N\n\n<!-- devkit:start -->\nthe toolkit\n<!-- devkit:end -->\n');
+  write(repo.dir, 'CLAUDE.md', `# N\n\n${section()}`);
   repo.git('add', '.');
   repo.git('commit', '-m', 'The project');
   repo.git('tag', 'v0.3.0');
@@ -375,6 +378,32 @@ test('a toolkit version behind the plugin is found', () => {
   assert.equal(f.ok, false);
   assert.match(f.found, /0\.1\.0/);
   assert.match(f.change, /0\.2\.0/);
+});
+
+test('an older toolkit section in CLAUDE.md is found, and the change is to rewrite it from the template', () => {
+  const repo = tempRepo();
+  write(repo.dir, '.claude/dev-toolkit.json', settings);
+  write(repo.dir, 'CLAUDE.md', '# N\n\n<!-- devkit:start -->\n## How Portal is worked on\n\n- An older rule.\n<!-- devkit:end -->\n\nThe project\'s own notes.\n');
+  const f = byId(auditReadOnly(repo), 'claude-md');
+  assert.equal(f.ok, false);
+  assert.equal(f.found, "the toolkit's section is older than the toolkit's");
+  assert.match(f.change, /rewrite the section between its markers from the toolkit's template/);
+});
+
+test('the current section, filled for the project, passes, whatever its line endings and what surrounds it', () => {
+  const repo = tempRepo();
+  write(repo.dir, '.claude/dev-toolkit.json', settings);
+  write(repo.dir, 'CLAUDE.md', `# N\r\n\r\nNotes of its own.\r\n\r\n${section().replace(/\n/g, '\r\n')}\r\nMore notes.\r\n`);
+  const f = byId(auditReadOnly(repo), 'claude-md');
+  assert.deepEqual([f.ok, f.found], [true, "the toolkit's section is there and current"]);
+});
+
+test('with no settings to fill it, the section is only seen to be there', () => {
+  const repo = tempRepo();
+  write(repo.dir, 'CLAUDE.md', `# N\n\n${section()}`);
+  const f = byId(auditReadOnly(repo), 'claude-md');
+  assert.equal(f.ok, true);
+  assert.equal(f.found, "the toolkit's section is there; with no settings to fill it, it could not be compared");
 });
 
 test('a check that throws is reported for its id and the others still run', () => {

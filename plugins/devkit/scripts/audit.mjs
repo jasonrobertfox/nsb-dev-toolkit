@@ -20,6 +20,8 @@ import { nextVersion } from './next-version.mjs';
 
 const VERSION_TAG = /^v(\d+)\.(\d+)\.(\d+)$/;
 const MARKER = '<!-- devkit:start -->';
+const END_MARKER = '<!-- devkit:end -->';
+const SECTION_TEMPLATE = join(dirname(fileURLToPath(import.meta.url)), '..', 'templates', 'claude-md-section.md');
 const REPLACED_PLUGINS = ['feature-dev', 'commit-commands', 'git-workflow-toolkit'];
 const FITTING_BRANCH = /^(feat|fix|chore)\/\d/;
 const MAX_LISTED = 10;
@@ -274,8 +276,22 @@ const CHECKS = [
     check(ctx) {
       const text = readTextOrNull(join(ctx.projectDir, 'CLAUDE.md'));
       if (text === null) return notOk('no CLAUDE.md', "write CLAUDE.md with the toolkit's section");
-      if (text.includes(MARKER)) return ok("the toolkit's section is there");
-      return notOk("CLAUDE.md without the toolkit's section", "add the toolkit's section to CLAUDE.md");
+      if (!text.includes(MARKER)) return notOk("CLAUDE.md without the toolkit's section", "add the toolkit's section to CLAUDE.md");
+      // The section is a copy of the toolkit's template, so it falls behind when the template changes.
+      const settings = ctx.needSettings();
+      if (typeof settings === 'string') return ok("the toolkit's section is there; with no settings to fill it, it could not be compared");
+      const unix = (s) => s.replace(/\r\n/g, '\n');
+      const body = unix(text);
+      const start = body.indexOf(MARKER);
+      const end = body.indexOf(END_MARKER, start);
+      const have = (end === -1 ? body.slice(start) : body.slice(start, end + END_MARKER.length)).trim();
+      const want = unix(readFileSync(SECTION_TEMPLATE, 'utf8'))
+        .replaceAll('{{project}}', () => settings.project)
+        .replaceAll('{{check}}', () => settings.commands.check ?? '')
+        .trim();
+      if (have === want) return ok("the toolkit's section is there and current");
+      return notOk("the toolkit's section is older than the toolkit's",
+        "rewrite the section between its markers from the toolkit's template, filled for this project, as /devkit:adopt does");
     },
   },
   {
