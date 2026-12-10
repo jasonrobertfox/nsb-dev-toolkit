@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0
+
+The panel is easier to read, and the active projects come first. Projects have to do nothing: the panel and the dashboard pick it up at each session's next start.
+
+- In the panel, each piece of work is a small card, its title on one line cut where the card ends, whatever the panel's width; a handed-over piece is filled with its bar segment's green.
+- The panel and the dashboard put the active projects first: one with a session waiting on Jason (the panel), then one with anything else waiting on him, then the one with the newest commit on any branch. Each project's standing gains `lastWork`, the time of that commit.
+
 ## 0.2.0
 
 Every session asks Jason the same way. Projects have to do nothing: local sessions get it from the plugin at their next start, and cloud sessions get the new line when `/devkit:adopt` next writes a project's `CLAUDE.md` section.
