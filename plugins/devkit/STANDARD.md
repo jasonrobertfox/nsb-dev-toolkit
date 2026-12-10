@@ -125,12 +125,12 @@ Every one of Jason's software projects works the same way, and every devkit skil
   *Two sessions picking the same number break each other.*
 - When everything is back it merges it into the candidate, the local `main` in a light project or `release/vX.Y.0` in a full one, runs the one review pass in a full one, then the whole check once, fixes what breaks, and asks Jason "Ready to release?".
   *Nothing finished is left behind without Jason knowing.*
-- It ships the way the Shipping section says for the project's `shipping`, and after a light ship only what follows every ship comes next: the GitHub release with its notes, the issues closed, the sweep and the dashboard.
+- It ships the way the Shipping section says for the project's `shipping`, and after a light ship only what follows every ship comes next: the GitHub release with its notes, the issues closed, and the closing question, whose yes sweeps up and refreshes the dashboard.
   *A light ship takes minutes, not an afternoon.*
 - After each ship, and whenever Jason asks, the dashboard is refreshed: one private page, "Development standing", rebuilt whole from every project by `/devkit:dashboard`.
   *Where everything stands is one look away, and no session overwrites another's part.*
-- After a full release, or when Jason asks, it writes one line to each Keep effort and hands the role to a fresh session.
-  *A full release is the natural break, and the next one starts with a clear head.*
+- Once a release has shipped, it asks Jason one closing question, close and clean up or close and start the next release, and his one yes does it all: the release's work sessions archived, the sweep here and on GitHub, the dashboard, one line to each Keep effort, and for the next release a fresh release manager session, detached, while this one stops shipping.
+  *A finished release takes one yes to close, and the next one starts with a clear head.*
 - A change to the toolkit itself, from any project, goes through `/devkit:improve-toolkit`.
   *Every project gets the same fix.*
 
@@ -186,9 +186,9 @@ A full ship, in this order:
 
 ## Cleanup
 
-- After a ship, `/devkit:cleanup` sweeps up worktrees and branches whose work is already on the main branch, with a dry run first and the removal on Jason's yes.
+- After a ship, `/devkit:cleanup` sweeps up worktrees and branches whose work is already on the main branch, with a dry run first: after a release it is shown in the closing question, whose one yes covers the sweep and the merged branches on GitHub; a sweep Jason asks for by itself removes on his yes, and its merged branches on GitHub go only on a separate yes.
   *Finished work leaves no clutter for the next session to wonder about.*
-- It never removes a worktree with uncommitted changes or one an open session is using, never an unmerged branch, and never with force; merged branches on GitHub go only on a separate yes.
+- It never removes a worktree with uncommitted changes or one an open session is using, never an unmerged branch, and never with force.
   *A sweep that could lose work would not be run.*
 
 ## Cloud sessions

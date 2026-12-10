@@ -115,13 +115,21 @@ test('STANDARD.md says how heavy a ship is, that checks run once, and how batche
   assert.match(manager, /no new feature work/);
   assert.match(manager, /merge conflicts/i, 'the release manager fixes while consolidating');
   assert.match(manager, /light ship/, 'the release manager rules say what follows a light ship');
-  assert.match(manager, /After a full release, or when Jason asks, it writes one line to each Keep effort/, 'the Keep line and fresh session follow a full release');
+  assert.doesNotMatch(manager, /After a full release, or when Jason asks/, 'every release closes the same way, on one question');
+  const closing = manager.split('\n').find((l) => l.includes('one closing question'));
+  assert.ok(closing, 'the release manager closes a release with one closing question');
+  for (const word of ['close and clean up', 'close and start the next release', 'one yes', 'work sessions archived', 'here and on GitHub', 'dashboard', 'Keep effort', 'detached', 'stops shipping']) {
+    assert.ok(closing.includes(word), `the closing question rule lacks ${word}`);
+  }
   assert.match(section('Shipping'), /GitHub release/, 'a ship writes a GitHub release with notes');
   assert.ok(section('Shipping').indexOf('GitHub release') > section('Shipping').indexOf('Tag the version'), 'the GitHub release comes after the tag');
   const cleanup = section('Cleanup');
   for (const word of ['already on the main branch', 'uncommitted', 'open session', 'unmerged', 'force', 'dry run']) {
     assert.ok(cleanup.includes(word), 'the Cleanup section lacks ' + word);
   }
+  assert.match(cleanup, /after a release it is shown in the closing question, whose one yes covers the sweep and the merged branches on GitHub/);
+  assert.match(cleanup, /a sweep Jason asks for by itself removes on his yes, and its merged branches on GitHub go only on a separate yes/);
+  assert.match(cleanup, /never with force\./, 'a sweep never forces, whoever asks for it');
   assert.match(text, /dashboard/i);
   assert.match(manager, /up to .origin\/main. before/);
   assert.match(section('Checking'), /basics project[^.]*runs it once when it ships/);
@@ -308,8 +316,18 @@ test('release-manager plans the work, starts the sessions, integrates and ships'
   assert.match(after, /\/devkit:cleanup/);
   assert.match(after, /--keep/);
   assert.match(after, /--apply --remote/);
-  assert.match(after, /dry run[^.]*a line or two[^.]*`--apply` on his yes/, 'the sweep applies only on Jason\'s yes');
-  assert.match(after, /\/devkit:dashboard/);
+  assert.match(after, /one question and one yes, never a yes per step/);
+  assert.match(after, /\/devkit:ask/, 'the closing question is asked the decision-card way');
+  const closeOrder = ['cleanup.mjs', '/devkit:ask', '**A. Close and clean up**', '**B. Close and start the next release**', 'His one yes',
+    'archive the release\'s work sessions', '`--apply`, then with `--apply --remote`', '/devkit:dashboard', '`keepEfforts`', 'On B', 'detach tool'].map((w) => after.indexOf(w));
+  assert.ok(closeOrder.every((at, i) => at !== -1 && (i === 0 || at > closeOrder[i - 1])), `dry run, the question, A, B, one yes, archive, sweep, dashboard, Keep, then B's fresh session: ${closeOrder}`);
+  assert.match(after, /dry run's few lines/, 'the dry run is shown in the question, so the one yes is an informed yes');
+  assert.match(after, /issues closed at the ship/);
+  assert.match(after, /the ones this session started; every other open session's folder[^.]*goes in `--keep`/, 'only the release\'s own work sessions are archived and swept');
+  assert.match(after, /cannot tell which sessions are open, the answers sweep nothing/);
+  assert.match(after, /`use_worktree: false`[^.]*on Fable[^.]*`\/devkit:release-manager` as its first message/);
+  assert.match(after, /stop shipping here/);
+  assert.doesNotMatch(after, /separate yes/, 'after a release the merged branches on GitHub need no second yes');
   assert.doesNotMatch(after, /git worktree remove/, 'the sweep replaces the hand-written removal');
   assert.ok(ship.indexOf('next-version.mjs') !== -1 && ship.indexOf('next-version.mjs') < ship.indexOf('package.json'), 'the version is worked out before package.json is set');
   assert.match(ship, /gh api -X PATCH repos\/<repo>\/milestones\/<number> -f state=closed/);
@@ -438,6 +456,7 @@ test('improve-toolkit changes the toolkit in a worktree, tests it, and hands it 
     'tag vX.Y.Z', 'push --atomic origin main vX.Y.Z', 'Close the issues', 'reload-plugins'].map((w) => ship.indexOf(w));
   assert.ok(shipOrder.every((at, i) => at !== -1 && (i === 0 || at > shipOrder[i - 1])), `the toolkit's ship steps are in order: ${shipOrder}`);
   assert.match(ship, /feature[^.]*next minor[^.]*fix[^.]*next patch|fix[^.]*next patch[^.]*feature[^.]*next minor/);
+  assert.ok(ship.indexOf('one closing question') > ship.indexOf('reload-plugins'), 'the toolkit\'s release closes on the closing question, after Jason hears it is live');
   assert.match(back, /release manager/, 'putting a version back is the release manager\'s');
   assert.match(back, /on Jason's yes, check out its tag|check out its tag[^.]*on Jason's yes|Jason's yes[^.]*check out its tag/);
   assert.ok(improve.split('\n').length < 60, 'improve-toolkit is 60 lines or more');

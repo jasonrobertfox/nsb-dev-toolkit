@@ -31,8 +31,9 @@ For the toolkit's release manager. The toolkit has no `commands.ship`, so where 
 1. In the candidate, raise `plugins/devkit/.claude-plugin/plugin.json`'s version and `.claude/dev-toolkit.json`'s `toolkit` to the one `node "${CLAUDE_PLUGIN_ROOT}/scripts/next-version.mjs" <release|patch> --cwd "C:/Software Development/nsb-dev-toolkit"` gives, without its `v`: a release with a feature is the next minor, a fix alone the next patch.
 2. Add an entry to `CHANGELOG.md` under that version: what changed, and whether projects have to do anything (and what, if so). Only when they do, raise `projectsNeed` in `plugins/devkit/config.json` to this version and say so in the entry; otherwise leave it, so no session is told its project is behind.
 3. Commit them in one sentence. Fast-forward the main checkout to the candidate with `git -C "C:/Software Development/nsb-dev-toolkit" merge --ff-only release/vX.Y.Z`, tag it with `git -C "C:/Software Development/nsb-dev-toolkit" tag vX.Y.Z`, and push the toolkit's `main` and the tag together: `git -C "C:/Software Development/nsb-dev-toolkit" push --atomic origin main vX.Y.Z`.
-4. Close the issues the release answers, with the version, as `/devkit:release-manager` says, and sweep up as it says.
+4. Close the issues the release answers, with the version, as `/devkit:release-manager` says.
 5. Tell Jason it is live in each project at its next session start, or at once with `/reload-plugins`.
+6. Close the release with the one closing question in `/devkit:release-manager`'s Afterwards, run in the toolkit's main checkout.
 
 ## Putting the last good version back
 
