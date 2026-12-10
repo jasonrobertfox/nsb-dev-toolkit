@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Item, Need, Progress, Project, Standing, View } from '../types'
+import type { Item, Need, Progress, Project, Standing, View, Waiting } from '../types'
 
 const PANE = 'standing'
 const TITLE = 'Development standing'
@@ -16,12 +16,28 @@ const STORE_KEY = 'standing'
 const TOOLKIT = 'C:/Software Development/nsb-dev-toolkit'
 const SCRIPT = 'plugins/devkit/scripts/dashboard.mjs'
 
-const EMPTY: View = { standing: null, isReading: false, problem: null }
+// Each session waiting on the person keeps one record under its own key, so
+// sessions writing at once never touch each other's. A record not written
+// again for this long is a session that crashed or closed.
+const WAIT_PREFIX = 'waiting:'
+const WAIT_STALE_MS = 120_000
+const CUT = 80
+
+const EMPTY: View = { standing: null, isReading: false, problem: null, waiting: [] }
 // Change the tag when View's fields change: it declines what an earlier
 // version stored, which outlives a reload.
 const view = atom({ plugin: 'devkit-panel', key: 'view' } as const, EMPTY, {
-  shape: 'view-1',
+  shape: 'view-2',
 })
+
+const WAIT_WORDS: Record<string, string> = {
+  'permission prompt': 'waiting on your approval',
+  'sandbox request': 'waiting on your approval',
+  'worker request': 'waiting on your approval for a worker',
+  'input needed': 'waiting on your answer',
+  'goal proposal': 'waiting on your yes to a goal',
+  'dialog open': 'waiting on an open dialog',
+}
 
 const STATUS_WORDS: Record<string, string> = {
   planned: 'planned',
@@ -177,7 +193,7 @@ async function refresh($: EngineInterface, maxAgeMs = FRESH_MS) {
     const age = kept?.at ? (await $.clock.now()) - Date.parse(kept.at) : Number.POSITIVE_INFINITY
     if (kept?.standing && age >= 0 && age < maxAgeMs) {
       const standing = kept.standing
-      await update($, view, () => ({ standing, isReading: false, problem: null }))
+      await update($, view, v => ({ ...v, standing, isReading: false, problem: null }))
       return
     }
     await update($, view, v => ({ ...v, isReading: true }))
@@ -190,12 +206,92 @@ async function refresh($: EngineInterface, maxAgeMs = FRESH_MS) {
     }
     const standing = pick(JSON.parse(ran.stdout))
     await $.store.set(STORE_KEY, { at: standing.at, standing })
-    await update($, view, () => ({ standing, isReading: false, problem: null }))
+    await update($, view, v => ({ ...v, standing, isReading: false, problem: null }))
   } catch (err) {
     const problem = (err instanceof Error ? err.message : String(err)).slice(0, 200)
     await update($, view, v => ({ ...v, isReading: false, problem }))
   } finally {
     isBusy = false
+  }
+}
+
+/** Words from another session, as one short line of text. */
+function cut(value: unknown) {
+  const line = text(value).replace(/\s+/g, ' ').trim()
+  return line.length > CUT ? `${line.slice(0, CUT - 1)}…` : line
+}
+
+/** A folder's label and project: a worktree under `<project>/.claude/worktrees/<name>` is `<name>` of `<project>`. */
+function place(folder: string) {
+  const parts = folder.split(/[\\/]+/).filter(Boolean)
+  const at = parts.findIndex((part, i) => part === '.claude' && parts[i + 1] === 'worktrees' && i + 2 < parts.length)
+  if (at > 0) return { name: parts[at + 2] ?? '', project: parts[at - 1] ?? '' }
+  const last = parts.at(-1) ?? folder
+
+  return { name: last, project: last }
+}
+
+// What this session waits on now (null: it waits on nothing), and its title
+// as the settings hooks' input last gave it.
+let waitingFor: string | null = null
+let title: string | null = null
+
+/** Writes this session's record while it waits, or removes it; then reads them all. */
+async function noteSelf($: EngineInterface) {
+  try {
+    const id = await $.session.id()
+    if (waitingFor === null) {
+      await $.store.delete(WAIT_PREFIX + id)
+    } else {
+      await $.store.set(WAIT_PREFIX + id, {
+        id,
+        cwd: await $.session.root(),
+        title,
+        waitingFor,
+        seenAt: await $.clock.now(),
+      })
+    }
+  } catch {
+    // the store was busy: the next tick writes it again
+  }
+  await readWaiting($)
+}
+
+/** Reads the other sessions' records into the view, removing the stale ones. */
+async function readWaiting($: EngineInterface) {
+  try {
+    const self = await $.session.id()
+    const now = await $.clock.now()
+    const found: Waiting[] = []
+    for (const key of await $.store.keys()) {
+      if (!key.startsWith(WAIT_PREFIX)) continue
+      const r = ((await $.store.get(key)) ?? {}) as Record<string, unknown>
+      const seen = (record: Record<string, unknown>) => (typeof record.seenAt === 'number' ? record.seenAt : 0)
+      if (!(now - seen(r) <= WAIT_STALE_MS)) {
+        // Removed only while still stale: a session writing it again keeps it.
+        try {
+          const held = await $.store.get(key, { isVersioned: true })
+          const again = (held.value ?? {}) as Record<string, unknown>
+          if (!(now - seen(again) <= WAIT_STALE_MS)) await $.store.delete(key, { ifVersion: held.version })
+        } catch {
+          // the store was busy: a later reader removes it
+        }
+        continue
+      }
+      const id = text(r.id, key.slice(WAIT_PREFIX.length))
+      if (id === self) continue
+      const where = place(text(r.cwd))
+      found.push({
+        id,
+        label: cut(text(r.title) || where.name || 'A session'),
+        project: cut(where.project),
+        why: WAIT_WORDS[text(r.waitingFor)] ?? 'waiting on you',
+      })
+    }
+    found.sort((a, b) => a.label.localeCompare(b.label) || a.id.localeCompare(b.id))
+    await update($, view, v => ({ ...v, waiting: found }))
+  } catch {
+    // the store could not be read: keep what is shown until the next tick
   }
 }
 
@@ -208,8 +304,42 @@ export const register: Register = on => {
     // Beside the chat it is a sidebar, so it opens by itself. A terminal's
     // main screen would put it in the conversation: there it waits for /standing.
     if (e.surface !== 'terminal') void $.ui.open({ id: PANE, title: TITLE })
-    $.clock.after(100, () => refresh($))
-    $.clock.every(CHECK_MS, () => refresh($))
+    $.clock.after(100, () => (void refresh($), void readWaiting($)))
+    // While this session waits, each check also writes its record again, so
+    // that one left by a crashed session goes stale.
+    $.clock.every(CHECK_MS, () => (void refresh($), void (waitingFor === null ? readWaiting($) : noteSelf($))))
+
+    return next(e)
+  })
+
+  // The session's title, where the settings hooks' input carries one.
+  on('classic.SessionStart', ($, e, next) => {
+    if (typeof e.session_title === 'string' && e.session_title.trim() !== '') title = e.session_title
+
+    return next(e)
+  })
+  on('classic.UserPromptSubmit', ($, e, next) => {
+    if (typeof e.session_title === 'string' && e.session_title.trim() !== '') title = e.session_title
+
+    return next(e)
+  })
+
+  // Waiting on the person, the session records itself for the other sessions'
+  // panels; busy or idle, it removes its record. Observed, never held up.
+  on('session.state', ($, e, next) => {
+    waitingFor = e.status === 'waiting' ? (e.waitingFor ?? 'unknown') : null
+    void noteSelf($)
+
+    return next(e)
+  })
+
+  on('session.end', async ($, e, next) => {
+    waitingFor = null
+    try {
+      await $.store.delete(WAIT_PREFIX + e.sessionId)
+    } catch {
+      // gone stale in two minutes all the same
+    }
 
     return next(e)
   })
@@ -224,7 +354,10 @@ export const register: Register = on => {
   // Work this session just did may have moved the figures: read them again
   // soon, without holding up the turn. A subagent's turn waits for the main one.
   on('turn.complete', ($, e, next) => {
-    if (e.agentId === undefined) void refresh($, AFTER_TURN_MS)
+    if (e.agentId === undefined) {
+      void refresh($, AFTER_TURN_MS)
+      void readWaiting($)
+    }
 
     return next(e)
   })
@@ -233,10 +366,27 @@ export const register: Register = on => {
     const { Box, Text, Link, Button } = $.ui.resolve(e)
     const v = await read($, view)
     const standing = v.standing
+    // Other sessions' words: text only, never a link, already cut short.
+    const others = v.waiting.map(w => (
+      <Box flexDirection="column" marginTop={1}>
+        <Text>{w.label}</Text>
+        <Text dimColor size="footnote">
+          {w.project} · {w.why}
+        </Text>
+      </Box>
+    ))
 
     if (standing === null) {
       return (
         <Box flexDirection="column" gap={1}>
+          {others.length > 0 && (
+            <Box flexDirection="column">
+              <Text weight="semibold" color="warning">
+                Needs you
+              </Text>
+              {others}
+            </Box>
+          )}
           <Text dimColor>{v.problem === null ? 'Reading your projects…' : 'The projects could not be read.'}</Text>
           {v.problem !== null && <Text color="warning">{v.problem}</Text>}
           {v.problem !== null && (
@@ -249,11 +399,12 @@ export const register: Register = on => {
     }
 
     const needs = standing.needsYou
+    const waits = needs.length + others.length
     if (e.props.placement === 'widget') {
       return (
         <Box flexDirection="column">
-          <Text weight="semibold" color={needs.length > 0 ? 'warning' : undefined}>
-            {needs.length === 0 ? 'Nothing is waiting on you' : `${needs.length} waiting on you`}
+          <Text weight="semibold" color={waits > 0 ? 'warning' : undefined}>
+            {waits === 0 ? 'Nothing is waiting on you' : `${waits} waiting on you`}
           </Text>
           {standing.projects.map(p => (
             <Text dimColor wrap="truncate-end">
@@ -277,10 +428,11 @@ export const register: Register = on => {
     return (
       <Box flexDirection="column" gap={1}>
         <Box flexDirection="column">
-          <Text weight="semibold" color={needs.length > 0 ? 'warning' : undefined}>
+          <Text weight="semibold" color={waits > 0 ? 'warning' : undefined}>
             Needs you
           </Text>
-          {needs.length === 0 && <Text dimColor>Nothing is waiting on you.</Text>}
+          {waits === 0 && <Text dimColor>Nothing is waiting on you.</Text>}
+          {others}
           {needs.map(n => {
             const label = n.number === null ? `Release ${n.title}` : `#${n.number} ${n.title}`
 

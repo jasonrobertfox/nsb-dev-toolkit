@@ -158,6 +158,123 @@ test('the end of a turn asks for a new reading and still passes the turn on', as
   expect(seen.runs).toBe(1)
 })
 
+const SELF = 'self-session'
+const BEAT = { status: 'waiting', waitingFor: 'permission prompt' } as const
+
+/** The engine as `engine` has it, with this session's id and root, and a store the test can look into. */
+function sessions(on: On, now: number, entries: Record<string, unknown> = {}) {
+  const store = new Map<string, { value: unknown; version: number }>()
+  for (const [key, value] of Object.entries({ standing: { at: READING.at, standing: READING }, ...entries })) {
+    store.set(key, { value, version: 1 })
+  }
+  const version = (key: string) => store.get(key)?.version ?? 0
+  on('store.keys', () => ({ value: [...store.keys()] }))
+  on('store.get', (_, e) =>
+    e.isVersioned ? { value: store.get(e.key)?.value, version: version(e.key) } : { value: store.get(e.key)?.value },
+  )
+  on('store.set', (_, e) => {
+    const isSet = e.ifVersion === undefined || e.ifVersion === version(e.key)
+    if (isSet) store.set(e.key, { value: JSON.parse(JSON.stringify(e.value)), version: version(e.key) + 1 })
+
+    return { value: e.ifVersion === undefined ? undefined : { isSet, version: version(e.key) } }
+  })
+  on('store.delete', (_, e) => {
+    const isDeleted = e.ifVersion === undefined || e.ifVersion === version(e.key)
+    if (isDeleted) store.delete(e.key)
+
+    return { value: e.ifVersion === undefined ? undefined : { isDeleted, version: version(e.key) } }
+  })
+  on('command.register', () => ({ value: { command: 'standing' } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.state', (_, e) => ({ status: e.status }))
+  on('classic.UserPromptSubmit', () => ({}))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  on('session.id', () => ({ value: SELF }))
+  on('session.root', () => ({ value: 'C:/Software Development/nsb-portal/.claude/worktrees/crew-calendar' }))
+  const time = mock.clock(on, { now })
+  on('fs.stat', () => ({ value: { kind: 'file', size: 1, mtimeMs: 0, isLink: false } }))
+  on('process.run', () => ({
+    value: { exitCode: 0, stdout: JSON.stringify(READING), stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
+  }))
+
+  return { time, kept: (key: string) => store.get(key)?.value as Record<string, unknown> | undefined }
+}
+
+test('a session records itself while it waits and removes itself when busy or idle', async ($, on) => {
+  const { time, kept } = sessions(on, READ_AT + 5_000)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+
+  for (const after of ['busy', 'idle'] as const) {
+    expect((await $.session.state(BEAT)).status).toBe('waiting')
+    await time.advance(0)
+    const record = kept(`waiting:${SELF}`)
+    expect(record?.waitingFor).toBe('permission prompt')
+    expect(record?.cwd).toBe('C:/Software Development/nsb-portal/.claude/worktrees/crew-calendar')
+    expect(record?.title).toBe(after === 'busy' ? null : 'Crew calendar')
+    const first = record?.seenAt as number
+
+    // While it waits, the next check writes the record again with a new time.
+    await time.advance(30_000)
+    expect(kept(`waiting:${SELF}`)?.seenAt as number).toBeGreaterThan(first)
+
+    await $.session.state({ status: after })
+    await time.advance(0)
+    expect(kept(`waiting:${SELF}`)).toBeUndefined()
+    // The settings hooks' input carries the session's title once it has one.
+    await $.classic.UserPromptSubmit({ prompt: 'go on', session_title: 'Crew calendar' })
+  }
+})
+
+test("another session waiting is drawn under Needs you; this one's own and a stale one are not", async ($, on) => {
+  const now = READ_AT + 5_000
+  const { time, kept } = sessions(on, now, {
+    'waiting:other': {
+      id: 'other',
+      cwd: 'C:\\Software Development\\nsb-portal\\.claude\\worktrees\\work-in-hand',
+      title: null,
+      waitingFor: 'input needed',
+      seenAt: now - 30_000,
+    },
+    'waiting:titled': {
+      id: 'titled',
+      cwd: 'C:/Software Development/timber-frame',
+      title: `Rename the app ${'x'.repeat(200)}`,
+      waitingFor: 'something new',
+      seenAt: now - 1_000,
+    },
+    'waiting:gone': { id: 'gone', cwd: 'C:/x/old-one', title: null, waitingFor: 'input needed', seenAt: now - 121_000 },
+    [`waiting:${SELF}`]: { id: SELF, cwd: 'C:/x/me-myself', title: null, waitingFor: 'input needed', seenAt: now },
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect(await ui.find({ type: 'Text', text: 'work-in-hand' })).toBeDefined()
+    expect((await ui.find({ type: 'Text', text: /waiting on your answer/ }))?.text).toBe(
+      'nsb-portal · waiting on your answer',
+    )
+    const titled = await ui.find({ type: 'Text', text: /^Rename the app/ })
+    expect(titled?.text.length).toBe(80)
+    expect((await ui.find({ type: 'Text', text: /timber-frame ·/ }))?.text).toBe('timber-frame · waiting on you')
+    expect(await ui.find({ type: 'Text', text: /old-one/ })).toBeUndefined()
+    expect(await ui.find({ type: 'Text', text: /me-myself/ })).toBeUndefined()
+    // Words from another session are never a link.
+    expect(await ui.find({ type: 'Link', text: /Rename|work-in-hand/ })).toBeUndefined()
+    await ui.unmount()
+  }
+  // The stale record is removed; the others stay.
+  expect(kept('waiting:gone')).toBeUndefined()
+  expect(kept('waiting:other')).toBeDefined()
+
+  const widget = await $.ui.mount({ ...PANE, surface: 'desktop', props: { ...PANE.props, placement: 'widget' } })
+  // Two issues from the reading and two waiting sessions.
+  expect((await widget.find({ type: 'Text' }))?.text).toBe('4 waiting on you')
+  await widget.unmount()
+})
+
 test('with no reading yet the panel says it is reading', async $ => {
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
 

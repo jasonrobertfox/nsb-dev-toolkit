@@ -22,7 +22,15 @@ export type Need = {
 
 export type Standing = { at: string; projects: Project[]; needsYou: Need[] }
 
-export type View = { standing: Standing | null; isReading: boolean; problem: string | null }
+/** Another session waiting on the person, as its record in the store says, cut for showing. */
+export type Waiting = { id: string; label: string; project: string; why: string }
+
+export type View = {
+  standing: Standing | null
+  isReading: boolean
+  problem: string | null
+  waiting: Waiting[]
+}
 
 declare module 'claude-code' {
   interface PluginState {
