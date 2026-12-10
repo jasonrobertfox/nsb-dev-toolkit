@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.0
+
+The toolkit is managed, the panel fits an eighth of the screen, and work sessions finish what they find. Projects have to do nothing: local sessions get it from the plugin at their next start or with `/reload-plugins`, and sessions already open save their link for the panel once they reload.
+
+- The toolkit itself is managed: one release manager session puts every toolkit change live. `/devkit:improve-toolkit` builds and tests a change in a worktree, then hands it over; its "Shipping the toolkit" section holds the toolkit's own ship steps, built in a candidate worktree so the main checkout every session runs moves only on Jason's yes.
+- The panel fits an eighth of the screen: each piece is a one-line card with a status icon (◆ in release, ✓ handed over on green, ● waiting on Jason, ◔ building), every line cut at the panel's edge, no GitHub links in the cards. A click on a card opens the session working on that issue, from the link each session saves, else the issue on GitHub.
+- A session working on several issues shows in the panel as one bubble: its name and how many, then a line for each issue. A handed-over batch fills green as one. The grouping comes from the toolkit's board and from issues that share a saved session link.
+- A release session starts by checking, with `audit.mjs`, that the project is on the latest toolkit and the latest release of each shared NSB package; `config.json` gains `shared`, naming `nsb-feedback`. What is behind is planned as a piece of the release on Jason's yes.
+- Every work brief says finish what you find: a fault or loose end in the piece is fixed there even outside the session's area, which is where it starts and not a fence; one line goes to the release manager first, and it sequences any clash. The hand-over note lists what was found and not finished, with why. Hand-over rebases on the branch the work started from.
+
 ## 0.3.0
 
 The panel is easier to read, and the active projects come first. Projects have to do nothing: the panel and the dashboard pick it up at each session's next start.
