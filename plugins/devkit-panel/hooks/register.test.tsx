@@ -109,15 +109,27 @@ test('the panel shows each next release, its progress and what needs you', async
       '#12 App rename, handed over',
     ])
 
-    // Each issue is a card (a border, but not in a terminal); a handed-over one is filled with its bar's green.
+    // Each issue is a card (a border, but not in a terminal): an in-release one is filled with its bar's
+    // dark green, its words and ◆ in light ink; a handed-over one, ready to integrate, is only outlined in
+    // its bar's light green, its ✓ in that green and its words in the theme's ink.
     const boxes = await ui.findAll({ type: 'Box' })
     const cards = boxes.filter(b => b.props.borderStyle === 'round')
     expect(cards).toHaveLength(surface === 'terminal' ? 0 : 4)
-    const green = boxes.filter(b => b.props.backgroundColor === '#7cc7a3')
-    expect(green).toHaveLength(1)
-    expect(green[0]?.text).toMatch(/App rename/)
-    expect((await ui.find({ type: 'Text', text: '✓' }))?.props.color).toBe('#0f3d29')
-    expect((await ui.find({ type: 'Text', text: '◆' }))?.props.color).toBe('success')
+    const filled = boxes.filter(b => b.props.backgroundColor !== undefined)
+    expect(filled).toHaveLength(1)
+    expect(filled[0]?.props.backgroundColor).toBe('#2f9566')
+    expect(filled[0]?.text).toMatch(/Waiting sheets/)
+    const outlined = boxes.filter(b => b.props.borderColor === '#7cc7a3')
+    expect(outlined).toHaveLength(surface === 'terminal' ? 0 : 1)
+    if (surface !== 'terminal') {
+      expect(filled[0]?.props.borderColor).toBe('#2f9566')
+      expect(outlined[0]?.text).toMatch(/App rename/)
+    }
+    for (const text of ['◆', '#147', 'Waiting sheets']) {
+      expect((await ui.find({ type: 'Text', text }))?.props.color).toBe('#f2fbf6')
+    }
+    expect((await ui.find({ type: 'Text', text: '✓' }))?.props.color).toBe('#7cc7a3')
+    expect((await ui.find({ type: 'Text', text: 'App rename' }))?.props.color).toBeUndefined()
     // Nothing wraps: the header, the live line, the caption and each title stay on one line, cut at the edge.
     for (const line of [/v0\.48\.0/, /^Live v0\.47\.0/, /of 3 back/, /^All 1 back/, /^Problem:/,
       'Waiting sheets', 'Work in hand', 'Crew calendar', 'App rename']) {
@@ -558,9 +570,9 @@ test('a session on several issues is one bubble: its name, how many, a line for 
     for (const title of ['Architecture overhaul plan', 'Worker thread', 'Thumbnail cache', 'Joint figures']) {
       expect((await ui.find({ type: 'Text', text: title }))?.props.wrap).toBe('truncate-end')
     }
-    // Not green: a handed-over issue's ✓ in a bubble still building is the theme's green.
+    // A handed-over issue's ✓ is the light green wherever it is, in a bubble still building too.
     const ticks = await ui.findAll({ type: 'Text', text: '✓' })
-    expect(ticks.map(t => t.props.color).sort()).toEqual(['#0f3d29', '#0f3d29', 'success'])
+    expect(ticks.map(t => t.props.color)).toEqual(['#7cc7a3', '#7cc7a3', '#7cc7a3'])
     // A card or bubble each: five, with a border beside the chat; none in a terminal.
     const boxes = await ui.findAll({ type: 'Box' })
     expect(boxes.filter(b => b.props.borderStyle === 'round')).toHaveLength(surface === 'terminal' ? 0 : 5)
@@ -568,20 +580,80 @@ test('a session on several issues is one bubble: its name, how many, a line for 
   }
 })
 
-test('a handed-over batch fills green as one bubble, every word and icon in it dark enough to read', async ($, on) => {
+test('a handed-over batch is one bubble outlined in light green, as ready to integrate, and not filled', async ($, on) => {
   const { time } = batched(on, READ_AT + 5_000)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
 
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  const green = (await ui.findAll({ type: 'Box' })).filter(b => b.props.backgroundColor === '#7cc7a3')
-  // One green box: the bubble, its two issues inside it, not a card each.
-  expect(green).toHaveLength(1)
-  expect(green[0]?.props.borderColor).toBe('#7cc7a3')
-  expect(green[0]?.text).toMatch(/#15 joinery cards and old greys.*· 2 issues.*Joinery cards.*Old greys/s)
-  for (const text of ['#15 joinery cards and old greys', '· 2 issues', 'Joinery cards', 'Old greys', '#15', '#16']) {
-    expect((await ui.find({ type: 'Text', text }))?.props.color).toBe('#0f3d29')
+  const boxes = await ui.findAll({ type: 'Box' })
+  const outlined = boxes.filter(b => b.props.borderColor === '#7cc7a3')
+  // One outlined box: the bubble, its two issues inside it, not a card each.
+  expect(outlined).toHaveLength(1)
+  expect(outlined[0]?.props.backgroundColor).toBeUndefined()
+  expect(outlined[0]?.text).toMatch(/#15 joinery cards and old greys.*· 2 issues.*Joinery cards.*Old greys/s)
+  // Its words keep the theme's ink; the only filled card is #20's, in release.
+  for (const text of ['#15 joinery cards and old greys', 'Joinery cards', 'Old greys']) {
+    expect((await ui.find({ type: 'Text', text }))?.props.color).toBeUndefined()
   }
+  const filled = boxes.filter(b => b.props.backgroundColor !== undefined)
+  expect(filled).toHaveLength(1)
+  expect(filled[0]?.text).toMatch(/Feedback link/)
+  await ui.unmount()
+})
+
+/** BATCHED with the joinery session's issues moved on: both into the release, or only #15. */
+const moved = (released: number[]) => ({
+  ...BATCHED,
+  projects: BATCHED.projects.map(p => ({
+    ...p,
+    items: p.items.map(i => (released.includes(i.number) ? { ...i, status: 'in-release' } : i)),
+  })),
+})
+
+test('an in-release batch fills dark green as one bubble, every word and icon in it light enough to read', async ($, on) => {
+  const released = moved([15, 16])
+  const { time } = sessions(on, READ_AT + 5_000, { 'standing-3': { at: released.at, standing: released } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    const label = (await ui.findAll({ type: 'Button' })).map(b => String(b.props.label)).find(l => l.startsWith('#15 '))
+    expect(label).toBe('#15 joinery cards and old greys, 2 issues (#15, #16), in release')
+    // Two filled boxes: #20's card and the bubble, its two issues inside it, not a card each.
+    const filled = (await ui.findAll({ type: 'Box' })).filter(b => b.props.backgroundColor !== undefined)
+    expect(filled.map(b => b.props.backgroundColor)).toEqual(['#2f9566', '#2f9566'])
+    const bubble = filled.find(b => /joinery/.test(b.text))
+    expect(bubble?.text).toMatch(/#15 joinery cards and old greys.*· 2 issues.*◆.*#15.*Joinery cards.*◆.*#16.*Old greys/s)
+    if (surface === 'desktop') expect(bubble?.props.borderColor).toBe('#2f9566')
+    for (const text of ['#15 joinery cards and old greys', '· 2 issues', 'Joinery cards', 'Old greys', '#15', '#16']) {
+      expect((await ui.find({ type: 'Text', text }))?.props.color).toBe('#f2fbf6')
+    }
+    // #20's ◆ and the bubble's two, all in the light ink.
+    const diamonds = await ui.findAll({ type: 'Text', text: '◆' })
+    expect(diamonds.map(d => d.props.color)).toEqual(['#f2fbf6', '#f2fbf6', '#f2fbf6'])
+    await ui.unmount()
+  }
+})
+
+test('a batch with one issue in release and one handed over is outlined as ready, not filled', async ($, on) => {
+  const half = moved([15])
+  const { time } = sessions(on, READ_AT + 5_000, { 'standing-3': { at: half.at, standing: half } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const bubble = (await ui.findAll({ type: 'Box' })).find(
+    b => b.props.borderStyle === 'round' && /joinery/.test(b.text),
+  )
+  expect(bubble?.props.borderColor).toBe('#7cc7a3')
+  expect(bubble?.props.backgroundColor).toBeUndefined()
+  // Each issue keeps its own icon: #15's ◆ the theme's green, #16's ✓ the light green.
+  expect(bubble?.text).toMatch(/◆.*#15.*✓.*#16/s)
+  const icons = await ui.findAll({ type: 'Text', text: /^[◆✓]$/ })
+  expect(icons.filter(t => t.text === '◆').map(t => t.props.color)).toEqual(['#f2fbf6', 'success'])
+  expect(icons.filter(t => t.text === '✓').every(t => t.props.color === '#7cc7a3')).toBe(true)
   await ui.unmount()
 })
 

@@ -68,12 +68,13 @@ const STATUS_FILL: Record<string, string> = {
   'to-look': '#d99a26',
   building: '#8a96a8',
 }
-// The words on a handed-over row, dark enough to read on its green.
-const HANDED_OVER_INK = '#0f3d29'
+// The words on an in-release card, light enough to read on its dark green in a light or a dark window.
+const IN_RELEASE_INK = '#f2fbf6'
 // Each status as an icon, so a narrow panel has no word to push off its edge.
 const STATUS_ICON: Record<string, { glyph: string; color?: string; dim?: boolean }> = {
   'in-release': { glyph: '◆', color: 'success' },
-  'handed-over': { glyph: '✓', color: HANDED_OVER_INK },
+  // Ready to integrate: the ✓ takes the green its card is outlined in.
+  'handed-over': { glyph: '✓', color: STATUS_FILL['handed-over'] },
   'to-look': { glyph: '●', color: 'warning' },
   building: { glyph: '◔', dim: true },
 }
@@ -473,12 +474,14 @@ function markedRow({ Box, Text }: Elements[RenderSurface], first: RenderChildren
 }
 
 /**
- * An issue's row as a small card, so the rows are told apart at a glance; a
- * handed-over one is filled with its bar segment's green. A terminal draws no
- * border, which would make each row three lines tall.
+ * An issue's row as a small card, so the rows are told apart at a glance: a
+ * handed-over one, ready to integrate, is outlined in its bar segment's light
+ * green; an in-release one is filled with its segment's dark green. A terminal
+ * draws no border, which would make each row three lines tall: there only the
+ * in-release fill shows, and a handed-over row has its green ✓.
  */
 function card({ Box }: Elements[RenderSurface], surface: string, status: string, row: RenderChildren) {
-  const fill = status === 'handed-over' ? STATUS_FILL['handed-over'] : undefined
+  const fill = status === 'in-release' ? STATUS_FILL['in-release'] : undefined
   if (surface === 'terminal') {
     return (
       <Box flexDirection="column" backgroundColor={fill}>
@@ -486,9 +489,10 @@ function card({ Box }: Elements[RenderSurface], surface: string, status: string,
       </Box>
     )
   }
+  const outline = fill ?? (status === 'handed-over' ? STATUS_FILL['handed-over'] : 'subtle')
 
   return (
-    <Box flexDirection="column" borderStyle="round" borderColor={fill ?? 'subtle'} backgroundColor={fill} paddingX={1}>
+    <Box flexDirection="column" borderStyle="round" borderColor={outline} backgroundColor={fill} paddingX={1}>
       {row}
     </Box>
   )
@@ -747,8 +751,8 @@ export const register: Register = on => {
     const room = (taken: number) => (columns === null ? null : Math.max(8, columns - taken))
     /**
      * An issue's one line: its status icon, its number, and its title cut where
-     * the card ends. `ink` is the words' colour on a green card, where the icon
-     * takes it too; on any other card a handed-over ✓ is the theme's green.
+     * the card ends. `ink` is the words' colour on a filled card, where the icon
+     * takes it too; on any other card each icon keeps its own colour.
      */
     const issueLine = (item: Item, status: string, ink: string | undefined) => {
       const icon = STATUS_ICON[status] ?? STATUS_ICON.building
@@ -757,10 +761,7 @@ export const register: Register = on => {
 
       return (
         <Box flexDirection="row" gap={1} minWidth={0}>
-          <Text
-            color={ink ?? (status === 'handed-over' ? 'success' : icon?.color)}
-            dimColor={ink === undefined ? icon?.dim : undefined}
-          >
+          <Text color={ink ?? icon?.color} dimColor={ink === undefined ? icon?.dim : undefined}>
             {icon?.glyph}
           </Text>
           <Text dimColor={ink === undefined} color={ink}>
@@ -896,9 +897,9 @@ export const register: Register = on => {
                 <Box flexDirection="column" gap="xs" marginTop={1}>
                   {(pieces.get(p) ?? []).map(piece => {
                     const says = questionOf(p, piece)
-                    // A card a session asks him about reads as waiting on him, not as handed over.
+                    // A card a session asks him about reads as waiting on him, not as handed over or in release.
                     const status = says === undefined ? piece.status : 'to-look'
-                    const ink = status === 'handed-over' ? HANDED_OVER_INK : undefined
+                    const ink = status === 'in-release' ? IN_RELEASE_INK : undefined
                     // The question a session asks about it goes under its first line, on one line too.
                     const question =
                       says === undefined ? null : (

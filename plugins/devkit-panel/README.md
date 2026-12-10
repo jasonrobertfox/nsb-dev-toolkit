@@ -3,8 +3,8 @@
 A panel beside the chat in Claude Code, titled "Development standing". It shows what `/devkit:dashboard` shows, without asking for it:
 
 - each project led by its next release, with the live version, a progress bar with one segment for each piece of work, and each piece with its status (links to the issues);
-- each piece as a small card on one line, cut where the card ends, so it fits a panel an eighth of the screen wide; its status is an icon: ◆ in release, ✓ handed over (the card filled with its bar segment's green), ● waiting on you, ◔ building;
-- a session working on several pieces at once is one bubble: a line with the session's name and how many, then one line for each piece with its own icon; a handed-over one fills green as a whole (see below);
+- each piece as a small card on one line, cut where the card ends, so it fits a panel an eighth of the screen wide; its status is an icon: ✓ handed over, ready to integrate (the card outlined in its bar segment's light green, the ✓ in that green), ◆ in release (the card filled with its segment's dark green, its words in light ink), ● waiting on you, ◔ building; in a terminal, where cards have no border, a handed-over row has its green ✓ and an in-release row the dark green behind it;
+- a session working on several pieces at once is one bubble: a line with the session's name and how many, then one line for each piece with its own icon; the bubble is outlined or filled as a whole, like a card (see below);
 - a click on a card opens the session working on that piece, else its issue on GitHub (see below);
 - inside each project, the sessions waiting on you;
 - the active projects first: one with a session waiting on you, then one with something else waiting on you, then the one with the newest commit on any branch.
@@ -29,7 +29,7 @@ When a session starts in a worktree named for an issue, like `feat-7-look-and-as
 
 The toolkit's board names the issues each session works on (`work.mjs claim --issues 12,13`). A session with two or more of a project's open pieces is drawn as one bubble: a header line with the session's name from the board and "· N issues", then one line for each piece, its lead issue first, each with its own icon, number and title, every line cut to fit. Issues whose saved session links are the same are one session too, named with the title saved with the link (or "One session"). A session with one piece keeps its one-line card.
 
-The bubble sits in the list where its least far along piece would. It fills green, with dark ink, when every piece in it is handed over or in release with at least one handed over. A session waiting on you puts ● and its question under the header, and all its pieces count as waiting on you in the bar and the caption. A click anywhere on the bubble opens the session (the link saved under any of its pieces, its lead's first); with none saved, its lead issue on GitHub. An issue claimed by two sessions goes to the later claim.
+The bubble sits in the list where its least far along piece would, and takes that piece's status: outlined in light green, as ready to integrate, when every piece in it is handed over or in release with at least one handed over; filled dark green, with light ink, when every piece in it is in release. A session waiting on you puts ● and its question under the header, and all its pieces count as waiting on you in the bar and the caption. A click anywhere on the bubble opens the session (the link saved under any of its pieces, its lead's first); with none saved, its lead issue on GitHub. An issue claimed by two sessions goes to the later claim.
 
 ## Needs
 
