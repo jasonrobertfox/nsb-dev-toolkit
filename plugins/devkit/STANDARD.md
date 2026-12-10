@@ -6,7 +6,7 @@ Every one of Jason's software projects works the same way, and every devkit skil
 
 - `main` is what is live, or what goes live at the project's ship step.
   *One branch always tells the truth about what users have.*
-- Work happens on `feat/<issue>-<few-words>`, `fix/<issue>-<few-words>` or `chore/<issue>-<few-words>`, cut from `origin/main`, in its own git worktree (a second checkout of the same repo in its own folder).
+- Work happens on `feat/<issue>-<few-words>`, `fix/<issue>-<few-words>` or `chore/<issue>-<few-words>`, cut from `origin/main` (or from the piece it builds on, see Designing and building), in its own git worktree (a second checkout of the same repo in its own folder).
   *The name says what kind of work it is and which issue it answers, and the worktree keeps sessions out of each other's files.*
 - In a project that ships `full`, a release is put together on `release/vX.Y.0` from the branches handed over, and reaches `main` on Jason's yes.
   *Work is tried together before any of it goes live.*
@@ -66,7 +66,7 @@ Every one of Jason's software projects works the same way, and every devkit skil
   *Shipping belongs to one session, so releases never collide.*
 - A work session finishes what it finds: a fault or loose end in what it builds is part of its piece, fixed there even outside its area, which is where it starts, not a fence; a GitHub issue is only for what Jason himself sets aside or a different feature that needs its own design, asked of him first, and never filed to avoid finishing.
   *A loose end filed instead of finished is one more thing for Jason to reassess and remember.*
-- A work session sends no message while it builds but one line to the release manager before touching a file outside its area, saying which file and why; the release manager sequences any clash with another session, and the work session goes on. Shared numbers come with the work, noted on its issue, and where `devServer.oneAtATime` is set it asks Jason before starting the dev server.
+- A work session sends no message while it builds but one line to the release manager before touching a file outside its area, saying which file and why, and one line when its plan shows its piece is really two pieces; the release manager sequences any clash with another session, and the work session goes on. Shared numbers come with the work, noted on its issue, and where `devServer.oneAtATime` is set it asks Jason before starting the dev server.
   *Every message between sessions costs both of them.*
 - A batch is one session, one branch and one area of the app, answering one or several issues: the branch is named for its lead issue, every commit names the issue it answers, and the hand-over note lists them all.
   *One session per area keeps sessions from talking across each other.*
@@ -78,12 +78,25 @@ Every one of Jason's software projects works the same way, and every devkit skil
   *A branch that is still changing is not ready to be tried.*
 - When Jason says the work is done, the work session rebases on the branch it started from (`origin/main` unless its brief names another), runs only the tests for what it touched, once, pushes its own branch and hands over with `/devkit:hand-over`, in one note.
   *The release manager receives a branch that is current, and hand-over goes one way.*
-- A work session never asks leave to start, and a conflict at merge is the release manager's to resolve; where it cannot tell what the work intends, it asks Jason.
+- A work session never asks leave to start, only Jason's OK on its plan, and a conflict at merge is the release manager's to resolve; where it cannot tell what the work intends, it asks Jason.
   *Nobody waits on a session that has moved on.*
+
+## Designing and building
+
+- Every piece has a design doc Jason approved before its work session starts, short for small work (a line or two for a one-line fix or an update): in a managed project the release manager designs it with him by `superpowers:brainstorming` in the release session, in a basics project the one session does, and it is committed on the piece's branch under `docs/superpowers/specs/`, never on `main` ahead of the release.
+  *We build once we know what we are going to build.*
+- A work session writes its plan with `superpowers:writing-plans` under `docs/superpowers/plans/` and writes no code until Jason approves it, asking him nothing the design settled.
+  *Jason sees how it will be built before any of it is.*
+- It builds inline with `superpowers:executing-plans`, test-first with `superpowers:test-driven-development`, task by task, with no review per task or per branch: the release's one review pass reads each piece's design.
+  *One review with the design in hand finds what more rounds would.*
+- Where a superpowers step clashes with the toolkit, the toolkit wins: no whole-suite run (using-git-worktrees' baseline, test-driven-development's, executing-plans' or finishing-a-development-branch's), no second worktree, and `/devkit:hand-over` in place of `superpowers:finishing-a-development-branch`.
+  *Superpowers brings the method; the toolkit already owns testing, worktrees and shipping.*
+- A piece that builds on another waits until that one is handed over and is cut from its pushed branch instead of `origin/main`, and at release the one it builds on merges first.
+  *One thing is finished before something else uses it.*
 
 ## Asking Jason
 
-- Every question that asks Jason to choose or for his feedback comes as one decision card, one at a time, made as `/devkit:ask` says: the question, the problem, two to four lettered alternatives, the recommendation with its evidence, and a button for each.
+- Every question that asks Jason to choose or for his feedback comes as one decision card, one at a time, made as `/devkit:ask` says: the question, the problem, two to four lettered alternatives, the recommendation with its evidence, and a button for each; a question asking him to describe something in his own words is one plain line, with no options.
   *Jason reads every question the same way and decides from what was found, not from a guess.*
 - A visual question is drawn, its alternatives side by side, in the chat or on a private page; a big feature gets a clickable page Jason can open on his phone; nothing is ever drawn in ASCII art.
   *He looks at screens rather than reads about them, often from his phone.*
@@ -113,7 +126,7 @@ Every one of Jason's software projects works the same way, and every devkit skil
   *One session ships, so nothing reaches users by accident.*
 - One session holds the role at a time, recorded by `scripts/role.mjs`, and a resumed session whose id changed retakes it with `/devkit:release-manager`.
   *The guard needs to know which session may ship.*
-- In a managed project work starts at the release manager: Jason plans with it, and it sets up each batch with `scripts/start-work.mjs` and starts the batch's session, or gives Jason the folder and the brief to paste.
+- In a managed project work starts at the release manager: Jason plans and designs each piece with it, and it sets up each batch with `scripts/start-work.mjs` and starts the batch's session, or gives Jason the folder and the brief to paste.
   *One session sees all the work, so no two batches claim the same files.*
 - The release manager starts no new feature work, but the final adjustments and bug fixes of consolidating are its own: merge conflicts, what the review pass finds and what the whole check turns up are fixed on the candidate, not sent back.
   *A round trip to a session that has moved on costs more than the fix.*
@@ -155,7 +168,7 @@ A full ship, in this order:
 
 1. The release branch `release/vX.Y.0` under a milestone of the same name.
 2. The handed-over branches merged into it one at a time, the release manager resolving any conflict.
-3. `/code-review` and `/security-review` read the release in one pass; fix what is serious on it and file the rest as follow-up issues.
+3. `/code-review` and `/security-review` read the release in one pass, with each piece's design doc, and say what was not built as designed; fix what is serious on it and file the rest as follow-up issues.
 4. The whole check, once, on the candidate after the last merge and fix (see Checking); fix what breaks, on the candidate.
 5. The project's own staging and soak rules, with `commands.rollback` named.
 6. Jason's yes, then light steps 3 to 7, step 3 merging the release branch into `main`.

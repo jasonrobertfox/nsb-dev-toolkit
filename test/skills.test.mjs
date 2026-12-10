@@ -86,7 +86,7 @@ test('STANDARD.md names the whole standard on one page', () => {
   assert.match(text, /remote controllable by default/i);
   assert.match(text, /never sets `remoteControlAtStartup` to `false`/);
   assert.match(text, /gh pr merge/);
-  assert.ok(text.split('\n').length <= 200, 'STANDARD.md is over 200 lines');
+  assert.ok(text.split('\n').length <= 215, 'STANDARD.md is over 215 lines');
 });
 
 test('STANDARD.md says how heavy a ship is, that checks run once, and how batches hand over', () => {
@@ -188,7 +188,7 @@ test('STANDARD.md says how sessions use the board of work in flight', () => {
   assert.match(sessions, /work in progress/);
   assert.doesNotMatch(sessions, /sends it back to that session/, 'a conflict is the release manager\'s to resolve');
   assert.doesNotMatch(sessions, /runs the check, pushes/, 'a work session does not run the whole check before handing over');
-  assert.ok(text.split('\n').length <= 200, 'STANDARD.md is over 200 lines');
+  assert.ok(text.split('\n').length <= 215, 'STANDARD.md is over 215 lines');
 });
 
 test('STANDARD.md says a work session finishes what it finds, and its area is no fence', () => {
@@ -208,7 +208,7 @@ test('STANDARD.md says a work session finishes what it finds, and its area is no
   const message = lines.find((l) => l.startsWith('- A work session sends no message while it builds'));
   assert.match(message, /one line to the release manager before touching a file outside its area, saying which file and why/);
   assert.match(message, /sequences any clash[^.]*goes on/);
-  assert.ok(text.split('\n').length <= 200, 'STANDARD.md is over 200 lines');
+  assert.ok(text.split('\n').length <= 215, 'STANDARD.md is over 215 lines');
 });
 
 test('start-feature sets up the issue, label, branch and session, then brainstorms', () => {
@@ -362,6 +362,8 @@ test('the CLAUDE.md section stands alone for a session without the plugin', () =
   assert.doesNotMatch(text, /run the project's checks/, 'the five rules: no whole check before pushing');
   assert.match(text, /only the tests for what you touched, once/);
   assert.match(text, /whoever ships/);
+  assert.match(text, /approved a design and then a plan/, 'no code before an approved design and plan');
+  assert.match(text, /test-first/);
   const pullRequest = text.split('\n').find((l) => l.includes('pull request') && l.includes('draft'));
   assert.match(pullRequest, /cloud session/, 'only a cloud session opens a draft pull request');
   assert.match(text, /A local session opens none/);
@@ -390,6 +392,33 @@ test('ask makes every question to Jason one decision card, drawn when it is visu
   assert.match(text.slice(text.indexOf('## Never')), /Never ASCII art[^.]*AskUserQuestion preview/);
   assert.match(text.slice(text.indexOf('## Never')), /no alternatives, except/, 'a describe-it question is the one without alternatives');
   assert.ok(text.split('\n').length < 40, 'ask is 40 lines or more');
+});
+
+test('STANDARD.md says each piece is designed, then planned, then built test-first, the toolkit winning every clash', () => {
+  const text = read('STANDARD.md');
+  const section = (title) => {
+    const at = text.indexOf(`\n## ${title}\n`);
+    assert.notEqual(at, -1, `STANDARD.md has no "${title}" section`);
+    const next = text.indexOf('\n## ', at + 1);
+    return text.slice(at, next === -1 ? undefined : next);
+  };
+  const building = section('Designing and building');
+  for (const word of ['superpowers:brainstorming', 'docs/superpowers/specs/', 'superpowers:writing-plans', 'docs/superpowers/plans/',
+    'superpowers:executing-plans', 'superpowers:test-driven-development', 'superpowers:finishing-a-development-branch', '/devkit:hand-over', 'handed over']) {
+    assert.ok(building.includes(word), `Designing and building lacks ${word}`);
+  }
+  const lines = building.split('\n');
+  const rules = lines.flatMap((l, i) => (l.startsWith('- ') ? [i] : []));
+  assert.equal(rules.length, 5, 'Designing and building has five rules');
+  for (const i of rules) assert.match(lines[i + 1], /^ {2}\*[^*]+\*$/, `the rule "${lines[i].slice(0, 40)}" has its italic why on the next line`);
+  assert.match(section('Branches'), /or from the piece it builds on/);
+  const sessions = section('Sessions');
+  assert.match(sessions, /only Jason's OK on its plan/);
+  assert.match(sessions, /two pieces/);
+  assert.match(section('Asking Jason'), /one plain line/);
+  const review = section('Shipping').split('\n').find((l) => l.startsWith('3. `/code-review`'));
+  assert.match(review, /design/, 'the review pass reads each piece\'s design');
+  assert.ok(text.split('\n').length <= 215, 'STANDARD.md is over 215 lines');
 });
 
 test('STANDARD.md says how every session asks Jason', () => {
