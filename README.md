@@ -15,7 +15,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
     plugins/devkit/
       .claude-plugin/plugin.json        the plugin's name and version
       STANDARD.md                       the standard, one page
-      config.json                       the owner, the projects folder and "private", for new projects, and the toolkit version projects need
+      config.json                       the owner, the projects folder and "private", for new projects, the toolkit version projects need, and the shared NSB packages a project is checked against
       hooks/hooks.json                  which hook runs when
       hooks/session-start.mjs           the line every session starts with: level, shipping, release manager, work in flight, session id
       hooks/guard.mjs                   stops a push to main or production, a merge or a ship command from any session but the release manager

@@ -13,7 +13,7 @@ const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'd
 
 const IDS = [
   'github-remote', 'settings', 'production-branch', 'version-tag', 'status-labels', 'milestone',
-  'branch-names', 'claude-md', 'feedback', 'keep-efforts', 'plugins', 'remote-control', 'toolkit-version',
+  'branch-names', 'claude-md', 'feedback', 'shared-packages', 'keep-efforts', 'plugins', 'remote-control', 'toolkit-version',
 ];
 
 // User settings live in their own temp folder, away from the repo under audit.
@@ -76,7 +76,7 @@ function goodProject() {
   return { repo, exec };
 }
 
-test('a project that meets the standard passes all thirteen, in order', () => {
+test('a project that meets the standard passes all fourteen, in order', () => {
   const { repo, exec } = goodProject();
   const findings = auditReadOnly(repo, { exec, userSettingsPath: userSettings({ remoteControlAtStartup: true }) });
   assert.deepEqual(findings.map((f) => f.id), IDS);
@@ -87,11 +87,11 @@ test('a project that meets the standard passes all thirteen, in order', () => {
   }
 });
 
-test('a bare repo fails every check it can and still returns all thirteen', () => {
+test('a bare repo fails every check it can and still returns all fourteen', () => {
   const repo = tempRepo();
   const exec = fakeExec({});
   const findings = auditReadOnly(repo, { exec });
-  assert.equal(findings.length, 13);
+  assert.equal(findings.length, 14);
   assert.deepEqual(findings.map((f) => f.id), IDS);
   for (const id of ['github-remote', 'settings', 'version-tag', 'status-labels', 'milestone', 'claude-md', 'keep-efforts', 'toolkit-version']) {
     assert.equal(byId(findings, id).ok, false, id);
@@ -195,7 +195,7 @@ test('gh failing marks status-labels and milestone "could not reach GitHub" and 
   assert.equal(byId(f, 'status-labels').found, 'could not reach GitHub');
   assert.equal(byId(f, 'milestone').found, 'could not reach GitHub');
   assert.equal(byId(f, 'status-labels').ok, false);
-  assert.equal(f.length, 13);
+  assert.equal(f.length, 14);
   assert.equal(byId(f, 'github-remote').ok, true);
   assert.equal(byId(f, 'settings').ok, true);
   assert.equal(byId(f, 'toolkit-version').ok, true);
@@ -218,7 +218,7 @@ test('a full project with no open version milestone is told which to open, whate
     write(repo.dir, '.claude/dev-toolkit.json', { ...full, level });
     const exec = fakeExec({ 'gh label list': '[]', 'gh api repos/o/n/milestones': JSON.stringify([{ title: 'Someday' }]) });
     const findings = auditReadOnly(repo, { exec });
-    assert.equal(findings.length, 13);
+    assert.equal(findings.length, 14);
     const f = byId(findings, 'milestone');
     assert.equal(f.ok, false, level);
     assert.match(f.change, /v0\.4\.0/);
@@ -232,7 +232,7 @@ test('a light project needs no milestone, whatever its level, and gh is not aske
     write(repo.dir, '.claude/dev-toolkit.json', { ...settings, level });
     const calls = fakeExec({ 'gh label list': '[]' });
     const findings = auditReadOnly(repo, { exec: calls });
-    assert.equal(findings.length, 13);
+    assert.equal(findings.length, 14);
     const f = byId(findings, 'milestone');
     assert.equal(f.ok, true, level);
     assert.match(f.found, /light/);
@@ -322,7 +322,7 @@ test('a check that throws is reported for its id and the others still run', () =
   mkdirSync(join(repo.dir, 'CLAUDE.md'));
   write(repo.dir, 'package.json', '{ not json');
   const findings = auditReadOnly(repo);
-  assert.equal(findings.length, 13);
+  assert.equal(findings.length, 14);
   for (const id of ['claude-md', 'version-tag']) {
     assert.equal(byId(findings, id).ok, false);
     assert.match(byId(findings, id).found, /^could not check: /, id);
@@ -330,7 +330,7 @@ test('a check that throws is reported for its id and the others still run', () =
   assert.equal(byId(findings, 'production-branch').ok, true);
 });
 
-test('a folder that is not a git repo still gets thirteen findings', () => {
+test('a folder that is not a git repo still gets fourteen findings', () => {
   const dir = mkdtempSync(join(tmpdir(), 'devkit not a repo '));
   try {
     const findings = audit(dir, { exec: fakeExec({}), userSettingsPath: NO_USER_SETTINGS, toolkitVersion: '0.1.0' });
@@ -364,7 +364,7 @@ test('the table has three columns, a mark on each row, and fits 100 columns', ()
   assert.match(text, /The change/);
   for (const line of text.split('\n')) assert.ok(line.length <= 100, `too wide: "${line}"`);
   const marks = text.split('\n').filter((line) => /^[✓✗] /.test(line));
-  assert.equal(marks.length, 13);
+  assert.equal(marks.length, 14);
   assert.ok(marks.some((line) => line.startsWith('✓')));
   assert.ok(marks.some((line) => line.startsWith('✗')));
   assert.match(text, /claude\/app-rename-/);
@@ -375,4 +375,53 @@ test('the command line runs from a path with a space and prints JSON', () => {
   const result = spawnSync(process.execPath, [SCRIPT, '--cwd', repo.dir, '--json'], { encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(JSON.parse(result.stdout).map((f) => f.id), IDS);
+});
+
+/** A project using nsb-feedback at `version` (by its lock, or by `spec` with no lock), in `folder`. */
+function sharedProject({ version, spec = 'https://github.com/o/f/archive/abc.tar.gz', folder = '', lock = true }) {
+  const repo = tempRepo();
+  const at = (file) => (folder === '' ? file : `${folder}/${file}`);
+  write(repo.dir, at('package.json'), { dependencies: { 'nsb-feedback': spec } });
+  if (lock) write(repo.dir, at('package-lock.json'), { lockfileVersion: 3, packages: { 'node_modules/nsb-feedback': { version } } });
+  return repo;
+}
+const SHARED = [{ package: 'nsb-feedback', repo: 'o/f' }];
+const tags = (...names) => fakeExec({ 'gh api repos/o/f/tags': names.join('\n') });
+
+test('shared packages: behind its latest release is found, with the latest named', () => {
+  const exec = tags('v0.1.0', 'v0.2.0', 'not-a-version');
+  const f = byId(auditReadOnly(sharedProject({ version: '0.1.0' }), { exec, shared: SHARED }), 'shared-packages');
+  assert.equal(f.ok, false);
+  assert.equal(f.found, 'nsb-feedback 0.1.0, latest v0.2.0');
+  assert.match(f.change, /latest release, as a piece of the next release/);
+  assert.deepEqual(exec.calls, ['gh api repos/o/f/tags --paginate --jq .[].name']);
+});
+
+test('shared packages: on the latest, or ahead of it, passes; one folder down is named', () => {
+  const latest = byId(auditReadOnly(sharedProject({ version: '0.2.0', folder: 'web' }), { exec: tags('v0.2.0'), shared: SHARED }), 'shared-packages');
+  assert.equal(latest.ok, true);
+  assert.equal(latest.found, 'nsb-feedback in web 0.2.0');
+  const ahead = byId(auditReadOnly(sharedProject({ version: '0.3.0' }), { exec: tags('v0.2.0'), shared: SHARED }), 'shared-packages');
+  assert.equal(ahead.ok, true);
+});
+
+test('shared packages: with no lock, a tagged archive says the version, and anything else is not known', () => {
+  const tagged = sharedProject({ lock: false, spec: 'https://github.com/o/f/archive/refs/tags/v0.1.0.tar.gz' });
+  assert.equal(byId(auditReadOnly(tagged, { exec: tags('v0.2.0'), shared: SHARED }), 'shared-packages').found, 'nsb-feedback 0.1.0, latest v0.2.0');
+  const unknown = byId(auditReadOnly(sharedProject({ lock: false }), { exec: tags('v0.2.0'), shared: SHARED }), 'shared-packages');
+  assert.equal(unknown.ok, false);
+  assert.equal(unknown.found, 'nsb-feedback at a version not known, latest v0.2.0');
+});
+
+test('shared packages: none used, none released, or GitHub out of reach', () => {
+  const none = byId(auditReadOnly(tempRepo(), { exec: fakeExec({}), shared: SHARED }), 'shared-packages');
+  assert.equal(none.ok, true);
+  assert.equal(none.found, 'uses none');
+  const unreleased = byId(auditReadOnly(sharedProject({ version: '0.1.0' }), { exec: tags(), shared: SHARED }), 'shared-packages');
+  assert.equal(unreleased.ok, true);
+  assert.equal(unreleased.found, 'nsb-feedback 0.1.0, no release yet');
+  const exec = fakeExec({ 'gh api repos/o/f/tags': new Error('gh: not signed in') });
+  const off = byId(auditReadOnly(sharedProject({ version: '0.1.0' }), { exec, shared: SHARED }), 'shared-packages');
+  assert.equal(off.ok, false);
+  assert.equal(off.found, 'could not reach GitHub');
 });

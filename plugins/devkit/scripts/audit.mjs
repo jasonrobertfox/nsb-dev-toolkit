@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Where a project stands against the toolkit's standard, check by check, and
 // what would change. It only reads: the project, its git refs, the user's
-// Claude settings and, through gh, the repo's labels and milestones.
+// Claude settings and, through gh, the repo's labels and milestones and the
+// latest release of each shared NSB package it uses.
 // Usage: node audit.mjs --cwd <dir> [--json]
 
 import { readdirSync, readFileSync } from 'node:fs';
@@ -82,6 +83,43 @@ function highestVersion(tags) {
       const [, b1, b2, b3] = VERSION_TAG.exec(b).map(Number);
       return b1 - a1 || b2 - a2 || b3 - a3;
     })[0] ?? null;
+}
+
+/** `0.2.0` or `v0.2.0` as numbers; null when it is not such a version. */
+function versionParts(text) {
+  const m = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(String(text ?? '').trim());
+  return m ? m.slice(1).map(Number) : null;
+}
+
+/** Whether version `a` is older than `b`. */
+function olderThan(a, b) {
+  const [pa, pb] = [versionParts(a), versionParts(b)];
+  for (let i = 0; i < 3; i++) if (pa[i] !== pb[i]) return pa[i] < pb[i];
+  return false;
+}
+
+/** The project's package.json files: at its root and one folder down, not in node_modules or a dot folder. */
+function packageFiles(projectDir) {
+  const files = ['package.json'];
+  for (const entry of readdirSync(projectDir, { withFileTypes: true })) {
+    if (entry.isDirectory() && entry.name !== 'node_modules' && !entry.name.startsWith('.')) {
+      files.push(`${entry.name}/package.json`);
+    }
+  }
+  return files;
+}
+
+/**
+ * The version of `name` a package.json installs: from the package-lock.json
+ * beside it, else from a tagged archive address such as
+ * `.../archive/refs/tags/v0.1.0.tar.gz`; null when neither says.
+ */
+function installedVersion(projectDir, file, name, spec) {
+  const lock = readJsonOrNull(join(projectDir, dirname(file), 'package-lock.json'));
+  const locked = lock?.packages?.[`node_modules/${name}`]?.version ?? lock?.dependencies?.[name]?.version;
+  if (versionParts(locked) !== null) return locked;
+  const tagged = /\/refs\/tags\/v(\d+\.\d+\.\d+)\.(?:tar\.gz|zip)$/.exec(String(spec ?? ''));
+  return tagged ? tagged[1] : null;
 }
 
 /** A short list, cut at ten with "and N more". */
@@ -194,13 +232,7 @@ const CHECKS = [
     id: 'feedback',
     standard: 'a React app includes nsb-feedback',
     check(ctx) {
-      const files = ['package.json'];
-      for (const entry of readdirSync(ctx.projectDir, { withFileTypes: true })) {
-        if (entry.isDirectory() && entry.name !== 'node_modules' && !entry.name.startsWith('.')) {
-          files.push(`${entry.name}/package.json`);
-        }
-      }
-      const lacking = files.filter((file) => {
+      const lacking = packageFiles(ctx.projectDir).filter((file) => {
         const pkg = readJsonOrNull(join(ctx.projectDir, file));
         if (pkg === null || typeof pkg !== 'object') return false;
         const deps = { ...pkg.dependencies, ...pkg.devDependencies };
@@ -208,6 +240,30 @@ const CHECKS = [
       });
       if (lacking.length === 0) return ok('no React app without nsb-feedback');
       return notOk(`React without nsb-feedback: ${lacking.join(', ')}`, `add nsb-feedback to ${lacking.join(', ')}`);
+    },
+  },
+  {
+    id: 'shared-packages',
+    standard: 'each shared NSB package it uses is on its latest release',
+    check(ctx) {
+      const current = [];
+      const behind = [];
+      for (const { package: name, repo } of ctx.shared) {
+        for (const file of packageFiles(ctx.projectDir)) {
+          const pkg = readJsonOrNull(join(ctx.projectDir, file));
+          const deps = pkg !== null && typeof pkg === 'object' ? { ...pkg.dependencies, ...pkg.devDependencies } : {};
+          if (!(name in deps)) continue;
+          const where = file === 'package.json' ? name : `${name} in ${dirname(file)}`;
+          const have = installedVersion(ctx.projectDir, file, name, deps[name]);
+          const latest = ctx.latest(repo);
+          if (latest === null) current.push(`${where} ${have ?? ''}, no release yet`.replace(' ,', ','));
+          else if (have === null) behind.push(`${where} at a version not known, latest ${latest}`);
+          else if (olderThan(have, latest)) behind.push(`${where} ${have}, latest ${latest}`);
+          else current.push(`${where} ${have}`);
+        }
+      }
+      if (behind.length > 0) return notOk(listSome(behind), 'bring each up to its latest release, as a piece of the next release');
+      return ok(current.length === 0 ? 'uses none' : listSome(current));
     },
   },
   {
@@ -275,17 +331,28 @@ class GitHubUnreachable extends Error {}
 
 /**
  * Where a project stands against the standard: one finding per check,
- * always all thirteen, in order. It only reads.
+ * always all fourteen, in order. It only reads.
  * @param {string} projectDir
- * @param {{ exec: Exec, userSettingsPath: string, toolkitVersion: string }} opts
+ * @param {{ exec: Exec, userSettingsPath: string, toolkitVersion: string,
+ *   shared?: { package: string, repo: string }[] }} opts
  *   `exec` is used for gh only; git is run directly against `projectDir`.
+ *   `shared` names the shared NSB packages and their repos (config.json's `shared`).
  * @returns {Finding[]}
  */
-export function audit(projectDir, { exec, userSettingsPath, toolkitVersion }) {
+export function audit(projectDir, { exec, userSettingsPath, toolkitVersion, shared = [] }) {
   const git = (...args) => run('git', args, { cwd: projectDir });
+  const releases = new Map();
   const ctx = {
     projectDir,
     toolkitVersion,
+    shared,
+    /** The highest vX.Y.Z tag of a GitHub repo, or null when it has none; read once per repo. */
+    latest(repo) {
+      if (!releases.has(repo)) {
+        releases.set(repo, highestVersion(lines(ctx.gh(['api', `repos/${repo}/tags`, '--paginate', '--jq', '.[].name']))));
+      }
+      return releases.get(repo);
+    },
     settings: once(() => {
       try {
         return { settings: readSettings(projectDir), error: null };
@@ -389,10 +456,12 @@ export function formatTable(findings) {
 // The command line
 
 const PLUGIN_JSON = join(dirname(fileURLToPath(import.meta.url)), '..', '.claude-plugin', 'plugin.json');
+const CONFIG_JSON = join(dirname(fileURLToPath(import.meta.url)), '..', 'config.json');
 
 /**
  * @param {string[]} argv
- * @param {{ exec?: Exec, out?: (text: string) => void, userSettingsPath?: string, toolkitVersion?: string }} [opts]
+ * @param {{ exec?: Exec, out?: (text: string) => void, userSettingsPath?: string, toolkitVersion?: string,
+ *   shared?: { package: string, repo: string }[] }} [opts]
  */
 export function main(argv, opts = {}) {
   const cwdAt = argv.indexOf('--cwd');
@@ -403,6 +472,7 @@ export function main(argv, opts = {}) {
     exec: opts.exec ?? run,
     userSettingsPath: opts.userSettingsPath ?? join(homedir(), '.claude', 'settings.json'),
     toolkitVersion: opts.toolkitVersion ?? JSON.parse(readFileSync(PLUGIN_JSON, 'utf8')).version,
+    shared: opts.shared ?? JSON.parse(readFileSync(CONFIG_JSON, 'utf8')).shared ?? [],
   });
   out(argv.includes('--json') ? JSON.stringify(findings, null, 2) : formatTable(findings));
 }

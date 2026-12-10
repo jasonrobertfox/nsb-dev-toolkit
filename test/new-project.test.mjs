@@ -351,8 +351,9 @@ test('the command line refuses bad arguments with a plain message and makes noth
   assert.deepEqual(readdirSync(root), []);
 });
 
-test('config.json names the owner, the projects folder, the visibility and the toolkit version projects need', () => {
+test('config.json names the owner, the projects folder, the visibility, the toolkit version projects need and the shared packages', () => {
   assert.deepEqual(JSON.parse(readFileSync(join(PLUGIN, 'config.json'), 'utf8')), {
     owner: 'jasonrobertfox', projectsRoot: 'C:/Software Development', visibility: 'private', projectsNeed: '0.1.0',
+    shared: [{ package: 'nsb-feedback', repo: 'jasonrobertfox/nsb-feedback' }],
   });
 });

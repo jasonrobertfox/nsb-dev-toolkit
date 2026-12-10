@@ -1,1 +1,7 @@
-{ "owner": "jasonrobertfox", "projectsRoot": "C:/Software Development", "visibility": "private", "projectsNeed": "0.1.0" }
+{
+  "owner": "jasonrobertfox",
+  "projectsRoot": "C:/Software Development",
+  "visibility": "private",
+  "projectsNeed": "0.1.0",
+  "shared": [{ "package": "nsb-feedback", "repo": "jasonrobertfox/nsb-feedback" }]
+}
