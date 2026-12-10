@@ -86,7 +86,7 @@ test('STANDARD.md names the whole standard on one page', () => {
   assert.match(text, /remote controllable by default/i);
   assert.match(text, /never sets `remoteControlAtStartup` to `false`/);
   assert.match(text, /gh pr merge/);
-  assert.ok(text.split('\n').length <= 190, 'STANDARD.md is over 190 lines');
+  assert.ok(text.split('\n').length <= 200, 'STANDARD.md is over 200 lines');
 });
 
 test('STANDARD.md says how heavy a ship is, that checks run once, and how batches hand over', () => {
@@ -178,7 +178,7 @@ test('STANDARD.md says how sessions use the board of work in flight', () => {
   assert.match(sessions, /work in progress/);
   assert.doesNotMatch(sessions, /sends it back to that session/, 'a conflict is the release manager\'s to resolve');
   assert.doesNotMatch(sessions, /runs the check, pushes/, 'a work session does not run the whole check before handing over');
-  assert.ok(text.split('\n').length <= 190, 'STANDARD.md is over 190 lines');
+  assert.ok(text.split('\n').length <= 200, 'STANDARD.md is over 200 lines');
 });
 
 test('start-feature sets up the issue, label, branch and session, then brainstorms', () => {
@@ -290,6 +290,39 @@ test('the CLAUDE.md section stands alone for a session without the plugin', () =
   const pullRequest = text.split('\n').find((l) => l.includes('pull request') && l.includes('draft'));
   assert.match(pullRequest, /cloud session/, 'only a cloud session opens a draft pull request');
   assert.match(text, /A local session opens none/);
+  const asking = text.split('\n').find((l) => l.includes('decision card'));
+  assert.ok(asking, 'the section tells a cloud session how to ask Jason');
+  for (const word of ['one question at a time', 'problem', 'alternatives', 'recommendation', 'evidence', 'side by side', 'ASCII']) {
+    assert.ok(asking.includes(word), `the asking rule lacks ${word}`);
+  }
+});
+
+test('ask makes every question to Jason one decision card, drawn when it is visual, never ASCII art', () => {
+  checkSkill('ask', {
+    triggers: ['ask Jason', 'decision', 'AskUserQuestion', 'next-step box', 'screen', 'layout', 'where something sits', 'never ASCII art'],
+    mustSay: [/One question at a time/, /side by side/, /show_widget/, /private artifact/, /clickable page/, /on his phone/,
+      /\(Recommended\)/, /only when Jason asks for one/, /HTML file/, /plain go-ahead/],
+    mustNotSay: [/node -e/, /fixes #/],
+  });
+  const text = read('skills/ask/SKILL.md');
+  const card = text.slice(text.indexOf('## The card'), text.indexOf('## Its three sizes'));
+  const order = ['**Question**', '**Problem**', '**Alternatives**', '**Recommendation**', '**Pick**'].map((w) => card.indexOf(w));
+  assert.ok(order.every((at, i) => at !== -1 && (i === 0 || at > order[i - 1])), `question, problem, alternatives, recommendation, pick: ${order}`);
+  assert.match(card, /evidence/);
+  const sizes = text.slice(text.indexOf('## Its three sizes'), text.indexOf('## Never'));
+  for (const size of ['**Words**', '**Visual**', '**Big feature**']) assert.ok(sizes.includes(size), `ask lacks the ${size} size`);
+  assert.match(text.slice(text.indexOf('## Never')), /Never ASCII art[^.]*AskUserQuestion preview/);
+  assert.ok(text.split('\n').length < 40, 'ask is 40 lines or more');
+});
+
+test('STANDARD.md says how every session asks Jason', () => {
+  const text = read('STANDARD.md');
+  const at = text.indexOf('\n## Asking Jason\n');
+  assert.notEqual(at, -1, 'STANDARD.md has no "Asking Jason" section');
+  const asking = text.slice(at, text.indexOf('\n## ', at + 1));
+  for (const word of ['/devkit:ask', 'decision card', 'one at a time', 'evidence', 'side by side', 'clickable page', 'ASCII art']) {
+    assert.ok(asking.includes(word), `the Asking Jason section lacks ${word}`);
+  }
 });
 
 test('adopt shows one table, waits for a yes, and brings a project up to standard without making it heavier', () => {
@@ -335,7 +368,8 @@ test('improve-toolkit changes the toolkit on a branch in a worktree, tests it, a
   assert.ok(read('skills/improve-toolkit/SKILL.md').split('\n').length < 60, 'improve-toolkit is 60 lines or more');
 });
 
-const SKILLS = ['start-feature', 'hand-over', 'release-manager', 'adopt', 'improve-toolkit', 'cleanup', 'dashboard'];
+const FIRST_SKILLS = ['start-feature', 'hand-over', 'release-manager', 'adopt', 'improve-toolkit', 'cleanup', 'dashboard'];
+const SKILLS = [...FIRST_SKILLS, 'ask'];
 
 /** The options a script's command line accepts, read from its source. */
 function acceptedFlags(script) {
@@ -366,7 +400,7 @@ test('every flag a skill gives release-notes, cleanup or dashboard is one the sc
 });
 
 test('every skill names only scripts that exist, and only release-manager, and improve-toolkit for the toolkit, push a main branch', () => {
-  assert.deepEqual(readdirSync(join(PLUGIN, 'skills')).sort(), [...SKILLS].sort(), 'the five skills, and no others');
+  assert.deepEqual(readdirSync(join(PLUGIN, 'skills')).sort(), [...SKILLS].sort(), 'the skills, and no others');
   for (const name of SKILLS) {
     const text = read(join('skills', name, 'SKILL.md'));
     for (const [, script] of text.matchAll(/scripts\/([\w./-]+?\.mjs)/g)) {
@@ -411,5 +445,5 @@ test('the README says what the toolkit is, how it is installed, and names every 
 test('the changelog has the 0.1.0 entry', () => {
   const text = read('CHANGELOG.md', REPO);
   assert.match(text, /^## 0\.1\.0/m);
-  for (const name of SKILLS) assert.ok(text.includes(name), `the 0.1.0 entry lacks ${name}`);
+  for (const name of FIRST_SKILLS) assert.ok(text.includes(name), `the 0.1.0 entry lacks ${name}`);
 });
