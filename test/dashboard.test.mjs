@@ -121,6 +121,29 @@ test('dashboard: every project, the broken one with its problem, and what needs 
   assert.deepEqual(d.needsYou, [{ project: 'NSB portal', number: 143, title: 'Work in hand', why: 'waiting on you', url: 'https://github.com/o/portal/issues/143' }]);
 });
 
+test('dashboard: with the data folder, each project carries the batches on its board', async () => {
+  const root = projectsFolder();
+  const data = tempDir('devkit data ');
+  write(data, 'work/o__portal.json', [
+    { branch: 'feat/143-two-at-once', sessionId: 's', title: '#143 two at once', issues: [143, 147], paths: [], state: 'handed-over' },
+  ]);
+  const exec = execWith({
+    'gh issue list --repo o/portal': JSON.stringify(portalIssues),
+    'gh issue list --repo o/timber': JSON.stringify(timberIssues),
+  });
+  const batches = (d) => Object.fromEntries(d.projects.map((p) => [p.project, p.batches]));
+  assert.deepEqual(batches(dashboard({ root, data }, exec)), {
+    'NSB portal': [{ branch: 'feat/143-two-at-once', title: '#143 two at once', state: 'handed-over', issues: [143, 147] }],
+    'Timber Frame Analyzer': [],
+    broken: undefined,
+  });
+  assert.deepEqual(batches(dashboard({ root }, exec))['NSB portal'], []);
+  // The CLI reads the board from its --data folder.
+  const printed = [];
+  await main(['--data', data, '--root', root, '--json'], { exec, out: (t) => printed.push(t) });
+  assert.deepEqual(JSON.parse(printed.join('\n')).projects[0].batches.map((b) => b.issues), [[143, 147]]);
+});
+
 test('dashboard: the active projects first, waiting on him, then the newest commit', () => {
   const root = tempDir();
   const on = (date, make) => {

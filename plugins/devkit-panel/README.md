@@ -4,6 +4,7 @@ A panel beside the chat in Claude Code, titled "Development standing". It shows 
 
 - each project led by its next release, with the live version, a progress bar with one segment for each piece of work, and each piece with its status (links to the issues);
 - each piece as a small card on one line, cut where the card ends, so it fits a panel an eighth of the screen wide; its status is an icon: ◆ in release, ✓ handed over (the card filled with its bar segment's green), ● waiting on you, ◔ building;
+- a session working on several pieces at once is one bubble: a line with the session's name and how many, then one line for each piece with its own icon; a handed-over one fills green as a whole (see below);
 - a click on a card opens the session working on that piece, else its issue on GitHub (see below);
 - inside each project, the sessions waiting on you;
 - the active projects first: one with a session waiting on you, then one with something else waiting on you, then the one with the newest commit on any branch.
@@ -12,7 +13,7 @@ It opens by itself in the desktop app. In a terminal, type `/standing`. Minimize
 
 ## How it gets its figures
 
-It runs the toolkit's own `dashboard.mjs --json`, which only reads the projects. Every open session shares one reading. A session reads the projects again when that reading is more than a minute old. It also reads them again when one of its turns ends, unless the reading is only a few seconds old. Refresh reads them at once. Issue titles are other people's words: they are shown as text, and only a github.com address becomes a link.
+It runs the toolkit's own `dashboard.mjs --json`, which only reads the projects, with `--data` set to the devkit plugin's data folder (`plugins/data/devkit-nsb` under `CLAUDE_CONFIG_DIR`, else under the home folder's `.claude`), where it reads each project's board of work in flight. Every open session shares one reading. A session reads the projects again when that reading is more than a minute old. It also reads them again when one of its turns ends, unless the reading is only a few seconds old. Refresh reads them at once. Issue titles are other people's words: they are shown as text, and only a github.com address becomes a link.
 
 ## Sessions waiting on you
 
@@ -22,7 +23,13 @@ A session counts as waiting while Claude Code says a prompt waits on you during 
 
 ## A card opens its session
 
-When a session starts in a worktree named for an issue, like `feat-7-look-and-assets`, it saves its link in the app (`claude://claude.ai/epitaxy/<desktop session id>`, from `CLAUDE_CODE_HOST_SESSION_ID`) under that project and issue number, in the store the sessions share. The link stays until a later session for the same issue replaces it. A click on the card opens that session, even one that has gone quiet; with no link saved, or a session started in a terminal, the card opens the issue on GitHub. Only a session link or a github.com address is ever opened. A session already running when this version arrived saves its link once it reloads or restarts.
+When a session starts in a worktree named for an issue, like `feat-7-look-and-assets`, it saves its link in the app (`claude://claude.ai/epitaxy/<desktop session id>`, from `CLAUDE_CODE_HOST_SESSION_ID`) under that project and issue number, in the store the sessions share, with the session's title once it has one. The link stays until a later session for the same issue replaces it. A click on the card opens that session, even one that has gone quiet; with no link saved, or a session started in a terminal, the card opens the issue on GitHub. Only a session link or a github.com address is ever opened. A session already running when this version arrived saves its link once it reloads or restarts.
+
+## A session on several pieces is one bubble
+
+The toolkit's board names the issues each session works on (`work.mjs claim --issues 12,13`). A session with two or more of a project's open pieces is drawn as one bubble: a header line with the session's name from the board and "· N issues", then one line for each piece, its lead issue first, each with its own icon, number and title, every line cut to fit. Issues whose saved session links are the same are one session too, named with the title saved with the link (or "One session"). A session with one piece keeps its one-line card.
+
+The bubble sits in the list where its least far along piece would. It fills green, with dark ink, when every piece in it is handed over or in release with at least one handed over. A session waiting on you puts ● and its question under the header, and all its pieces count as waiting on you in the bar and the caption. A click anywhere on the bubble opens the session (the link saved under any of its pieces, its lead's first); with none saved, its lead issue on GitHub. An issue claimed by two sessions goes to the later claim.
 
 ## Needs
 

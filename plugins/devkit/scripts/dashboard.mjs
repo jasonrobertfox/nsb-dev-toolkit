@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Where every project under the projects folder stands, as a text table and
 // as one self-contained page. It only reads the projects; the one thing it
-// writes is index.html in the output folder.
+// writes is index.html in the output folder. The data folder is the toolkit's:
+// each project's board of work in flight is read from it.
 // Usage: node dashboard.mjs --data <dir> [--root <dir>] [--out <dir>] [--json]
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
@@ -121,17 +122,19 @@ export function gatherNeedsYou(projects) {
  * Every project under `root`, read one after another. A project that cannot
  * be read is still listed, after the ones that could, with the reason in its
  * problems. A repo found in two folders is listed once, saying where else.
- * @param {{ root: string }} opts
+ * With `data`, the toolkit's data folder, each project carries its batches
+ * from the board there.
+ * @param {{ root: string, data?: string }} opts
  * @param {Exec} exec
  * @param {Date} [now]
  * @returns {Dashboard}
  */
-export function dashboard({ root }, exec, now = new Date()) {
+export function dashboard({ root, data }, exec, now = new Date()) {
   const { folders, also } = findProjects(root);
   const projects = folders.map((folder) => {
     let project;
     try {
-      project = standing(folder, exec, now);
+      project = standing(folder, exec, now, { dataDir: data });
     } catch (err) {
       const problem = err instanceof SettingsError
         ? problemLine('could not read the settings', err)
@@ -479,7 +482,7 @@ export async function main(argv, opts = {}) {
   const outDir = resolve(flag(argv, '--out') ?? join(data, 'dashboard'));
   const out = opts.out ?? ((text) => console.log(text));
 
-  const d = dashboard({ root }, opts.exec ?? run);
+  const d = dashboard({ root, data }, opts.exec ?? run);
   if (argv.includes('--json')) {
     out(JSON.stringify(d, null, 2));
     return;

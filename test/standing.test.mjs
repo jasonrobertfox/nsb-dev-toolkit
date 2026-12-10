@@ -1,14 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { STATUS_LABELS } from '../plugins/devkit/scripts/labels.mjs';
 import { run } from '../plugins/devkit/scripts/lib/run.mjs';
 import { SettingsError } from '../plugins/devkit/scripts/lib/settings.mjs';
-import { main, standing } from '../plugins/devkit/scripts/standing.mjs';
+import { batchesOf, main, standing } from '../plugins/devkit/scripts/standing.mjs';
 import { fakeExec, tempRepo } from './helpers.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'devkit', 'scripts', 'standing.mjs');
@@ -187,6 +187,57 @@ test('a failing tag read does not throw: nothing known as live, and one problem'
   assert.deepEqual(s.needsYou, [], 'with the tags unknown, nothing is called ready to ship');
 });
 
+/** A new toolkit data folder, removed when the process exits; with `entries`, its board for o/portal holds them. */
+function dataFolder(entries) {
+  const data = mkdtempSync(join(tmpdir(), 'devkit data '));
+  process.on('exit', () => rmSync(data, { recursive: true, force: true }));
+  if (entries) write(data, 'work/o__portal.json', entries);
+  return data;
+}
+
+const entry = (branch, issues, state = 'building') => ({
+  branch, sessionId: 's', title: `#${issues[0]} ${branch}`, issues, paths: [], state, since: '', clone: null, seen: false,
+});
+
+test('batches: each session on the board with more than one open item, the later claim taking an issue claimed twice', () => {
+  const items = [1, 2, 3, 4, 5, 6].map((number) => ({ number }));
+  assert.deepEqual(batchesOf([
+    entry('feat/1-pair', [1, 2, 9]), // 9 is not open: left out
+    entry('feat/3-alone', [3]), // one issue: no batch
+    entry('feat/4-pair', [4, 5], 'handed-over'), // loses 4 to the later claim: one left, no batch
+    entry('feat/6-pair', [6, 4]),
+  ], items), [
+    { branch: 'feat/1-pair', title: '#1 feat/1-pair', state: 'building', issues: [1, 2] },
+    { branch: 'feat/6-pair', title: '#6 feat/6-pair', state: 'building', issues: [6, 4] },
+  ]);
+  assert.deepEqual(batchesOf([], items), []);
+});
+
+test('with the data folder, a project carries its batches from the board; without it, none', () => {
+  const r = project(['v0.46.0']);
+  const exec = ghIssues([issue(12, ['building']), issue(9, ['handed-over']), issue(8, ['planned']), issue(5, ['building'])]);
+  const data = dataFolder([entry('feat/12-overhaul', [12, 9, 8]), entry('fix/5-one', [5])]);
+  const s = standing(r.dir, exec, new Date(), { dataDir: data });
+  // #8 is planned, so not an item: the batch is #12 and #9, its lead first.
+  assert.deepEqual(s.batches, [{ branch: 'feat/12-overhaul', title: '#12 feat/12-overhaul', state: 'building', issues: [12, 9] }]);
+  assert.deepEqual(s.problems, []);
+  assert.deepEqual(standing(r.dir, exec).batches, []);
+  // A data folder with no board for the repo: no batches, and no problem.
+  const bare = standing(r.dir, exec, new Date(), { dataDir: dataFolder() });
+  assert.deepEqual([bare.batches, bare.problems], [[], []]);
+});
+
+test('a board that cannot be read: no batches, and one plain problem', () => {
+  const r = project(['v0.46.0']);
+  const data = dataFolder();
+  mkdirSync(join(data, 'work', 'o__portal.json'), { recursive: true }); // a folder where the board's file should be
+  const s = standing(r.dir, ghIssues([issue(12, ['building']), issue(9, ['building'])]), new Date(), { dataDir: data });
+  assert.deepEqual(s.batches, []);
+  assert.equal(s.problems.length, 1);
+  assert.match(s.problems[0], /^could not read the board of work in flight: /);
+  assert.equal(s.items.length, 2);
+});
+
 test('a problem line: a plain reason, then the error cut to 120 characters, the home folder as ~', () => {
   const r = project(['v0.46.0']);
   const home = homedir();
@@ -221,6 +272,13 @@ test('the CLI prints the project in the dashboard\'s text form, or as JSON', asy
   printed.length = 0;
   await main(['--cwd', r.dir, '--json'], { exec, out: (t) => printed.push(t) });
   assert.equal(JSON.parse(printed.join('\n')).project, 'Portal');
+  // --data names the toolkit's data folder, for the batches on its board.
+  printed.length = 0;
+  await main(['--cwd', r.dir, '--data', dataFolder([entry('feat/143-two', [143, 144])]), '--json'], {
+    exec: ghIssues([issue(143, ['to-look']), issue(144, ['building'])]), out: (t) => printed.push(t),
+  });
+  assert.deepEqual(JSON.parse(printed.join('\n')).batches.map((b) => b.issues), [[143, 144]]);
+  await assert.rejects(main(['--cwd', r.dir, '--data'], { exec, out: () => {} }), /--data needs a folder/);
 });
 
 test('the CLI explains bad settings and fails, from a path with a space', () => {
