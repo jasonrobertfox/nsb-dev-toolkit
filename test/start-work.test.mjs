@@ -289,10 +289,12 @@ test('a title with quotes, $(…) and backticks never lands inside a command, an
   assert.match(plan.branch, /^feat\/12-[a-z0-9-]+$/);
   // The raw title's dangerous parts; its slug, made of letters, digits and hyphens, is harmless.
   const raw = /\$\(touch|x"|`y`|touch pwned/;
+  // The data folder's random name can end in x, and then its closing quote reads as the title's x".
+  const masked = (s) => s.replaceAll(fwd(p.data), '<data>');
   for (const line of commandLines(plan.brief).filter((l) => /\bnode\b|work\.mjs/.test(l))) {
-    assert.doesNotMatch(line, raw, line);
+    assert.doesNotMatch(masked(line), raw, line);
   }
-  for (const span of codeSpans(plan.brief)) assert.doesNotMatch(span, raw, span);
+  for (const span of codeSpans(plan.brief)) assert.doesNotMatch(masked(span), raw, span);
   assert.ok(plan.brief.includes(title), 'the title is still there, in prose');
   const claimLine = commandLines(plan.brief).find((l) => /work\.mjs" claim/.test(l));
   assert.ok(claimLine.includes(`claim ${plan.branch} --session <your session id> --cwd .`), claimLine);
