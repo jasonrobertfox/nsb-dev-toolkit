@@ -49,7 +49,7 @@ A number two pieces both need, such as a migration number, you give out: the hig
 Only on Jason's yes.
 
 1. Work out the version: `node "${CLAUDE_PLUGIN_ROOT}/scripts/next-version.mjs" release --cwd .`, or `patch` for a fix that ships alone.
-2. In a full project, merge the release branch into `main`. Set `package.json`'s version where there is one (a version change alone does not earn another check), commit it, `git push origin main`, and run `commands.ship`; with no ship command, ask Jason how the project ships.
+2. In a full project, merge the release branch into `main`. Set `package.json`'s version where there is one (a version change alone does not earn another check), commit it, `git push origin main`, and run `commands.ship`; with no ship command, ask Jason how the project ships, except for the toolkit itself, which ships as `/devkit:improve-toolkit`'s "Shipping the toolkit" section says.
 3. Where the project ships through a GitHub workflow (files under `.github/workflows`), open `https://github.com/<repo>/actions` for Jason with whatever browser tool you have, or give him the link.
 4. Confirm with `commands.live` that production runs this commit, then tag it: `git tag <version>` and `git push origin <version>`.
 5. Write the release notes to a temp file outside the repo and publish them: `node "${CLAUDE_PLUGIN_ROOT}/scripts/release-notes.mjs" --cwd . --out <file>`, then `gh release create <version> --repo <repo> --title <version> --notes-file <file>`.
