@@ -248,6 +248,17 @@ function cut(value: unknown) {
   return line.length > CUT ? `${line.slice(0, CUT - 1)}…` : line
 }
 
+/**
+ * Words cut to `room` characters, ending in … when cut, so a narrow panel shows
+ * where a line was shortened. With no room known, the words as they are: the
+ * Text's own cut at its edge still applies.
+ */
+function fit(words: string, room: number | null) {
+  if (room === null || words.length <= room) return words
+
+  return `${words.slice(0, Math.max(1, room - 1)).trimEnd()}…`
+}
+
 /** A folder's worktree name, if it is in `<project>/.claude/worktrees/<name>`, and the folder name to show for its project. */
 function place(folder: string) {
   const parts = folder.split(/[\\/]+/).filter(Boolean)
@@ -412,7 +423,7 @@ function markedRow({ Box, Text }: Elements[RenderSurface], first: RenderChildren
   return (
     <Box flexDirection="row" gap={1}>
       <Text color="warning">●</Text>
-      <Box flexDirection="column" flexGrow={1} flexShrink={1}>
+      <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0} overflow="hidden">
         {first}
         <Text dimColor size="footnote" wrap="truncate-end">
           {says}
@@ -461,14 +472,23 @@ function issueKeyOf(folder: string) {
   return found ? linkKey(at.slice(0, cut), Number(found[1])) : null
 }
 
-/** Saves this session's link in the app under the issue its worktree works on, so that issue's card opens it. */
+// The issue this session last saved its link under, so each check writes it only when the session moves.
+let savedKey: string | null = null
+
+/**
+ * Saves this session's link in the app under the issue its worktree works on,
+ * so that issue's card opens it. A session often starts in the project's
+ * folder and moves into the worktree later, so each check looks again: first
+ * where it runs now, then where it started.
+ */
 async function saveLink($: EngineInterface) {
   try {
     const id = await $.env.get('CLAUDE_CODE_HOST_SESSION_ID')
     if (id === undefined || !HOST_ID.test(id)) return
-    const key = issueKeyOf(await $.session.root())
-    if (key === null) return
+    const key = issueKeyOf(await $.session.cwd()) ?? issueKeyOf(await $.session.root())
+    if (key === null || key === savedKey) return
     await $.store.set(LINK_PREFIX + key, { link: `claude://claude.ai/epitaxy/${id}`, seenAt: await $.clock.now() })
+    savedKey = key
   } catch {
     // no link saved: the card opens the issue on GitHub instead
   }
@@ -500,7 +520,7 @@ export const register: Register = on => {
     $.clock.after(100, () => (void refresh($), void readWaiting($)))
     // While this session waits, each check also writes its record again, so
     // that one left by a crashed session goes stale.
-    $.clock.every(CHECK_MS, () => (void refresh($), void (current() === null ? readWaiting($) : noteSelf($))))
+    $.clock.every(CHECK_MS, () => (void refresh($), void saveLink($), void (current() === null ? readWaiting($) : noteSelf($))))
 
     return next(e)
   })
@@ -584,6 +604,8 @@ export const register: Register = on => {
   on('turn.complete', ($, e, next) => {
     if (e.agentId === undefined) {
       void refresh($, AFTER_TURN_MS)
+      // The turn may have moved the session into an issue's worktree.
+      void saveLink($)
       // The turn ended asking him something: the session now waits on his answer.
       heldAsk = turnAsk
       turnAsk = null
@@ -598,6 +620,9 @@ export const register: Register = on => {
     const v = await read($, view)
     const standing = v.standing
     const ui = $.ui.resolve(e)
+    // How many characters a line has room for, from the pane's width; null when unknown.
+    const columns = typeof e.props.bodyColumns === 'number' && e.props.bodyColumns > 0 ? e.props.bodyColumns : null
+    const room = (taken: number) => (columns === null ? null : Math.max(8, columns - taken))
     const sessions = v.waiting.map(w => describe(w, standing?.projects ?? []))
     // By project: what a waiting session asks about each item, and the
     // sessions on no item. Sessions of no project are listed at the bottom.
@@ -685,7 +710,8 @@ export const register: Register = on => {
                   {p.next ?? 'Next release unknown'}
                 </Text>
                 {'  '}
-                {p.project}
+                {/* The heading's letters are wider: count them half again. */}
+                {fit(p.project, room(Math.ceil((p.next ?? 'Next release unknown').length * 1.5) + 3))}
               </Text>
               <Text dimColor size="footnote" wrap="truncate-end">
                 {p.live === null ? 'Nothing shipped yet' : `Live ${p.live.version} · ${shortDay(p.live.date)}`}
@@ -714,17 +740,19 @@ export const register: Register = on => {
                     const icon = STATUS_ICON[status] ?? STATUS_ICON.building
                     const ink = status === 'handed-over' ? HANDED_OVER_INK : undefined
                     // One line each: the icon, the number, and the title cut where the card ends.
+                    // The card's border and padding take 4, the icon and the number theirs, and 2 spare.
+                    const titleRoom = room(4 + 2 + String(item.number).length + 2 + 2)
                     const first = (
-                      <Box flexDirection="row" gap={1}>
+                      <Box flexDirection="row" gap={1} minWidth={0}>
                         <Text color={icon?.color} dimColor={icon?.dim}>
                           {icon?.glyph}
                         </Text>
                         <Text dimColor={ink === undefined} color={ink}>
                           #{item.number}
                         </Text>
-                        <Box flexGrow={1} flexShrink={1}>
+                        <Box flexGrow={1} flexShrink={1} minWidth={0} overflow="hidden">
                           <Text wrap="truncate-end" color={ink}>
-                            {item.title}
+                            {fit(item.title, titleRoom)}
                           </Text>
                         </Box>
                       </Box>
@@ -734,11 +762,11 @@ export const register: Register = on => {
                       says === undefined ? (
                         first
                       ) : (
-                        <Box flexDirection="column">
+                        <Box flexDirection="column" minWidth={0}>
                           {first}
-                          <Box paddingLeft={2}>
+                          <Box paddingLeft={2} minWidth={0} overflow="hidden">
                             <Text dimColor size="footnote" wrap="truncate-end">
-                              {says}
+                              {fit(says, room(4 + 2 + 2))}
                             </Text>
                           </Box>
                         </Box>

@@ -200,6 +200,7 @@ function sessions(
   now: number,
   entries: Record<string, unknown> = {},
   root = 'C:/Software Development/nsb-portal/.claude/worktrees/crew-calendar',
+  cwd = root,
 ) {
   const opened: string[][] = []
   const store = new Map<string, { value: unknown; version: number }>()
@@ -233,6 +234,7 @@ function sessions(
   on('tool.call', () => ({ result: 'ok' }))
   on('session.id', () => ({ value: SELF }))
   on('session.root', () => ({ value: root }))
+  on('session.cwd', () => ({ value: cwd }))
   const time = mock.clock(on, { now })
   on('fs.stat', () => ({ value: { kind: 'file', size: 1, mtimeMs: 0, isLink: false } }))
   on('process.run', (_, e) => {
@@ -353,7 +355,8 @@ test('each waiting session is drawn in its project, or under Other sessions; a s
     expect(await ui.find({ type: 'Text', text: '#151' })).toBeDefined()
     expect(await line('Crew calendar')).toBeDefined()
     expect(await line('building')).toBeUndefined()
-    expect((await line(/^Ship v0\.48\.0 now/))?.length).toBe(80)
+    // A question under a card is cut with … to the card's room: 48 columns less 8.
+    expect(await line(/^Ship v0\.48\.0 now/)).toMatch(/^.{39}…$/)
     expect(await line('Does it look right?')).toBeDefined()
     // ...amber in the bar, and counted once each under waiting.
     expect(await line(/of 3 back/)).toBe('1 of 3 back · 2 on you')
@@ -445,6 +448,31 @@ test("a session in an issue's worktree saves its link, and that issue's card ope
     ['open', 'https://github.com/o/portal/issues/147'],
   ])
   await ui.unmount()
+})
+
+test("a session that moves into an issue's worktree after it starts saves its link at the next check", async ($, on) => {
+  const now = READ_AT + 5_000
+  mock.env(on, { CLAUDE_CODE_HOST_SESSION_ID: HOST })
+  const portal = 'C:/Software Development/nsb-portal'
+  const { time, kept } = sessions(on, now, {}, portal, `${portal}/.claude/worktrees/fix-147-waiting-sheets`)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+  expect(kept('issue:c:/software development/nsb-portal#147')?.link).toBe(`claude://claude.ai/epitaxy/${HOST}`)
+})
+
+test('in a narrow panel a long title is cut with … to fit, and a wide one shows it whole', async ($, on) => {
+  const now = READ_AT + 5_000
+  const { time } = sessions(on, now)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+
+  const narrow = await $.ui.mount({ ...PANE, surface: 'desktop', props: { ...PANE.props, bodyColumns: 24 } })
+  expect(await narrow.find({ type: 'Text', text: 'Crew calen…' })).toBeDefined()
+  expect(await narrow.find({ type: 'Text', text: 'Crew calendar' })).toBeUndefined()
+  await narrow.unmount()
+  const wide = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await wide.find({ type: 'Text', text: 'Crew calendar' })).toBeDefined()
+  await wide.unmount()
 })
 
 test('a session outside an issue worktree, or with no desktop id, saves no link', async ($, on) => {
