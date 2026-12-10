@@ -432,6 +432,25 @@ test('refresh re-reads the rules, answers Jason first, and lets only the shipper
   assert.ok(read('skills/refresh/SKILL.md').split('\n').length < 60, 'refresh is 60 lines or more');
 });
 
+test('STANDARD.md says how sessions and projects catch up with a toolkit update', () => {
+  const text = read('STANDARD.md');
+  const section = (title) => {
+    const at = text.indexOf(`\n## ${title}\n`);
+    assert.notEqual(at, -1, `STANDARD.md has no "${title}" section`);
+    const next = text.indexOf('\n## ', at + 1);
+    return text.slice(at, next === -1 ? undefined : next).split('\n');
+  };
+  const sessions = section('Sessions');
+  const at = sessions.findIndex((l) => l.startsWith('- ') && l.includes('/devkit:refresh'));
+  assert.notEqual(at, -1, 'the Sessions section has the toolkit-update rule');
+  assert.match(sessions[at], /next message/);
+  assert.match(sessions[at], /own patch/);
+  assert.match(sessions[at + 1], /^ {2}\*[^*]+\*$/, 'the rule has its italic why on the next line');
+  assert.match(section('Designing and building').find((l) => l.startsWith('- Every piece has a design doc')), /except the toolkit refresh patch/);
+  assert.match(section('The release manager').find((l) => l.includes('starts each release by checking')), /\/devkit:refresh/);
+  assert.ok(text.split('\n').length <= 215, 'STANDARD.md is over 215 lines');
+});
+
 test('STANDARD.md says how every session asks Jason', () => {
   const text = read('STANDARD.md');
   const at = text.indexOf('\n## Asking Jason\n');
