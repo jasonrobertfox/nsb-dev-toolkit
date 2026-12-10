@@ -58,6 +58,8 @@ const STATUS_FILL: Record<string, string> = {
   'to-look': '#d99a26',
   building: '#8a96a8',
 }
+// The words on a handed-over row, dark enough to read on its green.
+const HANDED_OVER_INK = '#0f3d29'
 const STATUS_GLYPH: Record<string, string> = {
   'in-release': '■',
   'handed-over': '■',
@@ -401,6 +403,28 @@ function markedRow({ Box, Text }: Elements[RenderSurface], first: RenderChildren
   )
 }
 
+/**
+ * An issue's row as a small card, so the rows are told apart at a glance; a
+ * handed-over one is filled with its bar segment's green. A terminal draws no
+ * border, which would make each row three lines tall.
+ */
+function card({ Box }: Elements[RenderSurface], surface: string, status: string, row: RenderChildren) {
+  const fill = status === 'handed-over' ? STATUS_FILL['handed-over'] : undefined
+  if (surface === 'terminal') {
+    return (
+      <Box flexDirection="column" backgroundColor={fill}>
+        {row}
+      </Box>
+    )
+  }
+
+  return (
+    <Box flexDirection="column" borderStyle="round" borderColor={fill ?? 'subtle'} backgroundColor={fill} paddingX={1}>
+      {row}
+    </Box>
+  )
+}
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({
@@ -610,40 +634,56 @@ export const register: Register = on => {
                   {said.words}
                 </Text>
               </Box>
-              {p.items.map(item => {
-                const number =
-                  item.url === null ? (
-                    <Text dimColor>#{item.number}</Text>
-                  ) : (
-                    <Link href={item.url} label={`#${item.number}`} />
-                  )
-                const says = askedIn(p).get(item.number)
-                // An item a session asks him about: marked, with the question under it.
-                if (says !== undefined) {
-                  const first = (
-                    <Box flexDirection="row" gap={1}>
-                      {number}
+              {p.items.length > 0 && (
+                <Box flexDirection="column" gap="xs" marginTop={1}>
+                  {p.items.map(item => {
+                    const says = askedIn(p).get(item.number)
+                    // An item a session asks him about reads as waiting on him, not as handed over.
+                    const status = says === undefined ? item.status : 'to-look'
+                    const ink = status === 'handed-over' ? HANDED_OVER_INK : undefined
+                    const number =
+                      item.url === null ? (
+                        <Text dimColor={ink === undefined} color={ink}>
+                          #{item.number}
+                        </Text>
+                      ) : (
+                        <Link href={item.url} label={`#${item.number}`} />
+                      )
+                    // The title stays on one line, cut where the card ends: the panel's width moves.
+                    const title = (
                       <Box flexGrow={1} flexShrink={1}>
-                        <Text>{item.title}</Text>
+                        <Text wrap="truncate-end" color={ink}>
+                          {item.title}
+                        </Text>
                       </Box>
-                    </Box>
-                  )
+                    )
+                    // An item a session asks him about: marked, with the question under it.
+                    if (says !== undefined) {
+                      const first = (
+                        <Box flexDirection="row" gap={1}>
+                          {number}
+                          {title}
+                        </Box>
+                      )
 
-                  return markedRow(ui, first, says)
-                }
+                      return card(ui, e.surface, status, markedRow(ui, first, says))
+                    }
 
-                return (
-                  <Box flexDirection="row" gap={1}>
-                    {number}
-                    <Box flexGrow={1} flexShrink={1}>
-                      <Text>{item.title}</Text>
-                    </Box>
-                    <Text size="footnote" color={statusColor(item.status)}>
-                      {words(item.status)}
-                    </Text>
-                  </Box>
-                )
-              })}
+                    return card(
+                      ui,
+                      e.surface,
+                      status,
+                      <Box flexDirection="row" gap={1}>
+                        {number}
+                        {title}
+                        <Text size="footnote" color={ink ?? statusColor(status)}>
+                          {words(status)}
+                        </Text>
+                      </Box>,
+                    )
+                  })}
+                </Box>
+              )}
               {p.later > 0 && (
                 <Text dimColor size="footnote">
                   Later: {p.later} not started

@@ -98,6 +98,21 @@ test('the panel shows each next release, its progress and what needs you', async
     expect(await ui.find({ type: 'Text', text: /Needs you|Nothing is waiting/ })).toBeUndefined()
     expect(await ui.find({ type: 'Text', text: '●' })).toBeUndefined()
     expect(await ui.find({ type: 'Text', text: 'Other sessions' })).toBeUndefined()
+
+    // Each issue is a card (a border, but not in a terminal); a handed-over one is filled with its bar's green.
+    const boxes = await ui.findAll({ type: 'Box' })
+    const cards = boxes.filter(b => b.props.borderStyle === 'round')
+    expect(cards).toHaveLength(surface === 'terminal' ? 0 : 4)
+    const green = boxes.filter(b => b.props.backgroundColor === '#7cc7a3')
+    expect(green).toHaveLength(1)
+    expect(green[0]?.text).toMatch(/App rename/)
+    expect(green[0]?.text).toMatch(/handed over/)
+    expect((await ui.find({ type: 'Text', text: 'handed over' }))?.props.color).toBe('#0f3d29')
+    expect((await ui.find({ type: 'Text', text: 'in release' }))?.props.color).toBe('success')
+    // A title stays on one line, cut where its card ends.
+    for (const title of ['Waiting sheets', 'Work in hand', 'Crew calendar', 'App rename']) {
+      expect((await ui.find({ type: 'Text', text: title }))?.props.wrap).toBe('truncate-end')
+    }
     await ui.unmount()
   }
   expect(runs).toBeGreaterThan(0)
