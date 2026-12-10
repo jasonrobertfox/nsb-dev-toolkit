@@ -1,3 +1,4 @@
+import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 
 const PANE = {
@@ -92,6 +93,69 @@ test('the panel shows each next release, its progress and what needs you', async
     await ui.unmount()
   }
   expect(runs).toBeGreaterThan(0)
+})
+
+const READ_AT = Date.parse(READING.at)
+
+/** The engine beneath the plugin, with READING kept in the store; counts the readings. */
+function engine(on: On, now: number) {
+  const seen = { runs: 0 }
+  on('command.register', () => ({ value: { command: 'standing' } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  const time = mock.clock(on, { now })
+  mock.store(on, { standing: { at: READING.at, standing: READING } })
+  on('fs.stat', () => ({ value: { kind: 'file', size: 1, mtimeMs: 0, isLink: false } }))
+  on('process.run', () => {
+    seen.runs += 1
+
+    return {
+      value: {
+        exitCode: 0,
+        stdout: JSON.stringify(READING),
+        stderr: '',
+        isStdoutTruncated: false,
+        isStderrTruncated: false,
+      },
+    }
+  })
+
+  return { seen, time }
+}
+
+test('a kept reading under a minute old is reused, and an older one is read again', async ($, on) => {
+  const { seen, time } = engine(on, READ_AT + 30_000)
+
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+  expect(seen.runs).toBe(0)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: /v0\.48\.0/ })).toBeDefined()
+  await ui.unmount()
+
+  // The next check comes when the kept reading is a minute old.
+  await time.advance(30_000)
+  expect(seen.runs).toBe(1)
+})
+
+test('the end of a turn asks for a new reading and still passes the turn on', async ($, on) => {
+  const { seen, time } = engine(on, READ_AT + 5_000)
+  const turn = { answer: 'Done.', durationMs: 1_000, isAborted: false, reason: 'answer' } as const
+
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+
+  // A reading a few seconds old is kept.
+  expect((await $.turn.complete({ ...turn, turnId: 't1' })).text).toBe('Done.')
+  await time.advance(0)
+  expect(seen.runs).toBe(0)
+
+  // One older than fifteen seconds is read again.
+  await time.advance(15_000)
+  expect((await $.turn.complete({ ...turn, turnId: 't2' })).text).toBe('Done.')
+  await time.advance(0)
+  expect(seen.runs).toBe(1)
 })
 
 test('with no reading yet the panel says it is reading', async $ => {

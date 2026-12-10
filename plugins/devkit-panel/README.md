@@ -9,7 +9,7 @@ It opens by itself in the desktop app. In a terminal, type `/standing`. Minimize
 
 ## How it gets its figures
 
-It runs the toolkit's own `dashboard.mjs --json`, which only reads the projects. Every open session shares one reading. A session reads the projects again when that reading is more than five minutes old, or when you press Refresh. Issue titles are other people's words: they are shown as text, and only a github.com address becomes a link.
+It runs the toolkit's own `dashboard.mjs --json`, which only reads the projects. Every open session shares one reading. A session reads the projects again when that reading is more than a minute old. It also reads them again when one of its turns ends, unless the reading is only a few seconds old. Refresh reads them at once. Issue titles are other people's words: they are shown as text, and only a github.com address becomes a link.
 
 ## Needs
 

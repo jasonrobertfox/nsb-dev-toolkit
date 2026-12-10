@@ -7,8 +7,10 @@ const PANE = 'standing'
 const TITLE = 'Development standing'
 // One reading serves every open session: a session reads the projects again
 // only when the reading the sessions share is older than this.
-const FRESH_MS = 5 * 60_000
-const CHECK_MS = 60_000
+const FRESH_MS = 60_000
+const CHECK_MS = 30_000
+// When a turn of this session ends, a reading older than this is taken again.
+const AFTER_TURN_MS = 15_000
 const STORE_KEY = 'standing'
 // Where the toolkit is cloned, for when this panel is not installed from it.
 const TOOLKIT = 'C:/Software Development/nsb-dev-toolkit'
@@ -163,14 +165,17 @@ async function findScript($: EngineInterface) {
   throw new Error(`The toolkit's dashboard script was not found under ${TOOLKIT}.`)
 }
 
-/** Shows the reading the sessions share, taking a new one when it is old. */
-async function refresh($: EngineInterface, isForced = false) {
+/**
+ * Shows the reading the sessions share, taking a new one when it is older
+ * than `maxAgeMs` (0 always takes a new one).
+ */
+async function refresh($: EngineInterface, maxAgeMs = FRESH_MS) {
   if (isBusy) return
   isBusy = true
   try {
     const kept = (await $.store.get(STORE_KEY)) as { at?: string; standing?: Standing } | undefined
-    const age = kept?.at ? Date.now() - Date.parse(kept.at) : Number.POSITIVE_INFINITY
-    if (!isForced && kept?.standing && age >= 0 && age < FRESH_MS) {
+    const age = kept?.at ? (await $.clock.now()) - Date.parse(kept.at) : Number.POSITIVE_INFINITY
+    if (kept?.standing && age >= 0 && age < maxAgeMs) {
       const standing = kept.standing
       await update($, view, () => ({ standing, isReading: false, problem: null }))
       return
@@ -211,9 +216,17 @@ export const register: Register = on => {
 
   on('command.run', { command: 'standing' }, async $ => {
     await $.ui.open({ id: PANE, title: TITLE })
-    void refresh($, true)
+    void refresh($, 0)
 
     return { text: 'The development standing panel is open.' }
+  })
+
+  // Work this session just did may have moved the figures: read them again
+  // soon, without holding up the turn. A subagent's turn waits for the main one.
+  on('turn.complete', ($, e, next) => {
+    if (e.agentId === undefined) void refresh($, AFTER_TURN_MS)
+
+    return next(e)
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
@@ -227,7 +240,7 @@ export const register: Register = on => {
           <Text dimColor>{v.problem === null ? 'Reading your projects…' : 'The projects could not be read.'}</Text>
           {v.problem !== null && <Text color="warning">{v.problem}</Text>}
           {v.problem !== null && (
-            <Button key="refresh" onPress={() => refresh($, true)}>
+            <Button key="refresh" onPress={() => refresh($, 0)}>
               Try again
             </Button>
           )}
@@ -345,7 +358,7 @@ export const register: Register = on => {
           <Text dimColor size="footnote">
             {v.isReading ? 'Reading…' : `Read ${clock(standing.at)}`}
           </Text>
-          <Button key="refresh" plain onPress={() => refresh($, true)}>
+          <Button key="refresh" plain onPress={() => refresh($, 0)}>
             Refresh
           </Button>
         </Box>
