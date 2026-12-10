@@ -35,6 +35,8 @@ export type View = {
   isReading: boolean
   problem: string | null
   waiting: Waiting[]
+  /** Each issue's saved session link in the app, by `<project folder>#<number>`. */
+  links: Record<string, string>
 }
 
 declare module 'claude-code' {

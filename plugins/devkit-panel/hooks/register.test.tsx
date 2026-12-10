@@ -82,22 +82,32 @@ test('the panel shows each next release, its progress and what needs you', async
 
     expect(await ui.find({ type: 'Text', text: /v0\.48\.0/ })).toBeDefined()
     expect((await ui.find({ type: 'Text', text: /of 3 back/ }))?.text).toBe(
-      '1 of 3 back · 1 waiting on you · 1 building',
+      '1 of 3 back · 1 on you · 1 building',
     )
     expect((await ui.find({ type: 'Text', text: /^All 1 back/ }))?.text).toBe(
       'All 1 back: ready to ship on your yes',
     )
-    expect(await ui.find({ type: 'Text', text: /Live v0\.47\.0, shipped 9 Dec/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /Live v0\.47\.0 · 9 Dec/ })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: /Later: 3 not started/ })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: /Problem: could not read GitHub issues/ })).toBeDefined()
-    // An address that is not GitHub's is shown as words, never as a link.
+    // An issue's number is plain words in its card: the card is the click, and no link is drawn.
     expect(await ui.find({ type: 'Text', text: /^#143$/ })).toBeDefined()
-    // An item waiting on his look keeps its plain row and status word.
-    expect(await ui.find({ type: 'Text', text: 'waiting on you' })).toBeDefined()
-    // No section at the top, and with no session waiting nothing is marked.
+    expect(await ui.find({ type: 'Link' })).toBeUndefined()
+    // A status is an icon, not a word: only the item waiting on his look has the dot.
+    expect(await ui.find({ type: 'Text', text: /^(waiting on you|in release|handed over|building)$/ })).toBeUndefined()
+    expect(await ui.findAll({ type: 'Text', text: '●' })).toHaveLength(1)
+    expect((await ui.find({ type: 'Text', text: '◔' }))?.props.dimColor).toBe(true)
+    // No section at the top, and with no session waiting no session row.
     expect(await ui.find({ type: 'Text', text: /Needs you|Nothing is waiting/ })).toBeUndefined()
-    expect(await ui.find({ type: 'Text', text: '●' })).toBeUndefined()
     expect(await ui.find({ type: 'Text', text: 'Other sessions' })).toBeUndefined()
+    // Each card is one Button, labelled with its number, title and status.
+    const labels = (await ui.findAll({ type: 'Button' })).map(b => String(b.props.label ?? ''))
+    expect(labels.filter(label => label.startsWith('#'))).toEqual([
+      '#147 Waiting sheets, in release',
+      '#143 Work in hand, waiting on you',
+      '#151 Crew calendar, building',
+      '#12 App rename, handed over',
+    ])
 
     // Each issue is a card (a border, but not in a terminal); a handed-over one is filled with its bar's green.
     const boxes = await ui.findAll({ type: 'Box' })
@@ -106,12 +116,12 @@ test('the panel shows each next release, its progress and what needs you', async
     const green = boxes.filter(b => b.props.backgroundColor === '#7cc7a3')
     expect(green).toHaveLength(1)
     expect(green[0]?.text).toMatch(/App rename/)
-    expect(green[0]?.text).toMatch(/handed over/)
-    expect((await ui.find({ type: 'Text', text: 'handed over' }))?.props.color).toBe('#0f3d29')
-    expect((await ui.find({ type: 'Text', text: 'in release' }))?.props.color).toBe('success')
-    // A title stays on one line, cut where its card ends.
-    for (const title of ['Waiting sheets', 'Work in hand', 'Crew calendar', 'App rename']) {
-      expect((await ui.find({ type: 'Text', text: title }))?.props.wrap).toBe('truncate-end')
+    expect((await ui.find({ type: 'Text', text: '✓' }))?.props.color).toBe('#0f3d29')
+    expect((await ui.find({ type: 'Text', text: '◆' }))?.props.color).toBe('success')
+    // Nothing wraps: the header, the live line, the caption and each title stay on one line, cut at the edge.
+    for (const line of [/v0\.48\.0/, /^Live v0\.47\.0/, /of 3 back/, /^All 1 back/, /^Problem:/,
+      'Waiting sheets', 'Work in hand', 'Crew calendar', 'App rename']) {
+      expect((await ui.find({ type: 'Text', text: line }))?.props.wrap).toBe('truncate-end')
     }
     await ui.unmount()
   }
@@ -185,7 +195,13 @@ const SELF = 'self-session'
 const BEAT = { status: 'waiting', waitingFor: 'permission prompt' } as const
 
 /** The engine as `engine` has it, with this session's id and root, and a store the test can look into. */
-function sessions(on: On, now: number, entries: Record<string, unknown> = {}) {
+function sessions(
+  on: On,
+  now: number,
+  entries: Record<string, unknown> = {},
+  root = 'C:/Software Development/nsb-portal/.claude/worktrees/crew-calendar',
+) {
+  const opened: string[][] = []
   const store = new Map<string, { value: unknown; version: number }>()
   for (const [key, value] of Object.entries({ 'standing-2': { at: READING.at, standing: READING }, ...entries })) {
     store.set(key, { value, version: 1 })
@@ -216,14 +232,23 @@ function sessions(on: On, now: number, entries: Record<string, unknown> = {}) {
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('tool.call', () => ({ result: 'ok' }))
   on('session.id', () => ({ value: SELF }))
-  on('session.root', () => ({ value: 'C:/Software Development/nsb-portal/.claude/worktrees/crew-calendar' }))
+  on('session.root', () => ({ value: root }))
   const time = mock.clock(on, { now })
   on('fs.stat', () => ({ value: { kind: 'file', size: 1, mtimeMs: 0, isLink: false } }))
-  on('process.run', () => ({
-    value: { exitCode: 0, stdout: JSON.stringify(READING), stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
-  }))
+  on('process.run', (_, e) => {
+    // A card's press opens its address; anything else reads the projects.
+    if (e.argv[0] === 'explorer.exe' || e.argv[0] === 'open') {
+      opened.push([...e.argv])
 
-  return { time, kept: (key: string) => store.get(key)?.value as Record<string, unknown> | undefined }
+      return { value: { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    }
+
+    return {
+      value: { exitCode: 0, stdout: JSON.stringify(READING), stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
+    }
+  })
+
+  return { time, opened, kept: (key: string) => store.get(key)?.value as Record<string, unknown> | undefined }
 }
 
 test('a session records itself while it waits and removes itself when busy or idle', async ($, on) => {
@@ -325,13 +350,13 @@ test('each waiting session is drawn in its project, or under Other sessions; a s
     expect(await ui.findAll({ type: 'Text', text: '●' })).toHaveLength(7)
 
     // The items asked about: their own lines, the question under them, no status word.
-    expect(await ui.find({ type: 'Link', text: '#151' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: '#151' })).toBeDefined()
     expect(await line('Crew calendar')).toBeDefined()
     expect(await line('building')).toBeUndefined()
     expect((await line(/^Ship v0\.48\.0 now/))?.length).toBe(80)
     expect(await line('Does it look right?')).toBeDefined()
     // ...amber in the bar, and counted once each under waiting.
-    expect(await line(/of 3 back/)).toBe('1 of 3 back · 2 waiting on you')
+    expect(await line(/of 3 back/)).toBe('1 of 3 back · 2 on you')
     if (surface === 'terminal') expect(await line(/^[■▣□]+$/)).toBe('■▣▣')
 
     // Sessions of a project on no item of it, under its header.
@@ -383,6 +408,52 @@ test('a project with a session waiting on him is drawn above the others', async 
   expect(timber).toBeGreaterThan(-1)
   expect(timber).toBeLessThan(portal)
   await ui.unmount()
+})
+
+const HOST = 'local_6aed6d0a-caa9-43bf-b870-abb4dcd94569'
+
+test('a card with no saved session opens its issue on GitHub; a saved link that is not a session is never opened', async ($, on) => {
+  const now = READ_AT + 5_000
+  mock.env(on, { OS: 'Windows_NT' })
+  const { time, opened } = sessions(on, now, {
+    'issue:c:/software development/nsb-portal#147': { link: 'https://evil.example/147', seenAt: now - 1_000 },
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'card-0-147' })
+  // An address that is not GitHub's is never opened: the card of #143 does nothing.
+  await ui.press({ key: 'card-0-143' })
+  expect(opened).toEqual([['explorer.exe', 'https://github.com/o/portal/issues/147']])
+  await ui.unmount()
+})
+
+test("a session in an issue's worktree saves its link, and that issue's card opens the session", async ($, on) => {
+  const now = READ_AT + 5_000
+  mock.env(on, { OS: 'Darwin', CLAUDE_CODE_HOST_SESSION_ID: HOST })
+  const { time, opened, kept } = sessions(on, now, {}, 'C:\\Software Development\\NSB-Portal\\.claude\\worktrees\\feat-151-crew-calendar')
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+
+  expect(kept('issue:c:/software development/nsb-portal#151')?.link).toBe(`claude://claude.ai/epitaxy/${HOST}`)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'card-0-151' })
+  await ui.press({ key: 'card-0-147' })
+  expect(opened).toEqual([
+    ['open', `claude://claude.ai/epitaxy/${HOST}`],
+    ['open', 'https://github.com/o/portal/issues/147'],
+  ])
+  await ui.unmount()
+})
+
+test('a session outside an issue worktree, or with no desktop id, saves no link', async ($, on) => {
+  const now = READ_AT + 5_000
+  mock.env(on, { CLAUDE_CODE_HOST_SESSION_ID: 'not-a-desktop-id' })
+  const { time, kept } = sessions(on, now, {}, 'C:/Software Development/nsb-portal/.claude/worktrees/feat-151-crew-calendar')
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+  expect(kept('issue:c:/software development/nsb-portal#151')).toBeUndefined()
 })
 
 test('with no reading yet the panel says it is reading', async $ => {

@@ -26,11 +26,18 @@ const WAIT_PREFIX = 'waiting:'
 const WAIT_STALE_MS = 120_000
 const CUT = 80
 
-const EMPTY: View = { standing: null, isReading: false, problem: null, waiting: [] }
+// Each session working on an issue saves its link in the app under this
+// prefix, so the issue's card can open it. Kept until a later session of the
+// same issue replaces it.
+const LINK_PREFIX = 'issue:'
+const HOST_ID = /^local_[0-9a-f-]+$/i
+const SESSION_LINK = /^claude:\/\/claude\.ai\/epitaxy\/local_[0-9a-f-]+$/i
+
+const EMPTY: View = { standing: null, isReading: false, problem: null, waiting: [], links: {} }
 // Change the tag when View's fields change: it declines what an earlier
 // version stored, which outlives a reload.
 const view = atom({ plugin: 'devkit-panel', key: 'view' } as const, EMPTY, {
-  shape: 'view-4',
+  shape: 'view-5',
 })
 
 const WAIT_WORDS: Record<string, string> = {
@@ -60,6 +67,13 @@ const STATUS_FILL: Record<string, string> = {
 }
 // The words on a handed-over row, dark enough to read on its green.
 const HANDED_OVER_INK = '#0f3d29'
+// Each status as an icon, so a narrow panel has no word to push off its edge.
+const STATUS_ICON: Record<string, { glyph: string; color?: string; dim?: boolean }> = {
+  'in-release': { glyph: '◆', color: 'success' },
+  'handed-over': { glyph: '✓', color: HANDED_OVER_INK },
+  'to-look': { glyph: '●', color: 'warning' },
+  building: { glyph: '◔', dim: true },
+}
 const STATUS_GLYPH: Record<string, string> = {
   'in-release': '■',
   'handed-over': '■',
@@ -150,7 +164,7 @@ function caption(p: Project, needs: readonly Need[], asking: ReadonlySet<number>
   if (isReady) return { words: `All ${total} back: ready to ship on your yes`, isReady }
   const parts = [
     `${back} of ${total} back`,
-    waiting > 0 ? `${waiting} waiting on you` : '',
+    waiting > 0 ? `${waiting} on you` : '',
     building > 0 ? `${building} building` : '',
   ]
 
@@ -179,8 +193,6 @@ function barGlyphs(items: readonly Item[]) {
   return items.map(item => STATUS_GLYPH[item.status] ?? '□').join('')
 }
 
-const statusColor = (status: string) =>
-  status === 'in-release' || status === 'handed-over' ? 'success' : status === 'to-look' ? 'warning' : 'inactive'
 
 let isBusy = false
 
@@ -349,12 +361,19 @@ function askOf(e: Record<string, unknown>) {
   return typeof e.ask === 'string' && e.ask.trim() !== '' ? e.ask : null
 }
 
-/** Reads every waiting session's record into the view, this one's too, removing the stale ones. */
+/** Reads every waiting session's record into the view, this one's too, removing the stale ones; and every saved session link. */
 async function readWaiting($: EngineInterface) {
   try {
     const now = await $.clock.now()
     const found: Waiting[] = []
+    const links: Record<string, string> = {}
     for (const key of await $.store.keys()) {
+      if (key.startsWith(LINK_PREFIX)) {
+        const saved = ((await $.store.get(key)) ?? {}) as Record<string, unknown>
+        // Only a link to a session in the app is kept: anything else is not opened.
+        if (typeof saved.link === 'string' && SESSION_LINK.test(saved.link)) links[key.slice(LINK_PREFIX.length)] = saved.link
+        continue
+      }
       if (!key.startsWith(WAIT_PREFIX)) continue
       const r = ((await $.store.get(key)) ?? {}) as Record<string, unknown>
       const seen = (record: Record<string, unknown>) => (typeof record.seenAt === 'number' ? record.seenAt : 0)
@@ -378,7 +397,7 @@ async function readWaiting($: EngineInterface) {
       })
     }
     found.sort((a, b) => a.folder.localeCompare(b.folder) || a.id.localeCompare(b.id))
-    await update($, view, v => ({ ...v, waiting: found }))
+    await update($, view, v => ({ ...v, waiting: found, links }))
   } catch {
     // the store could not be read: keep what is shown until the next tick
   }
@@ -395,7 +414,7 @@ function markedRow({ Box, Text }: Elements[RenderSurface], first: RenderChildren
       <Text color="warning">●</Text>
       <Box flexDirection="column" flexGrow={1} flexShrink={1}>
         {first}
-        <Text dimColor size="footnote">
+        <Text dimColor size="footnote" wrap="truncate-end">
           {says}
         </Text>
       </Box>
@@ -425,6 +444,49 @@ function card({ Box }: Elements[RenderSurface], surface: string, status: string,
   )
 }
 
+/** The key a session's link is saved under for an issue: the project's folder and the issue's number. */
+const linkKey = (projectFolder: string, number: number) => `${same(projectFolder)}#${number}`
+
+/**
+ * The key for the issue a folder works on, when it is a worktree named for one
+ * (`<project>/.claude/worktrees/feat-7-look`); null for any other folder.
+ */
+function issueKeyOf(folder: string) {
+  const at = same(folder)
+  const mark = '/.claude/worktrees/'
+  const cut = at.indexOf(mark)
+  if (cut <= 0) return null
+  const found = WORKTREE.exec(at.slice(cut + mark.length).split('/')[0] ?? '')
+
+  return found ? linkKey(at.slice(0, cut), Number(found[1])) : null
+}
+
+/** Saves this session's link in the app under the issue its worktree works on, so that issue's card opens it. */
+async function saveLink($: EngineInterface) {
+  try {
+    const id = await $.env.get('CLAUDE_CODE_HOST_SESSION_ID')
+    if (id === undefined || !HOST_ID.test(id)) return
+    const key = issueKeyOf(await $.session.root())
+    if (key === null) return
+    await $.store.set(LINK_PREFIX + key, { link: `claude://claude.ai/epitaxy/${id}`, seenAt: await $.clock.now() })
+  } catch {
+    // no link saved: the card opens the issue on GitHub instead
+  }
+}
+
+/** Opens a session's link or an issue's GitHub page, as a click on a link outside the app would. */
+async function openAddress($: EngineInterface, address: string) {
+  // Only a session in the app or a GitHub page: the shared reading is written by other sessions too.
+  if (!SESSION_LINK.test(address) && github(address) === null) return
+  try {
+    const os = await $.env.get('OS').catch(() => undefined)
+    // explorer.exe reports 1 even when it opened the address, so its exit code says nothing.
+    await $.process.run(os === 'Windows_NT' ? ['explorer.exe', address] : ['open', address], { timeoutMs: 10_000 })
+  } catch {
+    $.ui.toast('That could not be opened.')
+  }
+}
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({
@@ -434,6 +496,7 @@ export const register: Register = on => {
     // Beside the chat it is a sidebar, so it opens by itself. A terminal's
     // main screen would put it in the conversation: there it waits for /standing.
     if (e.surface !== 'terminal') void $.ui.open({ id: PANE, title: TITLE })
+    void saveLink($).then(() => readWaiting($))
     $.clock.after(100, () => (void refresh($), void readWaiting($)))
     // While this session waits, each check also writes its record again, so
     // that one left by a crashed session goes stale.
@@ -531,7 +594,7 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const { Box, Text, Link, Button } = $.ui.resolve(e)
+    const { Box, Text, Button } = $.ui.resolve(e)
     const v = await read($, view)
     const standing = v.standing
     const ui = $.ui.resolve(e)
@@ -553,19 +616,23 @@ export const register: Register = on => {
     }
     const askedIn = (p: Project) => onItem.get(p) ?? new Map<number, string>()
     const askingIn = (p: Project) => new Set(askedIn(p).keys())
-    const otherRows = elsewhere.map(one => markedRow(ui, <Text>{one.otherName}</Text>, one.says))
+    const otherRows = elsewhere.map(one => markedRow(ui, <Text wrap="truncate-end">{one.otherName}</Text>, one.says))
 
     if (standing === null) {
       return (
         <Box flexDirection="column" gap={1}>
           <Text dimColor>{v.problem === null ? 'Reading your projects…' : 'The projects could not be read.'}</Text>
-          {v.problem !== null && <Text color="warning">{v.problem}</Text>}
+          {v.problem !== null && (
+            <Text color="warning" wrap="truncate-end">
+              {v.problem}
+            </Text>
+          )}
           {v.problem !== null && (
             <Button key="refresh" onPress={() => refresh($, 0)}>
               Try again
             </Button>
           )}
-          {sessions.map(one => markedRow(ui, <Text>{one.otherName}</Text>, one.says))}
+          {sessions.map(one => markedRow(ui, <Text wrap="truncate-end">{one.otherName}</Text>, one.says))}
         </Box>
       )
     }
@@ -578,7 +645,7 @@ export const register: Register = on => {
     if (e.props.placement === 'widget') {
       return (
         <Box flexDirection="column">
-          <Text weight="semibold" color={waits > 0 ? 'warning' : undefined}>
+          <Text weight="semibold" color={waits > 0 ? 'warning' : undefined} wrap="truncate-end">
             {waits === 0 ? 'Nothing is waiting on you' : `${waits} waiting on you`}
           </Text>
           {projects.map(p => (
@@ -613,18 +680,18 @@ export const register: Register = on => {
 
           return (
             <Box flexDirection="column" marginTop={1}>
-              <Text>
+              <Text wrap="truncate-end">
                 <Text size="heading" weight="semibold">
                   {p.next ?? 'Next release unknown'}
                 </Text>
                 {'  '}
                 {p.project}
               </Text>
-              <Text dimColor size="footnote">
-                {p.live === null ? 'Nothing shipped yet' : `Live ${p.live.version}, shipped ${shortDay(p.live.date)}`}
+              <Text dimColor size="footnote" wrap="truncate-end">
+                {p.live === null ? 'Nothing shipped yet' : `Live ${p.live.version} · ${shortDay(p.live.date)}`}
               </Text>
               {(onProject.get(p) ?? []).map(one => (
-                <Box marginTop={1}>{markedRow(ui, <Text>{one.name}</Text>, one.says)}</Box>
+                <Box marginTop={1}>{markedRow(ui, <Text wrap="truncate-end">{one.name}</Text>, one.says)}</Box>
               ))}
               <Box marginTop={1} flexDirection="column">
                 {bars[at]}
@@ -633,6 +700,7 @@ export const register: Register = on => {
                   dimColor={!said.isReady}
                   color={said.isReady ? 'success' : undefined}
                   weight={said.isReady ? 'semibold' : undefined}
+                  wrap="truncate-end"
                 >
                   {said.words}
                 </Text>
@@ -643,46 +711,51 @@ export const register: Register = on => {
                     const says = askedIn(p).get(item.number)
                     // An item a session asks him about reads as waiting on him, not as handed over.
                     const status = says === undefined ? item.status : 'to-look'
+                    const icon = STATUS_ICON[status] ?? STATUS_ICON.building
                     const ink = status === 'handed-over' ? HANDED_OVER_INK : undefined
-                    const number =
-                      item.url === null ? (
+                    // One line each: the icon, the number, and the title cut where the card ends.
+                    const first = (
+                      <Box flexDirection="row" gap={1}>
+                        <Text color={icon?.color} dimColor={icon?.dim}>
+                          {icon?.glyph}
+                        </Text>
                         <Text dimColor={ink === undefined} color={ink}>
                           #{item.number}
                         </Text>
-                      ) : (
-                        <Link href={item.url} label={`#${item.number}`} />
-                      )
-                    // The title stays on one line, cut where the card ends: the panel's width moves.
-                    const title = (
-                      <Box flexGrow={1} flexShrink={1}>
-                        <Text wrap="truncate-end" color={ink}>
-                          {item.title}
-                        </Text>
+                        <Box flexGrow={1} flexShrink={1}>
+                          <Text wrap="truncate-end" color={ink}>
+                            {item.title}
+                          </Text>
+                        </Box>
                       </Box>
                     )
-                    // An item a session asks him about: marked, with the question under it.
-                    if (says !== undefined) {
-                      const first = (
-                        <Box flexDirection="row" gap={1}>
-                          {number}
-                          {title}
+                    // The question a session asks about it goes under it, on one line too.
+                    const row =
+                      says === undefined ? (
+                        first
+                      ) : (
+                        <Box flexDirection="column">
+                          {first}
+                          <Box paddingLeft={2}>
+                            <Text dimColor size="footnote" wrap="truncate-end">
+                              {says}
+                            </Text>
+                          </Box>
                         </Box>
                       )
+                    // The whole card is the click: the session working on it, else the issue on GitHub.
+                    const saved = p.folder === null ? undefined : v.links[linkKey(p.folder, item.number)]
+                    const address = saved ?? item.url
 
-                      return card(ui, e.surface, status, markedRow(ui, first, says))
-                    }
-
-                    return card(
-                      ui,
-                      e.surface,
-                      status,
-                      <Box flexDirection="row" gap={1}>
-                        {number}
-                        {title}
-                        <Text size="footnote" color={ink ?? statusColor(status)}>
-                          {words(status)}
-                        </Text>
-                      </Box>,
+                    return (
+                      <Button
+                        key={`card-${at}-${item.number}`}
+                        plain
+                        label={`#${item.number} ${cut(item.title)}, ${words(status)}`}
+                        onPress={() => (address === null ? undefined : openAddress($, address))}
+                      >
+                        {card(ui, e.surface, status, row)}
+                      </Button>
                     )
                   })}
                 </Box>
@@ -693,7 +766,7 @@ export const register: Register = on => {
                 </Text>
               )}
               {p.problems.map(problem => (
-                <Text color="warning" size="footnote">
+                <Text color="warning" size="footnote" wrap="truncate-end">
                   Problem: {problem}
                 </Text>
               ))}
@@ -719,7 +792,7 @@ export const register: Register = on => {
           </Button>
         </Box>
         {v.problem !== null && (
-          <Text color="warning" size="footnote">
+          <Text color="warning" size="footnote" wrap="truncate-end">
             The last reading failed: {v.problem}
           </Text>
         )}
