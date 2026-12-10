@@ -349,23 +349,58 @@ test('adopt shows one table, waits for a yes, and brings a project up to standar
   assert.ok(read('skills/adopt/SKILL.md').split('\n').length < 60, 'adopt is 60 lines or more');
 });
 
-test('improve-toolkit changes the toolkit on a branch in a worktree, tests it, and puts it live on Jason\'s yes', () => {
+/** A skill's git commands: in backticks, or on an indented line of their own. */
+function gitCommandsIn(text) {
+  return [...text.matchAll(/`(git [^`]*)`|^\s+(git .*)$/gm)].map((m) => m[1] ?? m[2]);
+}
+
+test('improve-toolkit changes the toolkit in a worktree, tests it, and hands it over to the toolkit\'s release manager on Jason\'s yes', () => {
   checkSkill('improve-toolkit', {
     triggers: ['improve the toolkit', 'change the toolkit', 'fix the toolkit'],
-    scripts: ['scripts/audit.mjs', 'scripts/next-version.mjs'],
+    scripts: ['scripts/audit.mjs', 'scripts/next-version.mjs', 'scripts/names.mjs', 'scripts/work.mjs'],
     mustSay: [/worktree/, /npm test/, /CHANGELOG/, /reload-plugins/, /check out its tag/, /never in its main checkout/, /Jason's yes/,
-      /whether projects have to do anything/, /`projectsNeed`/],
-    mustNotSay: [/node -e/, /fixes #/, /gh run/],
+      /whether projects have to do anything/, /`projectsNeed`/, /\/devkit:hand-over/, /managed/],
+    mustNotSay: [/node -e/, /fixes #/, /gh run/, /first release/, /basics project/],
   });
   const improve = read('skills/improve-toolkit/SKILL.md');
-  const gitCommands = [...improve.matchAll(/`(git [^`]*)`|^\s+(git .*)$/gm)].map((m) => m[1] ?? m[2]);
+  const gitCommands = gitCommandsIn(improve);
   assert.ok(gitCommands.length >= 6, 'improve-toolkit gives its git commands');
   for (const command of gitCommands) {
     assert.ok(command.startsWith('git -C "C:/Software Development/nsb-dev-toolkit" '), `improve-toolkit runs git without -C: ${command}`);
   }
-  assert.match(improve, /first release/);
-  assert.match(improve, /on Jason's yes, check out its tag|check out its tag[^.]*on Jason's yes|Jason's yes[^.]*check out its tag/);
-  assert.ok(read('skills/improve-toolkit/SKILL.md').split('\n').length < 60, 'improve-toolkit is 60 lines or more');
+
+  const shipAt = improve.indexOf('\n## Shipping the toolkit');
+  const backAt = improve.indexOf('\n## Putting the last good version back');
+  assert.ok(shipAt !== -1 && backAt > shipAt, 'improve-toolkit has the release manager\'s section for shipping the toolkit, then the one for putting a version back');
+  const work = improve.slice(0, shipAt);
+  const ship = improve.slice(shipAt, backAt);
+  const back = improve.slice(backAt);
+
+  // The work session: on the board, tested, compared, shown, then handed over; never merged, tagged or pushed.
+  assert.match(work, /scripts\/work\.mjs" claim <branch>[^\n]*--cwd "C:\/Software Development\/nsb-dev-toolkit"/, 'the work session claims its branch on the toolkit\'s board');
+  const order = ['worktree add', 'work.mjs" claim', 'npm test', 'audit.mjs', 'Show Jason', '/devkit:hand-over'].map((w) => work.indexOf(w));
+  assert.ok(order.every((at, i) => at !== -1 && (i === 0 || at > order[i - 1])), `the work session's steps are in order: ${order}`);
+  assert.match(work, /On Jason's yes[^\n]*\/devkit:hand-over/, 'it hands over on Jason\'s yes');
+  assert.match(work, /hand-over`[^\n]*from the toolkit worktree/, 'it runs hand-over from the toolkit worktree');
+  assert.match(work, /never merges into or pushes the toolkit's `main`, and never tags/);
+  for (const command of gitCommandsIn(work)) {
+    assert.doesNotMatch(command, /\b(merge|tag|push)\b/, `a work session on the toolkit runs ${command}`);
+  }
+  for (const step of [/next-version\.mjs/, /CHANGELOG/, /plugin\.json/, /reload-plugins/]) {
+    assert.doesNotMatch(work, step, `the release manager's step ${step} is in the work session's part`);
+  }
+
+  // The release manager's ship steps for the toolkit, which has no commands.ship.
+  assert.match(ship, /no `commands\.ship`/);
+  assert.match(ship, /release candidate in a worktree/);
+  assert.match(ship, /main checkout[^.]*only on Jason's yes/, 'the main checkout moves only on Jason\'s yes');
+  const shipOrder = ['worktree add', '.claude-plugin/plugin.json', '.claude/dev-toolkit.json', 'next-version.mjs', 'CHANGELOG.md', 'merge --ff-only',
+    'tag vX.Y.Z', 'push --atomic origin main vX.Y.Z', 'Close the issues', 'reload-plugins'].map((w) => ship.indexOf(w));
+  assert.ok(shipOrder.every((at, i) => at !== -1 && (i === 0 || at > shipOrder[i - 1])), `the toolkit's ship steps are in order: ${shipOrder}`);
+  assert.match(ship, /feature[^.]*next minor[^.]*fix[^.]*next patch|fix[^.]*next patch[^.]*feature[^.]*next minor/);
+  assert.match(back, /release manager/, 'putting a version back is the release manager\'s');
+  assert.match(back, /on Jason's yes, check out its tag|check out its tag[^.]*on Jason's yes|Jason's yes[^.]*check out its tag/);
+  assert.ok(improve.split('\n').length < 60, 'improve-toolkit is 60 lines or more');
 });
 
 const FIRST_SKILLS = ['start-feature', 'hand-over', 'release-manager', 'adopt', 'improve-toolkit', 'cleanup', 'dashboard'];
@@ -399,18 +434,23 @@ test('every flag a skill gives release-notes, cleanup or dashboard is one the sc
   }
 });
 
-test('every skill names only scripts that exist, and only release-manager, and improve-toolkit for the toolkit, push a main branch', () => {
+test('every skill names only scripts that exist, and only release-manager, and improve-toolkit in its section for the toolkit\'s release manager, push a main branch', () => {
   assert.deepEqual(readdirSync(join(PLUGIN, 'skills')).sort(), [...SKILLS].sort(), 'the skills, and no others');
+  const mainPushes = (text) => gitCommandsIn(text).filter((c) => /\bpush\b/.test(c) && /(^|[\s:/])main(\s|$)/.test(c));
   for (const name of SKILLS) {
     const text = read(join('skills', name, 'SKILL.md'));
     for (const [, script] of text.matchAll(/scripts\/([\w./-]+?\.mjs)/g)) {
       assert.ok(existsSync(join(PLUGIN, 'scripts', script)), `${name} names scripts/${script}, which does not exist`);
     }
-    const pushes = [...text.matchAll(/`(git [^`]*)`|^\s+(git .*)$/gm)].map((m) => m[1] ?? m[2])
-      .filter((c) => /\bpush\b/.test(c) && /(^|[\s:/])main(\s|$)/.test(c));
+    const pushes = mainPushes(text);
     if (name === 'release-manager') continue;
     if (name === 'improve-toolkit') {
-      assert.ok(pushes.length > 0, 'improve-toolkit pushes the toolkit\'s main');
+      const shipAt = text.indexOf('\n## Shipping the toolkit');
+      const backAt = text.indexOf('\n## Putting the last good version back');
+      assert.ok(shipAt !== -1 && backAt > shipAt, 'improve-toolkit has its section for the toolkit\'s release manager');
+      const shipPushes = mainPushes(text.slice(shipAt, backAt));
+      assert.ok(shipPushes.length > 0, 'the toolkit\'s release manager pushes the toolkit\'s main');
+      assert.deepEqual(pushes, shipPushes, 'improve-toolkit pushes main only in the release manager\'s section');
       for (const c of pushes) assert.ok(c.startsWith('git -C "C:/Software Development/nsb-dev-toolkit" push'), `improve-toolkit pushes a main other than the toolkit's: ${c}`);
     } else {
       assert.deepEqual(pushes, [], `${name} pushes main`);
