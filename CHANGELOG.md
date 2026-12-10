@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0
+
+Every session asks Jason the same way. Projects have to do nothing: local sessions get it from the plugin at their next start, and cloud sessions get the new line when `/devkit:adopt` next writes a project's `CLAUDE.md` section.
+
+- A new skill, `ask`: every question that asks Jason to choose or for his feedback is one decision card, one at a time: the question, the problem, two to four lettered alternatives, the recommendation with its evidence, and a button for each. A plain go-ahead keeps its one line.
+- The card comes in three sizes: words in the chat; anything visual drawn in the chat with its alternatives side by side; a big feature as a clickable page on a private artifact that Jason can open on his phone. Never ASCII art.
+- `STANDARD.md` gains an "Asking Jason" section, and the `CLAUDE.md` section template a line on asking, for cloud sessions.
+
 ## 0.1.0
 
 The first version. Projects have to do nothing yet: each is brought onto the standard with `/devkit:adopt` when Jason says so.
