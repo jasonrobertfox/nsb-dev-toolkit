@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.1
+
+The whole check always runs before `main` is pushed. Projects have to do nothing: a project that set `commands.shipRunsCheck` (Japanese Carpentry, the portal) now gets the whole check on its candidate before the push, and its ship command still runs its own checks after; the line can be deleted from its settings whenever, as it is read past.
+
+- The release manager, the basics hand-over, adopt and STANDARD.md's Checking section run the whole check on the candidate before `main` is pushed, whatever the ship command or a workflow runs afterwards; `commands.shipRunsCheck` no longer skips it and is gone from the settings.
+- The toolkit ignores the `tsconfig.json` Claude Code writes into the panel's folder when it loads the panel from there.
+
 ## 0.5.0
 
 The panel's green means in the release, and a shipped release closes on one question. Projects have to do nothing: sessions that load the panel from the toolkit's folder pick it up by themselves, others at their next start or with `/reload-plugins`.
