@@ -447,3 +447,17 @@ test('the changelog has the 0.1.0 entry', () => {
   assert.match(text, /^## 0\.1\.0/m);
   for (const name of FIRST_SKILLS) assert.ok(text.includes(name), `the 0.1.0 entry lacks ${name}`);
 });
+
+test('a release session starts by checking the project is on the latest toolkit and shared packages', () => {
+  const text = read('skills/release-manager/SKILL.md');
+  const starting = text.slice(text.indexOf('## Starting the release session'), text.indexOf('## Planning the work with Jason'));
+  for (const word of ['scripts/audit.mjs', '`toolkit-version`', '`shared-packages`', '`nsb-feedback`', 'on his yes', 'piece of this release']) {
+    assert.ok(starting.includes(word), `the start of a release session lacks ${word}`);
+  }
+  const standard = read('STANDARD.md');
+  const rule = standard.split('\n').find((line) => line.includes('starts each release by checking'));
+  assert.ok(rule, 'STANDARD.md says the release manager checks the project is current');
+  for (const word of ['scripts/audit.mjs', 'latest toolkit', 'shared NSB package', '`nsb-feedback`', "on Jason's yes"]) {
+    assert.ok(rule.includes(word), `the rule lacks ${word}`);
+  }
+});

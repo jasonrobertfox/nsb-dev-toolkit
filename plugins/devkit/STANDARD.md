@@ -117,6 +117,8 @@ Every one of Jason's software projects works the same way, and every devkit skil
   *A round trip to a session that has moved on costs more than the fix.*
 - The release manager brings `main` up to `origin/main` before it starts and before it merges anything, by fast-forward only, never by stash, reset or force.
   *Work starts from the latest code.*
+- The release manager starts each release by checking, with `scripts/audit.mjs`, that the project is on the latest toolkit and on the latest release of each shared NSB package (`nsb-feedback` among them), and plans bringing up what is behind as a piece of the release, on Jason's yes.
+  *Every project stays on the newest shared parts, and an update is checked like any other piece.*
 - The release manager hands out shared numbers when it plans the work, noted on the issue.
   *Two sessions picking the same number break each other.*
 - When everything is back it merges it into the candidate, the local `main` in a light project or `release/vX.Y.0` in a full one, runs the one review pass in a full one, then the whole check once, fixes what breaks, and asks Jason "Ready to release?".
