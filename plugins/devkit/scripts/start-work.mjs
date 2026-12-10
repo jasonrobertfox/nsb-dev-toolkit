@@ -1,13 +1,16 @@
 #!/usr/bin/env node
 // Set up a batch of work in one step: the branch off the main ref, its
-// worktree under the main checkout, the entry on the board, the issues'
-// status labels, and the brief that starts the work session.
+// worktree under the main checkout, the approved design (and its mockup)
+// committed on the branch and linked from the issue, the entry on the board,
+// the issues' status labels, and the brief that starts the work session.
 // Usage: node start-work.mjs --type <feat|fix|chore> --issue <n> --title "<t>" [--issues 12,13]
-//          [--paths <a> <b> …] [--force] [--dry-run] [--json] --cwd <dir> --data <dir>
-// Exits 2, having made nothing, when the work clashes with other work and --force is not given.
+//          [--paths <a> <b> …] [--design <file.md>] [--mockup <file> …]
+//          [--force] [--dry-run] [--json] --cwd <dir> --data <dir>
+// A managed project's piece needs --design. Exits 2, having made nothing, when
+// the work clashes with other work and --force is not given.
 
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, statSync, unlinkSync } from 'node:fs';
+import { basename, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setStatus } from './labels.mjs';
 import { isMain } from './lib/main.mjs';
@@ -18,15 +21,90 @@ import { board, claim, readWork } from './lib/work.mjs';
 import { overlap, touches } from './overlap.mjs';
 
 /** @typedef {import('./lib/run.mjs').Exec} Exec */
+/** @typedef {{ source: string, target: string }} DesignFile a file to copy from `source` to `target`, in the worktree */
 /**
- * @typedef {{ branch: string, worktree: string, sessionTitle: string, brief: string,
- *   issues: number[], paths: string[], clashes: { branch: string, shared: string[] }[] }} Plan
+ * @typedef {{ branch: string, worktree: string, title: string, sessionTitle: string, brief: string,
+ *   issues: number[], paths: string[], clashes: { branch: string, shared: string[] }[],
+ *   design: DesignFile | null, mockups: DesignFile[] }} Plan
  */
 
 const TYPES = ['feat', 'fix', 'chore'];
 const PLUGIN = join(dirname(fileURLToPath(import.meta.url)), '..');
 const TEMPLATE = join(PLUGIN, 'templates', 'work-brief.md');
 const WORKTREES = '.claude/worktrees/';
+const SPECS = 'docs/superpowers/specs';
+/** A design or mockup file name the brief can print inside a code span. */
+const FILE_NAME = /^[A-Za-z0-9._-]+$/;
+
+/**
+ * The approved design and the picked mockup's files, checked, with where each
+ * goes on the branch. A managed piece must have a design; throws on the first
+ * file that will not do.
+ * @returns {{ design: DesignFile | null, mockups: DesignFile[] }}
+ */
+function designFiles(level, design, mockups) {
+  if (design === undefined || design === null || design === '') {
+    if (mockups.length) throw new Error('a mockup goes with its design: give --design <file> too');
+    if (level === 'managed') throw new Error('a piece in a managed project starts with its approved design: give it with --design <file>');
+    return { design: null, mockups: [] };
+  }
+  if (extname(design).toLowerCase() !== '.md') throw new Error(`the design must be a .md file, not ${basename(design)}`);
+  const file = (source) => {
+    const name = basename(String(source));
+    if (!FILE_NAME.test(name)) throw new Error(`a design or mockup file name must be only letters, digits, dots, hyphens and underscores, not "${name}"`);
+    if (!existsSync(source) || !statSync(source).isFile()) throw new Error(`the file ${source} is not there`);
+    return { source: resolve(source), target: `${SPECS}/${name}` };
+  };
+  const all = [file(design), ...mockups.map(file)];
+  const seen = new Set();
+  for (const { target } of all) {
+    if (seen.has(target)) throw new Error(`two files are both named ${basename(target)}, and the design and its mockup go side by side in one folder`);
+    seen.add(target);
+  }
+  return { design: all[0], mockups: all.slice(1) };
+}
+
+/** The brief's first sentence about the design. */
+function designLine({ design, mockups }) {
+  if (!design) return 'Your design is not written yet: write it with Jason by `superpowers:brainstorming`, and commit it under `docs/superpowers/specs/` once he approves it.';
+  const beside = mockups.length ? `, with its mockup beside it (${mockups.map((m) => `\`${basename(m.target)}\``).join(', ')})` : '';
+  return `Your approved design is \`${design.target}\`, committed on this branch${beside}; read it first, whole.`;
+}
+
+/** Copy the design and its mockup into the new worktree and commit them, for the lead issue. */
+function commitDesign(plan, exec) {
+  const files = [plan.design, ...plan.mockups];
+  for (const { source, target } of files) {
+    mkdirSync(dirname(join(plan.worktree, target)), { recursive: true });
+    copyFileSync(source, join(plan.worktree, target));
+  }
+  exec('git', ['add', '--', ...files.map((f) => f.target)], { cwd: plan.worktree });
+  exec('git', ['commit', '-q', '-m', `The approved design for ${plan.title}.`, '-m', `Reports: #${plan.issues[0]}`], { cwd: plan.worktree });
+}
+
+/** Folders compared as this machine compares them. */
+const samePath = (a, b) => (process.platform === 'win32' ? resolve(a).toLowerCase() === resolve(b).toLowerCase() : resolve(a) === resolve(b));
+
+/**
+ * Whether `file` is an untracked file in a checkout of the repo whose git
+ * folder is `common`: a draft that would trip the release merge if left there.
+ */
+function isDraftIn(common, file, exec) {
+  const cwd = dirname(file);
+  let theirs;
+  try {
+    theirs = exec('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd });
+  } catch {
+    return false; // not in any repo
+  }
+  if (!samePath(theirs, common)) return false;
+  try {
+    exec('git', ['ls-files', '--error-unmatch', '--', basename(file)], { cwd });
+    return false; // tracked: never removed
+  } catch {
+    return true;
+  }
+}
 
 /** The main checkout's root and its git folder, also from inside a linked worktree. */
 function mainCheckout(projectDir, exec) {
@@ -77,16 +155,19 @@ const normal = (p) => p.replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/,
 const sharedWith = (area, paths) => area.filter((a) => paths.some((p) => touches(a, p) || touches(p, a)));
 
 /**
- * Work out a batch: its branch, worktree, session title, brief, and the
- * board entries and unfinished branches that share files or folders with
- * `paths`. It makes nothing in the repository; reading the board may tidy
- * it (see `board`). A path with a line break or control character is refused.
+ * Work out a batch: its branch, worktree, session title, brief, its design
+ * and mockup files, and the board entries and unfinished branches that share
+ * files or folders with `paths`. It makes nothing in the repository; reading
+ * the board may tidy it (see `board`). A path with a line break or control
+ * character is refused, and so is a managed piece with no design.
  * @param {string} projectDir
  * @param {string} dataDir
- * @param {{ type: string, issue: number, title: string, issues?: number[], paths?: string[], exec: Exec }} ask
+ * @param {{ type: string, issue: number, title: string, issues?: number[], paths?: string[],
+ *   design?: string, mockups?: string[], exec: Exec }} ask
+ *   `design` is the approved design doc and `mockups` the picked mockup's files, wherever they are now.
  * @returns {Plan}
  */
-export function planWork(projectDir, dataDir, { type, issue, title, issues = [], paths = [], exec }) {
+export function planWork(projectDir, dataDir, { type, issue, title, issues = [], paths = [], design, mockups = [], exec }) {
   if (!TYPES.includes(type)) throw new Error(`the type must be feat, fix or chore, not "${type}"`);
   if (!Number.isInteger(issue) || issue <= 0) throw new Error(`the issue must be a positive whole number, not "${issue}"`);
   if (typeof title !== 'string' || !title.trim()) throw new Error('the work needs a title');
@@ -95,7 +176,8 @@ export function planWork(projectDir, dataDir, { type, issue, title, issues = [],
   if (bad !== undefined) throw new Error(`a path must be text, not empty, with no line breaks or control characters, not ${JSON.stringify(bad)}`);
 
   const { root } = mainCheckout(projectDir, exec);
-  const { repo } = readSettings(root); // a project not on the toolkit is refused here, before anything else
+  const { repo, level } = readSettings(root); // a project not on the toolkit is refused here, before anything else
+  const files = designFiles(level, design, mockups);
   const branch = branchName(type, issue, title);
   const worktree = join(root, '.claude', 'worktrees', branch.replace(/\//g, '-'));
 
@@ -157,17 +239,20 @@ export function planWork(projectDir, dataDir, { type, issue, title, issues = [],
     standard: printed(join(PLUGIN, 'STANDARD.md')),
     data: printed(dataDir),
     repo,
+    design: designLine(files),
   };
   const brief = readFileSync(TEMPLATE, 'utf8').replace(/\{\{(\w+)\}\}/g, (all, key) => fill[key] ?? all);
 
-  return { branch, worktree, sessionTitle: titled, brief, issues: allIssues, paths: area, clashes };
+  return { branch, worktree, title: title.trim(), sessionTitle: titled, brief, issues: allIssues, paths: area, clashes, ...files };
 }
 
 /**
  * Make a planned batch: fetch the main branch, add the worktree on the new
- * branch at the main ref, put it on the board as `building`, and set each
- * issue's status label to `building`. A failed fetch or label call is named in
- * `problems` and the rest goes on; a failed worktree step stops everything.
+ * branch at the main ref, commit the design and its mockup on it, put it on
+ * the board as `building`, push it, link the design from the lead issue, take
+ * the design's draft out of its checkout, and set each issue's status label to
+ * `building`. A failed fetch, push, link, draft removal or label call is named
+ * in `problems` and the rest goes on; a failed worktree or design step stops everything.
  * @param {Plan} plan
  * @param {{ projectDir: string, dataDir: string, exec: Exec, force?: boolean }} opts
  * @returns {{ branch: string, worktree: string, sessionTitle: string, brief: string, problems: string[] }}
@@ -212,12 +297,43 @@ export function startWork(plan, { projectDir, dataDir, exec, force = false }) {
     // the status only shows the folder
   }
 
+  if (plan.design) {
+    try {
+      commitDesign(plan, exec);
+    } catch (err) {
+      throw new Error(`the branch ${plan.branch} and the worktree ${plan.worktree} now exist, but the design could not be committed on it (${err.message}), `
+        + `and nothing is on the board; ${removeHint(root, plan.branch, plan.worktree)}`);
+    }
+  }
+
   try {
     claim(dataDir, repo, { branch: plan.branch, sessionId: null, title: plan.sessionTitle, issues: plan.issues, paths: plan.paths, clone: common });
   } catch (err) {
     throw new Error(`the branch ${plan.branch} and the worktree ${plan.worktree} now exist, but the board entry could not be written (${err.message}); `
       + `to finish, run in the worktree: ${claimCommand(dataDir, plan.branch).replace('<your session id>', '<session id>')}; `
       + `or ${removeHint(root, plan.branch, plan.worktree)}`);
+  }
+
+  if (plan.design) {
+    // Pushed, so the issue's link to the design works; the draft leaves its checkout, so the release merge cannot trip on it.
+    try {
+      exec('git', ['push', '-u', 'origin', plan.branch], { cwd: plan.worktree });
+    } catch (err) {
+      problems.push(`could not push ${plan.branch}, so the issue's link to its design works only once the branch is pushed: ${err.message}`);
+    }
+    const link = `https://github.com/${repo}/blob/${plan.branch}/${plan.design.target}`;
+    try {
+      exec('gh', ['issue', 'comment', String(plan.issues[0]), '--repo', repo, '--body', `The approved design: ${link}`]);
+    } catch (err) {
+      problems.push(`could not link the design from #${plan.issues[0]}: ${err.message}`);
+    }
+    for (const { source } of [plan.design, ...plan.mockups]) {
+      try {
+        if (isDraftIn(common, source, exec)) unlinkSync(source);
+      } catch (err) {
+        problems.push(`could not take the draft ${source} out of its checkout: ${err.message}`);
+      }
+    }
   }
 
   for (const n of plan.issues) {
@@ -241,7 +357,7 @@ function parse(argv) {
       flags[current] = [];
     } else if (current) {
       flags[current].push(arg);
-      if (current !== 'paths') current = null;
+      if (current !== 'paths' && current !== 'mockup') current = null;
     } else {
       throw new Error(`"${arg}" is not an option`);
     }
@@ -273,6 +389,8 @@ function main(argv) {
     title: value(flags, 'title'),
     issues,
     paths: flags.paths ?? [],
+    design: flags.design ? value(flags, 'design') : undefined,
+    mockups: flags.mockup ?? [],
     exec: run,
   });
 

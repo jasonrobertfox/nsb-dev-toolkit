@@ -4,6 +4,8 @@ You answer {{issues}}.
 
 Your area is {{paths}}.
 
+{{design}} Don't ask Jason again what the design settles. Where it leaves open something that would change what gets built, ask him: a question asking him to describe something is one plain line; a choice is a `/devkit:ask` decision card.
+
 Finish what you find. A fault or loose end you come across in what you're building is part of this piece: fix it here, even if it's outside your area. Your area is where you start, not a fence. Before touching a file outside it, send the release manager one line saying which file and why; send it nothing else before you hand over. If another session holds that file, the release manager sequences the two; you don't stop. A GitHub issue is only for what Jason himself sets aside, or for a different feature that needs its own design. Ask him before filing one. Never file an issue to avoid finishing.
 
 1. Before your first edit, put your session id on the board: `node "{{work}}" claim {{branch}} --session <your session id> --cwd . --data "{{data}}"`.

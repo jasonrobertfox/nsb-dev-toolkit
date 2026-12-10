@@ -35,11 +35,11 @@ function write(dir, file, content) {
   writeFileSync(join(dir, file), content);
 }
 
-/** A project for `o/n` with its settings committed, and, unless `remote` is false, a bare origin holding main. */
-function project({ remote = true } = {}) {
+/** A project for `o/n` at `level` with its settings committed, and, unless `remote` is false, a bare origin holding main. */
+function project({ remote = true, level = 'managed' } = {}) {
   const repo = tempRepo();
   write(repo.dir, '.claude/dev-toolkit.json', JSON.stringify({
-    toolkit: '0.1.0', project: 'Portal', repo: 'o/n', level: 'managed', commands: { check: 'npm test' },
+    toolkit: '0.1.0', project: 'Portal', repo: 'o/n', level, commands: { check: 'npm test' },
   }));
   repo.git('add', '-A');
   repo.git('commit', '-q', '-m', 'Settings');
@@ -53,14 +53,23 @@ function project({ remote = true } = {}) {
 }
 
 /** Git goes to the real runner; gh to a fake table. */
-function execWith(ghTable = { 'gh issue edit': '' }) {
+function execWith(ghTable = { 'gh issue edit': '', 'gh issue comment': '' }) {
   const gh = fakeExec(ghTable);
   const exec = (cmd, args, opts) => (cmd === 'gh' ? gh(cmd, args, opts) : run(cmd, args, opts));
   exec.calls = gh.calls;
   return exec;
 }
 
-const ask = { type: 'feat', issue: 12, title: 'Bills list', issues: [12, 13], paths: ['src/bills'] };
+// The approved design, and a picked mockup screen, as the release manager hands them over: outside the repo.
+const DESIGN_DIR = tempDir('devkit design ');
+const DESIGN_NAME = '2026-12-10-bills-list-design.md';
+const DESIGN = join(DESIGN_DIR, DESIGN_NAME);
+writeFileSync(DESIGN, '# Bills list design\n');
+const SCREEN = join(DESIGN_DIR, 'screen-a.html');
+writeFileSync(SCREEN, '<p>Bills</p>\n');
+const DESIGN_AT = `docs/superpowers/specs/${DESIGN_NAME}`;
+
+const ask = { type: 'feat', issue: 12, title: 'Bills list', issues: [12, 13], paths: ['src/bills'], design: DESIGN };
 const sameDir = (a, b) => assert.equal(realpathSync.native(a).toLowerCase(), realpathSync.native(b).toLowerCase());
 
 test('planWork names the branch, the worktree, the title and the brief, and makes nothing', () => {
@@ -130,7 +139,7 @@ test('startWork makes the worktree at the main ref, the board entry and the labe
   assert.deepEqual(done.problems, []);
   assert.ok(existsSync(done.worktree));
   assert.equal(run('git', ['branch', '--show-current'], { cwd: done.worktree }), 'feat/12-bills-list');
-  assert.equal(run('git', ['rev-parse', 'HEAD'], { cwd: done.worktree }), p.git('rev-parse', 'origin/main'));
+  assert.equal(run('git', ['rev-parse', 'HEAD~1'], { cwd: done.worktree }), p.git('rev-parse', 'origin/main'));
 
   const [entry] = readWork(p.data, 'o/n');
   assert.equal(entry.branch, 'feat/12-bills-list');
@@ -141,8 +150,8 @@ test('startWork makes the worktree at the main ref, the board entry and the labe
   assert.deepEqual(entry.paths, ['src/bills']);
   assert.equal(entry.clone.toLowerCase(), cloneOf(p.dir).toLowerCase());
 
-  assert.deepEqual(exec.calls.map((c) => c.split(' --')[0]), ['gh issue edit 12', 'gh issue edit 13']);
-  assert.ok(exec.calls.every((c) => c.includes('--add-label building')));
+  assert.deepEqual(exec.calls.map((c) => c.split(' --')[0]), ['gh issue comment 12', 'gh issue edit 12', 'gh issue edit 13']);
+  assert.ok(exec.calls.filter((c) => c.startsWith('gh issue edit')).every((c) => c.includes('--add-label building')));
 
   assert.equal(p.git('branch', '--show-current'), before.branch);
   assert.equal(p.git('status', '--porcelain'), before.status);
@@ -178,7 +187,7 @@ test('an unfinished branch touching the same folder is a clash', () => {
 
 test('a failing label call still returns, with the failure named', () => {
   const p = project();
-  const exec = execWith({ 'gh issue edit 12': new Error('gh: not signed in'), 'gh issue edit 13': '' });
+  const exec = execWith({ 'gh issue edit 12': new Error('gh: not signed in'), 'gh issue edit 13': '', 'gh issue comment': '' });
   const done = startWork(planWork(p.dir, p.data, { ...ask, exec }), { projectDir: p.dir, dataDir: p.data, exec });
   assert.ok(existsSync(done.worktree));
   assert.equal(done.problems.length, 1);
@@ -192,7 +201,7 @@ test('a failing fetch still makes the worktree from the local main', () => {
   const done = startWork(planWork(p.dir, p.data, { ...ask, exec }), { projectDir: p.dir, dataDir: p.data, exec });
   assert.match(done.problems[0], /fetch/);
   sameDir(dirname(dirname(dirname(done.worktree))), p.dir);
-  assert.equal(run('git', ['rev-parse', 'HEAD'], { cwd: done.worktree }), p.git('rev-parse', 'main'));
+  assert.equal(run('git', ['rev-parse', 'HEAD~1'], { cwd: done.worktree }), p.git('rev-parse', 'main'));
 });
 
 test('a failing worktree step does nothing else', () => {
@@ -301,7 +310,116 @@ test('a title with quotes, $(…) and backticks never lands inside a command, an
   assert.doesNotMatch(claimLine, /--title/);
 });
 
+// The approved design
+
+test('a managed piece starts only with its approved design; a basics one may start without', () => {
+  const managed = project();
+  assert.throws(() => planWork(managed.dir, managed.data, { ...ask, design: undefined, exec: execWith() }), /starts with its approved design: give it with --design <file>/);
+  const basics = project({ level: 'basics' });
+  const plan = planWork(basics.dir, basics.data, { ...ask, design: undefined, exec: execWith() });
+  assert.equal(plan.design, null);
+  assert.match(plan.brief, /Your design is not written yet: write it with Jason by `superpowers:brainstorming`/);
+});
+
+test('planWork refuses a design or mockup that is missing, not markdown, oddly named or named twice', () => {
+  const p = project();
+  const exec = execWith();
+  const file = (name) => { const at = join(tempDir('devkit odd '), name); writeFileSync(at, 'x\n'); return at; };
+  const cases = [
+    [{ design: file('notes.txt') }, /must be a \.md file/],
+    [{ design: join(DESIGN_DIR, 'gone.md') }, /is not there/],
+    [{ design: file('bills list.md') }, /letters, digits/],
+    [{ design: file("it's.md") }, /letters, digits/],
+    [{ design: file('a`b.md') }, /letters, digits/],
+    [{ mockups: [join(DESIGN_DIR, 'gone.html')] }, /is not there/],
+    [{ mockups: [file(DESIGN_NAME)] }, /both named/],
+  ];
+  for (const [given, error] of cases) {
+    assert.throws(() => planWork(p.dir, p.data, { ...ask, ...given, exec }), error, JSON.stringify(given));
+  }
+  const basics = project({ level: 'basics' });
+  assert.throws(() => planWork(basics.dir, basics.data, { ...ask, design: undefined, mockups: [SCREEN], exec }), /a mockup goes with its design/);
+  assert.equal(existsSync(join(p.data, 'work')), false, 'the board was not even read');
+});
+
+test('startWork commits the design and its mockup on the new branch, on top of the main ref', () => {
+  const p = project();
+  const exec = execWith();
+  const done = startWork(planWork(p.dir, p.data, { ...ask, mockups: [SCREEN], exec }), { projectDir: p.dir, dataDir: p.data, exec });
+  assert.equal(run('git', ['rev-parse', 'HEAD~1'], { cwd: done.worktree }), p.git('rev-parse', 'origin/main'));
+  const shown = run('git', ['show', '--name-only', '--format=%B', 'HEAD'], { cwd: done.worktree });
+  assert.ok(shown.startsWith('The approved design for Bills list.\n\nReports: #12\n'), shown);
+  assert.ok(shown.split('\n').includes(DESIGN_AT), shown);
+  assert.ok(shown.split('\n').includes('docs/superpowers/specs/screen-a.html'), shown);
+  const line = `Your approved design is \`${DESIGN_AT}\`, committed on this branch, with its mockup beside it (\`screen-a.html\`); read it first, whole.`;
+  assert.ok(done.brief.includes(line), done.brief);
+  assert.ok(existsSync(DESIGN) && existsSync(SCREEN), 'a design from outside the repo is left where it was');
+});
+
+test('startWork pushes the branch and links the design from the issue', () => {
+  const p = project();
+  const exec = execWith();
+  const done = startWork(planWork(p.dir, p.data, { ...ask, exec }), { projectDir: p.dir, dataDir: p.data, exec });
+  const pushed = p.git('ls-remote', 'origin', 'refs/heads/feat/12-bills-list').split(/\s/)[0];
+  assert.equal(pushed, run('git', ['rev-parse', 'HEAD'], { cwd: done.worktree }));
+  const comment = `gh issue comment 12 --repo o/n --body The approved design: https://github.com/o/n/blob/feat/12-bills-list/${DESIGN_AT}`;
+  assert.ok(exec.calls.includes(comment), exec.calls.join('\n'));
+  assert.deepEqual(done.problems, []);
+});
+
+test('a draft in a checkout of the repo moves onto the branch; a tracked file or one outside the repo stays', () => {
+  // In the main checkout, untracked: moved.
+  const main = project();
+  write(main.dir, DESIGN_AT, '# Draft\n');
+  const exec = execWith();
+  const done = startWork(planWork(main.dir, main.data, { ...ask, design: join(main.dir, DESIGN_AT), exec }), { projectDir: main.dir, dataDir: main.data, exec });
+  assert.equal(existsSync(join(main.dir, DESIGN_AT)), false, 'the draft left the main checkout');
+  assert.equal(readFileSync(join(done.worktree, DESIGN_AT), 'utf8'), '# Draft\n');
+  assert.equal(main.git('status', '--porcelain'), '');
+
+  // In another worktree of the repo, untracked: moved.
+  const other = project();
+  const tree = join(other.dir, '.claude', 'worktrees', 'feat-1-other');
+  other.git('worktree', 'add', '-q', '-b', 'feat/1-other', tree, 'main');
+  write(tree, DESIGN_AT, '# Draft\n');
+  startWork(planWork(other.dir, other.data, { ...ask, design: join(tree, DESIGN_AT), exec }), { projectDir: other.dir, dataDir: other.data, exec });
+  assert.equal(existsSync(join(tree, DESIGN_AT)), false, 'the draft left the other worktree');
+
+  // Tracked in the main checkout: stays.
+  const tracked = project();
+  write(tracked.dir, 'docs/kept-design.md', '# Kept\n');
+  tracked.git('add', '-A');
+  tracked.git('commit', '-q', '-m', 'A design already on main');
+  startWork(planWork(tracked.dir, tracked.data, { ...ask, design: join(tracked.dir, 'docs/kept-design.md'), exec }), { projectDir: tracked.dir, dataDir: tracked.data, exec });
+  assert.ok(existsSync(join(tracked.dir, 'docs/kept-design.md')), 'a tracked file is never removed');
+});
+
+test('with origin and GitHub out of reach, the push and the link are named problems and the rest still happens', () => {
+  const p = project({ remote: false });
+  const exec = execWith({ 'gh issue edit': '', 'gh issue comment': new Error('gh: not signed in') });
+  const done = startWork(planWork(p.dir, p.data, { ...ask, exec }), { projectDir: p.dir, dataDir: p.data, exec });
+  const all = done.problems.join('\n');
+  assert.ok(done.problems.some((m) => /fetch/.test(m)), all);
+  assert.ok(done.problems.some((m) => /push/.test(m)), all);
+  assert.ok(done.problems.some((m) => /#12/.test(m) && /not signed in/.test(m)), all);
+  assert.equal(readWork(p.data, 'o/n')[0].branch, 'feat/12-bills-list');
+  const labels = exec.calls.filter((c) => c.startsWith('gh issue edit')).map((c) => c.split(' --')[0]);
+  assert.deepEqual(labels, ['gh issue edit 12', 'gh issue edit 13']);
+});
+
 // The command line
+
+test('--dry-run with a design makes, copies and moves nothing', () => {
+  const p = project();
+  write(p.dir, DESIGN_AT, '# Draft\n');
+  const r = cli(p, '--type', 'feat', '--issue', '12', '--title', 'Bills list', '--paths', 'src/bills', '--design', join(p.dir, DESIGN_AT), '--mockup', SCREEN, '--dry-run');
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(r.stdout.includes(`Your approved design is \`${DESIGN_AT}\``), r.stdout);
+  assert.ok(existsSync(join(p.dir, DESIGN_AT)), 'the draft is still there');
+  assert.equal(p.git('branch', '--list', 'feat/12-bills-list'), '');
+  assert.equal(existsSync(join(p.dir, '.claude', 'worktrees', 'feat-12-bills-list')), false);
+  assert.deepEqual(readWork(p.data, 'o/n'), []);
+});
 
 function cli(p, ...args) {
   return spawnSync(process.execPath, [SCRIPT, ...args, '--cwd', p.dir, '--data', p.data], { encoding: 'utf8' });
@@ -310,7 +428,7 @@ function cli(p, ...args) {
 test('--dry-run prints the plan and makes nothing, in a folder with a space', () => {
   const p = project();
   assert.match(p.dir, / /);
-  const r = cli(p, '--type', 'feat', '--issue', '12', '--title', 'Bills list', '--issues', '12,13', '--paths', 'src/bills', '--dry-run');
+  const r = cli(p, '--type', 'feat', '--issue', '12', '--title', 'Bills list', '--issues', '12,13', '--paths', 'src/bills', '--design', DESIGN, '--dry-run');
   assert.equal(r.status, 0, r.stderr);
   const [folder, branch, title] = r.stdout.split('\n');
   assert.match(folder, /feat-12-bills-list$/);
@@ -325,7 +443,7 @@ test('the command line with a clash prints it and exits 2, having made nothing',
   const p = project();
   p.git('branch', 'feat/9-money', 'main');
   claim(p.data, 'o/n', { branch: 'feat/9-money', sessionId: 'x', title: '#9 Money', issues: [9], paths: ['src/bills/x.js'] });
-  const r = cli(p, '--type', 'feat', '--issue', '12', '--title', 'Bills list', '--paths', 'src/bills');
+  const r = cli(p, '--type', 'feat', '--issue', '12', '--title', 'Bills list', '--paths', 'src/bills', '--design', DESIGN);
   assert.equal(r.status, 2, r.stderr);
   assert.match(r.stdout + r.stderr, /feat\/9-money/);
   assert.equal(existsSync(join(p.dir, '.claude', 'worktrees', 'feat-12-bills-list')), false);
@@ -365,7 +483,7 @@ test('the brief template is under 30 lines and never pushes main', () => {
 
 test('the printed brief holds real paths, names the standard, and no variable a session cannot fill', () => {
   const p = project();
-  const r = cli(p, '--type', 'feat', '--issue', '12', '--title', 'Bills list', '--paths', 'src/bills', '--dry-run');
+  const r = cli(p, '--type', 'feat', '--issue', '12', '--title', 'Bills list', '--paths', 'src/bills', '--design', DESIGN, '--dry-run');
   assert.equal(r.status, 0, r.stderr);
   assert.doesNotMatch(r.stdout, /\$\{/);
   assert.ok(r.stdout.includes(`node "${fwd(join(ROOT, 'scripts', 'work.mjs'))}" claim feat/12-bills-list`), r.stdout);

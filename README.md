@@ -31,7 +31,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       scripts/release-notes.mjs         what shipped since the last version, from the commits, as notes or data
       scripts/role.mjs                  who holds the release manager role
       scripts/standing.mjs              where one project stands: live, next, work in progress, what waits on Jason
-      scripts/start-work.mjs            sets up a piece of work: branch, worktree, board entry, labels, brief
+      scripts/start-work.mjs            sets up a piece of work: branch, worktree, approved design, board entry, labels, brief
       scripts/work.mjs                  the board of work in flight: claim, hand-over, drop, list
       scripts/lib/main.mjs              whether a module is run as a command
       scripts/lib/names.mjs             the naming rules the scripts share
