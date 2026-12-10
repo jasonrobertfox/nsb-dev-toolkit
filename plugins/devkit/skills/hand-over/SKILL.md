@@ -7,7 +7,7 @@ description: 'Use when Jason says "hand over", "ready to ship" or that a work se
 
 Start when Jason says the piece is done. Read `.claude/dev-toolkit.json` for `repo`, `level`, `shipping` and `commands`, and `${CLAUDE_PLUGIN_ROOT}/STANDARD.md`.
 
-1. Commit everything, then `git fetch` and `git rebase origin/main`. If the rebase stops on a conflict that is not plainly yours to resolve, run `git rebase --abort` and tell Jason.
+1. Commit everything, then `git fetch` and rebase on the branch yours started from: `git rebase origin/main`, or `git rebase origin/<that branch>` when your brief started it from another, such as a release candidate; a rebase on `origin/main` would flatten the candidate's merges into your branch. If the rebase stops on a conflict that is not plainly yours to resolve, run `git rebase --abort` and tell Jason.
 2. Run only the tests for what you touched, once, and see that they cover it well. Run the full suite only if Jason asks. A test that passes only on a rerun is flaky: tell Jason; never rerun it until it is green.
 3. Check with `git log origin/main..HEAD` that every commit ends with its own line `Reports: #<n>` for the issue it answers, and that none uses GitHub's closing words. Fix the last commit with `git commit --amend`; for an older one, tell Jason which commit is wrong before going on.
 4. Push your own branch: `git push -u origin <branch>` (with `--force-with-lease` after a rebase of a branch already pushed, and never on `main` or `production`).

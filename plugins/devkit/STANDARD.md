@@ -76,7 +76,7 @@ Every one of Jason's software projects works the same way, and every devkit skil
   *Every session sees what the others are working on, even before their first commit.*
 - The release manager merges and checks only work marked handed over on the board, never work in progress, and it starts merging when everything is back.
   *A branch that is still changing is not ready to be tried.*
-- When Jason says the work is done, the work session rebases on `origin/main`, runs only the tests for what it touched, once, pushes its own branch and hands over with `/devkit:hand-over`, in one note.
+- When Jason says the work is done, the work session rebases on the branch it started from (`origin/main` unless its brief names another), runs only the tests for what it touched, once, pushes its own branch and hands over with `/devkit:hand-over`, in one note.
   *The release manager receives a branch that is current, and hand-over goes one way.*
 - A work session never asks leave to start, and a conflict at merge is the release manager's to resolve; where it cannot tell what the work intends, it asks Jason.
   *Nobody waits on a session that has moved on.*

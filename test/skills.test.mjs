@@ -241,6 +241,10 @@ test('hand-over rebases, runs only its own tests, pushes and hands the branch to
   assert.match(handOver, /titled[^.]*role/, 'the note goes to the release manager found by its title');
   assert.match(handOver, /the session that started this one/);
   assert.match(handOver, /pass it on/);
+  const rebase = handOver.split('\n').find((l) => l.startsWith('1. '));
+  assert.match(rebase, /rebase on the branch yours started from: `git rebase origin\/main`, or `git rebase origin\/<that branch>` when your brief started it from another/,
+    'a branch started from a release candidate rebases on it, not on main, which would flatten its merges');
+  assert.match(read('STANDARD.md'), /rebases on the branch it started from \(`origin\/main` unless its brief names another\)/);
   const managedPath = handOver.slice(handOver.indexOf('## In a managed project'), handOver.indexOf('## In a basics project'));
   assert.match(managedPath, /note holds[^\n]*anything you found and didn't finish, with why\. "Outside my area" is not a reason\./, 'the note lists what was found and not finished');
   const basicsPath = handOver.slice(handOver.indexOf('## In a basics project'));
