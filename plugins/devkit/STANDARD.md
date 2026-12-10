@@ -129,7 +129,7 @@ Every one of Jason's software projects works the same way, and every devkit skil
   *A light ship takes minutes, not an afternoon.*
 - After each ship, and whenever Jason asks, the dashboard is refreshed: one private page, "Development standing", rebuilt whole from every project by `/devkit:dashboard`.
   *Where everything stands is one look away, and no session overwrites another's part.*
-- Once a release has shipped, it asks Jason one closing question, close and clean up or close and start the next release, and his one yes does it all: the release's work sessions archived, the sweep here and on GitHub, the dashboard, one line to each Keep effort, and for the next release a fresh release manager session, detached, while this one stops shipping.
+- Once a release has shipped, it asks Jason one closing question, close and clean up or close and start the next release, and his one yes does it all: the release's work sessions archived, the sweep here and on GitHub, the dashboard, one line to each Keep effort, and for the next release a fresh release manager session, detached, while this one stops shipping and is archived.
   *A finished release takes one yes to close, and the next one starts with a clear head.*
 - A change to the toolkit itself, from any project, goes through `/devkit:improve-toolkit`.
   *Every project gets the same fix.*

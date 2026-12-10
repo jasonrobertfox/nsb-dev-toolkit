@@ -327,6 +327,7 @@ test('release-manager plans the work, starts the sessions, integrates and ships'
   assert.match(after, /cannot tell which sessions are open, the answers sweep nothing/);
   assert.match(after, /`use_worktree: false`[^.]*on Fable[^.]*`\/devkit:release-manager` as its first message/);
   assert.match(after, /stop shipping here/);
+  assert.match(after, /archive this session last/, 'on B the old release manager session closes itself');
   assert.doesNotMatch(after, /separate yes/, 'after a release the merged branches on GitHub need no second yes');
   assert.doesNotMatch(after, /git worktree remove/, 'the sweep replaces the hand-written removal');
   assert.ok(ship.indexOf('next-version.mjs') !== -1 && ship.indexOf('next-version.mjs') < ship.indexOf('package.json'), 'the version is worked out before package.json is set');
