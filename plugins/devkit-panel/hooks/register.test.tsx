@@ -113,7 +113,7 @@ function engine(on: On, now: number) {
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('turn.complete', (_, e) => ({ text: e.answer }))
   const time = mock.clock(on, { now })
-  mock.store(on, { standing: { at: READING.at, standing: READING } })
+  mock.store(on, { 'standing-2': { at: READING.at, standing: READING } })
   on('fs.stat', () => ({ value: { kind: 'file', size: 1, mtimeMs: 0, isLink: false } }))
   on('process.run', () => {
     seen.runs += 1
@@ -172,7 +172,7 @@ const BEAT = { status: 'waiting', waitingFor: 'permission prompt' } as const
 /** The engine as `engine` has it, with this session's id and root, and a store the test can look into. */
 function sessions(on: On, now: number, entries: Record<string, unknown> = {}) {
   const store = new Map<string, { value: unknown; version: number }>()
-  for (const [key, value] of Object.entries({ standing: { at: READING.at, standing: READING }, ...entries })) {
+  for (const [key, value] of Object.entries({ 'standing-2': { at: READING.at, standing: READING }, ...entries })) {
     store.set(key, { value, version: 1 })
   }
   const version = (key: string) => store.get(key)?.version ?? 0

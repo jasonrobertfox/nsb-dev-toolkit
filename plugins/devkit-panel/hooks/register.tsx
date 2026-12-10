@@ -11,7 +11,10 @@ const FRESH_MS = 60_000
 const CHECK_MS = 30_000
 // When a turn of this session ends, a reading older than this is taken again.
 const AFTER_TURN_MS = 15_000
-const STORE_KEY = 'standing'
+// Change the name when the kept reading gains a field the panel needs (here,
+// each project's folder): a session still running an earlier version keeps
+// writing the old shape under the old name, and would overwrite this one.
+const STORE_KEY = 'standing-2'
 // Where the toolkit is cloned, for when this panel is not installed from it.
 const TOOLKIT = 'C:/Software Development/nsb-dev-toolkit'
 const SCRIPT = 'plugins/devkit/scripts/dashboard.mjs'
