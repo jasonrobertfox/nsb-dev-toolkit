@@ -57,7 +57,12 @@ Only on Jason's yes.
 
 ## Afterwards
 
-1. Sweep up as `/devkit:cleanup` says: the folders of open sessions go in `--keep`; show Jason the dry run in a line or two and run `--apply` on his yes; merged branches on GitHub go only on a separate yes (`--apply --remote`). Tell no other session anything.
-2. Refresh the page as `/devkit:dashboard` says.
-3. When Jason asks, or after a release when `shipping` is `full`: on his yes, one line to each of the settings' `keepEfforts` with the Keep connector's `leave_off` ("Dec 12: v0.53.0 shipped: …"), then hand the role to a fresh session, which runs `/devkit:release-manager` and takes it itself. This one stops shipping.
-4. After a resume, the session id changes and the guard stops your pushes: retake the role with the same `role.mjs take`, with this session's id and the title it had.
+Once the ship's steps are done, the release closes on one question and one yes, never a yes per step. Tell no other session anything.
+
+1. Gather it. List this app's sessions with your session tool: the release's work sessions are the ones this session started; every other open session's folder, this one's too, goes in `--keep`. Then the sweep's dry run, as `/devkit:cleanup` says, which changes nothing: `node "${CLAUDE_PLUGIN_ROOT}/scripts/cleanup.mjs" --cwd . --data "${CLAUDE_PLUGIN_DATA}" --keep "<folder>"`. If you cannot tell which sessions are open, the answers sweep nothing: say so in the question.
+2. Ask it as `/devkit:ask` says, words size, recommending B when open issues wait (`gh issue list --repo <repo> --state open`), else A, saying how many you saw. Question: "<version> is live: how do we close it?" Problem: the work sessions it would archive, by title; the dry run's few lines (what goes here, what stays and why, the merged branches on GitHub); the issues closed at the ship, by number. Alternatives:
+   - **A. Close and clean up**: archive those sessions, sweep here and on GitHub in one go, refresh the dashboard, and write the Keep line.
+   - **B. Close and start the next release**: all of A, then a fresh release manager session for the next version, detached; this one stops shipping.
+3. His one yes covers every step of his answer. On A or B, in this order: archive the release's work sessions with the app's session tool, only those, saying which stayed and why; the dry run's command with the same `--keep` folders and `--apply`, then with `--apply --remote`, saying what went and what could not, with the reason; refresh the page as `/devkit:dashboard` says; where the settings name `keepEfforts`, one line to each with the Keep connector's `leave_off` ("Dec 12: v0.53.0 shipped: …").
+4. On B, then start a fresh session in the main checkout (`use_worktree: false`), on Fable, with `/devkit:release-manager` as its first message; it takes the role itself. Detach it to the top level of the sidebar with the app's detach tool, so it outlives this one, and stop shipping here. With no session tool, tell Jason to open one in the main checkout and say "next release".
+5. After a resume, the session id changes and the guard stops your pushes: retake the role with the same `role.mjs take`, with this session's id and the title it had.

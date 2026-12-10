@@ -61,6 +61,12 @@ test('every cleanup.mjs line passes --keep, and the remote step shows its dry ru
   assert.ok(remoteDry !== -1 && remoteDry < remoteApply, 'no remote dry run before the remote apply');
 });
 
+test('after a release the closing question\'s one yes covers the sweep and GitHub, and a sweep asked for by itself keeps its yeses', () => {
+  assert.match(text, /release manager's closing question \(`\/devkit:release-manager`, Afterwards\) shows this dry run/);
+  assert.match(text, /one yes to it covers steps 3 and 4 together, with no second yes/);
+  assert.match(text, /A sweep he asks for by itself goes step by step/);
+});
+
 test('the cleanup skill never forces anything', () => {
   assert.ok(!text.includes('--force'));
   assert.ok(!text.includes('-D'));
