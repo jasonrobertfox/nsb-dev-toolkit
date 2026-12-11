@@ -39,6 +39,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       scripts/release-notes.mjs         what shipped since the last version, from the commits, as notes or data
       scripts/roadmap.mjs               where a project's roadmap page is, kept in the data folder
       scripts/role.mjs                  who holds the release manager role
+      scripts/ship.mjs                  the ship after Jason's yes: a release, a patch or a basics branch into main, checked, tagged, released
       scripts/standing.mjs              where one project stands: live, next, work in progress, what waits on Jason
       scripts/start-work.mjs            sets up a piece of work: branch, worktree, approved design, board entry, labels, brief
       scripts/work.mjs                  the board of work in flight: claim, hand-over, drop, list
