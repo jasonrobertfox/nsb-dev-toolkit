@@ -17,6 +17,7 @@ export const SETTINGS_FILE = '.claude/dev-toolkit.json';
  *   guard: { commands: string[] },
  *   counters: Record<string, string>,
  *   devServer: { command: string, oneAtATime: boolean } | null,
+ *   preview: string | null,
  * }} Settings
  */
 
@@ -39,6 +40,8 @@ const WEIGHTS = ['light', 'full'];
 /** The commands a project that ships `full` must name. */
 const FULL_COMMANDS = ['ship', 'rollback'];
 const REPO = /^[^/\s]+\/[^/\s]+$/;
+/** Where `develop` already deploys by itself, a staging site: an http or https address. */
+const ADDRESS = /^https?:\/\/[^\s/]+(\/\S*)?$/;
 const OPTIONAL_COMMANDS = ['ship', 'patch', 'rollback', 'live'];
 
 const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -124,6 +127,10 @@ export function validateSettings(obj) {
     }
   }
 
+  if (obj.preview != null && !(typeof obj.preview === 'string' && ADDRESS.test(obj.preview))) {
+    problems.push('preview must be an http or https address, or null');
+  }
+
   return problems;
 }
 
@@ -184,5 +191,6 @@ export function settingsFrom(text) {
     guard: { commands: obj.guard?.commands ?? [] },
     counters: obj.counters ?? {},
     devServer: obj.devServer ?? null,
+    preview: obj.preview ?? null,
   };
 }
