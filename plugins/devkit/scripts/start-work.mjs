@@ -18,8 +18,8 @@ import { setStatus } from './labels.mjs';
 import { baseName } from './lib/base.mjs';
 import { isMain } from './lib/main.mjs';
 import { branchName, sessionTitle } from './lib/names.mjs';
+import { projectSettings } from './lib/project.mjs';
 import { run } from './lib/run.mjs';
-import { readSettings } from './lib/settings.mjs';
 import { board, claim, readWork } from './lib/work.mjs';
 import { overlap, touches } from './overlap.mjs';
 
@@ -186,7 +186,9 @@ export function planWork(projectDir, dataDir, { type, issue, title, issues = [],
   if (bad !== undefined) throw new Error(`a path must be text, not empty, with no line breaks or control characters, not ${JSON.stringify(bad)}`);
 
   const { root } = mainCheckout(projectDir, exec);
-  const { repo, level, branches } = readSettings(root); // a project not on the toolkit is refused here, before anything else
+  // A project not on the toolkit is refused here, before anything else. Its settings are origin's develop's where the
+  // main checkout's own name no develop and that copy does (lib/project.mjs), so the base is develop from its refresh on.
+  const { repo, level, branches } = projectSettings(root, exec).settings;
   const files = designFiles(level, design, mockups);
   const builtOn = from === undefined || from === null || from === '' ? null : String(from);
   if (builtOn !== null && (!BRANCH.test(builtOn) || [branches.main, branches.develop, branches.production].includes(builtOn))) {
@@ -306,7 +308,7 @@ export function startWork(plan, { projectDir, dataDir, exec, force = false }) {
     throw new Error(`the work shares files with ${list}; make it one batch or one after the other, or go ahead with force`);
   }
   const { root, common } = mainCheckout(projectDir, exec);
-  const { repo, branches } = readSettings(root);
+  const { repo, branches } = projectSettings(root, exec).settings;
   const main = branches.main;
   const problems = [];
 
