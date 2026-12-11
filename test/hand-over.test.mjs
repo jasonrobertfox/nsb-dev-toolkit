@@ -1,0 +1,146 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { closingWords, handOver } from '../plugins/devkit/scripts/hand-over.mjs';
+import { readWork } from '../plugins/devkit/scripts/lib/work.mjs';
+import { run } from '../plugins/devkit/scripts/lib/run.mjs';
+import { takeRole } from '../plugins/devkit/scripts/lib/role.mjs';
+import { commitOn, ghFake, piece, project } from './helpers.mjs';
+
+const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'devkit', 'scripts', 'hand-over.mjs');
+
+/** A test runner that records each command and answers `ok`. */
+function tests(ok = true) {
+  const ran = [];
+  const runTest = (command) => {
+    ran.push(command);
+    return { ok };
+  };
+  runTest.ran = ran;
+  return runTest;
+}
+
+const onOrigin = (p, branch) => {
+  try {
+    return run('git', ['rev-parse', `refs/heads/${branch}`], { cwd: p.bare });
+  } catch {
+    return null;
+  }
+};
+const entry = (p, branch) => readWork(p.data, 'o/n').find((e) => e.branch === branch);
+
+test('hands over: rebases on origin/develop, runs the tests once, pushes, marks the board and sets building', () => {
+  const p = project();
+  takeRole(p.data, 'o/n', { sessionId: 'rm', title: 'Release manager (v0.2.0)' });
+  const w = piece(p, 'feat/12-bills', { issues: [12] });
+  commitOn(p.dir, 'develop', { 'other.txt': 'more\n' }, 'Another piece.\n\nReports: #2');
+  p.git('push', '-q', 'origin', 'develop');
+  const exec = ghFake();
+  const runTest = tests();
+  const done = handOver(w.tree, p.data, { tests: ['node --test test/bills.test.mjs'], exec, runTest });
+  assert.deepEqual(runTest.ran, ['node --test test/bills.test.mjs']);
+  assert.equal(onOrigin(p, 'feat/12-bills'), w.git('rev-parse', 'HEAD'));
+  assert.equal(w.git('rev-parse', 'HEAD~1'), run('git', ['rev-parse', 'refs/heads/develop'], { cwd: p.bare }), 'rebased on the latest develop');
+  assert.equal(entry(p, 'feat/12-bills').state, 'handed-over');
+  assert.ok(exec.calls.some((c) => c.startsWith('gh issue edit 12 --repo o/n --add-label building')), exec.calls.join('\n'));
+  assert.equal(done.base, 'develop');
+  assert.equal(done.patch, false);
+  assert.equal(done.manager, 'Release manager (v0.2.0)');
+  assert.deepEqual(done.issues, [12]);
+  assert.equal(done.commits.length, 1);
+});
+
+test('a patch rebases on origin/main and says it is a patch', () => {
+  const p = project();
+  const w = piece(p, 'fix/14-total', { base: 'main', issues: [14] });
+  const done = handOver(w.tree, p.data, { tests: ['none'], exec: ghFake(), runTest: tests() });
+  assert.equal(done.patch, true);
+  assert.equal(done.base, 'main');
+  assert.equal(existsSync(join(w.tree, 'finished.txt')), false, 'no unreleased work from develop');
+  assert.equal(w.git('rev-parse', 'HEAD~1'), p.git('rev-parse', 'origin/main'));
+});
+
+test('refuses a commit with no Reports line, naming it, and pushes nothing', () => {
+  const p = project();
+  const w = piece(p, 'feat/12-bills', { message: 'The bills list.' });
+  assert.throws(() => handOver(w.tree, p.data, { tests: ['none'], exec: ghFake(), runTest: tests() }),
+    (err) => /Reports: #n/.test(err.message) && err.message.includes(w.git('rev-parse', '--short', 'HEAD')) && /The bills list\./.test(err.message));
+  assert.equal(onOrigin(p, 'feat/12-bills'), null);
+  assert.equal(entry(p, 'feat/12-bills').state, 'building');
+});
+
+test('refuses closing words in a commit body', () => {
+  const p = project();
+  const w = piece(p, 'feat/12-bills', { message: 'The bills list.\n\nFixes #12\nReports: #12' });
+  assert.throws(() => handOver(w.tree, p.data, { tests: ['none'], exec: ghFake(), runTest: tests() }), /closing word/);
+  assert.equal(onOrigin(p, 'feat/12-bills'), null);
+  assert.equal(closingWords('Closes #3'), true);
+  assert.equal(closingWords('resolved #3'), true);
+  assert.equal(closingWords('The fix for #3.\n\nReports: #3'), false);
+});
+
+test('a rebase that stops on a conflict is aborted and nothing is pushed', () => {
+  const p = project();
+  const w = piece(p, 'feat/12-bills', { files: { 'shared.txt': 'mine\n' } });
+  commitOn(p.dir, 'develop', { 'shared.txt': 'theirs\n' }, 'Theirs.\n\nReports: #2');
+  p.git('push', '-q', 'origin', 'develop');
+  assert.throws(() => handOver(w.tree, p.data, { tests: ['none'], exec: ghFake(), runTest: tests() }),
+    (err) => /conflict/.test(err.message) && /shared\.txt/.test(err.message));
+  assert.equal(existsSync(join(run('git', ['rev-parse', '--git-dir'], { cwd: w.tree }), 'rebase-merge')), false, 'the rebase is aborted');
+  assert.equal(onOrigin(p, 'feat/12-bills'), null);
+  assert.equal(entry(p, 'feat/12-bills').state, 'building');
+});
+
+test('refuses with uncommitted changes, and on main or develop', () => {
+  const p = project();
+  const w = piece(p, 'feat/12-bills');
+  writeFileSync(join(w.tree, 'loose.txt'), 'not committed\n');
+  assert.throws(() => handOver(w.tree, p.data, { tests: ['none'], exec: ghFake(), runTest: tests() }), /uncommitted|commit everything/i);
+  assert.throws(() => handOver(p.dir, p.data, { tests: ['none'], exec: ghFake(), runTest: tests() }), /main/);
+});
+
+test('a failing test stops the hand-over before the push', () => {
+  const p = project();
+  const w = piece(p, 'feat/12-bills');
+  assert.throws(() => handOver(w.tree, p.data, { tests: ['node --test test/bills.test.mjs'], exec: ghFake(), runTest: tests(false) }),
+    /node --test test\/bills\.test\.mjs/);
+  assert.equal(onOrigin(p, 'feat/12-bills'), null);
+  assert.equal(entry(p, 'feat/12-bills').state, 'building');
+});
+
+test('without --test it refuses, and --test none hands over saying no tests ran', () => {
+  const p = project();
+  const w = piece(p, 'feat/12-bills');
+  assert.throws(() => handOver(w.tree, p.data, { tests: [], exec: ghFake(), runTest: tests() }), /--test/);
+  const r = spawnSync(process.execPath, [SCRIPT, '--cwd', w.tree, '--data', p.data], { encoding: 'utf8' });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /--test/);
+  const runTest = tests();
+  const done = handOver(w.tree, p.data, { tests: ['none'], exec: ghFake(), runTest });
+  assert.deepEqual(runTest.ran, []);
+  assert.deepEqual(done.tests, []);
+});
+
+test('a branch already pushed is pushed again after its rebase', () => {
+  const p = project();
+  const w = piece(p, 'feat/12-bills');
+  w.git('push', '-q', '-u', 'origin', 'feat/12-bills');
+  commitOn(p.dir, 'develop', { 'other.txt': 'more\n' }, 'Another piece.\n\nReports: #2');
+  p.git('push', '-q', 'origin', 'develop');
+  handOver(w.tree, p.data, { tests: ['none'], exec: ghFake(), runTest: tests() });
+  assert.equal(onOrigin(p, 'feat/12-bills'), w.git('rev-parse', 'HEAD'));
+});
+
+test('--dry-run moves nothing and says what it would do', () => {
+  const p = project();
+  const w = piece(p, 'feat/12-bills');
+  const head = w.git('rev-parse', 'HEAD');
+  const done = handOver(w.tree, p.data, { tests: ['none'], dryRun: true, exec: ghFake(), runTest: tests() });
+  assert.equal(done.base, 'develop');
+  assert.equal(w.git('rev-parse', 'HEAD'), head);
+  assert.equal(onOrigin(p, 'feat/12-bills'), null);
+  assert.equal(entry(p, 'feat/12-bills').state, 'building');
+});
