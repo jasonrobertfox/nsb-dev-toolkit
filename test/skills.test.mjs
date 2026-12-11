@@ -682,3 +682,34 @@ test('a release session starts by checking the project is on the latest toolkit 
     assert.ok(rule.includes(word), `the rule lacks ${word}`);
   }
 });
+
+test('the other skills cut, rebase, refresh and sweep against develop', () => {
+  const startFeature = read('skills/start-feature/SKILL.md');
+  assert.match(startFeature, /`git rebase origin\/develop` where the project names `develop`/, 'an app-made branch rebases on the base');
+  assert.match(startFeature, /off the project's base, `origin\/develop` where it has one/, 'start-work cuts from the base');
+
+  const improve = read('skills/improve-toolkit/SKILL.md');
+  const ship = improve.slice(improve.indexOf('\n## Shipping the toolkit'), improve.indexOf('\n## Putting the last good version back'));
+  assert.match(ship, /develop\.mjs" --cwd "C:\/Software Development\/nsb-dev-toolkit"/, 'the toolkit ships from its develop checkout once it has one');
+  assert.match(ship, /merge --ff-only origin\/develop/);
+  assert.match(ship, /git -C "C:\/Software Development\/nsb-dev-toolkit" push --atomic origin main develop vX\.Y\.Z|push origin develop/);
+  assert.match(improve.slice(0, improve.indexOf('\n## Shipping the toolkit')), /off the toolkit's base/, 'toolkit work is cut from its base');
+
+  const refresh = read('skills/refresh/SKILL.md');
+  assert.match(refresh, /scripts\/develop\.mjs" --cwd \./, 'the refresh makes develop in a managed project');
+  assert.match(refresh, /--from main/, 'from the light candidate when the local main holds unshipped work');
+  assert.match(refresh, /--from release\/vX\.Y\.0/, 'from a full project\'s release branch');
+  assert.match(refresh, /local `main` is left where it is/);
+  const makeDevelop = refresh.split('\n').find((l) => l.includes('develop.mjs'));
+  const order = ['develop.mjs', 'check.mjs', 'git push origin develop'].map((w) => makeDevelop.indexOf(w));
+  assert.ok(order.every((at, i) => at !== -1 && (i === 0 || at > order[i - 1])), `make develop, check it, then push it: ${order}`);
+
+  const adopt = read('skills/adopt/SKILL.md');
+  assert.match(adopt, /`branches\.develop` null/, 'adopt leaves develop null: it brings a project in at basics');
+  assert.match(adopt, /\{\{base\}\}/);
+  assert.match(adopt, /\{\{live\}\}/);
+
+  const cleanup = read('skills/cleanup/SKILL.md');
+  assert.match(cleanup, /or on `origin\/develop`/, 'work on develop counts as finished');
+  assert.match(cleanup, /never `develop` or its checkout/);
+});
