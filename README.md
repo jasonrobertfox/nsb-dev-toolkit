@@ -41,6 +41,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       scripts/lib/lanes.mjs             how far along a piece being built is, by its plan's lanes
       scripts/lib/main.mjs              whether a module is run as a command
       scripts/lib/names.mjs             the naming rules the scripts share
+      scripts/lib/project.mjs           a project's settings wherever a script runs: origin's develop's copy while main's name no develop
       scripts/lib/role.mjs              reading and writing the release manager role
       scripts/lib/run.mjs               runs a command and returns its output
       scripts/lib/section.mjs           the toolkit's CLAUDE.md section, and when a project is behind

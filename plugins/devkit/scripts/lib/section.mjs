@@ -80,14 +80,19 @@ export function olderVersion(a, b) {
  * @param {string} projectDir
  * @param {{ project: string, toolkit: string, commands: { check: string | null } }} settings
  * @param {string} projectsNeed
+ * @param {{ claudeMd?: string | null }} [opts]  `claudeMd`: the CLAUDE.md to compare, read where the settings were
+ *   (lib/project.mjs's `projectFile`), null for none there; left out, the folder's own file is read.
  * @returns {{ section: boolean, version: boolean }}
  */
-export function behind(projectDir, settings, projectsNeed) {
+export function behind(projectDir, settings, projectsNeed, { claudeMd } = {}) {
   let have = null;
-  try {
-    have = sectionOf(readFileSync(join(projectDir, 'CLAUDE.md'), 'utf8'));
-  } catch (err) {
-    if (err.code !== 'ENOENT') throw err;
+  if (claudeMd !== undefined) have = claudeMd === null ? null : sectionOf(claudeMd);
+  else {
+    try {
+      have = sectionOf(readFileSync(join(projectDir, 'CLAUDE.md'), 'utf8'));
+    } catch (err) {
+      if (err.code !== 'ENOENT') throw err;
+    }
   }
   return {
     section: have !== null && have !== filledSection(settings).trim(),

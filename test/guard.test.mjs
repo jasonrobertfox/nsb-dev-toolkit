@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decide, mainCheckoutOf, pushTargets } from '../plugins/devkit/hooks/guard.mjs';
 import { takeRole } from '../plugins/devkit/scripts/lib/role.mjs';
-import { tempRepo } from './helpers.mjs';
+import { developAhead, tempRepo } from './helpers.mjs';
 
 const GUARD = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'devkit', 'hooks', 'guard.mjs');
 
@@ -940,4 +940,25 @@ test('a broken settings file stops a push of develop too', () => {
   const result = hook(p.data, bash(p.tree, 'git push origin develop'));
   assert.equal(result.status, 2);
   assert.match(result.stderr, /^fix \.claude\/dev-toolkit\.json first: /);
+});
+
+test('a project refreshed onto develop, no copy on disk naming it: no work session pushes develop, from the main checkout or a worktree cut from main', () => {
+  const before = projectWithWorktree({ mainSettings: managedFile, treeSettings: managedFile });
+  assert.equal(hook(before.data, bash(before.tree, 'git push origin develop')).status, 0, 'with no develop on origin, as it was');
+
+  const p = projectWithWorktree({});
+  developAhead(p, { '.claude/dev-toolkit.json': developFile });
+  for (const dir of [p.dir, p.tree]) {
+    mkdirSync(join(dir, '.claude'), { recursive: true });
+    writeFileSync(join(dir, '.claude', 'dev-toolkit.json'), JSON.stringify(managedFile));
+  }
+  for (const tool of ['Bash', 'PowerShell']) {
+    const fromTree = hook(p.data, bash(p.tree, 'git push origin develop', 'other', tool));
+    assert.equal(fromTree.status, 2, `a worktree cut from main (${tool})`);
+    assert.match(fromTree.stderr, /No session holds the release manager role for Portal/);
+    assert.equal(hook(p.data, bash(p.dir, 'git push origin HEAD:develop', 'other', tool)).status, 2, `the main checkout (${tool})`);
+  }
+  assert.equal(hook(p.data, bash(p.tree, 'git push -u origin feat/2-old')).status, 0, 'its own branch still goes');
+  takeRole(p.data, 'o/n', { sessionId: 'mgr', title: 'Release manager (v0.2.0)' });
+  assert.equal(hook(p.data, bash(p.dir, 'git push origin develop', 'mgr')).status, 0, 'the release manager pushes develop');
 });

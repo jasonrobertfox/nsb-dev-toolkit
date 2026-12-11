@@ -6,21 +6,24 @@
 import { resolve } from 'node:path';
 import { baseRef } from './lib/base.mjs';
 import { isMain } from './lib/main.mjs';
+import { projectSettings } from './lib/project.mjs';
 import { run } from './lib/run.mjs';
-import { readSettings, SettingsError } from './lib/settings.mjs';
+import { SettingsError } from './lib/settings.mjs';
 
 /**
  * @typedef {{ branch: string, worktree: string | null, files: string[], shared: string[] }} Overlap
  */
 
 /**
- * The main, develop and production branch names; `main`, none and
- * `production` when the project has no settings file.
+ * The main, develop and production branch names, from the project's settings
+ * (lib/project.mjs: origin's develop's copy when this folder's own name no
+ * develop and that one does); `main`, none and `production` when the project
+ * has no settings file.
  * @returns {{ main: string, develop: string | null, production: string }}
  */
 export function branchNames(top) {
   try {
-    const { branches } = readSettings(top);
+    const { branches } = projectSettings(top).settings;
     return { main: branches.main, develop: branches.develop, production: branches.production ?? 'production' };
   } catch (err) {
     if (err instanceof SettingsError && err.code === 'missing') return { main: 'main', develop: null, production: 'production' };

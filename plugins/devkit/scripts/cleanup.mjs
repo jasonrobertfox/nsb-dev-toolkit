@@ -10,8 +10,9 @@ import { existsSync, lstatSync, readdirSync, realpathSync, rmdirSync, statSync, 
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { baseRef, landedRefs } from './lib/base.mjs';
 import { isMain } from './lib/main.mjs';
+import { projectSettings } from './lib/project.mjs';
 import { run } from './lib/run.mjs';
-import { readSettings, SettingsError } from './lib/settings.mjs';
+import { SettingsError } from './lib/settings.mjs';
 import { drop, readWork } from './lib/work.mjs';
 
 /** @typedef {import('./lib/run.mjs').Exec} Exec */
@@ -94,7 +95,8 @@ function lookAround(projectDir, dataDir, exec) {
   const problems = [];
   let settings = null;
   try {
-    settings = readSettings(root);
+    // origin's develop's copy where the main checkout's own name no develop and that one does (lib/project.mjs)
+    settings = projectSettings(root, exec).settings;
   } catch (err) {
     if (!(err instanceof SettingsError && err.code === 'missing')) problems.push(err.message);
   }

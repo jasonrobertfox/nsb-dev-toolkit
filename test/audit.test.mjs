@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { audit, main } from '../plugins/devkit/scripts/audit.mjs';
 import { STATUS_LABELS } from '../plugins/devkit/scripts/labels.mjs';
-import { fakeExec, tempRepo } from './helpers.mjs';
+import { developAhead, fakeExec, tempRepo } from './helpers.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'devkit', 'scripts', 'audit.mjs');
 const SECTION = readFileSync(join(dirname(SCRIPT), '..', 'templates', 'claude-md-section.md'), 'utf8');
@@ -552,4 +552,22 @@ test('shared packages: none used, none released, or GitHub out of reach', () => 
   const off = byId(auditReadOnly(sharedProject({ version: '0.1.0' }), { exec, shared: SHARED }), 'shared-packages');
   assert.equal(off.ok, false);
   assert.equal(off.found, 'could not reach GitHub');
+});
+
+test('a project refreshed onto develop, its main still on the older settings, is audited as origin/develop has it', () => {
+  const { repo, exec } = goodProject();
+  write(repo.dir, '.claude/dev-toolkit.json', { ...settings, toolkit: '0.0.9', branches: { main: 'main', production: 'production' } });
+  write(repo.dir, 'CLAUDE.md', `# N\n\n${section('Portal', 'npm test', 'main')}`);
+  repo.git('commit', '-q', '-am', 'As main stands: the older toolkit, no develop');
+  repo.git('update-ref', '-d', 'refs/remotes/origin/develop');
+  const lagging = auditReadOnly(repo, { exec, projectsNeed: '0.1.0' });
+  for (const id of ['develop-branch', 'toolkit-version']) assert.equal(byId(lagging, id).ok, false, `${id} before develop holds the refresh`);
+
+  developAhead(repo, { '.claude/dev-toolkit.json': settings, 'CLAUDE.md': `# N\n\n${section()}` });
+  const findings = auditReadOnly(repo, { exec, projectsNeed: '0.1.0' });
+  for (const id of ['settings', 'develop-branch', 'claude-md', 'toolkit-version']) {
+    assert.equal(byId(findings, id).ok, true, `${id}: ${byId(findings, id).found}`);
+  }
+  assert.equal(byId(findings, 'settings').found, "the settings file reads cleanly; origin/develop's copy is the one in use until main has it");
+  assert.equal(byId(findings, 'toolkit-version').found, 'toolkit 0.1.0');
 });

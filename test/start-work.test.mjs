@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { planWork, startWork } from '../plugins/devkit/scripts/start-work.mjs';
 import { claim, cloneOf, readWork, setState, workFile } from '../plugins/devkit/scripts/lib/work.mjs';
 import { run } from '../plugins/devkit/scripts/lib/run.mjs';
-import { fakeExec, tempRepo } from './helpers.mjs';
+import { developAhead, fakeExec, tempRepo } from './helpers.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'devkit');
 const SCRIPT = join(ROOT, 'scripts', 'start-work.mjs');
@@ -533,6 +533,44 @@ test('develop named but not on origin yet: nothing is made, and it says who make
 test('develop is no piece to build on', () => {
   const p = withDevelop();
   assert.throws(() => planWork(p.dir, p.data, { ...ask, from: 'develop', exec: execWith() }), /another piece's branch/);
+});
+
+// A project whose refresh onto develop has not reached main yet
+
+/**
+ * A managed project whose main checkout's settings name no develop, while
+ * origin's develop holds settings that do, and a finished piece in src/bills.
+ */
+function refreshedOntoDevelop() {
+  const p = project();
+  developAhead(p, {
+    '.claude/dev-toolkit.json': {
+      toolkit: '0.2.0', project: 'Portal', repo: 'o/n', level: 'managed', commands: { check: 'npm test' }, branches: { main: 'main', develop: 'develop' },
+    },
+    'src/bills/landed.txt': 'a finished piece\n',
+  }, { push: true });
+  return p;
+}
+
+test('a project refreshed onto develop: new work starts from origin/develop with no --from and no force', () => {
+  const p = refreshedOntoDevelop();
+  assert.equal(JSON.parse(readFileSync(join(p.dir, '.claude/dev-toolkit.json'), 'utf8')).branches, undefined, 'the main checkout names no develop');
+  const exec = execWith();
+  const plan = planWork(p.dir, p.data, { ...ask, exec });
+  assert.equal(plan.base, 'develop');
+  assert.deepEqual(plan.clashes, [], 'develop itself is not other work in flight');
+  assert.ok(plan.brief.includes('Your branch starts from `origin/develop`, and when you hand over you rebase on `origin/develop`.'), plan.brief);
+  const done = startWork(plan, { projectDir: p.dir, dataDir: p.data, exec });
+  assert.equal(run('git', ['rev-parse', 'HEAD~1'], { cwd: done.worktree }), p.git('rev-parse', 'origin/develop'), 'the design sits on top of develop');
+  assert.ok(existsSync(join(done.worktree, 'src/bills/landed.txt')), 'the piece already on develop is there');
+});
+
+test('in that state develop is no piece to build on, and a patch still starts from origin/main', () => {
+  const p = refreshedOntoDevelop();
+  assert.throws(() => planWork(p.dir, p.data, { ...ask, from: 'develop', exec: execWith() }), /another piece's branch/);
+  const plan = planWork(p.dir, p.data, { ...ask, type: 'fix', title: 'Bill total', patch: true, exec: execWith() });
+  assert.equal(plan.base, 'main');
+  assert.ok(plan.brief.includes('never on `origin/develop`, so it carries no unreleased work.'), plan.brief);
 });
 
 // The command line

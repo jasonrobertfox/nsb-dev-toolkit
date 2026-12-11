@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { refresh } from '../plugins/devkit/scripts/refresh.mjs';
 import { filledSection } from '../plugins/devkit/scripts/lib/section.mjs';
+import { developAhead, tempRepo } from './helpers.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'devkit', 'scripts', 'refresh.mjs');
 
@@ -173,4 +174,55 @@ test('a settings file whose branches cannot be found is refused for develop, and
   const before = [read(dir, 'CLAUDE.md'), read(dir, '.claude/dev-toolkit.json')];
   assert.throws(() => refresh(dir, { ...toolkit, apply: true }), /set branches\.develop to develop by hand/);
   assert.deepEqual([read(dir, 'CLAUDE.md'), read(dir, '.claude/dev-toolkit.json')], before);
+});
+
+// A project whose refresh onto develop has not reached main yet
+
+const PLUGIN_VERSION = JSON.parse(readFileSync(join(dirname(SCRIPT), '..', '.claude-plugin', 'plugin.json'), 'utf8')).version;
+const namingDevelop = (settings) => settings.replace('"main": "main", "production"', '"main": "main", "develop": "develop", "production"');
+
+/**
+ * A managed project's main checkout still on toolkit 0.5.0, naming no develop,
+ * while origin's develop holds the refresh: settings on `toolkit` naming
+ * develop, and a CLAUDE.md section filled for them.
+ */
+function laggingDevelop(toolkit) {
+  const repo = tempRepo();
+  mkdirSync(join(repo.dir, '.claude'));
+  writeFileSync(join(repo.dir, '.claude', 'dev-toolkit.json'), managed(handSettings('0.5.0')));
+  writeFileSync(join(repo.dir, 'CLAUDE.md'), `# Portal\n\n${filledSection(forFill)}`);
+  repo.git('add', '-A');
+  repo.git('commit', '-q', '-m', 'As main stands');
+  developAhead(repo, {
+    '.claude/dev-toolkit.json': namingDevelop(managed(handSettings(toolkit))),
+    'CLAUDE.md': `# Portal\n\n${filledSection(withDevelop)}`,
+  });
+  return repo.dir;
+}
+
+test('a checkout that only lags origin/develop has nothing behind, and nothing is written', () => {
+  const dir = laggingDevelop('0.6.0');
+  const before = [read(dir, 'CLAUDE.md'), read(dir, '.claude/dev-toolkit.json')];
+  assert.deepEqual(refresh(dir, { ...toolkit, apply: true }), { changes: [], ref: 'refs/remotes/origin/develop' });
+  assert.deepEqual([read(dir, 'CLAUDE.md'), read(dir, '.claude/dev-toolkit.json')], before);
+
+  const live = laggingDevelop(PLUGIN_VERSION);
+  const dry = spawnSync(process.execPath, [SCRIPT, '--cwd', live, '--dry-run'], { encoding: 'utf8' });
+  assert.equal(dry.status, 0, dry.stderr);
+  assert.equal(dry.stdout.trim(), 'nothing behind: origin/develop holds the refresh, and main gets it with the release');
+});
+
+test('when origin/develop itself is behind, the dry run says so and nothing is written here', () => {
+  const dir = laggingDevelop('0.6.0');
+  const before = [read(dir, 'CLAUDE.md'), read(dir, '.claude/dev-toolkit.json')];
+  const newer = { toolkitVersion: '0.7.0', projectsNeed: '0.7.0' };
+  const dry = refresh(dir, { ...newer, apply: false });
+  assert.deepEqual(dry.changes, [".claude/dev-toolkit.json's toolkit, 0.6.0 to 0.7.0"]);
+  assert.equal(dry.ref, 'refs/remotes/origin/develop');
+  assert.throws(() => refresh(dir, { ...newer, apply: true }), /run the refresh in the develop checkout/);
+  assert.deepEqual([read(dir, 'CLAUDE.md'), read(dir, '.claude/dev-toolkit.json')], before);
+});
+
+test('a project read from its own folder gives no ref', () => {
+  assert.equal(refresh(project(), { ...toolkit, apply: false }).ref, null);
 });

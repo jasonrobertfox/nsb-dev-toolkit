@@ -11,6 +11,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { isMain } from '../scripts/lib/main.mjs';
+import { projectSettings } from '../scripts/lib/project.mjs';
 import { readRole } from '../scripts/lib/role.mjs';
 import { run } from '../scripts/lib/run.mjs';
 import { SettingsError, readSettings } from '../scripts/lib/settings.mjs';
@@ -1024,8 +1025,10 @@ export function mainCheckoutOf(root) {
 /**
  * The project the folder belongs to, read from disk: null when the folder is
  * not in a git checkout. Its settings are the main checkout's when those say
- * managed, else its own (either one broken gives the problem). Its branch is
- * read only when asked for.
+ * managed, else its own (either one broken gives the problem). The names a
+ * push is stopped for are those of every copy, origin's develop's included
+ * where the project's refresh has not reached main. Its branch is read only
+ * when asked for.
  * @param {string} folder
  * @param {string} data
  * @returns {Place | null}
@@ -1058,8 +1061,19 @@ function placeAt(folder, data) {
     settings = { ...main.settings, guard: { commands: [...new Set(guarded)] } };
   }
   const problem = own.problem ?? main.problem;
-  // A worktree cut before its project named develop, or the other way round, stops every name either copy gives.
-  const live = [...new Set([...liveIn(settings), ...liveIn(own.settings), ...liveIn(main.settings)])];
+  // A managed project whose refresh onto develop has not reached main yet: no copy on disk names develop, but
+  // origin's develop's does (lib/project.mjs). Read only then, so no other project pays a git call for it.
+  let ahead = null;
+  if (managed(settings) && !own.settings?.branches.develop && !main.settings?.branches.develop) {
+    try {
+      const project = projectSettings(root);
+      if (project.ref !== null) ahead = project.settings;
+    } catch {
+      // the folder's own settings cannot be read: judged by what is above
+    }
+  }
+  // A worktree cut before its project named develop, or the other way round, stops every name any copy gives.
+  const live = [...new Set([...liveIn(settings), ...liveIn(own.settings), ...liveIn(main.settings), ...liveIn(ahead)])];
   let role = null;
   try {
     role = settings ? readRole(data, settings.repo) : null;

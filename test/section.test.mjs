@@ -76,3 +76,11 @@ test('behind: a section that differs from the template, or a toolkit older than 
   assert.deepEqual(behind(current, settings, '0.3.0'), { section: false, version: true });
   assert.deepEqual(behind(current, settings, '0.1.0'), { section: false, version: false });
 });
+
+test('behind compares a CLAUDE.md text it is given, not the folder\'s', () => {
+  const old = project('# Portal\n\n<!-- devkit:start -->\nold rules\n<!-- devkit:end -->\n');
+  assert.equal(behind(old, settings, '0.2.0').section, true, 'the folder\'s own section is old');
+  assert.equal(behind(old, settings, '0.2.0', { claudeMd: `# Portal\n\n${filledSection(settings)}` }).section, false);
+  assert.equal(behind(old, settings, '0.2.0', { claudeMd: null }).section, false, 'none where the settings were read: adopt adds it');
+  assert.equal(behind(project(), settings, '0.2.0', { claudeMd: '<!-- devkit:start -->\nold rules\n<!-- devkit:end -->' }).section, true);
+});

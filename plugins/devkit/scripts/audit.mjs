@@ -11,9 +11,10 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { STATUS_LABELS } from './labels.mjs';
 import { isMain } from './lib/main.mjs';
+import { projectFile, projectSettings } from './lib/project.mjs';
 import { run } from './lib/run.mjs';
 import { filledSection, olderVersion, sectionOf } from './lib/section.mjs';
-import { SETTINGS_FILE, SettingsError, readSettings } from './lib/settings.mjs';
+import { SETTINGS_FILE, SettingsError } from './lib/settings.mjs';
 import { nextVersion } from './next-version.mjs';
 
 /** @typedef {import('./lib/run.mjs').Exec} Exec */
@@ -194,7 +195,9 @@ const CHECKS = [
     id: 'settings',
     standard: `${SETTINGS_FILE} reads without problems`,
     check(ctx) {
-      const { error } = ctx.settings();
+      const { error, ref } = ctx.settings();
+      // A refresh that went onto develop reaches main with the next release; until then develop's copy is the project's.
+      if (!error && ref) return ok("the settings file reads cleanly; origin/develop's copy is the one in use until main has it");
       if (!error) return ok('the settings file reads cleanly');
       if (error.code === 'missing') return notOk('no settings file', `write ${SETTINGS_FILE} from the toolkit's template`);
       return notOk(`settings file has problems: ${error.problems.join('; ')}`, `fix ${SETTINGS_FILE}`);
@@ -290,7 +293,8 @@ const CHECKS = [
     id: 'claude-md',
     standard: "CLAUDE.md holds the toolkit's section",
     check(ctx) {
-      const text = readTextOrNull(join(ctx.projectDir, 'CLAUDE.md'));
+      // Read where the settings were: a section filled for a project with develop differs from the one main still holds.
+      const text = projectFile(ctx.projectDir, ctx.settings().ref, 'CLAUDE.md');
       if (text === null) return notOk('no CLAUDE.md', "write CLAUDE.md with the toolkit's section");
       const have = sectionOf(text);
       if (have === null) return notOk("CLAUDE.md without the toolkit's section", "add the toolkit's section to CLAUDE.md");
@@ -441,9 +445,9 @@ export function audit(projectDir, { exec, userSettingsPath, desktopDataDir = nul
     },
     settings: once(() => {
       try {
-        return { settings: readSettings(projectDir), error: null };
+        return { ...projectSettings(projectDir), error: null };
       } catch (err) {
-        if (err instanceof SettingsError) return { settings: null, error: err };
+        if (err instanceof SettingsError) return { settings: null, error: err, ref: null };
         throw err;
       }
     }),

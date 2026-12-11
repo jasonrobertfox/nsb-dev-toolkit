@@ -713,3 +713,14 @@ test('the other skills cut, rebase, refresh and sweep against develop', () => {
   assert.match(cleanup, /or on `origin\/develop`/, 'work on develop counts as finished');
   assert.match(cleanup, /never `develop` or its checkout/);
 });
+
+test('refresh: when origin/develop holds the settings and is behind, the skill sends the refresh to the develop checkout', () => {
+  // refresh.mjs refuses to write to a checkout that lags develop; the skill must not then go on to a patch off main.
+  const said = 'run the refresh in the develop checkout';
+  assert.ok(read('scripts/refresh.mjs').includes(said), 'refresh.mjs no longer says it');
+  const step4 = read('skills/refresh/SKILL.md').split('\n').find((l) => l.startsWith('4. '));
+  assert.ok(step4.includes(`"${said}"`), step4);
+  assert.match(step4, /skip steps 6 to 8/);
+  assert.match(step4, /`\.claude\/worktrees\/develop`/);
+  assert.match(step4, /ships with that release/);
+});

@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { startLine } from '../plugins/devkit/hooks/session-start.mjs';
 import { takeRole } from '../plugins/devkit/scripts/lib/role.mjs';
 import { claim, workFile } from '../plugins/devkit/scripts/lib/work.mjs';
-import { tempRepo } from './helpers.mjs';
+import { filledSection } from '../plugins/devkit/scripts/lib/section.mjs';
+import { developAhead, tempRepo } from './helpers.mjs';
 
 const HOOK = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'devkit', 'hooks', 'session-start.mjs');
 const PLUGIN_VERSION = JSON.parse(readFileSync(
@@ -527,4 +528,25 @@ test('the hook counts unmerged worktrees against the base: work cut from develop
   git('update-ref', 'refs/remotes/origin/develop', 'HEAD');
   for (const name of ['feat/1-a', 'feat/2-b']) git('worktree', 'add', '-q', '-b', name, join(tempDir('devkit worktree '), 'tree'), 'origin/develop');
   assert.doesNotMatch(says(hook(data, start(dir))), /start a release manager/);
+});
+
+test('a project refreshed onto develop, its main still on the older settings, is not called behind, and develop is its open release', () => {
+  const repo = gitHubRepo(null);
+  const old = { toolkit: '0.0.1', project: 'Portal', repo: 'o/n', level: 'managed', commands: { check: 'npm test' } };
+  const refreshed = { ...old, toolkit: PLUGIN_VERSION, branches: { main: 'main', develop: 'develop', production: null } };
+  writeSettings(repo.dir, old);
+  writeFileSync(join(repo.dir, 'CLAUDE.md'), '# Portal\n\n<!-- devkit:start -->\nolder rules\n<!-- devkit:end -->\n');
+  repo.git('add', '-A');
+  repo.git('commit', '-q', '-m', 'On the older toolkit');
+  repo.git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  repo.git('branch', 'release/v0.2.0');
+  const before = says(hook(repo.data, start(repo.dir)));
+  assert.match(before, /behind the toolkit/, 'before develop holds the refresh, it is behind');
+
+  developAhead(repo, { '.claude/dev-toolkit.json': refreshed, 'CLAUDE.md': `# Portal\n\n${filledSection(refreshed)}` });
+  const text = says(hook(repo.data, start(repo.dir)));
+  assert.match(text, /Open release: develop, 1 commit not on main yet\n/);
+  assert.match(text, /ask Jason which session ships before pushing main or develop\./);
+  assert.doesNotMatch(text, /behind/);
+  assert.doesNotMatch(text, /release\/v0\.2\.0/);
 });
