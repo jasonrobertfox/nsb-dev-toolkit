@@ -484,3 +484,29 @@ test('bad arguments exit non-zero with a plain message and no stack trace', () =
   assert.match(r.stderr, /--session/);
   assert.equal(existsSync(workFile(p.data, 'o/n')), false);
 });
+
+test('board: with develop on origin, files are counted from develop, and a handed-over branch merged into origin/develop leaves', () => {
+  const p = project();
+  write(p.dir, '.claude/dev-toolkit.json', JSON.stringify({
+    toolkit: '0.1.0', project: 'Portal', repo: 'o/n', level: 'managed', commands: { check: 'npm test' }, branches: { develop: 'develop' },
+  }));
+  p.git('commit', '-q', '-am', 'Develop named');
+  p.git('update-ref', 'refs/remotes/origin/main', 'main');
+  p.git('checkout', '-q', '-b', 'develop');
+  write(p.dir, 'landed.txt', 'on develop\n');
+  p.git('add', '-A');
+  p.git('commit', '-q', '-m', 'A finished piece');
+  p.git('update-ref', 'refs/remotes/origin/develop', 'develop');
+  p.git('checkout', '-q', '-b', 'feat/2-b');
+  write(p.dir, 'b.txt', 'b\n');
+  p.git('add', '-A');
+  p.git('commit', '-q', '-m', 'Work on b');
+  p.git('checkout', '-q', 'main');
+  claim(p.data, 'o/n', ours(p, 'feat/2-b'));
+  assert.deepEqual(row(board(p.dir, p.data), 'feat/2-b').files, ['b.txt'], 'only its own work, not what develop holds');
+  setState(p.data, 'o/n', 'feat/2-b', 'handed-over');
+  assert.ok(row(board(p.dir, p.data), 'feat/2-b'), 'handed over but not on develop yet: still on the board');
+  p.git('update-ref', 'refs/remotes/origin/develop', 'feat/2-b');
+  assert.deepEqual(board(p.dir, p.data), [], 'on develop counts as finished, before main has it');
+  assert.deepEqual(readWork(p.data, 'o/n'), []);
+});

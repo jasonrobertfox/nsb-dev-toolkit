@@ -4,6 +4,7 @@
 // Usage: node overlap.mjs --cwd <dir> [--paths <a> <b> …] [--json]
 
 import { resolve } from 'node:path';
+import { baseRef } from './lib/base.mjs';
 import { isMain } from './lib/main.mjs';
 import { run } from './lib/run.mjs';
 import { readSettings, SettingsError } from './lib/settings.mjs';
@@ -12,13 +13,17 @@ import { readSettings, SettingsError } from './lib/settings.mjs';
  * @typedef {{ branch: string, worktree: string | null, files: string[], shared: string[] }} Overlap
  */
 
-/** The main and production branch names; `main` and `production` when the project has no settings file. */
+/**
+ * The main, develop and production branch names; `main`, none and
+ * `production` when the project has no settings file.
+ * @returns {{ main: string, develop: string | null, production: string }}
+ */
 export function branchNames(top) {
   try {
     const { branches } = readSettings(top);
-    return { main: branches.main, production: branches.production ?? 'production' };
+    return { main: branches.main, develop: branches.develop, production: branches.production ?? 'production' };
   } catch (err) {
-    if (err instanceof SettingsError && err.code === 'missing') return { main: 'main', production: 'production' };
+    if (err instanceof SettingsError && err.code === 'missing') return { main: 'main', develop: null, production: 'production' };
     throw err;
   }
 }
@@ -49,9 +54,10 @@ export function touches(file, path) {
  * Every other unfinished branch, local or remote-tracking, with the files it
  * changes since its merge base with the main ref, and which of them this
  * branch (its commits and its uncommitted changes) or the given `paths` also
- * touch. A branch is unfinished when it holds commits the main ref lacks. The
- * main ref is `origin/<main>` when it exists, else the local main branch.
- * Never lists the main, production or `release/v*` branches, or this branch.
+ * touch. A branch is unfinished when it holds commits the base lacks: the
+ * project's base (lib/base.mjs), `origin/<develop>` where it has one, else
+ * `origin/<main>`, else the local main branch. Never lists the main, develop,
+ * production or `release/v*` branches, or this branch.
  * @param {string} projectDir
  * @param {{ paths?: string[] }} [opts]
  * @returns {Overlap[]}
@@ -69,9 +75,8 @@ export function overlap(projectDir, { paths = [] } = {}) {
   };
 
   const names = branchNames(top);
-  const remoteMain = `refs/remotes/origin/${names.main}`;
-  const mainRef = exists(remoteMain) ? remoteMain : `refs/heads/${names.main}`;
-  if (!exists(mainRef)) throw new Error(`there is no ${names.main} branch to compare with`);
+  const mainRef = baseRef(exists, names);
+  if (!mainRef) throw new Error(`there is no ${names.main} branch to compare with`);
 
   let current = null;
   try {
@@ -79,7 +84,7 @@ export function overlap(projectDir, { paths = [] } = {}) {
   } catch {
     // A detached HEAD is on no branch.
   }
-  const skip = (name) => name === names.main || name === names.production || name === current || name.startsWith('release/v');
+  const skip = (name) => [names.main, names.develop, names.production, current].includes(name) || name.startsWith('release/v');
 
   // Branch name → the ref to read; a local branch wins over a remote-tracking one.
   const candidates = new Map();
