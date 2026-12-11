@@ -259,12 +259,9 @@ export function planWork(projectDir, dataDir, { type, issue, title, issues = [],
     paths: area.length
       ? area.join(', ')
       : `not named yet: before your first edit, claim it on the board instead of step 1's command: \`${claimCommand(dataDir, branch, ' --paths <folder> <folder>')}\``,
-    work: printed(join(PLUGIN, 'scripts', 'work.mjs')),
-    labels: printed(join(PLUGIN, 'scripts', 'labels.mjs')),
-    ports: printed(join(PLUGIN, 'scripts', 'ports.mjs')),
+    work: printed(join(PLUGIN, 'WORK.md')),
     standard: printed(join(PLUGIN, 'STANDARD.md')),
-    data: printed(dataDir),
-    repo,
+    claim: claimCommand(dataDir, branch),
     design: designLine(files),
     base: baseLine(builtOn, Boolean(patch), branches),
   };

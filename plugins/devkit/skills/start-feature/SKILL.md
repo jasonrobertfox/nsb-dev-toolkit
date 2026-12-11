@@ -1,48 +1,33 @@
 ---
 name: start-feature
-description: 'Use when Jason says "start a feature", "new feature" or "fix #" with an issue number, or otherwise asks for new development work, and when a session starts from a work brief: sets up the issue, the branch, the worktree and the entry on the board, and this session''s title, then starts the design. In a managed project work starts at the release manager instead.'
+description: 'Use when Jason says "start a feature", "new feature" or "fix #" with an issue number, or otherwise asks for new development work, and when a session starts from a work brief: sets up the issue, the branch, the worktree, the board entry and the title, then the design. In a managed project work starts at the release manager instead.'
 ---
 
 # Start a feature
 
-1. Read `.claude/dev-toolkit.json` and `${CLAUDE_PLUGIN_ROOT}/STANDARD.md`. If the settings file is missing, tell Jason the project is not on the standard yet, offer `/devkit:adopt`, and stop.
-2. Find where the checkout stands: read the session-start line (level, release manager, work in flight, `Session id`), then run `git fetch` and `git status -sb`. Leave alone any uncommitted changes you did not make, and tell Jason about them.
+1. Read `.claude/dev-toolkit.json`. If it is missing, tell Jason the project is not on the standard yet, offer `/devkit:adopt`, and stop.
+2. Find where the checkout stands: the session-start line, then `git fetch` and `git status -sb`.
 
 ## Started from a brief
 
-If this session was started from a work brief, it already sits in a worktree on a standard branch with an entry on the board. Put your session id on that entry and set the title the brief names:
-
-    node "${CLAUDE_PLUGIN_ROOT}/scripts/work.mjs" claim <branch> --session ${CLAUDE_SESSION_ID} --cwd . --data "${CLAUDE_PLUGIN_DATA}"
-
-If `${CLAUDE_SESSION_ID}` is empty, use the `Session id` from the start line. Set the title with your session tool (`mcp__ccd_session_mgmt__set_session_title` in the desktop app); with no such tool, or if it refuses, tell Jason the title to use. Nothing else: the issue, label and worktree are done. Then follow the brief: read the design; where it says "prototype first", build the throwaway prototype and get Jason's pick into the design doc, as the brief says; then write the plan and wait for Jason's OK before any code.
+Run the claim command your brief gives, with this session's id (`${CLAUDE_SESSION_ID}`, or the start line's `Session id`), and set the title the brief names with your session tool (else tell Jason the title). The issue, labels and worktree are done. Then follow `WORK.md`.
 
 ## In a managed project, not started from a brief
 
-When the start line names a release manager, tell Jason that work in this project starts at the release manager, which sets it up and starts its session, and stop. If Jason says to go ahead here anyway, carry on below.
+Tell Jason that work in this project starts at the release manager, which designs it with him and starts its session, and stop.
 
-## Otherwise
+## In a basics project
 
-3. If Jason named an issue ("fix #12"), read it with `gh issue view <n> --repo <repo>`. If the work has no issue, create one without asking: write Jason's words, quoted, to a temp file and run `gh issue create --repo <repo> --title "<a few words of your own>" --body-file <that file>`; it prints the issue's URL, and the number is its last path segment. If `gh` fails (signed out, offline), tell Jason what it said and stop.
-4. When the settings' `shipping` is `full`, put the issue in the open milestone only if Jason or the release manager said which release: `gh issue edit <n> --repo <repo> --milestone vX.Y.0`. Otherwise, and always in a `light` project (the default), skip this step.
-5. Pick the kind: `feat` for new behaviour, `fix` for a bug, `chore` for the rest. Pick a few words of your own for the title (letters, digits and spaces), and the folders or files the work will touch.
-6. If this session already sits in a worktree on an app-made `claude/…` branch that is not pushed (`git status -sb` shows no upstream), keep it: name the branch with `node "${CLAUDE_PLUGIN_ROOT}/scripts/names.mjs" branch <kind> <n> "<your few words>"`, rename it with `git branch -m <branch>`, and rebase it on the project's base: `git rebase origin/develop` where the project names `develop`, else `git rebase origin/main`; if the rebase stops on a conflict, run `git rebase --abort`, tell Jason, and stop. Then set the label with `node "${CLAUDE_PLUGIN_ROOT}/scripts/labels.mjs" set <n> building --repo <repo>` and put the work on the board:
+3. The issue: the one Jason named (`gh issue view <n> --repo <repo>`), or a new one made without asking: Jason's words, quoted, in a temp file, and `gh issue create --repo <repo> --title "<a few words of your own>" --body-file <file>`. If `gh` fails, tell Jason what it said and stop.
+4. Pick the kind (`feat`, `fix` or `chore`), a few words of your own for the title, and the folders the work will touch.
+5. If this session sits in a worktree on an app-made `claude/…` branch that is not pushed, keep it: name the branch with `node "${CLAUDE_PLUGIN_ROOT}/scripts/names.mjs" branch <kind> <n> "<few words>"`, rename it with `git branch -m <branch>`, rebase it on `origin/main` (on a conflict, `git rebase --abort`, tell Jason and stop), label the issue `building` with `node "${CLAUDE_PLUGIN_ROOT}/scripts/labels.mjs" set <n> building --repo <repo>`, and claim it:
 
-       node "${CLAUDE_PLUGIN_ROOT}/scripts/work.mjs" claim <branch> --session ${CLAUDE_SESSION_ID} --issues <n> --paths <folders> --cwd . --data "${CLAUDE_PLUGIN_DATA}"
+       node "${CLAUDE_PLUGIN_ROOT}/scripts/work.mjs" claim <branch> --session <session id> --issues <n> --paths <folders> --cwd . --data "${CLAUDE_PLUGIN_DATA}"
 
-7. If it sits in a worktree on a pushed branch or one not named `claude/…`, keep working there, do not nest a worktree, tell Jason the branch name does not fit the standard, and claim it on the board as in step 6.
-8. Otherwise set the work up in one step, from the main checkout. Try it first with `--dry-run`:
+   In a worktree on another branch, keep working there, tell Jason its name does not fit the standard, and claim it the same way.
+6. Otherwise set it up from the main checkout, first with `--dry-run`, then without:
 
-       node "${CLAUDE_PLUGIN_ROOT}/scripts/start-work.mjs" --type <kind> --issue <n> --title "<your few words>" --paths <folders> --dry-run --cwd . --data "${CLAUDE_PLUGIN_DATA}"
+       node "${CLAUDE_PLUGIN_ROOT}/scripts/start-work.mjs" --type <kind> --issue <n> --title "<few words>" --paths <folders> --dry-run --cwd . --data "${CLAUDE_PLUGIN_DATA}"
 
-   It names any branches and files the work would share and goes on: whoever ships resolves a clash when it merges. Then run it without `--dry-run`. It makes the branch off the project's base, `origin/develop` where it has one and `origin/main` otherwise or for a `--patch`, the worktree, the entry on the board and the `building` label, and prints the worktree, the branch and the session title. Claim the entry with `work.mjs claim <branch> --session ${CLAUDE_SESSION_ID} --cwd <worktree> --data "${CLAUDE_PLUGIN_DATA}"`, and do all the work in that worktree.
-9. Set the session's title to the one printed, or `node "${CLAUDE_PLUGIN_ROOT}/scripts/names.mjs" title <n> "<your few words>"`, as in "Started from a brief".
-10. Then, in this session: design it with Jason by `superpowers:brainstorming` (a fix where everything is in the request is done straight away, as brainstorming says, and brainstorming ends early only when Jason says so in his own words, which the doc then says), and commit the approved design doc on the branch under `docs/superpowers/specs/`. A design that says "prototype first" (a new screen or component with nothing to copy, as `/devkit:ask` says) gets a throwaway prototype in the project's own code before its plan, with no tests and no review, shown to Jason on your own dev server, and his pick written into the doc. Write the plan with `superpowers:writing-plans` under `docs/superpowers/plans/` and wait for Jason's OK. Build it inline with `superpowers:executing-plans`, test-first with `superpowers:test-driven-development`, with no review per task or for the branch and only the tests for what you touched. When every task is done and the tests for what you touched pass, hand over by yourself with `/devkit:hand-over`, never `superpowers:finishing-a-development-branch`.
-
-## All along
-
-- In a managed project, never push `main`: push only your own branch, and leave shipping to the release manager. In a basics project you ship your own work, on Jason's yes, through `/devkit:hand-over`.
-- A shared number, such as a migration number, comes from the release manager when it plans the work, noted on the issue; in a basics project, pick the next one yourself.
-- Start no dev server by yourself and never ask to. When Jason asks to look, start one for your worktree on the port and command `node "${CLAUDE_PLUGIN_ROOT}/scripts/ports.mjs" take --cwd . --data "${CLAUDE_PLUGIN_DATA}"` prints, with `PORT` set to that port, give him the address, and stop it when you hand over; only where `devServer.oneAtATime` is true, say in one line that it is the one server.
-- Finish what you find: a fault or loose end in what you build is part of the piece, fixed here even outside your area, which is where you start, not a fence. File a GitHub issue only for what Jason himself sets aside or a different feature that needs its own design, after asking him, and never to avoid finishing.
-- Send no message to any session but your hand-over note: a file outside your area you just touch, and the release manager resolves any clash when it merges, and when your plan is really two pieces, say so to Jason as you show it.
-- When something waits on Jason to look at (your plan, a prototype, a screen he asked to see), label the issue `node "${CLAUDE_PLUGIN_ROOT}/scripts/labels.mjs" set <n> to-look --repo <repo>` and show it to him.
+   It names any files shared with other work and goes on. It prints the worktree, the branch, the title and a brief. Claim the entry from the worktree with the brief's claim command, set the title, and work there.
+7. Design it with Jason by `superpowers:brainstorming`, one question at a time: short for small work (a line or two for a one-line fix), never skipped. Commit the approved design under `docs/superpowers/specs/` on the branch. Then follow `WORK.md` from its step 3.

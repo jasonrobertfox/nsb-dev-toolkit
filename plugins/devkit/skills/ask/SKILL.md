@@ -5,7 +5,7 @@ description: 'Use every time you are about to ask Jason a question, for his feed
 
 # Ask Jason
 
-Every question that asks Jason to choose or for his feedback comes as one decision card, in every session and every project, so he always reads it the same way. One question at a time: the one whose answer changes the most goes first, and what the project or a sensible default already settles is not asked. A plain go-ahead (ship, push, delete) has nothing to choose between and keeps its one line and yes or no. A question that asks him to describe something in his own words (what it is for, who uses it, what is wrong today) is one plain line with no options, not a card.
+When to ask, one question at a time, and when a plain line or a yes or no does instead of a card (a plain go-ahead, a plan's OK included, or a request to describe something), is in `STANDARD.md`'s "Asking Jason". This is how the card is made.
 
 ## The card
 
