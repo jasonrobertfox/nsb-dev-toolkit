@@ -86,7 +86,10 @@ test('the panel shows each next release, its progress and what needs you', async
     expect(await ui.find({ type: 'Text', text: '1 building · 1 waiting on you' })).toBeDefined()
     // Timber's one piece is still out, so its release is not called ready, whatever the reading says.
     expect(await ui.find({ type: 'Text', text: /ready to ship|back/ })).toBeUndefined()
-    expect(await ui.find({ type: 'Text', text: 'v0.48.0 next · live v0.47.0 · 9 Dec' })).toBeDefined()
+    // One piece finished: the line under the name counts it, between the next release and what is live.
+    expect(await ui.find({ type: 'Text', text: 'v0.48.0 next ·' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: '1 finished' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: '· live v0.47.0' })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: /Later: 3 not started/ })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: /Problem: could not read GitHub issues/ })).toBeDefined()
     // An issue's number is plain words in its card: the card is the click, and no link is drawn.
@@ -114,7 +117,9 @@ test('the panel shows each next release, its progress and what needs you', async
     const cards = boxes.filter(b => b.props.borderStyle === 'round')
     expect(cards).toHaveLength(surface === 'terminal' ? 0 : 3)
     expect(boxes.filter(b => b.props.backgroundColor !== undefined)).toHaveLength(0)
-    expect(await ui.find({ type: 'Text', text: /^[◆✓]$/ })).toBeUndefined()
+    // No card has a ◆ or a ✓: the one ◆ is the finished count on the line under the name.
+    expect(await ui.find({ type: 'Text', text: '✓' })).toBeUndefined()
+    expect(await ui.findAll({ type: 'Text', text: '◆' })).toHaveLength(1)
     // Nothing wraps: the header, the live line, the caption and each title stay on one line, cut at the edge.
     for (const line of ['NSB portal', /^v0\.48\.0 next/, '1 building · 1 waiting on you', /^Problem:/,
       'Work in hand', 'Crew calendar', 'App rename']) {
@@ -140,7 +145,7 @@ test('a project in progress leads with its name, big, then its next release and 
       expect(heading?.props.weight).toBe('semibold')
       expect(heading?.props.wrap).toBe('truncate-end')
     }
-    for (const line of ['v0.48.0 next · live v0.47.0 · 9 Dec', 'v0.53.0 next · nothing shipped yet']) {
+    for (const line of ['v0.48.0 next ·', '1 finished', '· live v0.47.0', 'v0.53.0 next · nothing shipped yet']) {
       const under = await ui.find({ type: 'Text', text: line })
       expect(under?.props.dimColor).toBe(true)
       expect(under?.props.size).toBe('footnote')
@@ -158,6 +163,100 @@ test('a project in progress leads with its name, big, then its next release and 
     }
     await ui.unmount()
   }
+})
+
+/** READING with Timber's one piece finished; `ready` gives it standing's ready-to-ship entry. */
+const finishedTimber = (ready: boolean) => ({
+  ...READING,
+  projects: [
+    READING.projects[0],
+    {
+      ...READING.projects[1],
+      repo: 'o/timber',
+      items: [{ number: 12, title: 'App rename', status: 'finished', url: 'https://github.com/o/timber/issues/12' }],
+      problems: [],
+    },
+  ],
+  needsYou: ready ? READING.needsYou : READING.needsYou.slice(0, 1),
+})
+
+test('with some finished the line reads next, the finished count in green, then what is live; none finished is as today', async ($, on) => {
+  const { time } = sessions(on, READ_AT + 5_000)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    const diamond = await ui.find({ type: 'Text', text: '◆' })
+    expect(diamond?.props.color).toBe('#2f9566')
+    const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
+    const at = texts.indexOf('v0.48.0 next ·')
+    expect(texts.slice(at, at + 4)).toEqual(['v0.48.0 next ·', '◆', '1 finished', '· live v0.47.0'])
+    for (const text of ['v0.48.0 next ·', '1 finished', '· live v0.47.0']) {
+      const found = await ui.find({ type: 'Text', text })
+      expect(found?.props.dimColor).toBe(true)
+      expect(found?.props.size).toBe('footnote')
+      expect(found?.props.wrap).toBe('truncate-end')
+    }
+    // Timber has none finished: its line is as it was, date and all.
+    expect(await ui.find({ type: 'Text', text: 'v0.53.0 next · nothing shipped yet' })).toBeDefined()
+    expect(await ui.findAll({ type: 'Text', text: '◆' })).toHaveLength(1)
+    await ui.unmount()
+  }
+})
+
+test("the finished count opens the project's finished issues on GitHub; with no repo it is words only", async ($, on) => {
+  mock.env(on, { OS: 'Windows_NT' })
+  const reading = finishedTimber(true)
+  const noRepo = { ...reading, projects: [{ ...reading.projects[0], repo: undefined }, reading.projects[1]] }
+  const { time, opened } = sessions(on, READ_AT + 5_000, { 'standing-5': { at: READING.at, standing: noRepo } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const counts = (await ui.findAll({ type: 'Button' })).filter(b => /finished/.test(String(b.props.label)))
+  expect(counts.map(b => String(b.props.label))).toEqual(['1 finished in Timber Frame Analyzer, on GitHub'])
+  await ui.press({ key: 'finished-1' })
+  expect(opened).toEqual([['explorer.exe', 'https://github.com/o/timber/issues?q=is%3Aissue+is%3Aopen+label%3Afinished']])
+  // NSB portal's reading names no repo: its count is there, but nothing to press.
+  expect(await ui.find({ type: 'Text', text: '1 finished' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('nothing out and some finished, ready: the line says ready to ship on your yes, with no bar and no cards', async ($, on) => {
+  const reading = finishedTimber(true)
+  const { time } = sessions(on, READ_AT + 5_000, { 'standing-5': { at: READING.at, standing: reading } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
+    const at = texts.indexOf('v0.53.0 ·')
+    expect(texts.slice(at, at + 4)).toEqual(['v0.53.0 ·', '◆', '1 finished', '· ready to ship on your yes'])
+    const ready = await ui.find({ type: 'Text', text: '· ready to ship on your yes' })
+    expect(ready?.props.color).toBe('success')
+    expect(ready?.props.weight).toBe('semibold')
+    // In progress, not quiet: a heading, and no bar, caption or card.
+    expect(await ui.find({ type: 'Text', text: 'Timber Frame Analyzer' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: 'Nothing in progress' })).toBeUndefined()
+    expect(await ui.find({ type: 'Text', text: /App rename/ })).toBeUndefined()
+    if (surface === 'desktop') {
+      expect((await ui.findAll({ type: 'Svg' })).map(svg => String(svg.props.alt)).filter(a => a.startsWith('Timber'))).toEqual([])
+    }
+    await ui.unmount()
+  }
+})
+
+test('finished but not called ready (some issues unread): the line keeps next and what is live, and stays in progress', async ($, on) => {
+  const reading = finishedTimber(false)
+  const { time } = sessions(on, READ_AT + 5_000, { 'standing-5': { at: READING.at, standing: reading } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
+  const at = texts.indexOf('v0.53.0 next ·')
+  expect(texts.slice(at, at + 4)).toEqual(['v0.53.0 next ·', '◆', '1 finished', '· nothing shipped yet'])
+  expect(await ui.find({ type: 'Text', text: /ready to ship/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: 'Nothing in progress' })).toBeUndefined()
+  await ui.unmount()
 })
 
 /** The engine beneath the plugin, with READING kept in the store; counts the readings. */
@@ -423,6 +522,10 @@ test('each waiting session is drawn in its project, or under Other sessions; a s
   // Two from the reading and seven waiting sessions.
   const widget = await $.ui.mount({ ...PANE, surface: 'desktop', props: { ...PANE.props, placement: 'widget' } })
   expect((await widget.find({ type: 'Text' }))?.text).toBe('9 waiting on you')
+  // Each project's line counts what is out and what is finished.
+  const lines = (await widget.findAll({ type: 'Text' })).map(t => t.text)
+  expect(lines).toContain('v0.48.0 1 building · 1 on you · ◆ 1 finished')
+  expect(lines).toContain('v0.53.0 1 building')
   await widget.unmount()
 })
 

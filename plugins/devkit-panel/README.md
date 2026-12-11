@@ -2,15 +2,15 @@
 
 A panel beside the chat in Claude Code, titled "Development standing". It shows what `/devkit:dashboard` shows, without asking for it:
 
-- each project in progress led by its name, big, with its next release and live version on one dim line under it, a progress bar with one segment for each piece of work, and each piece with its status (links to the issues); a rule between projects, and the quiet ones gathered at the bottom (see below);
-- each piece as a small card on one line, cut where the card ends, so it fits a panel an eighth of the screen wide; its status is an icon: ✓ handed over, ready to integrate (the card outlined in its bar segment's light green, the ✓ in that green), ◆ in release (the card filled with its segment's dark green, its words in light ink), ● waiting on you, ◔ building; in a terminal, where cards have no border, a handed-over row has its green ✓ and an in-release row the dark green behind it;
-- a piece being built, or waiting on you, shows a progress bar for each lane of its plan under its card (see below);
-- a session working on several pieces at once is one bubble: a line with the session's name and how many, then one line for each piece with its own icon; the bubble is outlined or filled as a whole, like a card (see below);
+- each project in progress led by its name, big, with its next release, how many pieces are finished and its live version on one dim line under it, a progress bar with one segment for each piece still out, and each piece still out with its status; a rule between projects, and the quiet ones gathered at the bottom (see below);
+- each piece still out as a small card on one line, cut where the card ends, so it fits a panel an eighth of the screen wide; its status is an icon: ● waiting on you, ◔ building. A finished piece has no card: it is counted on the line under the project's name;
+- under each card, a progress bar for each lane of its plan (see below);
+- a session working on several pieces at once is one bubble: a line with the session's name and how many, then one line for each piece with its own icon (see below);
 - a click on a card opens the session working on that piece, else its issue on GitHub (see below);
 - inside each project, the sessions waiting on you;
 - the active projects first: one with a session waiting on you, then one with something else waiting on you, then the one with the newest commit on any branch; projects with nothing in progress last.
 
-It opens by itself in the desktop app. In a terminal, type `/standing`. Minimized, it shrinks to one line for what needs you and one for each release.
+It opens by itself in the desktop app. In a terminal, type `/standing`. Minimized, it shrinks to one line for what needs you and one for each release: `v0.48.0 1 building · 1 on you · ◆ 2 finished`.
 
 ## How it gets its figures
 
@@ -18,7 +18,9 @@ It runs the toolkit's own `dashboard.mjs --json`, which only reads the projects,
 
 ## Projects told apart
 
-A project is in progress when it has a piece of work in its next release (building, waiting on you, handed over or in release) or a session of its own waiting on you. Each one leads with its name at heading size, then one dim line: `v0.7.0 next · live v0.6.0 · 10 Dec`, or `nothing shipped yet` where nothing is live. Its bar, caption, cards and lanes follow; a project in progress only for a waiting session has no bar. A thin rule sits above every project in progress but the first (a line of `─` in a terminal). Read aloud, each bar starts with its project's name.
+The words are the toolkit's status labels: building, waiting on you (`to-look`), finished. An issue still carrying an old label reads as its new one: `in-release` as finished, `handed-over` as building.
+
+A project is in progress when it has a piece of work in its next release (building, waiting on you, or finished) or a session of its own waiting on you. Each one leads with its name at heading size, then one dim line: `v0.7.0 next · live v0.6.0 · 10 Dec`, or `nothing shipped yet` where nothing is live. With pieces finished, the line counts them between the two, the ◆ in the finished green: `v0.7.0 next · ◆ 2 finished · live v0.6.0`. The count opens the project's open issues labelled `finished` on GitHub; a reading that names no repo leaves it as words. With nothing still out and the release called ready to ship, the line is `v0.7.0 · ◆ 5 finished · ready to ship on your yes`, the last words in green, with no bar and no cards; finished but not called ready (some issues went unread, say), it keeps the next release and what is live. Its bar, caption, cards and lanes follow; the caption counts what is out: `2 building · 1 waiting on you`. A project in progress only for a waiting session, or only for finished pieces, has no bar. A thin rule sits above every project in progress but the first (a line of `─` in a terminal). Read aloud, each bar starts with its project's name.
 
 The quiet projects are gathered at the bottom, under a rule and a dim line "Nothing in progress": one dim line each, `Keep · live v0.53.0` or `Autogram · nothing shipped yet`, with any problem under it. "Other sessions" stays below them.
 
@@ -38,13 +40,13 @@ When a session starts in a worktree named for an issue, like `feat-7-look-and-as
 
 The toolkit's board names the issues each session works on (`work.mjs claim --issues 12,13`). A session with two or more of a project's open pieces is drawn as one bubble: a header line with the session's name from the board and "· N issues", then one line for each piece, its lead issue first, each with its own icon, number and title, every line cut to fit. Issues whose saved session links are the same are one session too, named with the title saved with the link (or "One session"). A session with one piece keeps its one-line card.
 
-The bubble sits in the list where its least far along piece would, and takes that piece's status: outlined in light green, as ready to integrate, when every piece in it is handed over or in release with at least one handed over; filled dark green, with light ink, when every piece in it is in release. A session waiting on you puts ● and its question under the header, and all its pieces count as waiting on you in the bar and the caption. A click anywhere on the bubble opens the session (the link saved under any of its pieces, its lead's first); with none saved, its lead issue on GitHub. An issue claimed by two sessions goes to the later claim.
+The bubble sits in the list where its least far along piece would, and takes that piece's status. A finished piece leaves the bubble: with one piece still out it is that piece's card, with none it is gone. A session waiting on you puts ● and its question under the header, and all its pieces count as waiting on you in the bar and the caption. A click anywhere on the bubble opens the session (the link saved under any of its pieces, its lead's first); with none saved, its lead issue on GitHub. An issue claimed by two sessions goes to the later claim.
 
 ## Progress lanes
 
 A lane is one stream of a piece's plan that can be built on its own, such as "Dashboard script" or "Panel card". A plan names each task's lane with a line `**Lane:** <name>` under the task's heading; a plan with none has one lane with no name. The dashboard script reads, for each piece being built on the toolkit's board, the plan its worktree is building and superpowers' own files beside it in `.superpowers/sdd/<plan>/`: a task is done once `progress.md` records it complete, which happens only when its tests pass, and started once its brief is written. Sessions report nothing new. The JSON carries them as each project's `plans`; the dashboard's page and text do not show them.
 
-Under a card or bubble that is building or waiting on you, each lane is one line: its name, cut to fit and as wide on every line so the bars line up; a bar with one segment for each task, in the plan's order, done in the bar's green, started in blue (`#378add`), to do in the building grey; then how many are done, `2/3`, or a green ✓ when all are. A plan's only lane has no name; beside named lanes an unnamed one is called "Other". A lane of more than 12 tasks is one bar filled in proportion. In a terminal the bar is characters: ■ done, ▣ started, □ to do, a long lane 12 of them in proportion. Handed over or in release, a card is its one line again. Lane names are the session's words: shown as text, cut to 80 characters. A bar moves within about a minute of a task's tests passing, when the reading is next taken. A plan or progress file that is missing or odd gives that piece no lanes, and no problem line.
+Under a card or bubble, each lane is one line: its name, cut to fit and as wide on every line so the bars line up; a bar with one segment for each task, in the plan's order, done in the bar's green, started in blue (`#378add`), to do in the building grey; then how many are done, `2/3`, or a green ✓ when all are. A plan's only lane has no name; beside named lanes an unnamed one is called "Other". A lane of more than 12 tasks is one bar filled in proportion. In a terminal the bar is characters: ■ done, ▣ started, □ to do, a long lane 12 of them in proportion. Lane names are the session's words: shown as text, cut to 80 characters. A bar moves within about a minute of a task's tests passing, when the reading is next taken. A plan or progress file that is missing or odd gives that piece no lanes, and no problem line.
 
 ## Needs
 

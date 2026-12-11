@@ -952,15 +952,74 @@ export const register: Register = on => {
           </Text>
           {projects.map(p => (
             <Text dimColor wrap="truncate-end">
-              {p.next ?? p.project}
+              {[
+                p.next ?? p.project,
+                [
+                  p.progress.building > 0 ? `${p.progress.building} building` : '',
+                  p.progress.waiting > 0 ? `${p.progress.waiting} on you` : '',
+                  p.progress.finished > 0 ? `◆ ${p.progress.finished} finished` : '',
+                ]
+                  .filter(Boolean)
+                  .join(' · '),
+              ]
+                .filter(Boolean)
+                .join(' ')}
             </Text>
           ))}
         </Box>
       )
     }
 
-    // In progress: a piece in the reading, or a session of its own waiting on him. The rest are quiet.
-    const inProgress = (p: Project) => p.items.length > 0 || hasSession(p)
+    // In progress: a piece still out or finished, or a session of its own waiting on him. The rest are quiet.
+    const inProgress = (p: Project) => p.items.length > 0 || p.progress.finished > 0 || hasSession(p)
+    /** Whether standing called this project's release ready to ship, with nothing still out. */
+    const isReady = (p: Project) =>
+      p.items.length === 0 && needs.some(n => n.project === p.project && n.number === null && READY.test(n.why))
+    /**
+     * The dim line under a project's name: its next release and what is live,
+     * as today; with some finished, the ◆ count between them, which opens its
+     * finished issues on GitHub; with nothing out and the release called ready, that.
+     */
+    const releaseLine = (p: Project, at: number) => {
+      const dim = (words: string, more: Record<string, unknown> = {}) => (
+        <Text dimColor size="footnote" wrap="truncate-end" {...more}>
+          {words}
+        </Text>
+      )
+      const n = p.progress.finished
+      if (n === 0) return dim(`${p.next === null ? 'next release unknown' : `${p.next} next`} · ${liveWords(p)}`)
+      const ready = isReady(p)
+      const before = ready ? `${p.next ?? 'next release unknown'} ·` : `${p.next === null ? 'next release unknown' : `${p.next} next`} ·`
+      const count = (
+        <Box flexDirection="row" gap={1} flexShrink={0}>
+          <Text color={STATUS_FILL.finished} size="footnote">
+            ◆
+          </Text>
+          {dim(`${n} finished`)}
+        </Box>
+      )
+      const address = p.finishedAt
+
+      return (
+        <Box flexDirection="row" gap={1} minWidth={0}>
+          <Box flexShrink={1} minWidth={0} overflow="hidden">
+            {dim(before)}
+          </Box>
+          {address === null ? (
+            count
+          ) : (
+            <Button key={`finished-${at}`} plain label={`${n} finished in ${p.project}, on GitHub`} onPress={() => openAddress($, address)}>
+              {count}
+            </Button>
+          )}
+          <Box flexShrink={1} minWidth={0} overflow="hidden">
+            {ready
+              ? dim('· ready to ship on your yes', { dimColor: false, color: 'success', weight: 'semibold' })
+              : dim(`· ${p.live === null ? 'nothing shipped yet' : `live ${p.live.version}`}`)}
+          </Box>
+        </Box>
+      )
+    }
     const busy = projects.filter(inProgress)
     const still = projects.filter(p => !inProgress(p))
     /** The rule between projects: a thin line, or a line of ─ in a terminal. */
@@ -1005,9 +1064,7 @@ export const register: Register = on => {
                 {/* The heading's letters are wider: half again as many columns each. */}
                 {fit(p.project, columns === null ? null : Math.max(8, Math.floor(columns / 1.5)))}
               </Text>
-              <Text dimColor size="footnote" wrap="truncate-end">
-                {`${p.next === null ? 'next release unknown' : `${p.next} next`} · ${liveWords(p)}`}
-              </Text>
+              {releaseLine(p, at)}
               {(onProject.get(p) ?? []).map(one => (
                 <Box marginTop={1}>{markedRow(ui, <Text wrap="truncate-end">{one.name}</Text>, one.says)}</Box>
               ))}
