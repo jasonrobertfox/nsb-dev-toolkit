@@ -51,7 +51,7 @@ export function planNewProject({ name, slug, effort, config, toolkitVersion }) {
     level: 'basics',
     shipping: 'light',
     keepEfforts: keepEffort ? [keepEffort] : [],
-    branches: { main: 'main', production: null },
+    branches: { main: 'main', develop: null, production: null },
     commands: { check: CHECK, ship: null, patch: null, rollback: null, live: null },
     guard: { commands: [] },
     counters: {},

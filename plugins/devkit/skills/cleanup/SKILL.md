@@ -1,11 +1,11 @@
 ---
 name: cleanup
-description: 'Use when Jason says "clean up", "sweep", "stale worktrees", "old branches" or "leftovers": removes the worktrees and branches whose work is already on main, after a dry run and his yes.'
+description: 'Use when Jason says "clean up", "sweep", "stale worktrees", "old branches" or "leftovers": removes the worktrees and branches whose work is already on main or on `origin/develop`, after a dry run and his yes.'
 ---
 
 # Clean up
 
-It removes only what is already safe on main. It never uses a forced removal, never touches a branch that is not merged, and tells no other session anything.
+It removes only what is already safe on main or on `origin/develop`, never `develop` or its checkout. It never uses a forced removal, never touches a branch that is not merged, and tells no other session anything.
 
 After a release, the release manager's closing question (`/devkit:release-manager`, Afterwards) shows this dry run, and Jason's one yes to it covers steps 3 and 4 together, with no second yes. A sweep he asks for by itself goes step by step, as below.
 

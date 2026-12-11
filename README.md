@@ -3,10 +3,11 @@
 Never Stop Building's development toolkit: a local Claude Code marketplace `nsb` holding one plugin, `devkit` (Node scripts, hooks and skills), in `plugins/devkit`.
 
 - Every one of Jason's projects works the same way: the same branch, version, label and session names, an issue per piece of work, and one page of rules, `plugins/devkit/STANDARD.md`.
-- A project ships `light` (check, Jason's yes, its own ship command, see it live, tag, close the issues) or `full` (adds a release branch, a milestone and one review pass); the toolkit never makes a project heavier.
+- A project ships `light` (check, Jason's yes, its own ship command, see it live, tag, close the issues) or `full` (adds a milestone, one review pass and the project's staging rules); the toolkit never makes a project heavier.
 - The whole check runs once, on the code that will ship, through `check.mjs`, which keeps a receipt so nobody runs it again on the same code; a work session runs only the tests for what it touched.
+- In a managed project each finished piece lands on `develop` as it is handed over, merged and checked by the release manager, so new work is cut from a known good `origin/develop` at once and a release is `develop` going into `main`.
 - A board of work in flight (`work.mjs`) shows every session who is working on what, before their first commit.
-- In a managed project work starts at the release manager: Jason plans with it, it starts a session per piece of work, takes the work back, tests it once and ships on his yes, with release notes, then sweeps up and refreshes the dashboard.
+- In a managed project work starts at the release manager: Jason plans with it, it starts a session per piece of work, merges each piece into `develop` as it comes back, checked, and ships `develop` on his yes, with release notes, then sweeps up and refreshes the dashboard.
 
 ## Layout
 
@@ -18,12 +19,13 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       config.json                       the owner, the projects folder and "private", for new projects, the toolkit version projects need, and the shared NSB packages a project is checked against
       hooks/hooks.json                  which hook runs when
       hooks/session-start.mjs           the line every session starts with: level, shipping, release manager, work in flight, session id
-      hooks/guard.mjs                   stops a push to main or production, a merge or a ship command from any session but the release manager
+      hooks/guard.mjs                   stops a push to main, develop or production, a merge or a ship command from any session but the release manager
       hooks/toolkit-update.mjs          tells a session once, on Jason's next message, that the toolkit changed while it ran
       scripts/audit.mjs                 where a project stands against the standard; only reads
       scripts/check.mjs                 runs the project's check once per state of the code and keeps a receipt
-      scripts/cleanup.mjs               sweeps up worktrees and branches already on main; a dry run unless --apply
+      scripts/cleanup.mjs               sweeps up worktrees and branches already on main or develop; a dry run unless --apply
       scripts/dashboard.mjs             every project's standing as text and as one private page
+      scripts/develop.mjs               makes the develop branch and the release manager's checkout of it; never pushes
       scripts/labels.mjs                makes the five status labels, and gives an issue one of them
       scripts/names.mjs                 branch, session, release and release manager names
       scripts/new-project.mjs           a new project in one step: folder, settings, first commit, GitHub repo, labels
@@ -35,6 +37,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       scripts/standing.mjs              where one project stands: live, next, work in progress, what waits on Jason
       scripts/start-work.mjs            sets up a piece of work: branch, worktree, approved design, board entry, labels, brief
       scripts/work.mjs                  the board of work in flight: claim, hand-over, drop, list
+      scripts/lib/base.mjs              a project's base: origin's develop where it has one, else origin's main
       scripts/lib/lanes.mjs             how far along a piece being built is, by its plan's lanes
       scripts/lib/main.mjs              whether a module is run as a command
       scripts/lib/names.mjs             the naming rules the scripts share

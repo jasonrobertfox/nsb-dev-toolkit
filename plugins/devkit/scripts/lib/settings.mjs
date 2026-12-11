@@ -12,7 +12,7 @@ export const SETTINGS_FILE = '.claude/dev-toolkit.json';
  *   level: 'basics' | 'managed',
  *   shipping: 'light' | 'full',
  *   keepEfforts: string[],
- *   branches: { main: string, production: string | null },
+ *   branches: { main: string, develop: string | null, production: string | null },
  *   commands: { check: string, ship: string | null, patch: string | null, rollback: string | null, live: string | null },
  *   guard: { commands: string[] },
  *   counters: Record<string, string>,
@@ -92,6 +92,11 @@ export function validateSettings(obj) {
       if (branches.production != null && !isText(branches.production)) {
         problems.push('branches.production must be text or null');
       }
+      if (branches.develop != null && !isText(branches.develop)) {
+        problems.push('branches.develop must be text or null');
+      } else if (branches.develop != null && [branches.main ?? 'main', branches.production].includes(branches.develop)) {
+        problems.push('branches.develop must differ from main and production');
+      }
     }
   }
 
@@ -155,7 +160,11 @@ export function readSettings(projectDir) {
     level: obj.level,
     shipping: obj.shipping ?? 'light',
     keepEfforts: obj.keepEfforts ?? [],
-    branches: { main: obj.branches?.main ?? 'main', production: obj.branches?.production ?? null },
+    branches: {
+      main: obj.branches?.main ?? 'main',
+      develop: obj.branches?.develop ?? null,
+      production: obj.branches?.production ?? null,
+    },
     commands: {
       check: obj.commands.check,
       ship: obj.commands.ship ?? null,

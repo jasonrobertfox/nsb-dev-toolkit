@@ -203,3 +203,21 @@ test('command line: an error still exits 0', () => {
   assert.equal(result.status, 0);
   assert.match(result.stdout, /^Could not read branches: /);
 });
+
+test('in a project with develop on origin, branches are compared with it, and develop is never listed', () => {
+  const repo = tempRepo();
+  write(repo.dir, '.claude/dev-toolkit.json', JSON.stringify({
+    toolkit: '0.1.0', project: 'Portal', repo: 'o/n', level: 'managed', commands: { check: 'npm test' }, branches: { develop: 'develop' },
+  }));
+  repo.git('add', '-A');
+  repo.git('commit', '-q', '-m', 'Settings');
+  repo.git('update-ref', 'refs/remotes/origin/main', 'main');
+  branchWith(repo, 'develop', 'main', { 'landed.txt': 'a finished piece\n' });
+  repo.git('update-ref', 'refs/remotes/origin/develop', 'develop');
+  branchWith(repo, 'feat/7-next', 'develop', { 'next.txt': 'n\n' });
+  repo.git('checkout', '-q', 'main');
+  const list = overlap(repo.dir);
+  assert.equal(byBranch(list, 'develop'), undefined, 'develop is not another unfinished branch');
+  assert.equal(byBranch(list, 'origin/develop'), undefined);
+  assert.deepEqual(byBranch(list, 'feat/7-next').files, ['next.txt'], 'only its own files, not what develop already holds');
+});

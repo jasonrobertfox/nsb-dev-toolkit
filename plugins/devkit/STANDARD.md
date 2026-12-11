@@ -6,12 +6,12 @@ Every one of Jason's software projects works the same way, and every devkit skil
 
 - `main` is what is live, or what goes live at the project's ship step.
   *One branch always tells the truth about what users have.*
-- Work happens on `feat/<issue>-<few-words>`, `fix/<issue>-<few-words>` or `chore/<issue>-<few-words>`, cut from `origin/main` (or from the piece it builds on, see Designing and building), in its own git worktree (a second checkout of the same repo in its own folder).
+- Work happens on `feat/<issue>-<few-words>`, `fix/<issue>-<few-words>` or `chore/<issue>-<few-words>`, cut from the project's base, `origin/develop` in a managed project and `origin/main` in a basics one (or from the piece it builds on, see Designing and building), in its own git worktree (a second checkout of the same repo in its own folder).
   *The name says what kind of work it is and which issue it answers, and the worktree keeps sessions out of each other's files.*
-- In a project that ships `full`, a release is put together on `release/vX.Y.0` from the branches handed over, and reaches `main` on Jason's yes.
-  *Work is tried together before any of it goes live.*
+- In a managed project finished work comes together on `develop`: the release manager merges each piece as it is handed over and pushes `develop` only once the whole check has passed on it, so `origin/develop` is always known good, new work is cut from it at once, and a release is `develop` going into `main`.
+  *Finished work has a shared place to land before it is released, and starting work never waits on a test run.*
 - A host that deploys from a long-lived branch deploys from `production`, never from a branch named `release`.
-  *A branch named `release` is easily confused with `release/vX.Y.0`.*
+  *A branch named `release` is easily confused with a release.*
 
 ## Versions
 
@@ -26,8 +26,8 @@ Every one of Jason's software projects works the same way, and every devkit skil
 
 ## Patches
 
-- A patch is a small fix that is not risky: it goes from its `fix/` branch to `main` on Jason's yes, with no release branch and no milestone.
-  *A small fix should not wait for the next release.*
+- A patch is a small fix that is not risky, made a patch by Jason as it is planned: it is cut from `origin/main` (`start-work.mjs --patch`), never from `develop`, goes from its `fix/` branch to `main` on Jason's yes with no milestone, and straight after it ships the release manager merges `main` into `develop`, checks it and pushes it, even while a release is being put together.
+  *A small fix should not wait for the next release or carry unreleased work with it, and `develop` never loses it.*
 - A patch takes the next patch number, and its issue closes when it ships.
   *The live version moving, for example to v0.46.1, is the record of the patch.*
 - Each project says what can never be a patch, and by default that is a database change or a change to how the project deploys.
@@ -41,7 +41,7 @@ Every one of Jason's software projects works the same way, and every devkit skil
   *The issues are the record of what was asked for and what shipped.*
 - In a project that ships `full`, a milestone is a release, named like `v0.47.0`: an issue in it goes out in that release, and an issue with no milestone is not scheduled yet.
   *Anyone can see what the next release holds without asking.*
-- An open issue carries one status label at a time, one of `planned`, `building`, `to-look` (waiting for Jason to look at it in development), `handed-over` or `in-release`, and `scripts/labels.mjs` makes them in a repo.
+- An open issue carries one status label at a time, one of `planned`, `building`, `to-look` (waiting for Jason to look at it in development), `handed-over` or `in-release` (on `develop`, or in the release), and `scripts/labels.mjs` makes them in a repo.
   *Where each piece of work stands is visible on GitHub.*
 - A closed issue means shipped: the ship closes its issues, and nobody closes one by hand.
   *An issue closes when its fix is live, not when a branch merges.*
@@ -62,7 +62,7 @@ Every one of Jason's software projects works the same way, and every devkit skil
   *Jason follows and steers sessions from his phone or claude.ai.*
 - The switches that turn it on live on this computer, not in a project: the desktop app's "Connect new sessions to Remote Control", and `remoteControlAtStartup: true` in `~/.claude/settings.json` for sessions started in a terminal.
   *A project's own settings can only turn it off.*
-- In a managed project a work session never pushes `main` and never ships; in a basics project the one session ships its own work.
+- In a managed project a work session never pushes `main` or `develop` and never ships; in a basics project the one session ships its own work.
   *Shipping belongs to one session, so releases never collide.*
 - A work session finishes what it finds: a fault or loose end in what it builds is part of its piece, fixed there even outside its area, which is where it starts, not a fence; a GitHub issue is only for what Jason himself sets aside or a different feature that needs its own design, asked of him first, and never filed to avoid finishing.
   *A loose end filed instead of finished is one more thing for Jason to reassess and remember.*
@@ -74,9 +74,9 @@ Every one of Jason's software projects works the same way, and every devkit skil
   *Overlap is seen early, not found at merge, and what to do about it is Jason's call.*
 - A session claims its area on the board at start with `node "${CLAUDE_PLUGIN_ROOT}/scripts/work.mjs" claim`, and reads the board (`work.mjs list`) before touching a file outside that area.
   *Every session sees what the others are working on, even before their first commit.*
-- The release manager merges and checks only work marked handed over on the board, never work in progress, and it starts merging when everything is back.
-  *A branch that is still changing is not ready to be tried.*
-- When Jason says the work is done, the work session rebases on the branch it started from (`origin/main` unless its brief names another), runs only the tests for what it touched, once, pushes its own branch and hands over with `/devkit:hand-over`, in one note.
+- The release manager merges and checks only work marked handed over on the board, never work in progress, and in a managed project it merges each piece into `develop` as it is handed over, with no yes from Jason, several waiting notes together in one check.
+  *A branch that is still changing is not ready to be tried, and a finished one should not wait for the rest.*
+- When Jason says the work is done, the work session rebases on the base its brief names (`origin/develop` in a managed project, `origin/main` in a basics one or for a patch, or the piece it was cut from), runs only the tests for what it touched, once, pushes its own branch and hands over with `/devkit:hand-over`, in one note.
   *The release manager receives a branch that is current, and hand-over goes one way.*
 - A work session never asks leave to start, only Jason's OK on its plan, and a conflict at merge is the release manager's to resolve; where it cannot tell what the work intends, it asks Jason.
   *Nobody waits on a session that has moved on.*
@@ -93,8 +93,8 @@ Every one of Jason's software projects works the same way, and every devkit skil
   *One review with the design in hand finds what more rounds would.*
 - Where a superpowers step clashes with the toolkit, the toolkit wins: no whole-suite run (using-git-worktrees' baseline, test-driven-development's, executing-plans' or finishing-a-development-branch's), no second worktree, and `/devkit:hand-over` in place of `superpowers:finishing-a-development-branch`.
   *Superpowers brings the method; the toolkit already owns testing, worktrees and shipping.*
-- A piece that builds on another waits until that one is handed over and is cut from its pushed branch instead of `origin/main`, and at release the one it builds on merges first.
-  *One thing is finished before something else uses it.*
+- A piece that builds on another waits until that one is handed over and on `develop`, and is cut from `origin/develop` like any other; only one that cannot wait is cut from the other's pushed branch (`start-work.mjs --from`), and that one merges first.
+  *One thing is finished and checked before something else uses it.*
 
 ## Asking Jason
 
@@ -124,7 +124,7 @@ Every one of Jason's software projects works the same way, and every devkit skil
 
 ## The release manager
 
-- In a managed project only the release manager pushes the live branches (`main` and `production`), merges pull requests (`gh pr merge`), or runs the project's ship commands, and a guard stops any other session that tries.
+- In a managed project only the release manager pushes the live and integration branches (`main`, `develop` and `production`), merges pull requests (`gh pr merge`), or runs the project's ship commands, and a guard stops any other session that tries.
   *One session ships, so nothing reaches users by accident.*
 - One session holds the role at a time, recorded by `scripts/role.mjs`, and a resumed session whose id changed retakes it with `/devkit:release-manager`.
   *The guard needs to know which session may ship.*
@@ -132,13 +132,13 @@ Every one of Jason's software projects works the same way, and every devkit skil
   *One session sees all the work, so no two batches claim the same files.*
 - The release manager starts no new feature work, but the final adjustments and bug fixes of consolidating are its own: merge conflicts, what the review pass finds and what the whole check turns up are fixed on the candidate, not sent back.
   *A round trip to a session that has moved on costs more than the fix.*
-- The release manager brings `main` up to `origin/main` before it starts and before it merges anything, by fast-forward only, never by stash, reset or force.
+- The release manager brings `main` up to `origin/main` before it starts, and `develop` up to `origin/develop` in its own checkout of it (`.claude/worktrees/develop`, made by `scripts/develop.mjs`) before it merges anything, by fast-forward only, never by stash, reset or force.
   *Work starts from the latest code.*
 - The release manager starts each release by checking, with `scripts/audit.mjs`, that the project is on the latest toolkit and on the latest release of each shared NSB package (`nsb-feedback` among them), and plans bringing up what is behind as a piece of the release, on Jason's yes; the toolkit's own section and version come up with `/devkit:refresh`, as their own patch.
   *Every project stays on the newest shared parts, and an update is checked like any other piece.*
 - The release manager hands out shared numbers when it plans the work, noted on the issue.
   *Two sessions picking the same number break each other.*
-- When everything is back it merges it into the candidate, the local `main` in a light project or `release/vX.Y.0` in a full one, runs the one review pass in a full one, then the whole check once, fixes what breaks, and asks Jason "Ready to release?".
+- On each hand-over it merges the piece into `develop`, runs the whole check, fixes what breaks, and only then pushes `develop` and labels the issue `in-release`; when every planned piece is on `develop`, or when Jason says, it proposes the release, puts it together as the Shipping section says, and asks Jason "Ready to release?".
   *Nothing finished is left behind without Jason knowing.*
 - It ships the way the Shipping section says for the project's `shipping`, and after a light ship only what follows every ship comes next: the GitHub release with its notes, the issues closed, and the closing question, whose yes sweeps up and refreshes the dashboard.
   *A light ship takes minutes, not an afternoon.*
@@ -156,11 +156,11 @@ Every one of Jason's software projects works the same way, and every devkit skil
 - Every project names `commands.check`, and `commands.ship` where it has one; a full project must name `commands.ship` and `commands.rollback`; with no ship command, the session asks Jason how the project ships; on Windows these commands run under `cmd.exe`, so they must not need Git Bash.
   *The order and the names are standard, the weight is the project's, and the toolkit never adds a step to a ship command or replaces it.*
 
-A light ship, which is a fix as the next patch or a feature as the next minor, each on its own when it is ready, by the release manager or, in a basics project, by the one session:
+A light ship, which is a fix as the next patch or a feature as the next minor (a release of `develop` holding any feature is a minor), by the release manager or, in a basics project, by the one session:
 
-1. Run the whole check once with `check.mjs` (see Checking), on the branch rebased on `origin/main` or the release manager's candidate.
+1. Run the whole check once with `check.mjs` (see Checking), on what ships: `develop`, whose receipt from its last merge makes this free, a patch rebased on `origin/main`, or in a basics project the branch rebased on `origin/main`.
 2. Jason's yes.
-3. Merge the branch into `main` (the release manager's candidate already is), set `package.json`'s version to the one being shipped where there is one and commit it, push `main`, and run `commands.ship`.
+3. Merge the branch into `main` and set `package.json`'s version to the one being shipped where there is one, committed; in a managed project the version commit goes on `develop` and you fast-forward `main` to `develop`, never forced; then push `main` (and `develop`) and run `commands.ship`.
 4. See that it is live; where the project ships through a GitHub workflow, the release manager opens the repo's Actions page for Jason to watch the deploy.
 5. Tag the version with the number from `scripts/next-version.mjs`: a fix is the next patch, a feature the next minor.
 6. Publish a GitHub release for the tag, with notes written by `scripts/release-notes.mjs` from the shipped commits.
@@ -168,12 +168,12 @@ A light ship, which is a fix as the next patch or a feature as the next minor, e
 
 A full ship, in this order:
 
-1. The release branch `release/vX.Y.0` under a milestone of the same name.
-2. The handed-over branches merged into it one at a time, the release manager resolving any conflict.
-3. `/code-review` and `/security-review` read the release in one pass, with each piece's design doc, and say what was not built as designed; fix what is serious on it and file the rest as follow-up issues.
-4. The whole check, once, on the candidate after the last merge and fix (see Checking); fix what breaks, on the candidate.
-5. The project's own staging and soak rules, with `commands.rollback` named.
-6. Jason's yes, then light steps 3 to 7, step 3 merging the release branch into `main`.
+1. `develop` is the candidate, under a milestone named for the release: nothing more is merged into `develop` until the ship, and hand-overs that arrive wait.
+2. Every piece was merged into it as it was handed over, the release manager resolving any conflict.
+3. `/code-review` and `/security-review` read the release, `origin/main..develop`, in one pass, with each piece's design doc, and say what was not built as designed; fix what is serious on `develop` and file the rest as follow-up issues.
+4. The whole check, once, on `develop` after the last merge and fix (see Checking), free while its receipt stands; fix what breaks, on the candidate.
+5. The project's own staging and soak rules, run on `develop`, with `commands.rollback` named.
+6. Jason's yes, then light steps 3 to 7, step 3 fast-forwarding `main` to `develop`.
 
 - No skill or script makes a light project do a full step, `/devkit:adopt` never raises a project's weight, and urgent fixes in a full project take the patch path.
   *A step the project did not choose is only delay.*
@@ -186,22 +186,22 @@ A full ship, in this order:
   *A check that passed on exactly this code is not run again, by anyone.*
 - A work session runs only the tests for what it touched, once, and never the whole check unless Jason asks, not even before handing over; the one session of a basics project runs it once when it ships.
   *Each run is earned by a change, and the whole suite belongs to the code that ships.*
-- Testing is local, and the whole check runs once, on the candidate that will ship: whoever ships runs `check.mjs` on it in a clean checkout (nothing uncommitted), always, before `main` is pushed, even where the ship command or a workflow runs the checks again after the push; its receipt stands until the ship, a fix after a failed check earns the next run and nothing else does, and it never checks work still in progress.
-  *One clean run on what ships says everything more runs would, and a failure found after the push is already on `main`.*
+- Testing is local, and the whole check runs on what will ship, in a clean checkout (nothing uncommitted): in a managed project on `develop` after each merge, before `develop` is pushed; and always once, on the candidate, before `main` is pushed, even where the ship command or a workflow runs the checks again after the push, free when the receipt from `develop`'s last merge stands; a fix after a failed check earns the next run and nothing else does, and it never checks work still in progress.
+  *`origin/develop` stays known good, one clean run on what ships says everything more runs would, and a failure found after the push is already on `main`.*
 - A flaky test is fixed, or skipped with an issue filed for it and named in the skip: never rerun until green, and never `--again` to get a pass.
   *A test that passes on the second try has said nothing.*
 - Review is one pass: what is serious is fixed on the candidate, and everything else becomes follow-up issues, not more rounds.
   *Each round finds less and holds the release longer.*
 - Releases are small: when planning a piece would take the batch past about three pieces, the release manager says so, and Jason decides.
   *A small release is quick to check and to undo.*
-- A release waits for the whole batch: while any piece is still out, the release manager does not propose shipping the pieces that are back, whether one or several. Shipping part of a batch is Jason's to ask for.
-  *Every release costs a whole check and a ship; piece by piece, that is paid again each time.*
+- A release is what is on `develop`: what is merged in ships together, and a piece Jason wants held back is not handed over until he says.
+  *Finished work lands as it is done, and a release still costs one check and one ship.*
 - Nobody runs the check "to be sure" or again because a subagent already ran it.
   *A second run on the same code says nothing new.*
 
 ## Cleanup
 
-- After a ship, `/devkit:cleanup` sweeps up worktrees and branches whose work is already on the main branch, with a dry run first: after a release it is shown in the closing question, whose one yes covers the sweep and the merged branches on GitHub; a sweep Jason asks for by itself removes on his yes, and its merged branches on GitHub go only on a separate yes.
+- After a ship, `/devkit:cleanup` sweeps up worktrees and branches whose work is already on the main branch or on `origin/develop`, never `develop` or its checkout, with a dry run first: after a release it is shown in the closing question, whose one yes covers the sweep and the merged branches on GitHub; a sweep Jason asks for by itself removes on his yes, and its merged branches on GitHub go only on a separate yes.
   *Finished work leaves no clutter for the next session to wonder about.*
 - It never removes a worktree with uncommitted changes or one an open session is using, never an unmerged branch, and never with force.
   *A sweep that could lose work would not be run.*
@@ -210,5 +210,5 @@ A full ship, in this order:
 
 - A cloud session does not get the plugin, so `/devkit:adopt` writes the core rules into the project's `CLAUDE.md` between `<!-- devkit:start -->` and `<!-- devkit:end -->`.
   *A cloud session reads `CLAUDE.md`, so the rules still reach it.*
-- A cloud session works on its own branch, opens a draft pull request, and never merges it.
+- A cloud session works on its own branch, opens a draft pull request against the project's base (`develop` where it has one), and never merges it.
   *The work waits there for Jason's look and for whoever ships.*

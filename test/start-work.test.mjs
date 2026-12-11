@@ -464,6 +464,77 @@ test('a from that is no branch name, or is main, is refused', () => {
   }
 });
 
+// A project with a develop branch, and a patch
+
+/** A managed project naming develop, with develop on origin one commit ahead of main (unless `pushed` is false). */
+function withDevelop({ pushed = true } = {}) {
+  const p = project();
+  write(p.dir, '.claude/dev-toolkit.json', JSON.stringify({
+    toolkit: '0.1.0', project: 'Portal', repo: 'o/n', level: 'managed', commands: { check: 'npm test' }, branches: { develop: 'develop' },
+  }));
+  p.git('commit', '-q', '-am', 'Develop named');
+  p.git('push', '-q', 'origin', 'main');
+  p.git('branch', 'develop', 'main');
+  if (pushed) {
+    const tree = join(tempDir('devkit develop '), 'd');
+    p.git('worktree', 'add', '-q', tree, 'develop');
+    write(tree, 'landed.txt', 'a finished piece\n');
+    run('git', ['add', '-A'], { cwd: tree });
+    run('git', ['commit', '-q', '-m', 'A finished piece'], { cwd: tree });
+    p.git('push', '-q', 'origin', 'develop');
+    p.git('worktree', 'remove', tree);
+  }
+  return p;
+}
+
+test('in a project with develop, new work starts from origin/develop and the brief says to rebase on it', () => {
+  const p = withDevelop();
+  const exec = execWith();
+  const plan = planWork(p.dir, p.data, { ...ask, exec });
+  assert.equal(plan.base, 'develop');
+  assert.equal(plan.patch, false);
+  assert.ok(plan.brief.includes('You answer #12, #13. Your branch starts from `origin/develop`, and when you hand over you rebase on `origin/develop`.'), plan.brief);
+  const done = startWork(plan, { projectDir: p.dir, dataDir: p.data, exec });
+  assert.equal(run('git', ['rev-parse', 'HEAD~1'], { cwd: done.worktree }), p.git('rev-parse', 'origin/develop'), 'the design sits on top of develop');
+});
+
+test('a patch starts from origin/main, never develop, and its brief says so', () => {
+  const p = withDevelop();
+  const exec = execWith();
+  const plan = planWork(p.dir, p.data, { ...ask, type: 'fix', title: 'Bill total', patch: true, exec });
+  assert.equal(plan.base, 'main');
+  assert.equal(plan.patch, true);
+  assert.ok(plan.brief.includes('This is a patch: your branch starts from `origin/main` and you rebase on it when you hand over, '
+    + 'never on `origin/develop`, so it carries no unreleased work.'), plan.brief);
+  const done = startWork(plan, { projectDir: p.dir, dataDir: p.data, exec });
+  assert.equal(run('git', ['rev-parse', 'HEAD~1'], { cwd: done.worktree }), p.git('rev-parse', 'origin/main'));
+  const r = cli(p, '--type', 'fix', '--issue', '14', '--title', 'Due date', '--paths', 'src/due', '--design', DESIGN, '--patch', '--dry-run');
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  assert.match(r.stdout, /This is a patch/);
+});
+
+test('a patch is a fix, and is never also built on another piece', () => {
+  const p = withDevelop();
+  assert.throws(() => planWork(p.dir, p.data, { ...ask, patch: true, exec: execWith() }), /a patch is a fix: give --type fix/);
+  builtOn(p);
+  assert.throws(() => planWork(p.dir, p.data, { ...ask, type: 'fix', patch: true, from: 'feat/9-money', exec: execWith() }),
+    /a patch starts from main, so it cannot also build on feat\/9-money/);
+});
+
+test('develop named but not on origin yet: nothing is made, and it says who makes it', () => {
+  const p = withDevelop({ pushed: false });
+  const exec = execWith();
+  const plan = planWork(p.dir, p.data, { ...ask, exec });
+  assert.throws(() => startWork(plan, { projectDir: p.dir, dataDir: p.data, exec }), /origin has no develop yet: the release manager makes it with develop\.mjs/);
+  assert.equal(existsSync(plan.worktree), false);
+  assert.deepEqual(readWork(p.data, 'o/n'), []);
+});
+
+test('develop is no piece to build on', () => {
+  const p = withDevelop();
+  assert.throws(() => planWork(p.dir, p.data, { ...ask, from: 'develop', exec: execWith() }), /another piece's branch/);
+});
+
 // The command line
 
 test('--dry-run with a design makes, copies and moves nothing', () => {
@@ -524,6 +595,7 @@ test('the brief template is under 30 lines and never pushes main', () => {
     assert.ok(text.includes(p), `the brief lacks ${p}`);
   }
   assert.doesNotMatch(text, /git push origin main/);
+  assert.match(text, /never push `main`, the develop branch or the production branch/);
   assert.doesNotMatch(text, /\{\{check\}\}|check\.mjs/, 'a work session never runs the whole check');
   assert.match(text, /only the tests for what you touch, once/);
   assert.match(text, /whole suite only if Jason asks/);

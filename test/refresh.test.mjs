@@ -129,3 +129,48 @@ test('the command line runs from a path with a space', () => {
   assert.equal(none.status, 1);
   assert.match(none.stderr, /\/devkit:adopt/);
 });
+
+const managed = (settings) => settings.replace('"level": "basics"', '"level": "managed"');
+const withDevelop = { ...forFill, branches: { main: 'main', develop: 'develop', production: 'production' } };
+
+test('a managed project naming no develop gets branches.develop, keeping the file\'s layout, and its section says origin/develop', () => {
+  const dir = project({ settings: managed(handSettings('0.6.0')) });
+  const { changes } = refresh(dir, { ...toolkit, apply: true });
+  assert.deepEqual(changes, ["CLAUDE.md's section, from the toolkit's template", ".claude/dev-toolkit.json's branches.develop, set to develop"]);
+  assert.equal(read(dir, 'CLAUDE.md'), `# Portal\n\nOwn notes.\n\n${filledSection(withDevelop)}\nMore notes.\n`);
+  assert.match(read(dir, 'CLAUDE.md'), /cut from `origin\/develop`/);
+  const lines = read(dir, '.claude/dev-toolkit.json').split('\n');
+  const before = managed(handSettings('0.6.0')).split('\n');
+  assert.equal(lines.length, before.length);
+  for (let i = 0; i < lines.length; i++) {
+    const want = before[i].startsWith('  "branches"') ? '  "branches": { "main": "main", "develop": "develop", "production": "production" },' : before[i];
+    assert.equal(lines[i], want, `line ${i + 1}`);
+  }
+});
+
+test('a managed project with develop set to null gets it, with its toolkit raised in the same file', () => {
+  const settings = managed(handSettings('0.5.0')).replace('"main": "main", "production"', '"main": "main", "develop": null, "production"');
+  const dir = project({ settings });
+  const { changes } = refresh(dir, { ...toolkit, apply: true });
+  assert.ok(changes.includes(".claude/dev-toolkit.json's branches.develop, set to develop"), changes.join('\n'));
+  const written = JSON.parse(read(dir, '.claude/dev-toolkit.json'));
+  assert.equal(written.branches.develop, 'develop');
+  assert.equal(written.toolkit, '0.6.0');
+});
+
+test('a managed project that names develop, and a basics project, are left without a develop change', () => {
+  const named = managed(handSettings('0.6.0')).replace('"main": "main", "production"', '"main": "main", "develop": "develop", "production"');
+  const withIt = project({ settings: named, claudeMd: `# Portal\n\n${filledSection(withDevelop)}` });
+  assert.deepEqual(refresh(withIt, { ...toolkit, apply: true }).changes, []);
+  const basics = project({ settings: handSettings('0.6.0') });
+  assert.deepEqual(refresh(basics, { ...toolkit, apply: true }).changes, []);
+  assert.equal(JSON.parse(read(basics, '.claude/dev-toolkit.json')).branches.develop, undefined);
+});
+
+test('a settings file whose branches cannot be found is refused for develop, and nothing is written', () => {
+  const settings = managed(handSettings('0.6.0')).replace('  "branches": { "main": "main", "production": "production" },\n', '');
+  const dir = project({ settings, claudeMd: `# Portal\n\n${OLD_SECTION}` });
+  const before = [read(dir, 'CLAUDE.md'), read(dir, '.claude/dev-toolkit.json')];
+  assert.throws(() => refresh(dir, { ...toolkit, apply: true }), /set branches\.develop to develop by hand/);
+  assert.deepEqual([read(dir, 'CLAUDE.md'), read(dir, '.claude/dev-toolkit.json')], before);
+});

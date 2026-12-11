@@ -79,6 +79,7 @@ test('planNewProject: the repo, the folder and the settings', () => {
   assert.deepEqual(validateSettings(s), []);
   assert.equal(s.level, 'basics');
   assert.equal(s.shipping, 'light');
+  assert.deepEqual(s.branches, { main: 'main', develop: null, production: null }, 'a new project is basics: no develop branch');
   assert.deepEqual(s.keepEfforts, ['Wood Boiler']);
   assert.equal(s.toolkit, '0.1.0');
   assert.equal(s.project, 'Tank Level Alarm');
@@ -96,7 +97,8 @@ test('planNewProject: the repo, the folder and the settings', () => {
 test('planNewProject: CLAUDE.md is the name, then the template filled in', () => {
   const plan = planNewProject({ name: 'Tank Level Alarm', config, toolkitVersion: '0.1.0' });
   const expected = '# Tank Level Alarm\n\n'
-    + TEMPLATE.replaceAll('{{project}}', 'Tank Level Alarm').replaceAll('{{check}}', 'echo no checks yet');
+    + TEMPLATE.replaceAll('{{project}}', 'Tank Level Alarm').replaceAll('{{check}}', 'echo no checks yet')
+      .replaceAll('{{base}}', 'main').replaceAll('{{live}}', '`main` or `production`');
   assert.equal(plan.files['CLAUDE.md'], expected);
   assert.doesNotMatch(plan.files['CLAUDE.md'], /\{\{/);
 });

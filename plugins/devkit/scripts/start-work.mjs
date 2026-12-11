@@ -1,18 +1,21 @@
 #!/usr/bin/env node
-// Set up a batch of work in one step: the branch off the main ref, its
+// Set up a batch of work in one step: the branch off the project's base, its
 // worktree under the main checkout, the approved design (and its mockup)
 // committed on the branch and linked from the issue, the entry on the board,
 // the issues' status labels, and the brief that starts the work session.
 // Usage: node start-work.mjs --type <feat|fix|chore> --issue <n> --title "<t>" [--issues 12,13]
-//          [--paths <a> <b> …] [--design <file.md>] [--mockup <file> …] [--from <branch>]
+//          [--paths <a> <b> …] [--design <file.md>] [--mockup <file> …] [--from <branch> | --patch]
 //          [--force] [--dry-run] [--json] --cwd <dir> --data <dir>
-// A managed project's piece needs --design. Exits 2, having made nothing, when
+// New work is cut from origin's develop where the project has one, else from
+// origin's main; --patch cuts a fix from origin's main, and --from from the
+// piece it builds on. A managed project's piece needs --design. Exits 2, having made nothing, when
 // the work clashes with other work and --force is not given.
 
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, statSync, unlinkSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setStatus } from './labels.mjs';
+import { baseName } from './lib/base.mjs';
 import { isMain } from './lib/main.mjs';
 import { branchName, sessionTitle } from './lib/names.mjs';
 import { run } from './lib/run.mjs';
@@ -25,7 +28,8 @@ import { overlap, touches } from './overlap.mjs';
 /**
  * @typedef {{ branch: string, worktree: string, title: string, sessionTitle: string, brief: string,
  *   issues: number[], paths: string[], clashes: { branch: string, shared: string[] }[],
- *   design: DesignFile | null, mockups: DesignFile[], from: string | null }} Plan
+ *   design: DesignFile | null, mockups: DesignFile[], from: string | null, patch: boolean, base: string }} Plan
+ *   `base` is the branch the work is cut from: the piece it builds on, `main` for a patch, else the project's base.
  */
 
 const TYPES = ['feat', 'fix', 'chore'];
@@ -162,16 +166,18 @@ const sharedWith = (area, paths) => area.filter((a) => paths.some((p) => touches
  * files or folders with `paths`. It makes nothing in the repository; reading
  * the board may tidy it (see `board`). A path with a line break or control
  * character is refused, and so is a managed piece with no design, and a
- * piece built on another that is still building.
+ * piece built on another that is still building, and a patch that is not a
+ * fix or builds on another piece.
  * @param {string} projectDir
  * @param {string} dataDir
  * @param {{ type: string, issue: number, title: string, issues?: number[], paths?: string[],
- *   design?: string, mockups?: string[], from?: string, exec: Exec }} ask
+ *   design?: string, mockups?: string[], from?: string, patch?: boolean, exec: Exec }} ask
  *   `design` is the approved design doc and `mockups` the picked mockup's files, wherever they are now.
- *   `from` is the branch of the piece this one builds on, cut from in place of the main branch; never a clash.
+ *   `from` is the branch of the piece this one builds on, cut from in place of the base; never a clash.
+ *   `patch` cuts a fix from origin's main, never develop, so it carries no unreleased work.
  * @returns {Plan}
  */
-export function planWork(projectDir, dataDir, { type, issue, title, issues = [], paths = [], design, mockups = [], from, exec }) {
+export function planWork(projectDir, dataDir, { type, issue, title, issues = [], paths = [], design, mockups = [], from, patch = false, exec }) {
   if (!TYPES.includes(type)) throw new Error(`the type must be feat, fix or chore, not "${type}"`);
   if (!Number.isInteger(issue) || issue <= 0) throw new Error(`the issue must be a positive whole number, not "${issue}"`);
   if (typeof title !== 'string' || !title.trim()) throw new Error('the work needs a title');
@@ -183,9 +189,12 @@ export function planWork(projectDir, dataDir, { type, issue, title, issues = [],
   const { repo, level, branches } = readSettings(root); // a project not on the toolkit is refused here, before anything else
   const files = designFiles(level, design, mockups);
   const builtOn = from === undefined || from === null || from === '' ? null : String(from);
-  if (builtOn !== null && (!BRANCH.test(builtOn) || builtOn === branches.main || builtOn === branches.production)) {
+  if (builtOn !== null && (!BRANCH.test(builtOn) || [branches.main, branches.develop, branches.production].includes(builtOn))) {
     throw new Error(`--from must name another piece's branch, not "${builtOn}"`);
   }
+  if (patch && type !== 'fix') throw new Error('a patch is a fix: give --type fix');
+  if (patch && builtOn !== null) throw new Error(`a patch starts from main, so it cannot also build on ${builtOn}`);
+  const base = builtOn ?? (patch ? branches.main : baseName(branches));
   const branch = branchName(type, issue, title);
   const worktree = join(root, '.claude', 'worktrees', branch.replace(/\//g, '-'));
 
@@ -253,17 +262,36 @@ export function planWork(projectDir, dataDir, { type, issue, title, issues = [],
     data: printed(dataDir),
     repo,
     design: designLine(files),
-    base: builtOn === null ? '' : ` Your piece builds on \`${builtOn}\`: your branch starts from it, `
-      + `and when you hand over you rebase on \`origin/${builtOn}\`, not \`origin/${branches.main}\`.`,
+    base: baseLine(builtOn, Boolean(patch), branches),
   };
   const brief = readFileSync(TEMPLATE, 'utf8').replace(/\{\{(\w+)\}\}/g, (all, key) => fill[key] ?? all);
 
-  return { branch, worktree, title: title.trim(), sessionTitle: titled, brief, issues: allIssues, paths: area, clashes, ...files, from: builtOn };
+  return {
+    branch, worktree, title: title.trim(), sessionTitle: titled, brief, issues: allIssues, paths: area, clashes, ...files,
+    from: builtOn, patch: Boolean(patch), base,
+  };
+}
+
+/** The brief's sentence on where the branch starts and what it rebases on; '' for work cut from main in a project with no develop. */
+function baseLine(builtOn, patch, branches) {
+  if (builtOn !== null) {
+    return ` Your piece builds on \`${builtOn}\`: your branch starts from it, `
+      + `and when you hand over you rebase on \`origin/${builtOn}\`, not \`origin/${baseName(branches)}\`.`;
+  }
+  if (patch) {
+    const never = branches.develop ? `, never on \`origin/${branches.develop}\`, so it carries no unreleased work` : '';
+    return ` This is a patch: your branch starts from \`origin/${branches.main}\` and you rebase on it when you hand over${never}.`;
+  }
+  if (branches.develop) {
+    return ` Your branch starts from \`origin/${branches.develop}\`, and when you hand over you rebase on \`origin/${branches.develop}\`.`;
+  }
+  return '';
 }
 
 /**
- * Make a planned batch: fetch the main branch (or the branch of the piece it
- * builds on, which origin must have), add the worktree on the new branch there, commit the design and its mockup on it, put it on
+ * Make a planned batch: fetch the branch it is cut from (`plan.base`: the
+ * main branch, or the project's develop or the piece it builds on, either of
+ * which origin must have), add the worktree on the new branch there, commit the design and its mockup on it, put it on
  * the board as `building`, push it, link the design from the lead issue, take
  * the design's draft out of its checkout, and set each issue's status label to
  * `building`. A failed fetch, push, link, draft removal or label call is named
@@ -282,7 +310,7 @@ export function startWork(plan, { projectDir, dataDir, exec, force = false }) {
   const main = branches.main;
   const problems = [];
 
-  const start = plan.from ?? main;
+  const start = plan.from ?? plan.base ?? main;
   let fetched = null;
   try {
     exec('git', ['fetch', 'origin', start], { cwd: root });
@@ -296,6 +324,12 @@ export function startWork(plan, { projectDir, dataDir, exec, force = false }) {
     }
     if (fetched) problems.push(`could not fetch origin/${plan.from}, so the work starts from the one fetched before: ${fetched.message}`);
     base = `origin/${plan.from}`;
+  } else if (start !== main) {
+    if (!refExists(exec, root, `refs/remotes/origin/${start}`)) {
+      throw new Error(`origin has no ${start} yet: the release manager makes it with develop.mjs and pushes it once the whole check has passed on it${fetched ? ` (${fetched.message})` : ''}`);
+    }
+    if (fetched) problems.push(`could not fetch origin/${start}, so the work starts from the one fetched before: ${fetched.message}`);
+    base = `origin/${start}`;
   } else {
     if (fetched) problems.push(`could not fetch origin/${main}, so the work starts from the local ref: ${fetched.message}`);
     base = refExists(exec, root, `refs/remotes/origin/${main}`) ? `origin/${main}` : main;
@@ -419,6 +453,7 @@ function main(argv) {
     design: flags.design ? value(flags, 'design') : undefined,
     mockups: flags.mockup ?? [],
     from: flags.from ? value(flags, 'from') : undefined,
+    patch: Boolean(flags.patch),
     exec: run,
   });
 

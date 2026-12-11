@@ -11,6 +11,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { baseRef } from '../scripts/lib/base.mjs';
 import { isMain } from '../scripts/lib/main.mjs';
 import { readRole } from '../scripts/lib/role.mjs';
 import { readWork } from '../scripts/lib/work.mjs';
@@ -66,7 +67,8 @@ function inFlightLine(work, branch) {
 /**
  * What a new session is told about its project; '' means print nothing.
  * `settingsProblems` is set when the settings file exists but is invalid.
- * `openRelease` is a branch such as `release/v0.47.0`, named only in a managed project.
+ * `openRelease` is what the next release holds, named only in a managed project: `develop, 3 commits
+ * not on main yet` where it has develop on origin, else a branch such as `release/v0.47.0`.
  * `work` is the board of work in flight; `branch` is this session's own, which it leaves out.
  * `projectsNeed` is the lowest toolkit version a project's settings may name without being behind.
  * `sectionBehind` is whether the project's CLAUDE.md section differs from the toolkit's template.
@@ -89,14 +91,16 @@ export function startLine({ settings, role, sessionId, projectsNeed, unmerged, i
       lines.push(`${unmerged} worktrees hold work not on origin/${settings.branches.main}; to have one session ship it, say "start a release manager".`);
     }
   } else {
-    const main = settings.branches.main;
+    const { main, develop } = settings.branches;
+    const pushes = develop ? `${main} and ${develop}` : main;
+    const pushing = develop ? `${main} or ${develop}` : main;
     const managed = `devkit: ${settings.project} is managed, ships ${settings.shipping}.`;
     if (role && role.sessionId === sessionId) {
-      lines.push(`${managed} This session is the release manager ("${role.title}"): only it pushes ${main}.`);
+      lines.push(`${managed} This session is the release manager ("${role.title}"): only it pushes ${pushes}.`);
     } else if (role) {
-      lines.push(`${managed} The release manager is "${role.title}". This session never pushes ${main}; hand work over with /devkit:hand-over.`);
+      lines.push(`${managed} The release manager is "${role.title}". This session never pushes ${pushes}; hand work over with /devkit:hand-over.`);
     } else {
-      lines.push(`${managed} No session holds the release manager role; ask Jason which session ships before pushing ${main}.`);
+      lines.push(`${managed} No session holds the release manager role; ask Jason which session ships before pushing ${pushing}.`);
     }
     if (openRelease) lines.push(`Open release: ${openRelease}`);
   }
@@ -146,26 +150,24 @@ function isGitHubRepo(cwd) {
 }
 
 /**
- * How many worktrees hold feature work: on a branch other than main or
- * production that has commits origin/<main> lacks. Local refs only.
+ * How many worktrees hold feature work: on a branch other than main, develop
+ * or production that has commits the project's base (origin's develop where
+ * it has one, else origin's main) lacks. Local refs only.
  * @param {string} cwd
  * @param {Settings['branches']} branches
  */
-function unmergedWorktrees(cwd, { main, production }) {
-  const upstream = `refs/remotes/origin/${main}`;
-  const live = [main, production].filter(Boolean).map((name) => `refs/heads/${name}`);
-  try {
-    run('git', ['rev-parse', '--verify', '--quiet', upstream], { cwd });
-  } catch {
-    return 0;
-  }
-  const branches = run('git', ['worktree', 'list', '--porcelain'], { cwd })
+function unmergedWorktrees(cwd, branches) {
+  const { main, develop, production } = branches;
+  const live = [main, develop, production].filter(Boolean).map((name) => `refs/heads/${name}`);
+  const upstream = baseRef((ref) => ref.startsWith('refs/remotes/') && refExists(cwd, ref), branches);
+  if (!upstream) return 0;
+  const checkedOut = run('git', ['worktree', 'list', '--porcelain'], { cwd })
     .split('\n')
     .filter((line) => line.startsWith('branch '))
     .map((line) => line.slice('branch '.length).trim())
     .filter((branch) => !live.includes(branch));
   let count = 0;
-  for (const branch of branches) {
+  for (const branch of checkedOut) {
     try {
       if (Number(run('git', ['rev-list', '--count', `${upstream}..${branch}`], { cwd })) > 0) count++;
     } catch {
@@ -173,6 +175,32 @@ function unmergedWorktrees(cwd, { main, production }) {
     }
   }
   return count;
+}
+
+/** Whether a ref names a commit. Local refs only. */
+function refExists(cwd, ref) {
+  try {
+    run('git', ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], { cwd });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The open release: in a project with develop on origin, `develop, N commits
+ * not on main yet` (origin/<main>..origin/<develop>), or null when it holds
+ * nothing main lacks; else the highest release branch. Local refs only.
+ * @param {string} cwd
+ * @param {Settings['branches']} branches
+ * @returns {string | null}
+ */
+function openRelease(cwd, { main, develop }) {
+  const [onMain, onDevelop] = [`refs/remotes/origin/${main}`, `refs/remotes/origin/${develop}`];
+  if (!develop || !refExists(cwd, onDevelop)) return findOpenRelease(cwd);
+  if (!refExists(cwd, onMain)) return null;
+  const n = Number(run('git', ['rev-list', '--count', `${onMain}..${onDevelop}`], { cwd }));
+  return n > 0 ? `${develop}, ${n} commit${n === 1 ? '' : 's'} not on ${main} yet` : null;
 }
 
 /**
@@ -263,7 +291,7 @@ async function main(argv) {
     projectsNeed: projectsNeed(),
     unmerged: settings?.level === 'basics' ? unmergedWorktrees(project, settings.branches) : 0,
     isGitHubRepo: true,
-    openRelease: managed ? findOpenRelease(project) : null,
+    openRelease: managed ? openRelease(project, settings.branches) : null,
     settingsProblems,
     work: settings ? workOrNone(data, settings.repo) : [],
     branch: headBranch(gitDir),

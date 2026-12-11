@@ -518,6 +518,66 @@ test('a planned remote branch that gains a commit not on main is not deleted', (
   assert.ok(onOrigin(repo, 'feat/22-moved'));
 });
 
+/** A project naming develop, with develop pushed and checked out in .claude/worktrees/develop, as the release manager keeps it. */
+function projectWithDevelop() {
+  const repo = project();
+  write(repo.dir, '.claude/dev-toolkit.json', JSON.stringify({
+    toolkit: '0.1.0', project: 'demo', repo: REPO, level: 'managed', commands: { check: 'npm test' },
+    branches: { main: 'main', develop: 'develop', production: 'production' },
+  }));
+  repo.git('commit', '-q', '-am', 'Develop named');
+  repo.git('push', '-q', 'origin', 'main');
+  repo.developTree = join(repo.dir, '.claude', 'worktrees', 'develop');
+  repo.git('worktree', 'add', '-q', '-b', 'develop', repo.developTree, 'main');
+  repo.git('push', '-q', 'origin', 'develop');
+  repo.git('fetch', '-q', 'origin');
+  return repo;
+}
+
+/** A piece merged into develop in its checkout, and develop pushed: on develop, not on main. */
+function landOnDevelop(repo, branch) {
+  const path = worktree(repo, branch);
+  commitIn(path, `${branch.replace(/\//g, '-')}.txt`, `Work on ${branch}`);
+  repo.git('push', '-q', 'origin', branch);
+  run('git', ['merge', '-q', '--ff-only', branch], { cwd: repo.developTree });
+  run('git', ['push', '-q', 'origin', 'develop'], { cwd: repo.developTree });
+  repo.git('fetch', '-q', 'origin');
+  return path;
+}
+
+test('a piece on develop counts as finished: swept here and on origin before main has it, and develop and its checkout stay', () => {
+  const repo = projectWithDevelop();
+  const path = landOnDevelop(repo, 'feat/30-landed');
+  const open = worktree(repo, 'feat/31-open');
+  commitIn(open, 'open.txt', 'Open work');
+  putOnBoard(repo, [{ branch: 'feat/30-landed', state: 'handed-over' }]);
+
+  const plan = planCleanup(repo.dir, { dataDir: repo.data }, recording());
+  assert.ok(find(plan.remove, 'feat/30-landed'), JSON.stringify(plan, null, 2));
+  assert.match(find(plan.remove, 'feat/30-landed').why, /all its commits are on develop/);
+  assert.match(find(plan.kept, 'feat/31-open').why, /^1 commit not on develop/);
+  for (const list of [plan.remove, plan.kept]) assert.equal(find(list, 'develop'), undefined, 'develop is listed');
+  assert.ok(![...plan.remove, ...plan.kept].some((e) => e.worktree && realpathSync.native(e.worktree).toLowerCase() === realpathSync.native(repo.developTree).toLowerCase()),
+    'the develop checkout is listed');
+  assert.deepEqual(plan.remote, ['feat/30-landed']);
+
+  const here = cleanup(repo.dir, plan, { dataDir: repo.data }, recording());
+  assert.deepEqual(here.failed, []);
+  assert.equal(existsSync(path), false);
+  const there = cleanup(repo.dir, plan, { remote: true, dataDir: repo.data }, recording());
+  assert.deepEqual(there.failed, []);
+  assert.equal(onOrigin(repo, 'feat/30-landed'), false);
+  assert.ok(existsSync(repo.developTree) && branchExists(repo, 'develop') && onOrigin(repo, 'develop'), 'develop or its checkout went');
+});
+
+test('the develop checkout is never removed, even detached', () => {
+  const repo = projectWithDevelop();
+  run('git', ['checkout', '-q', '--detach'], { cwd: repo.developTree });
+  const plan = planCleanup(repo.dir, { dataDir: repo.data }, recording());
+  assert.ok(![...plan.remove, ...plan.kept].some((e) => e.worktree && realpathSync.native(e.worktree).toLowerCase() === realpathSync.native(repo.developTree).toLowerCase()),
+    JSON.stringify(plan, null, 2));
+});
+
 test('no command the sweep ran forces anything', () => {
   // Runs last: every command recorded by the tests above.
   assert.ok(allCalls.some((c) => c.startsWith('git ') && c.includes(' worktree remove ')));

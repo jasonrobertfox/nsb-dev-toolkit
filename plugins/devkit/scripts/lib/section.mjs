@@ -12,15 +12,30 @@ const TEMPLATE = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'temp
 
 const unix = (text) => text.replace(/\r\n/g, '\n');
 
+/** Names as prose: `a`; `a` or `b`; `a`, `b` or `c`. */
+function orList(names) {
+  const quoted = names.map((n) => `\`${n}\``);
+  return quoted.length < 2 ? quoted.join('') : `${quoted.slice(0, -1).join(', ')} or ${quoted.at(-1)}`;
+}
+
 /**
- * The toolkit's section, filled for the project, with `\n` line endings and one at the end.
- * @param {{ project: string, commands: { check: string | null } }} settings
+ * The toolkit's section, filled for the project, with `\n` line endings and
+ * one at the end. `{{base}}` is the branch work is cut from (`develop` where
+ * the project names one, else `main`); `{{live}}` the branches only the
+ * session that ships pushes: main, develop where named, and production, named
+ * even where the project has none, since the guard stops it anyway.
+ * @param {{ project: string, commands: { check: string | null }, branches?: { main?: string, develop?: string | null, production?: string | null } }} settings
  * @returns {string}
  */
 export function filledSection(settings) {
+  const main = settings.branches?.main ?? 'main';
+  const develop = settings.branches?.develop ?? null;
+  const production = settings.branches?.production ?? 'production';
   const text = unix(readFileSync(TEMPLATE, 'utf8'))
     .replaceAll('{{project}}', () => settings.project)
-    .replaceAll('{{check}}', () => settings.commands?.check ?? '');
+    .replaceAll('{{check}}', () => settings.commands?.check ?? '')
+    .replaceAll('{{base}}', () => develop ?? main)
+    .replaceAll('{{live}}', () => orList([main, develop, production].filter(Boolean)));
   return `${text.trimEnd()}\n`;
 }
 
