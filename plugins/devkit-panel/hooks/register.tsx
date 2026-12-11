@@ -114,6 +114,9 @@ function shortDay(date: string) {
   return found && month ? `${Number(found[3])} ${month}` : date
 }
 
+/** What is live of a project: "live v0.47.0 · 9 Dec", or "nothing shipped yet". */
+const liveWords = (p: Project) => (p.live === null ? 'nothing shipped yet' : `live ${p.live.version} · ${shortDay(p.live.date)}`)
+
 /** The time of day a reading was taken, in this computer's own time. */
 function clock(iso: string) {
   const at = new Date(iso)
@@ -994,7 +997,8 @@ export const register: Register = on => {
       }
       const { Svg } = $.ui.resolve(e)
 
-      return <Svg source={barPicture(shown)} alt={said} height={8} />
+      // Read aloud, the bar starts with its project's name.
+      return <Svg source={barPicture(shown)} alt={`${p.project}: ${said}`} height={8} />
     })
 
     return (
@@ -1008,16 +1012,12 @@ export const register: Register = on => {
 
           return (
             <Box flexDirection="column" marginTop={1}>
-              <Text wrap="truncate-end">
-                <Text size="heading" weight="semibold">
-                  {p.next ?? 'Next release unknown'}
-                </Text>
-                {'  '}
-                {/* The heading's letters are wider: count them half again. */}
-                {fit(p.project, room(Math.ceil((p.next ?? 'Next release unknown').length * 1.5) + 3))}
+              <Text size="heading" weight="semibold" wrap="truncate-end">
+                {/* The heading's letters are wider: half again as many columns each. */}
+                {fit(p.project, columns === null ? null : Math.max(8, Math.floor(columns / 1.5)))}
               </Text>
               <Text dimColor size="footnote" wrap="truncate-end">
-                {p.live === null ? 'Nothing shipped yet' : `Live ${p.live.version} · ${shortDay(p.live.date)}`}
+                {`${p.next === null ? 'next release unknown' : `${p.next} next`} · ${liveWords(p)}`}
               </Text>
               {(onProject.get(p) ?? []).map(one => (
                 <Box marginTop={1}>{markedRow(ui, <Text wrap="truncate-end">{one.name}</Text>, one.says)}</Box>

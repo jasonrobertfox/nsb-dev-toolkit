@@ -87,7 +87,7 @@ test('the panel shows each next release, its progress and what needs you', async
     expect((await ui.find({ type: 'Text', text: /^All 1 back/ }))?.text).toBe(
       'All 1 back: ready to ship on your yes',
     )
-    expect(await ui.find({ type: 'Text', text: /Live v0\.47\.0 · 9 Dec/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: 'v0.48.0 next · live v0.47.0 · 9 Dec' })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: /Later: 3 not started/ })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: /Problem: could not read GitHub issues/ })).toBeDefined()
     // An issue's number is plain words in its card: the card is the click, and no link is drawn.
@@ -131,7 +131,7 @@ test('the panel shows each next release, its progress and what needs you', async
     expect((await ui.find({ type: 'Text', text: '✓' }))?.props.color).toBe('#7cc7a3')
     expect((await ui.find({ type: 'Text', text: 'App rename' }))?.props.color).toBeUndefined()
     // Nothing wraps: the header, the live line, the caption and each title stay on one line, cut at the edge.
-    for (const line of [/v0\.48\.0/, /^Live v0\.47\.0/, /of 3 back/, /^All 1 back/, /^Problem:/,
+    for (const line of ['NSB portal', /^v0\.48\.0 next/, /of 3 back/, /^All 1 back/, /^Problem:/,
       'Waiting sheets', 'Work in hand', 'Crew calendar', 'App rename']) {
       expect((await ui.find({ type: 'Text', text: line }))?.props.wrap).toBe('truncate-end')
     }
@@ -141,6 +141,39 @@ test('the panel shows each next release, its progress and what needs you', async
 })
 
 const READ_AT = Date.parse(READING.at)
+
+test('a project in progress leads with its name, big, then its next release and live version on one dim line', async ($, on) => {
+  const { time } = sessions(on, READ_AT + 5_000)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+
+  for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    for (const name of ['NSB portal', 'Timber Frame Analyzer']) {
+      const heading = await ui.find({ type: 'Text', text: name })
+      expect(heading?.props.size).toBe('heading')
+      expect(heading?.props.weight).toBe('semibold')
+      expect(heading?.props.wrap).toBe('truncate-end')
+    }
+    for (const line of ['v0.48.0 next · live v0.47.0 · 9 Dec', 'v0.53.0 next · nothing shipped yet']) {
+      const under = await ui.find({ type: 'Text', text: line })
+      expect(under?.props.dimColor).toBe(true)
+      expect(under?.props.size).toBe('footnote')
+    }
+    // The next release no longer leads at heading size.
+    expect((await ui.findAll({ type: 'Text' })).filter(t => t.props.size === 'heading').map(t => t.text)).toEqual([
+      'NSB portal',
+      'Timber Frame Analyzer',
+    ])
+    if (surface !== 'terminal') {
+      // Each bar is read aloud starting with its project's name.
+      const alts = (await ui.findAll({ type: 'Svg' })).map(svg => String(svg.props.alt))
+      expect(alts).toContain('NSB portal: 1 of 3 back · 1 on you · 1 building')
+      expect(alts).toContain('Timber Frame Analyzer: All 1 back: ready to ship on your yes')
+    }
+    await ui.unmount()
+  }
+})
 
 /** The engine beneath the plugin, with READING kept in the store; counts the readings. */
 function engine(on: On, now: number) {
@@ -381,7 +414,7 @@ test('each waiting session is drawn in its project, or under Other sessions; a s
     // ...between the header's lines and the bar's caption.
     const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
     const where = (text: string | RegExp) => texts.findIndex(t => (typeof text === 'string' ? t === text : text.test(t)))
-    expect(where('Main session')).toBeGreaterThan(where(/^Live v0\.47\.0/))
+    expect(where('Main session')).toBeGreaterThan(where(/^v0\.48\.0 next/))
     expect(where('Main session')).toBeLessThan(where(/of 3 back/))
     // Other sessions come after every project.
     expect(where('Other sessions')).toBeGreaterThan(where('App rename'))
