@@ -12,9 +12,9 @@ const CHECK_MS = 30_000
 // When a turn of this session ends, a reading older than this is taken again.
 const AFTER_TURN_MS = 15_000
 // Change the name when the kept reading gains a field the panel needs (here,
-// each project's plans, for the lanes): a session still running an earlier
+// each project's finished count and where its finished issues are): a session still running an earlier
 // version keeps writing the old shape under the old name, and would overwrite this one.
-const STORE_KEY = 'standing-4'
+const STORE_KEY = 'standing-5'
 // Where the toolkit is cloned, for when this panel is not installed from it.
 const TOOLKIT = 'C:/Software Development/nsb-dev-toolkit'
 const SCRIPT = 'plugins/devkit/scripts/dashboard.mjs'
@@ -37,10 +37,10 @@ const HOST_ID = /^local_[0-9a-f-]+$/i
 const SESSION_LINK = /^claude:\/\/claude\.ai\/epitaxy\/local_[0-9a-f-]+$/i
 
 const EMPTY: View = { standing: null, isReading: false, problem: null, waiting: [], links: {} }
-// Change the tag when View's fields change (here, each project's plans): it
+// Change the tag when View's fields change (here, each project's finished count): it
 // declines what an earlier version stored, which outlives a reload.
 const view = atom({ plugin: 'devkit-panel', key: 'view' } as const, EMPTY, {
-  shape: 'view-7',
+  shape: 'view-8',
 })
 
 const WAIT_WORDS: Record<string, string> = {
@@ -53,41 +53,34 @@ const WAIT_WORDS: Record<string, string> = {
   'dialog open': 'Waiting on an open dialog',
 }
 
+// The pieces still out: building, or waiting on his look. A finished piece has no card, only a count.
 const STATUS_WORDS: Record<string, string> = {
-  planned: 'planned',
   building: 'building',
   'to-look': 'waiting on you',
-  'handed-over': 'handed over',
-  'in-release': 'in release',
 }
 // The bar is a picture, so its colours are fixed ones that read on a light
-// and on a dark window alike.
+// and on a dark window alike. Finished is the green of the ◆ count and of a lane's done tasks.
 const STATUS_FILL: Record<string, string> = {
-  'in-release': '#2f9566',
-  'handed-over': '#7cc7a3',
+  finished: '#2f9566',
   'to-look': '#d99a26',
   building: '#8a96a8',
 }
-// The words on an in-release card, light enough to read on its dark green in a light or a dark window.
-const IN_RELEASE_INK = '#f2fbf6'
 // Each status as an icon, so a narrow panel has no word to push off its edge.
 const STATUS_ICON: Record<string, { glyph: string; color?: string; dim?: boolean }> = {
-  'in-release': { glyph: '◆', color: 'success' },
-  // Ready to integrate: the ✓ takes the green its card is outlined in.
-  'handed-over': { glyph: '✓', color: STATUS_FILL['handed-over'] },
   'to-look': { glyph: '●', color: 'warning' },
   building: { glyph: '◔', dim: true },
 }
 const STATUS_GLYPH: Record<string, string> = {
-  'in-release': '■',
-  'handed-over': '■',
   'to-look': '▣',
   building: '□',
 }
+// A label's status: finished (in-release is its old name), waiting on his look, else building (handed-over among them).
+const FINISHED = new Set(['finished', 'in-release'])
+const statusOf = (label: string) => (FINISHED.has(label) ? 'finished' : label === 'to-look' ? 'to-look' : 'building')
 // A lane's bar, a picture too: a task done in the project bar's green, one
 // begun in a blue that reads on a light and a dark window, the rest in the building grey.
 const TASK_FILL: Record<TaskState, string> = {
-  done: STATUS_FILL['in-release'] as string,
+  done: STATUS_FILL.finished as string,
   started: '#378add',
   todo: STATUS_FILL.building as string,
 }
@@ -131,12 +124,16 @@ function pick(raw: unknown): Standing {
   const list = (value: unknown) => (Array.isArray(value) ? (value as Record<string, unknown>[]) : [])
   const projects: Project[] = list(d.projects).map(p => {
     const live = p.live as Record<string, unknown> | null | undefined
-    const items: Item[] = list(p.items).map(i => ({
+    const read: Item[] = list(p.items).map(i => ({
       number: count(i.number),
       title: text(i.title),
-      status: text(i.status, 'building'),
+      status: statusOf(text(i.status, 'building')),
       url: github(i.url),
     }))
+    // Only the pieces still out are drawn; the finished ones are counted.
+    const items = read.filter(i => i.status !== 'finished')
+    const finished = read.length - items.length
+    const repo = typeof p.repo === 'string' && /^[\w.-]+\/[\w.-]+$/.test(p.repo) ? p.repo : null
     const open = new Set(items.map(i => i.number))
     // Only a session's issues that the project lists: a bubble holds two or more of them.
     const batches: Batch[] = list(p.batches)
@@ -160,12 +157,11 @@ function pick(raw: unknown): Standing {
           })),
       }))
       .filter(plan => plan.issues.length > 0 && plan.lanes.length > 0)
-    const g = (p.progress ?? {}) as Record<string, unknown>
     const progress: Progress = {
       total: items.length,
-      back: Math.min(items.length, count(g.back)),
-      waiting: Math.min(items.length, count(g.waiting)),
-      building: Math.min(items.length, count(g.building)),
+      building: items.filter(i => i.status === 'building').length,
+      waiting: items.filter(i => i.status === 'to-look').length,
+      finished,
     }
 
     return {
@@ -175,6 +171,7 @@ function pick(raw: unknown): Standing {
       live: live ? { version: text(live.version), date: text(live.date) } : null,
       items,
       progress,
+      finishedAt: repo === null ? null : `https://github.com/${repo}/issues?q=is%3Aissue+is%3Aopen+label%3Afinished`,
       later: count(p.later),
       problems: (Array.isArray(p.problems) ? p.problems : []).map(one => text(one)).filter(Boolean),
       batches,
@@ -192,27 +189,14 @@ function pick(raw: unknown): Standing {
   return { at: text(d.at, new Date().toISOString()), projects, needsYou }
 }
 
-/** The caption under a project's bar, and whether the release is ready; an item asking him counts as waiting. */
-function caption(p: Project, needs: readonly Need[], asking: ReadonlySet<number>) {
-  const isAsking = (item: Item) => asking.has(item.number)
-  const { total, back, waiting, building } = p.items.some(isAsking)
-    ? {
-        total: p.items.length,
-        back: p.items.filter(i => !isAsking(i) && (i.status === 'in-release' || i.status === 'handed-over')).length,
-        waiting: p.items.filter(i => isAsking(i) || i.status === 'to-look').length,
-        building: p.items.filter(i => !isAsking(i) && i.status === 'building').length,
-      }
-    : p.progress
-  if (total === 0) return { words: 'Nothing in progress', isReady: false }
-  const isReady = needs.some(n => n.project === p.project && n.number === null && READY.test(n.why))
-  if (isReady) return { words: `All ${total} back: ready to ship on your yes`, isReady }
-  const parts = [
-    `${back} of ${total} back`,
-    waiting > 0 ? `${waiting} on you` : '',
-    building > 0 ? `${building} building` : '',
-  ]
+/** The caption under a project's bar, also its words for a screen reader; an item asking him counts as waiting. */
+function caption(p: Project, asking: ReadonlySet<number>) {
+  const waiting = p.items.filter(i => asking.has(i.number) || i.status === 'to-look').length
+  const building = p.items.length - waiting
 
-  return { words: parts.filter(Boolean).join(' · '), isReady }
+  return [building > 0 ? `${building} building` : '', waiting > 0 ? `${waiting} ${words('to-look')}` : '']
+    .filter(Boolean)
+    .join(' · ')
 }
 
 /** The bar as a picture: one segment for each piece of work, in list order. */
@@ -573,24 +557,14 @@ function markedRow({ Box, Text }: Elements[RenderSurface], first: RenderChildren
 
 /**
  * An issue's row as a small card, so the rows are told apart at a glance: a
- * handed-over one, ready to integrate, is outlined in its bar segment's light
- * green; an in-release one is filled with its segment's dark green. A terminal
- * draws no border, which would make each row three lines tall: there only the
- * in-release fill shows, and a handed-over row has its green ✓.
+ * subtle outline beside the chat. A terminal draws no border, which would make
+ * each row three lines tall: there it is its lines alone.
  */
-function card({ Box }: Elements[RenderSurface], surface: string, status: string, row: RenderChildren) {
-  const fill = status === 'in-release' ? STATUS_FILL['in-release'] : undefined
-  if (surface === 'terminal') {
-    return (
-      <Box flexDirection="column" backgroundColor={fill}>
-        {row}
-      </Box>
-    )
-  }
-  const outline = fill ?? (status === 'handed-over' ? STATUS_FILL['handed-over'] : 'subtle')
+function card({ Box }: Elements[RenderSurface], surface: string, row: RenderChildren) {
+  if (surface === 'terminal') return <Box flexDirection="column">{row}</Box>
 
   return (
-    <Box flexDirection="column" borderStyle="round" borderColor={outline} backgroundColor={fill} paddingX={1}>
+    <Box flexDirection="column" borderStyle="round" borderColor="subtle" paddingX={1}>
       {row}
     </Box>
   )
@@ -599,8 +573,8 @@ function card({ Box }: Elements[RenderSurface], surface: string, status: string,
 /** The key a session's link is saved under for an issue: the project's folder and the issue's number. */
 const linkKey = (projectFolder: string, number: number) => `${same(projectFolder)}#${number}`
 
-// How far along each status is, as the toolkit's labels order them; any other counts as building.
-const STAGES = ['building', 'to-look', 'handed-over', 'in-release']
+// How far along each status still out is, as the toolkit's labels order them; any other counts as building.
+const STAGES = ['building', 'to-look']
 const stage = (status: string) => Math.max(0, STAGES.indexOf(status))
 
 /** What one card of a project draws: one issue, or a session's several as one bubble. */
@@ -862,24 +836,21 @@ export const register: Register = on => {
     const room = (taken: number) => (columns === null ? null : Math.max(8, columns - taken))
     /**
      * An issue's one line: its status icon, its number, and its title cut where
-     * the card ends. `ink` is the words' colour on a filled card, where the icon
-     * takes it too; on any other card each icon keeps its own colour.
+     * the card ends.
      */
-    const issueLine = (item: Item, status: string, ink: string | undefined) => {
+    const issueLine = (item: Item, status: string) => {
       const icon = STATUS_ICON[status] ?? STATUS_ICON.building
       // The card's border and padding take 4, the icon and the number theirs, and 2 spare.
       const titleRoom = room(4 + 2 + String(item.number).length + 2 + 2)
 
       return (
         <Box flexDirection="row" gap={1} minWidth={0}>
-          <Text color={ink ?? icon?.color} dimColor={ink === undefined ? icon?.dim : undefined}>
+          <Text color={icon?.color} dimColor={icon?.dim}>
             {icon?.glyph}
           </Text>
-          <Text dimColor={ink === undefined} color={ink}>
-            #{item.number}
-          </Text>
+          <Text dimColor>#{item.number}</Text>
           <Box flexGrow={1} flexShrink={1} minWidth={0} overflow="hidden">
-            <Text wrap="truncate-end" color={ink}>
+            <Text wrap="truncate-end">
               {fit(item.title, titleRoom)}
             </Text>
           </Box>
@@ -888,9 +859,6 @@ export const register: Register = on => {
     }
     // A lane's name takes the same width on every line, so each lane's bar starts at the same column.
     const nameWidth = columns === null ? 16 : Math.min(16, Math.max(6, Math.floor(columns / 3)))
-    /** The lanes a card shows: only while it is being built or waits on him. */
-    const shownLanes = (lanes: readonly Lane[], status: string) =>
-      status === 'building' || status === 'to-look' ? lanes : []
     /** A lane's one line: its name (none for a plan's only, unnamed lane), its bar, and its count or ✓ when done. */
     const laneLine = (one: Lane, lanes: readonly Lane[]) => {
       const name = laneName(one, lanes)
@@ -984,15 +952,74 @@ export const register: Register = on => {
           </Text>
           {projects.map(p => (
             <Text dimColor wrap="truncate-end">
-              {p.next ?? p.project} {p.progress.total > 0 ? `${p.progress.back}/${p.progress.total}` : ''}
+              {[
+                p.next ?? p.project,
+                [
+                  p.progress.building > 0 ? `${p.progress.building} building` : '',
+                  p.progress.waiting > 0 ? `${p.progress.waiting} on you` : '',
+                  p.progress.finished > 0 ? `◆ ${p.progress.finished} finished` : '',
+                ]
+                  .filter(Boolean)
+                  .join(' · '),
+              ]
+                .filter(Boolean)
+                .join(' ')}
             </Text>
           ))}
         </Box>
       )
     }
 
-    // In progress: a piece in the reading, or a session of its own waiting on him. The rest are quiet.
-    const inProgress = (p: Project) => p.items.length > 0 || hasSession(p)
+    // In progress: a piece still out or finished, or a session of its own waiting on him. The rest are quiet.
+    const inProgress = (p: Project) => p.items.length > 0 || p.progress.finished > 0 || hasSession(p)
+    /** Whether standing called this project's release ready to ship, with nothing still out. */
+    const isReady = (p: Project) =>
+      p.items.length === 0 && needs.some(n => n.project === p.project && n.number === null && READY.test(n.why))
+    /**
+     * The dim line under a project's name: its next release and what is live,
+     * as today; with some finished, the ◆ count between them, which opens its
+     * finished issues on GitHub; with nothing out and the release called ready, that.
+     */
+    const releaseLine = (p: Project, at: number) => {
+      const dim = (words: string, more: Record<string, unknown> = {}) => (
+        <Text dimColor size="footnote" wrap="truncate-end" {...more}>
+          {words}
+        </Text>
+      )
+      const n = p.progress.finished
+      if (n === 0) return dim(`${p.next === null ? 'next release unknown' : `${p.next} next`} · ${liveWords(p)}`)
+      const ready = isReady(p)
+      const before = ready ? `${p.next ?? 'next release unknown'} ·` : `${p.next === null ? 'next release unknown' : `${p.next} next`} ·`
+      const count = (
+        <Box flexDirection="row" gap={1} flexShrink={0}>
+          <Text color={STATUS_FILL.finished} size="footnote">
+            ◆
+          </Text>
+          {dim(`${n} finished`)}
+        </Box>
+      )
+      const address = p.finishedAt
+
+      return (
+        <Box flexDirection="row" gap={1} minWidth={0}>
+          <Box flexShrink={1} minWidth={0} overflow="hidden">
+            {dim(before)}
+          </Box>
+          {address === null ? (
+            count
+          ) : (
+            <Button key={`finished-${at}`} plain label={`${n} finished in ${p.project}, on GitHub`} onPress={() => openAddress($, address)}>
+              {count}
+            </Button>
+          )}
+          <Box flexShrink={1} minWidth={0} overflow="hidden">
+            {ready
+              ? dim('· ready to ship on your yes', { dimColor: false, color: 'success', weight: 'semibold' })
+              : dim(`· ${p.live === null ? 'nothing shipped yet' : `live ${p.live.version}`}`)}
+          </Box>
+        </Box>
+      )
+    }
     const busy = projects.filter(inProgress)
     const still = projects.filter(p => !inProgress(p))
     /** The rule between projects: a thin line, or a line of ─ in a terminal. */
@@ -1009,7 +1036,7 @@ export const register: Register = on => {
     )
     const bars = new Map(busy.map(p => {
       const asking = askingIn(p)
-      const said = caption(p, needs, asking).words
+      const said = caption(p, asking)
       // An item a session is asking him about reads as waiting on him.
       const shown = p.items.map(item => (asking.has(item.number) ? { ...item, status: 'to-look' } : item))
       if (e.surface === 'terminal') {
@@ -1028,7 +1055,7 @@ export const register: Register = on => {
         )}
 
         {busy.map((p, at) => {
-          const said = caption(p, needs, askingIn(p))
+          const said = caption(p, askingIn(p))
 
           return (
             <Box flexDirection="column" marginTop={1}>
@@ -1037,9 +1064,7 @@ export const register: Register = on => {
                 {/* The heading's letters are wider: half again as many columns each. */}
                 {fit(p.project, columns === null ? null : Math.max(8, Math.floor(columns / 1.5)))}
               </Text>
-              <Text dimColor size="footnote" wrap="truncate-end">
-                {`${p.next === null ? 'next release unknown' : `${p.next} next`} · ${liveWords(p)}`}
-              </Text>
+              {releaseLine(p, at)}
               {(onProject.get(p) ?? []).map(one => (
                 <Box marginTop={1}>{markedRow(ui, <Text wrap="truncate-end">{one.name}</Text>, one.says)}</Box>
               ))}
@@ -1047,14 +1072,8 @@ export const register: Register = on => {
               {p.items.length > 0 && (
                 <Box marginTop={1} flexDirection="column">
                   {bars.get(p)}
-                  <Text
-                    size="footnote"
-                    dimColor={!said.isReady}
-                    color={said.isReady ? 'success' : undefined}
-                    weight={said.isReady ? 'semibold' : undefined}
-                    wrap="truncate-end"
-                  >
-                    {said.words}
+                  <Text size="footnote" dimColor wrap="truncate-end">
+                    {said}
                   </Text>
                 </Box>
               )}
@@ -1062,9 +1081,8 @@ export const register: Register = on => {
                 <Box flexDirection="column" gap="xs" marginTop={1}>
                   {(pieces.get(p) ?? []).map(piece => {
                     const says = questionOf(p, piece)
-                    // A card a session asks him about reads as waiting on him, not as handed over or in release.
+                    // A card a session asks him about reads as waiting on him.
                     const status = says === undefined ? piece.status : 'to-look'
-                    const ink = status === 'in-release' ? IN_RELEASE_INK : undefined
                     // The question a session asks about it goes under its first line, on one line too.
                     const question =
                       says === undefined ? null : (
@@ -1077,13 +1095,13 @@ export const register: Register = on => {
                     // The whole card is the click: the session working on it, else the (lead) issue on GitHub.
                     const address = piece.address
                     const press = () => (address === null ? undefined : openAddress($, address))
-                    // Under its issue lines, a line for each lane of its plan while it is being built.
-                    const lanes = shownLanes(piece.lanes, status)
+                    // Under its issue lines, a line for each lane of its plan.
+                    const lanes = piece.lanes
                     const laneLines = lanes.map(one => laneLine(one, lanes))
 
                     if (piece.name === null) {
                       const item = piece.lead
-                      const first = issueLine(item, status, ink)
+                      const first = issueLine(item, status)
 
                       return (
                         <Button
@@ -1095,7 +1113,6 @@ export const register: Register = on => {
                           {card(
                             ui,
                             e.surface,
-                            status,
                             question === null && laneLines.length === 0 ? (
                               first
                             ) : (
@@ -1118,13 +1135,11 @@ export const register: Register = on => {
                       <Box flexDirection="row" gap={1} minWidth={0}>
                         {says !== undefined && <Text color="warning">●</Text>}
                         <Box flexShrink={1} minWidth={0} overflow="hidden">
-                          <Text weight="semibold" color={ink} wrap="truncate-end">
+                          <Text weight="semibold" wrap="truncate-end">
                             {fit(piece.name, nameRoom)}
                           </Text>
                         </Box>
-                        <Text dimColor={ink === undefined} color={ink}>
-                          {many}
-                        </Text>
+                        <Text dimColor>{many}</Text>
                       </Box>
                     )
 
@@ -1141,11 +1156,10 @@ export const register: Register = on => {
                         {card(
                           ui,
                           e.surface,
-                          status,
                           <Box flexDirection="column" minWidth={0}>
                             {header}
                             {question}
-                            {piece.items.map(item => issueLine(item, item.status, ink))}
+                            {piece.items.map(item => issueLine(item, item.status))}
                             {laneLines}
                           </Box>,
                         )}

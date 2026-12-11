@@ -246,7 +246,28 @@ test('missing status labels are named', () => {
   const exec = fakeExec({ 'gh label list --repo o/n': JSON.stringify([{ name: 'planned' }, { name: 'building' }]) });
   const f = byId(auditReadOnly(repo, { exec }), 'status-labels');
   assert.equal(f.ok, false);
-  assert.match(f.found, /to-look, handed-over, in-release/);
+  assert.match(f.found, /missing: to-look, finished/);
+});
+
+test('old status labels left in a repo are named, with the fix', () => {
+  const repo = tempRepo();
+  repo.git('remote', 'add', 'origin', 'https://github.com/o/n');
+  const names = [...STATUS_LABELS, 'handed-over', 'bug'];
+  const exec = fakeExec({ 'gh label list --repo o/n': JSON.stringify(names.map((name) => ({ name }))) });
+  const f = byId(auditReadOnly(repo, { exec }), 'status-labels');
+  assert.equal(f.ok, false);
+  assert.equal(f.found, 'old: handed-over');
+  assert.match(f.change, /labels\.mjs ensure/);
+});
+
+test('missing and old status labels are named together', () => {
+  const repo = tempRepo();
+  repo.git('remote', 'add', 'origin', 'https://github.com/o/n');
+  const names = ['planned', 'building', 'to-look', 'in-release'];
+  const exec = fakeExec({ 'gh label list --repo o/n': JSON.stringify(names.map((name) => ({ name }))) });
+  const f = byId(auditReadOnly(repo, { exec }), 'status-labels');
+  assert.equal(f.ok, false);
+  assert.equal(f.found, 'missing: finished; old: in-release');
 });
 
 test('a full project with no open version milestone is told which to open, whatever its level', () => {

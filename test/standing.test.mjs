@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { STATUS_LABELS } from '../plugins/devkit/scripts/labels.mjs';
 import { run } from '../plugins/devkit/scripts/lib/run.mjs';
 import { SettingsError } from '../plugins/devkit/scripts/lib/settings.mjs';
-import { batchesOf, main, standing } from '../plugins/devkit/scripts/standing.mjs';
+import { READY_TO_SHIP, batchesOf, main, standing } from '../plugins/devkit/scripts/standing.mjs';
 import { fakeExec, tempRepo } from './helpers.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'devkit', 'scripts', 'standing.mjs');
@@ -58,11 +58,22 @@ function execWith(table) {
 }
 const ghIssues = (issues) => execWith({ 'gh issue list': JSON.stringify(issues) });
 
-test('the status order follows the labels, furthest along first', () => {
-  assert.deepEqual(STATUS_LABELS, ['planned', 'building', 'to-look', 'handed-over', 'in-release']);
+test('the status order follows the labels', () => {
+  assert.deepEqual(STATUS_LABELS, ['planned', 'building', 'to-look', 'finished']);
 });
 
-test('a project: live version and date, next release, items furthest along first, later', () => {
+test('an old label is read as its new one; two statuses count at the one furthest along', () => {
+  const r = project(['v0.46.0']);
+  const s = standing(r.dir, ghIssues([
+    issue(1, ['to-look']), issue(2, ['handed-over']), issue(3, ['in-release']), issue(4, ['finished']),
+    issue(5, ['building']), issue(6, ['building', 'in-release']),
+  ]));
+  assert.deepEqual(s.items.map((i) => [i.number, i.status]), [
+    [1, 'to-look'], [2, 'building'], [5, 'building'], [3, 'finished'], [4, 'finished'], [6, 'finished'],
+  ]);
+});
+
+test('a project: live version and date, next release, items waiting on him first and finished last, later', () => {
   const r = project(['v0.45.0', 'v0.46.0', 'not-a-version']);
   const exec = ghIssues([
     issue(150, ['planned']),
@@ -89,9 +100,9 @@ test('a project: live version and date, next release, items furthest along first
   assert.deepEqual(s.live, { version: 'v0.46.0', date: '2026-12-08' });
   assert.equal(s.next, 'v0.47.0');
   assert.deepEqual(s.items.map((i) => [i.number, i.status]), [
-    [147, 'in-release'], [146, 'handed-over'], [149, 'handed-over'], [143, 'to-look'], [151, 'building'],
+    [143, 'to-look'], [146, 'building'], [149, 'building'], [151, 'building'], [147, 'finished'],
   ]);
-  assert.deepEqual(s.items[0], { number: 147, title: 'Waiting sheets', status: 'in-release', url: 'https://github.com/o/portal/issues/147' });
+  assert.deepEqual(s.items[4], { number: 147, title: 'Waiting sheets', status: 'finished', url: 'https://github.com/o/portal/issues/147' });
   assert.equal(s.later, 3, 'planned and unlabelled issues are later');
   assert.deepEqual(s.needsYou, [{ number: 143, title: 'Work in hand', why: 'waiting on you', url: 'https://github.com/o/portal/issues/143' }]);
   assert.deepEqual(s.problems, []);
@@ -109,26 +120,33 @@ test('lastWork is the newest commit on any local branch, for putting active proj
   assert.equal(none.lastWork, null);
 });
 
-test('progress counts the pieces in progress: back, waiting on a look, building', () => {
+test('progress counts the pieces in progress: building, waiting on a look, finished', () => {
   const r = project(['v0.46.0']);
   const s = standing(r.dir, ghIssues([
-    issue(1, ['in-release']), issue(2, ['handed-over']), issue(3, ['handed-over']),
+    issue(1, ['finished']), issue(2, ['handed-over']), issue(3, ['in-release']),
     issue(4, ['to-look']), issue(5, ['building']), issue(6, ['planned']), issue(7, []),
   ]));
-  assert.deepEqual(s.progress, { total: 5, back: 3, waiting: 1, building: 1 });
-  assert.deepEqual(standing(r.dir, ghIssues([issue(6, ['planned'])])).progress, { total: 0, back: 0, waiting: 0, building: 0 });
+  assert.deepEqual(s.progress, { total: 5, building: 2, waiting: 1, finished: 2 });
+  assert.deepEqual(standing(r.dir, ghIssues([issue(6, ['planned'])])).progress, { total: 0, building: 0, waiting: 0, finished: 0 });
 });
 
-test('everything handed over and nothing still being built or looked at: ready to ship on his yes', () => {
+test('everything finished and nothing building or waiting on his look: ready to ship on his yes', () => {
   const r = project(['v0.46.0']);
-  const s = standing(r.dir, ghIssues([issue(146, ['handed-over']), issue(150, ['planned']), issue(147, ['in-release'])]));
-  assert.deepEqual(s.needsYou, [{ number: null, title: 'v0.47.0', why: 'everything is back: ready to ship on your yes', url: null }]);
+  const s = standing(r.dir, ghIssues([issue(146, ['finished']), issue(150, ['planned']), issue(147, ['in-release'])]));
+  assert.equal(READY_TO_SHIP, 'everything is finished: ready to ship on your yes');
+  assert.deepEqual(s.needsYou, [{ number: null, title: 'v0.47.0', why: READY_TO_SHIP, url: null }]);
 });
 
 test('something still being built: nothing is ready to ship', () => {
   const r = project(['v0.46.0']);
-  const s = standing(r.dir, ghIssues([issue(146, ['handed-over']), issue(148, ['building'])]));
-  assert.deepEqual(s.needsYou, []);
+  assert.deepEqual(standing(r.dir, ghIssues([issue(146, ['finished']), issue(148, ['building'])])).needsYou, []);
+  assert.deepEqual(standing(r.dir, ghIssues([issue(146, ['finished']), issue(148, ['handed-over'])])).needsYou, []);
+});
+
+test('something waiting on his look: that look waits on him, and the release is not ready', () => {
+  const r = project(['v0.46.0']);
+  const s = standing(r.dir, ghIssues([issue(146, ['finished']), issue(143, ['to-look'], 'Work in hand')]));
+  assert.deepEqual(s.needsYou, [{ number: 143, title: 'Work in hand', why: 'waiting on you', url: 'https://github.com/o/portal/issues/143' }]);
 });
 
 test('only planned work: nothing in progress, nothing waits on him', () => {
@@ -141,7 +159,7 @@ test('only planned work: nothing in progress, nothing waits on him', () => {
 
 test('exactly 200 issues back: a problem line, and no guess that the release is ready', () => {
   const r = project(['v0.46.0']);
-  const issues = Array.from({ length: 200 }, (_, i) => issue(i + 1, i === 0 ? ['handed-over'] : []));
+  const issues = Array.from({ length: 200 }, (_, i) => issue(i + 1, i === 0 ? ['finished'] : []));
   const s = standing(r.dir, ghIssues(issues));
   assert.equal(s.items.length, 1);
   assert.equal(s.later, 199);
@@ -176,7 +194,7 @@ test('a failing tag read does not throw: nothing known as live, and one problem'
   const r = project(['v0.46.0']);
   const exec = (cmd, args, opts) => {
     if (cmd === 'git') throw new Error('git tag --list failed: not a git repository');
-    return JSON.stringify([issue(146, ['handed-over'])]);
+    return JSON.stringify([issue(146, ['finished'])]);
   };
   const s = standing(r.dir, exec);
   assert.equal(s.live, null);
@@ -222,6 +240,11 @@ test('with the data folder, a project carries its batches from the board; withou
   assert.deepEqual(s.batches, [{ branch: 'feat/12-overhaul', title: '#12 feat/12-overhaul', state: 'building', issues: [12, 9] }]);
   assert.deepEqual(s.problems, []);
   assert.deepEqual(standing(r.dir, exec).batches, []);
+  // A finished issue is no part of a batch: with #9 finished, #12 is alone.
+  const done = ghIssues([issue(12, ['building']), issue(9, ['finished']), issue(11, ['to-look'])]);
+  assert.deepEqual(standing(r.dir, done, new Date(), { dataDir: dataFolder([entry('feat/12-overhaul', [12, 9])]) }).batches, []);
+  assert.deepEqual(standing(r.dir, done, new Date(), { dataDir: dataFolder([entry('feat/12-overhaul', [12, 9, 11])]) }).batches,
+    [{ branch: 'feat/12-overhaul', title: '#12 feat/12-overhaul', state: 'building', issues: [12, 11] }]);
   // A data folder with no board for the repo: no batches, and no problem.
   const bare = standing(r.dir, exec, new Date(), { dataDir: dataFolder() });
   assert.deepEqual([bare.batches, bare.problems], [[], []]);
@@ -331,7 +354,7 @@ test('the CLI prints the project in the dashboard\'s text form, or as JSON', asy
   const lines = printed.join('\n').split('\n');
   assert.equal(lines[0], 'NEEDS YOU');
   assert.match(lines[1], /^ {2}Portal {2}#143 Work in hand {2}waiting on you$/);
-  assert.ok(lines.some((l) => /^Portal {2}next v0\.47\.0 {2}□ {2}0 of 1 back {2}live v0\.46\.0 \(2026-12-08\)$/.test(l)), lines.join('\n'));
+  assert.ok(lines.some((l) => /^Portal {2}next v0\.47\.0 {2}1 waiting on you {2}live v0\.46\.0 \(2026-12-08\)$/.test(l)), lines.join('\n'));
   printed.length = 0;
   await main(['--cwd', r.dir, '--json'], { exec, out: (t) => printed.push(t) });
   assert.equal(JSON.parse(printed.join('\n')).project, 'Portal');
