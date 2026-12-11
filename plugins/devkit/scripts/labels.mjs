@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The five status labels on a repo's issues.
+// The four status labels on a repo's issues, and moving a repo off the old ones.
 // Usage: node labels.mjs ensure --repo <owner/name>
 //        node labels.mjs set <issue> <status> --repo <owner/name>
 
@@ -12,36 +12,66 @@ const LABELS = [
   { name: 'planned', color: 'c5def5', description: 'Planned: not started yet' },
   { name: 'building', color: 'fbca04', description: 'Being built on a branch' },
   { name: 'to-look', color: 'd93f0b', description: 'Built and waiting for a look' },
-  { name: 'handed-over', color: '5319e7', description: 'Handed over for the next release' },
-  { name: 'in-release', color: '0e8a16', description: 'Merged into the next release, not shipped yet' },
+  { name: 'finished', color: '0e8a16', description: 'On develop, in the next release; not shipped yet' },
 ];
 
-/** The five status labels, in the order a feature moves through them. */
+/** The four status labels, in the order a feature moves through them. */
 export const STATUS_LABELS = Object.freeze(LABELS.map((label) => label.name));
 
+/** The labels the toolkit no longer uses, each with the status its issues move to. */
+export const RETIRED_LABELS = Object.freeze({ 'handed-over': 'building', 'in-release': 'finished' });
+
+/** Every label a status replaces: the other statuses and the old ones. */
+const othersThan = (status) => [...STATUS_LABELS, ...Object.keys(RETIRED_LABELS)].filter((label) => label !== status);
+
 /**
- * Create whichever of the five status labels the repo lacks. Other labels
- * are left alone.
+ * Bring a repo's status labels to the standard's four: an old label's open
+ * issues move to the status it became and the old label is deleted, except
+ * that in-release is renamed to finished when finished does not exist yet, so
+ * every issue carrying it keeps it. Then whichever of the four is missing is
+ * created. Other labels are left alone. Safe to run again: it then changes nothing.
  * @param {string} repo  owner/name
  * @param {Exec} exec
- * @returns {{ created: string[] }}
+ * @returns {{ created: string[], moved: number[], removed: string[] }}
  */
 export function ensureLabels(repo, exec) {
   const existing = new Set(
     JSON.parse(exec('gh', ['label', 'list', '--repo', repo, '--json', 'name', '--limit', '1000']))
       .map((label) => label.name),
   );
+  const moved = [];
+  const removed = [];
+  for (const [old, status] of Object.entries(RETIRED_LABELS)) {
+    if (!existing.has(old)) continue;
+    if (!existing.has(status)) {
+      const { color, description } = LABELS.find((label) => label.name === status);
+      exec('gh', ['label', 'edit', old, '--repo', repo, '--name', status, '--color', color, '--description', description]);
+      existing.add(status);
+    } else {
+      const issues = JSON.parse(exec('gh', [
+        'issue', 'list', '--label', old, '--repo', repo, '--state', 'open', '--json', 'number', '--limit', '1000',
+      ]));
+      for (const { number } of issues) {
+        setStatus(repo, number, status, exec);
+        moved.push(number);
+      }
+      exec('gh', ['label', 'delete', old, '--repo', repo, '--yes']);
+    }
+    existing.delete(old);
+    removed.push(old);
+  }
   const created = [];
   for (const { name, color, description } of LABELS) {
     if (existing.has(name)) continue;
     exec('gh', ['label', 'create', name, '--repo', repo, '--color', color, '--description', description]);
     created.push(name);
   }
-  return { created };
+  return { created, moved, removed };
 }
 
 /**
- * Give an issue one status: add that label and remove the other four, in one call.
+ * Give an issue one status: add that label and remove the other statuses
+ * and the old labels, in one call.
  * @param {string} repo  owner/name
  * @param {number} issue
  * @param {string} status  one of STATUS_LABELS
@@ -51,10 +81,9 @@ export function setStatus(repo, issue, status, exec) {
   if (!STATUS_LABELS.includes(status)) {
     throw new Error(`"${status}" is not a status; use one of ${STATUS_LABELS.join(', ')}`);
   }
-  const others = STATUS_LABELS.filter((label) => label !== status);
   exec('gh', [
     'issue', 'edit', String(issue), '--repo', repo,
-    '--add-label', status, '--remove-label', others.join(','),
+    '--add-label', status, '--remove-label', othersThan(status).join(','),
   ]);
 }
 
@@ -70,8 +99,13 @@ function main(argv) {
   if (!repo || repo.startsWith('--')) throw new Error('--repo needs an owner/name');
 
   if (command === 'ensure') {
-    const { created } = ensureLabels(repo, run);
-    console.log(created.length ? `created: ${created.join(', ')}` : 'all five status labels exist');
+    const { created, moved, removed } = ensureLabels(repo, run);
+    const said = [
+      removed.length && `moved off: ${removed.join(', ')}`,
+      moved.length && `issues moved: ${moved.map((n) => `#${n}`).join(', ')}`,
+      created.length && `created: ${created.join(', ')}`,
+    ].filter(Boolean);
+    console.log(said.length ? said.join('; ') : 'the four status labels are as the standard says');
     return;
   }
 
