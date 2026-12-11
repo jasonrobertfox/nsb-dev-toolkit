@@ -421,7 +421,7 @@ test('the CLAUDE.md section stands alone for a session without the plugin', () =
   assert.match(text, /A local session opens none/);
   const asking = text.split('\n').find((l) => l.includes('decision card'));
   assert.ok(asking, 'the section tells a cloud session how to ask Jason');
-  for (const word of ['one question at a time', 'problem', 'alternatives', 'recommendation', 'evidence', 'side by side', 'ASCII']) {
+  for (const word of ['one question at a time', 'problem', 'alternatives', 'recommendation', 'evidence', 'side by side', 'ASCII', "the app's own look"]) {
     assert.ok(asking.includes(word), `the asking rule lacks ${word}`);
   }
 });
@@ -542,7 +542,8 @@ test('STANDARD.md says how every session asks Jason', () => {
   const at = text.indexOf('\n## Asking Jason\n');
   assert.notEqual(at, -1, 'STANDARD.md has no "Asking Jason" section');
   const asking = text.slice(at, text.indexOf('\n## ', at + 1));
-  for (const word of ['/devkit:ask', 'decision card', 'one at a time', 'evidence', 'side by side', 'clickable page', 'ASCII art']) {
+  for (const word of ['/devkit:ask', 'decision card', 'one at a time', 'evidence', 'side by side', 'clickable', 'ASCII art',
+    'design canvas', "project's own look", 'copied, then changed', 'prototype']) {
     assert.ok(asking.includes(word), `the Asking Jason section lacks ${word}`);
   }
 });

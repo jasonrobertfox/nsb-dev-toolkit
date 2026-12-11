@@ -109,7 +109,7 @@ Every one of Jason's software projects works the same way, and every devkit skil
 
 - Every question that asks Jason to choose or for his feedback comes as one decision card, one at a time, made as `/devkit:ask` says: the question, the problem, two to four lettered alternatives, the recommendation with its evidence, and a button for each; a question asking him to describe something in his own words is one plain line, with no options.
   *Jason reads every question the same way and decides from what was found, not from a guess.*
-- A visual question is drawn, its alternatives side by side, in the chat or on a private page; a big feature gets a clickable page Jason can open on his phone; nothing is ever drawn in ASCII art.
+- A screen's mockup is made on the design canvas from the project's own look (its stylesheet, fonts, components and real content, written down once per project as a design system), a screen that exists copied, then changed, its alternatives side by side; a big feature is a clickable canvas Jason can open on his phone; a new screen or component is a prototype in the project's own code first; what is not a screen is drawn in the chat; nothing is ever drawn in ASCII art.
   *He looks at screens rather than reads about them, often from his phone.*
 
 ## The two levels
