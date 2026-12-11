@@ -310,7 +310,7 @@ test('release-manager plans the work, starts the sessions, integrates and ships'
       /github\.com\/.*\/actions/, /Ready to release\?/, /--dry-run/, /`use_worktree: false`/, /under 60 characters/,
       /gh issue list --repo <repo> --state open --search "<words>"/, /before `main` is pushed/,
       /superpowers:brainstorming/, /--design <doc>/, /--from <branch>/, /docs\/superpowers\/specs\//, /one plain line/, /\/devkit:ask/,
-      /handed over/, /never superpowers' browser-tab companion/, /\/devkit:refresh/, /a piece before any piece that builds on it/, /what was not built as designed/],
+      /handed over/, /never superpowers' browser-tab companion/, /a piece before any piece that builds on it/, /what was not built as designed/],
     mustNotSay: [/exits 2/, /outside its area/, /set <n> (in-release|handed-over)/, /shipRunsCheck/, /skip this step/, /gh run/, /\bCI\b/, /after each merge/, /node -e/, /fixes #/, /send(s)? (it|the branch) back/, /once more/],
   });
   const text = read('skills/release-manager/SKILL.md');
@@ -484,18 +484,18 @@ test('STANDARD.md says each piece is designed, then planned, then built test-fir
   assert.ok(text.split('\n').length <= 230, 'STANDARD.md is over 230 lines');
 });
 
-test('refresh re-reads the rules, answers Jason first, and lets only the shipper bring the project up as one patch', () => {
+test('refresh only re-reads the rules, answers Jason first, and changes nothing in the project', () => {
   checkSkill('refresh', {
     triggers: ['the toolkit has been updated', 'refresh yourself', 'use the latest rules', 'refresh to the latest toolkit'],
-    scripts: ['scripts/refresh.mjs', 'scripts/check.mjs'],
-    mustSay: [/STANDARD\.md/, /CHANGELOG\.md/, /redo nothing/, /answer[^.]*first/, /work session stops/, /--dry-run/,
-      /fix\/\*-toolkit-refresh/, /Jason's yes/, /\/devkit:release-manager/, /\/devkit:hand-over/, /candidate/],
-    mustNotSay: [/node -e/, /fixes #/],
+    scripts: [],
+    mustSay: [/STANDARD\.md/, /CHANGELOG\.md/, /redo nothing/, /answer[^.]*first/, /rules it started with/,
+      /\/devkit:release-manager/, /\/devkit:hand-over/, /never as a patch/],
+    mustNotSay: [/node -e/, /fixes #/, /refresh\.mjs/, /toolkit-refresh/, /gh issue create/, /when a note says/],
   });
-  assert.ok(read('skills/refresh/SKILL.md').split('\n').length < 60, 'refresh is 60 lines or more');
+  assert.ok(read('skills/refresh/SKILL.md').split('\n').length < 30, 'refresh is 30 lines or more');
 });
 
-test('STANDARD.md says how sessions and projects catch up with a toolkit update', () => {
+test('STANDARD.md says a session finishes on its rules, and a toolkit release asks nothing of a project', () => {
   const text = read('STANDARD.md');
   const section = (title) => {
     const at = text.indexOf(`\n## ${title}\n`);
@@ -506,11 +506,15 @@ test('STANDARD.md says how sessions and projects catch up with a toolkit update'
   const sessions = section('Sessions');
   const at = sessions.findIndex((l) => l.startsWith('- ') && l.includes('/devkit:refresh'));
   assert.notEqual(at, -1, 'the Sessions section has the toolkit-update rule');
-  assert.match(sessions[at], /next message/);
-  assert.match(sessions[at], /own patch/);
+  assert.match(sessions[at], /rules it started with/);
+  assert.doesNotMatch(sessions[at], /next message|patch/);
   assert.match(sessions[at + 1], /^ {2}\*[^*]+\*$/, 'the rule has its italic why on the next line');
-  assert.match(section('Designing and building').find((l) => l.startsWith('- Every piece has a design doc')), /except the toolkit refresh patch/);
-  assert.match(section('The release manager').find((l) => l.includes('starts each release by checking')), /\/devkit:refresh/);
+  assert.doesNotMatch(text, /refresh patch|as their own patch|toolkit version/);
+  const rule = section('The release manager').find((l) => l.includes('starts each release by checking'));
+  assert.match(rule, /scripts\/refresh\.mjs/);
+  assert.match(rule, /rides with the release/);
+  const change = text.split('\n').find((l) => l.includes('A change to the toolkit itself'));
+  assert.match(change, /a setting it adds has a default, and one it drops is ignored/);
   assert.ok(text.split('\n').length <= 230, 'STANDARD.md is over 230 lines');
 });
 
@@ -559,10 +563,10 @@ test('improve-toolkit changes the toolkit in a worktree, tests it, and hands it 
     triggers: ['improve the toolkit', 'change the toolkit', 'fix the toolkit'],
     scripts: ['scripts/audit.mjs', 'scripts/next-version.mjs', 'scripts/names.mjs', 'scripts/work.mjs'],
     mustSay: [/worktree/, /CHANGELOG/, /reload-plugins/, /check out its tag/, /never in its main checkout/, /Jason's yes/,
-      /whether projects have to do anything/, /`projectsNeed`/, /\/devkit:hand-over/, /managed/,
+      /asks nothing of them/, /\/devkit:hand-over/, /managed/,
       /superpowers:brainstorming/, /superpowers:writing-plans/, /test-first/, /only the tests for what you touched/, /`npm test` only if Jason asks/,
-      /next message/],
-    mustNotSay: [/node -e/, /fixes #/, /gh run/, /first release/, /basics project/, /Run `npm test` in the worktree/],
+      /rules it started with/],
+    mustNotSay: [/node -e/, /fixes #/, /gh run/, /first release/, /basics project/, /Run `npm test` in the worktree/, /projectsNeed/, /`toolkit`/, /refresh patch/],
   });
   const improve = read('skills/improve-toolkit/SKILL.md');
   const gitCommands = gitCommandsIn(improve);
@@ -596,7 +600,7 @@ test('improve-toolkit changes the toolkit in a worktree, tests it, and hands it 
   assert.match(ship, /no `commands\.ship`/);
   assert.match(ship, /release candidate in a worktree/);
   assert.match(ship, /main checkout[^.]*only on Jason's yes/, 'the main checkout moves only on Jason\'s yes');
-  const shipOrder = ['worktree add', '.claude-plugin/plugin.json', '.claude/dev-toolkit.json', 'next-version.mjs', 'CHANGELOG.md', 'merge --ff-only',
+  const shipOrder = ['worktree add', '.claude-plugin/plugin.json', 'next-version.mjs', 'CHANGELOG.md', 'merge --ff-only',
     'tag vX.Y.Z', 'push --atomic origin main vX.Y.Z', 'Close the issues', 'reload-plugins'].map((w) => ship.indexOf(w));
   assert.ok(shipOrder.every((at, i) => at !== -1 && (i === 0 || at > shipOrder[i - 1])), `the toolkit's ship steps are in order: ${shipOrder}`);
   assert.match(ship, /feature[^.]*next minor[^.]*fix[^.]*next patch|fix[^.]*next patch[^.]*feature[^.]*next minor/);
@@ -669,7 +673,8 @@ test("the toolkit's own settings file is managed, light, and valid", () => {
   assert.equal(settings.repo, 'jasonrobertfox/nsb-dev-toolkit');
   assert.equal(settings.commands.check, 'npm test');
   assert.equal(settings.commands.ship, null);
-  assert.equal(settings.toolkit, JSON.parse(read('.claude-plugin/plugin.json')).version);
+  // Kept until 0.8.0 is live: 0.7.x's scripts, which the release manager runs on develop until then, require it. Nothing reads it.
+  assert.match(settings.toolkit, /^\d+\.\d+\.\d+$/, 'the toolkit\'s own settings still name a toolkit, for the scripts live before 0.8.0');
 });
 
 test('the README says what the toolkit is, how it is installed, and names every script and skill', () => {
@@ -691,16 +696,17 @@ test('the changelog has the 0.1.0 entry', () => {
   for (const name of FIRST_SKILLS) assert.ok(text.includes(name), `the 0.1.0 entry lacks ${name}`);
 });
 
-test('a release session starts by checking the project is on the latest toolkit and shared packages', () => {
+test('a release session starts by checking the shared packages, and brings the toolkit\'s section up on develop', () => {
   const text = read('skills/release-manager/SKILL.md');
   const starting = text.slice(text.indexOf('## Starting the release session'), text.indexOf('## Planning the work with Jason'));
-  for (const word of ['scripts/audit.mjs', '`toolkit-version`', '`shared-packages`', '`nsb-feedback`', 'on his yes', 'piece of this release']) {
+  for (const word of ['scripts/audit.mjs', 'scripts/refresh.mjs', '--dry-run', '--drop', '<!-- devkit:end -->', 'rides with this release', '`shared-packages`', '`nsb-feedback`', 'on his yes', 'piece of this release']) {
     assert.ok(starting.includes(word), `the start of a release session lacks ${word}`);
   }
   const standard = read('STANDARD.md');
   const rule = standard.split('\n').find((line) => line.includes('starts each release by checking'));
   assert.ok(rule, 'STANDARD.md says the release manager checks the project is current');
-  for (const word of ['scripts/audit.mjs', 'latest toolkit', 'shared NSB package', '`nsb-feedback`', "on Jason's yes"]) {
+  assert.doesNotMatch(starting, /toolkit-version|\/devkit:refresh|own patch/);
+  for (const word of ['scripts/audit.mjs', 'shared NSB package', '`nsb-feedback`', "on Jason's yes"]) {
     assert.ok(rule.includes(word), `the rule lacks ${word}`);
   }
 });
@@ -717,14 +723,13 @@ test('the other skills cut, rebase, refresh and sweep against develop', () => {
   assert.match(ship, /git -C "C:\/Software Development\/nsb-dev-toolkit" push --atomic origin main develop vX\.Y\.Z|push origin develop/);
   assert.match(improve.slice(0, improve.indexOf('\n## Shipping the toolkit')), /off the toolkit's base/, 'toolkit work is cut from its base');
 
-  const refresh = read('skills/refresh/SKILL.md');
-  assert.match(refresh, /scripts\/develop\.mjs" --cwd \./, 'the refresh makes develop in a managed project');
-  assert.match(refresh, /--from main/, 'from the light candidate when the local main holds unshipped work');
-  assert.match(refresh, /--from release\/vX\.Y\.0/, 'from a full project\'s release branch');
-  assert.match(refresh, /local `main` is left where it is/);
-  const makeDevelop = refresh.split('\n').find((l) => l.includes('develop.mjs'));
-  const order = ['develop.mjs', 'check.mjs', 'git push origin develop'].map((w) => makeDevelop.indexOf(w));
-  assert.ok(order.every((at, i) => at !== -1 && (i === 0 || at > order[i - 1])), `make develop, check it, then push it: ${order}`);
+  const rm = read('skills/release-manager/SKILL.md');
+  const start = rm.slice(rm.indexOf('## Starting the release session'), rm.indexOf('## Planning the work with Jason'));
+  assert.match(start, /--from main/, 'develop is made from the light candidate when the local main holds unshipped work');
+  assert.match(start, /--from release\/vX\.Y\.0/, 'from a full project\'s release branch');
+  const makeDevelop = start.split('\n').find((l) => l.includes('--from main'));
+  const order = ['develop.mjs', 'check.mjs', 'git push origin develop', 'refresh.mjs'].map((w) => makeDevelop.indexOf(w));
+  assert.ok(order.every((at, i) => at !== -1 && (i === 0 || at > order[i - 1])), `make develop, check it, push it, then bring the section up on it: ${order}`);
 
   const adopt = read('skills/adopt/SKILL.md');
   assert.match(adopt, /`branches\.develop` null/, 'adopt leaves develop null: it brings a project in at basics');
@@ -736,15 +741,18 @@ test('the other skills cut, rebase, refresh and sweep against develop', () => {
   assert.match(cleanup, /never `develop` or its checkout/);
 });
 
-test('refresh: when origin/develop holds the settings and is behind, the skill sends the refresh to the develop checkout', () => {
-  // refresh.mjs refuses to write to a checkout that lags develop; the skill must not then go on to a patch off main.
+test('the section is brought up in the develop checkout, which refresh.mjs sends a lagging checkout to', () => {
   const said = 'run the refresh in the develop checkout';
   assert.ok(read('scripts/refresh.mjs').includes(said), 'refresh.mjs no longer says it');
-  const step4 = read('skills/refresh/SKILL.md').split('\n').find((l) => l.startsWith('4. '));
-  assert.ok(step4.includes(`"${said}"`), step4);
-  assert.match(step4, /skip steps 6 to 8/);
-  assert.match(step4, /`\.claude\/worktrees\/develop`/);
-  assert.match(step4, /ships with that release/);
+  const step7 = read('skills/release-manager/SKILL.md').split('\n').find((l) => l.startsWith('7. '));
+  assert.match(step7, /In the develop checkout, bring the toolkit's `CLAUDE\.md` section up/);
+});
+
+test('in a basics project the hand-over brings the section up on the branch before the whole check', () => {
+  const handOver = read('skills/hand-over/SKILL.md');
+  const basics = handOver.slice(handOver.indexOf('## In a basics project'));
+  const order = ['scripts/refresh.mjs', '--drop', 'whole check'].map((w) => basics.indexOf(w));
+  assert.ok(order.every((at, i) => at !== -1 && (i === 0 || at > order[i - 1])), `the section, then the whole check: ${order}`);
 });
 
 test('STANDARD.md says a piece is finished on develop, closed as it is, and that dev servers never wait on Jason', () => {

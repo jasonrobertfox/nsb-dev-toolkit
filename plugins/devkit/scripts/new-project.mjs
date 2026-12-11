@@ -29,10 +29,10 @@ const FIRST_VERSION = 'v0.1.0';
 /**
  * What a new project will be: its folder, its repo and the text of each file.
  * Makes nothing.
- * @param {{ name: string, slug?: string, effort?: string, config: ToolkitConfig, toolkitVersion: string }} input
+ * @param {{ name: string, slug?: string, effort?: string, config: ToolkitConfig }} input
  * @returns {ProjectPlan}
  */
-export function planNewProject({ name, slug, effort, config, toolkitVersion }) {
+export function planNewProject({ name, slug, effort, config }) {
   const title = (name ?? '').trim();
   if (!title) throw new Error('the project needs a name');
   if (CONTROL.test(title)) throw new Error('the project name must not hold a control character (a new line, a tab and the like)');
@@ -45,7 +45,6 @@ export function planNewProject({ name, slug, effort, config, toolkitVersion }) {
   const repo = `${config.owner}/${projectSlug}`;
   const keepEffort = (effort ?? '').trim();
   const settings = {
-    toolkit: toolkitVersion,
     project: title,
     repo,
     level: 'basics',
@@ -172,8 +171,7 @@ function main(argv) {
   const args = parseArgs(argv);
   const config = JSON.parse(readFileSync(join(PLUGIN, 'config.json'), 'utf8'));
   if (args.projectsRoot) config.projectsRoot = args.projectsRoot;
-  const { version } = JSON.parse(readFileSync(join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8'));
-  const plan = planNewProject({ name: args.name, slug: args.slug, effort: args.effort, config, toolkitVersion: version });
+  const plan = planNewProject({ name: args.name, slug: args.slug, effort: args.effort, config });
 
   if (args.dryRun) {
     console.log(`Folder: ${plan.dir}`);

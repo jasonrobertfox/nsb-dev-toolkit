@@ -47,7 +47,7 @@ test('a valid file reads with defaults filled', () => {
 });
 
 test('every missing required field is named', () => {
-  assert.deepEqual(validateSettings({}).length, 5);
+  assert.deepEqual(validateSettings({}).length, 4);
   assert.ok(validateSettings({}).some((p) => p.includes('commands.check')));
 });
 
@@ -168,4 +168,15 @@ test('the settings template runs dev servers side by side, each on its own port'
   assert.equal(template.devServer.oneAtATime, false);
   assert.match(template.devServer.command, /\{port\}/);
   assert.equal(template.preview, null);
+});
+
+test('a settings file with no toolkit is valid, and one that still names it is too, and neither is read', () => {
+  const { toolkit, ...withoutToolkit } = minimal();
+  assert.deepEqual(validateSettings(withoutToolkit), []);
+  assert.deepEqual(validateSettings(minimal()), []);
+  for (const settings of [withoutToolkit, minimal()]) {
+    const { dir } = tempRepo();
+    writeSettings(dir, JSON.stringify(settings));
+    assert.equal('toolkit' in readSettings(dir), false);
+  }
 });

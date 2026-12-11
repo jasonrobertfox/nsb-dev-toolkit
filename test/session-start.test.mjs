@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,7 +15,6 @@ const HOOK = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'dev
 const PLUGIN_VERSION = JSON.parse(readFileSync(
   join(dirname(HOOK), '..', '.claude-plugin', 'plugin.json'), 'utf8',
 )).version;
-const PROJECTS_NEED = JSON.parse(readFileSync(join(dirname(HOOK), '..', 'config.json'), 'utf8')).projectsNeed;
 
 const settings = {
   toolkit: '0.1.0', project: 'Portal', repo: 'o/n', level: 'managed', keepEfforts: [],
@@ -25,7 +24,7 @@ const settings = {
 };
 const basics = { ...settings, level: 'basics' };
 const holder = { sessionId: 'mgr', title: 'Release manager (v0.53.0)', since: '2026-12-09T10:00:00.000Z' };
-const base = { settings, role: null, sessionId: 'abc', projectsNeed: '0.1.0', unmerged: 0, isGitHubRepo: true };
+const base = { settings, role: null, sessionId: 'abc', unmerged: 0, isGitHubRepo: true };
 
 const lineCount = (text) => text.trimEnd().split('\n').length;
 
@@ -81,34 +80,12 @@ test('managed, no holder: nobody holds the role, and this session id', () => {
   assert.match(text, /Session id: abc/);
 });
 
-test('settings older than the toolkit: behind, and how to bring it up', () => {
-  for (const s of [basics, settings]) {
-    const text = startLine({ ...base, settings: { ...s, toolkit: '0.1.0' }, projectsNeed: '0.2.0' });
-    assert.match(text, /behind the toolkit/);
-    assert.match(text, /0\.1\.0/);
-    assert.match(text, /0\.2\.0/);
-    assert.match(text, /\/devkit:refresh brings it up as a patch\./);
+test('settings on any toolkit, or naming none, say nothing of the toolkit', () => {
+  const { toolkit, ...none } = settings;
+  for (const s of [basics, settings, { ...settings, toolkit: '0.0.1' }, none]) {
+    const text = startLine({ ...base, settings: s });
+    assert.doesNotMatch(text, /behind|toolkit \d|\/devkit:refresh/, text);
   }
-});
-
-test('a section behind the template says so, in one line with the version', () => {
-  const section = startLine({ ...base, sectionBehind: true });
-  assert.match(section, /^The project's CLAUDE\.md section is behind the toolkit's; \/devkit:refresh brings it up as a patch\.$/m);
-  const both = startLine({ ...base, settings: { ...settings, toolkit: '0.0.1' }, sectionBehind: true });
-  assert.equal(both.split('\n').filter((l) => /behind/.test(l)).length, 1, both);
-  assert.match(both, /on toolkit 0\.0\.1, behind the toolkit, which needs 0\.1\.0; \/devkit:refresh brings it up as a patch\./);
-  assert.doesNotMatch(startLine({ ...base, sectionBehind: false }), /behind/);
-});
-
-test('settings at or past the toolkit, or not a version, are not behind', () => {
-  for (const toolkit of ['0.2.0', 'v0.2.0', '0.10.0', 'devkit']) {
-    const text = startLine({ ...base, settings: { ...settings, toolkit }, projectsNeed: '0.2.0' });
-    assert.doesNotMatch(text, /behind/, toolkit);
-  }
-  assert.match(
-    startLine({ ...base, settings: { ...settings, toolkit: '0.9.0' }, projectsNeed: '0.10.0' }),
-    /behind the toolkit/,
-  );
 });
 
 test('an invalid settings file: says it has problems and names the first', () => {
@@ -345,70 +322,17 @@ test('the hook says when nobody holds the role', () => {
   assert.match(text, /Session id: abc/);
 });
 
-test('the hook says the project is behind the toolkit', () => {
+test('the hook says nothing of the toolkit for settings on an old one, or a section that differs from the template', () => {
   const { dir, data } = gitHubRepo(null);
   writeSettings(dir, { toolkit: '0.0.1', project: 'Portal', repo: 'o/n', level: 'basics', commands: { check: 'x' } });
-  const text = says(hook(data, start(dir)));
-  assert.match(text, /behind the toolkit/);
-  assert.match(text, new RegExp(`which needs ${PROJECTS_NEED.replace(/\./g, '\\.')}`));
-});
-
-test('a project is behind only when its toolkit is lower than what the toolkit needs, not its newest version', () => {
-  assert.match(PROJECTS_NEED, /^\d+\.\d+\.\d+$/);
-  const plugin = join(tempDir('devkit plugin '), 'devkit');
-  cpSync(join(dirname(HOOK), '..'), plugin, { recursive: true });
-  writeFileSync(join(plugin, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'devkit', version: '0.3.0' }));
-  writeFileSync(join(plugin, 'config.json'), JSON.stringify({ owner: 'o', projectsRoot: 'C:/x', visibility: 'private', projectsNeed: '0.2.0' }));
-  const copy = (data, input) => spawnSync(process.execPath, [join(plugin, 'hooks', 'session-start.mjs'), '--data', data],
-    { input: JSON.stringify(input), encoding: 'utf8' });
-  const { dir, data } = gitHubRepo(null);
-  for (const [toolkit, behind] of [['0.2.0', false], ['0.2.5', false], ['0.1.9', true]]) {
-    writeSettings(dir, { toolkit, project: 'Portal', repo: 'o/n', level: 'basics', commands: { check: 'x' } });
-    const text = says(copy(data, start(dir)));
-    if (behind) assert.match(text, /behind the toolkit, which needs 0\.2\.0/, toolkit);
-    else assert.doesNotMatch(text, /behind/, toolkit);
-  }
-});
-
-test('the hook says a CLAUDE.md section behind the template', () => {
-  const { dir, data } = gitHubRepo('basics');
   writeFileSync(join(dir, 'CLAUDE.md'), '# Portal\n\n<!-- devkit:start -->\n- An older rule.\n<!-- devkit:end -->\n');
-  assert.match(says(hook(data, start(dir))), /CLAUDE\.md section is behind the toolkit's; \/devkit:refresh/);
+  assert.doesNotMatch(says(hook(data, start(dir))), /behind|toolkit \d|\/devkit:refresh/);
 });
 
-/** The record of the toolkit version a session started on, or null. */
-const record = (data, id) => {
-  try {
-    return JSON.parse(readFileSync(join(data, 'sessions', `${id}.json`), 'utf8'));
-  } catch {
-    return null;
-  }
-};
-
-test('the hook records the version a session starts on, once, and a compact keeps it', () => {
+test('the hook writes no record of the session', () => {
   const { dir, data } = gitHubRepo('basics');
   says(hook(data, start(dir)));
-  assert.deepEqual(record(data, 'abc'), { toolkit: PLUGIN_VERSION });
-  writeFileSync(join(data, 'sessions', 'abc.json'), JSON.stringify({ toolkit: '0.0.1' }));
-  says(hook(data, { ...start(dir), source: 'compact' }));
-  assert.deepEqual(record(data, 'abc'), { toolkit: '0.0.1' }, 'an existing record is kept');
-});
-
-test('a session id with path characters records nothing', () => {
-  const { dir, data } = gitHubRepo('basics');
-  for (const id of ['../x', 'a/b', 'a\\b']) says(hook(data, start(dir, id)));
-  assert.deepEqual(existsSync(join(data, 'sessions')) ? readdirSync(join(data, 'sessions')) : [], []);
-  assert.equal(existsSync(join(data, 'x.json')), false);
-});
-
-test('records untouched for 30 days are removed at a session start', () => {
-  const { dir, data } = gitHubRepo('basics');
-  mkdirSync(join(data, 'sessions'));
-  for (const id of ['old', 'new']) writeFileSync(join(data, 'sessions', `${id}.json`), JSON.stringify({ toolkit: '0.0.1' }));
-  const longAgo = new Date(Date.now() - 31 * 24 * 60 * 60 * 1000);
-  utimesSync(join(data, 'sessions', 'old.json'), longAgo, longAgo);
-  says(hook(data, start(dir)));
-  assert.deepEqual(readdirSync(join(data, 'sessions')).sort(), ['abc.json', 'new.json']);
+  assert.equal(existsSync(join(data, 'sessions')), false);
 });
 
 test('the hook names the first problem of an invalid settings file and exits 0', () => {
@@ -530,7 +454,7 @@ test('the hook counts unmerged worktrees against the base: work cut from develop
   assert.doesNotMatch(says(hook(data, start(dir))), /start a release manager/);
 });
 
-test('a project refreshed onto develop, its main still on the older settings, is not called behind, and develop is its open release', () => {
+test('a project refreshed onto develop, its main still on the older settings, says nothing of the toolkit, and develop is its open release', () => {
   const repo = gitHubRepo(null);
   const old = { toolkit: '0.0.1', project: 'Portal', repo: 'o/n', level: 'managed', commands: { check: 'npm test' } };
   const refreshed = { ...old, toolkit: PLUGIN_VERSION, branches: { main: 'main', develop: 'develop', production: null } };
@@ -540,8 +464,7 @@ test('a project refreshed onto develop, its main still on the older settings, is
   repo.git('commit', '-q', '-m', 'On the older toolkit');
   repo.git('update-ref', 'refs/remotes/origin/main', 'HEAD');
   repo.git('branch', 'release/v0.2.0');
-  const before = says(hook(repo.data, start(repo.dir)));
-  assert.match(before, /behind the toolkit/, 'before develop holds the refresh, it is behind');
+  assert.doesNotMatch(says(hook(repo.data, start(repo.dir))), /behind/, 'nor before develop holds the refresh');
 
   developAhead(repo, { '.claude/dev-toolkit.json': refreshed, 'CLAUDE.md': `# Portal\n\n${filledSection(refreshed)}` });
   const text = says(hook(repo.data, start(repo.dir)));

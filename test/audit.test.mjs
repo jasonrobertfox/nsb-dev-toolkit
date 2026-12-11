@@ -20,7 +20,7 @@ const section = (project = 'Portal', check = 'npm test', base = 'develop') => SE
 
 const IDS = [
   'github-remote', 'settings', 'production-branch', 'version-tag', 'status-labels', 'milestone',
-  'branch-names', 'develop-branch', 'claude-md', 'feedback', 'shared-packages', 'keep-efforts', 'plugins', 'remote-control', 'toolkit-version',
+  'branch-names', 'develop-branch', 'claude-md', 'feedback', 'shared-packages', 'keep-efforts', 'plugins', 'remote-control',
 ];
 
 // User settings live in their own temp folder, away from the repo under audit.
@@ -53,7 +53,7 @@ function auditReadOnly(repo, opts = {}) {
   const branchesBefore = repo.git('branch', '--list');
   const tagsBefore = repo.git('tag', '--list');
   const findings = audit(repo.dir, {
-    exec: fakeExec({}), userSettingsPath: NO_USER_SETTINGS, toolkitVersion: '0.1.0', ...opts,
+    exec: fakeExec({}), userSettingsPath: NO_USER_SETTINGS, ...opts,
   });
   assert.equal(repo.git('status', '--porcelain'), before, 'the audit changed the working tree');
   assert.equal(repo.git('branch', '--list'), branchesBefore, 'the audit changed the branches');
@@ -85,7 +85,7 @@ function goodProject() {
   return { repo, exec };
 }
 
-test('a project that meets the standard passes all fifteen, in order', () => {
+test('a project that meets the standard passes all fourteen, in order', () => {
   const { repo, exec } = goodProject();
   const findings = auditReadOnly(repo, { exec, userSettingsPath: userSettings({ remoteControlAtStartup: true }) });
   assert.deepEqual(findings.map((f) => f.id), IDS);
@@ -96,17 +96,17 @@ test('a project that meets the standard passes all fifteen, in order', () => {
   }
 });
 
-test('a bare repo fails every check it can and still returns all fifteen', () => {
+test('a bare repo fails every check it can and still returns all fourteen', () => {
   const repo = tempRepo();
   const exec = fakeExec({});
   const findings = auditReadOnly(repo, { exec });
-  assert.equal(findings.length, 15);
+  assert.equal(findings.length, 14);
   assert.deepEqual(findings.map((f) => f.id), IDS);
-  for (const id of ['github-remote', 'settings', 'version-tag', 'status-labels', 'milestone', 'claude-md', 'keep-efforts', 'toolkit-version']) {
+  for (const id of ['github-remote', 'settings', 'version-tag', 'status-labels', 'milestone', 'claude-md', 'keep-efforts']) {
     assert.equal(byId(findings, id).ok, false, id);
     assert.notEqual(byId(findings, id).change, '', `${id} should say what would change`);
   }
-  for (const id of ['milestone', 'keep-efforts', 'toolkit-version']) {
+  for (const id of ['milestone', 'keep-efforts']) {
     assert.equal(byId(findings, id).found, 'no settings file', id);
   }
   assert.match(byId(findings, 'version-tag').change, /v0\.1\.0/);
@@ -119,7 +119,7 @@ test('a settings file with problems says so in the checks that need it', () => {
   const findings = auditReadOnly(repo);
   assert.equal(byId(findings, 'settings').ok, false);
   assert.match(byId(findings, 'settings').found, /level/);
-  for (const id of ['milestone', 'keep-efforts', 'toolkit-version']) {
+  for (const id of ['milestone', 'keep-efforts']) {
     assert.equal(byId(findings, id).found, 'settings file has problems', id);
   }
 });
@@ -231,14 +231,13 @@ test('gh failing marks status-labels and milestone "could not reach GitHub" and 
   repo.git('remote', 'add', 'origin', 'git@github.com:o/n.git');
   write(repo.dir, '.claude/dev-toolkit.json', full);
   const exec = fakeExec({ 'gh': new Error('HTTP 401') });
-  const f = auditReadOnly(repo, { exec, userSettingsPath: NO_USER_SETTINGS, toolkitVersion: '0.1.0' });
+  const f = auditReadOnly(repo, { exec, userSettingsPath: NO_USER_SETTINGS });
   assert.equal(byId(f, 'status-labels').found, 'could not reach GitHub');
   assert.equal(byId(f, 'milestone').found, 'could not reach GitHub');
   assert.equal(byId(f, 'status-labels').ok, false);
-  assert.equal(f.length, 15);
+  assert.equal(f.length, 14);
   assert.equal(byId(f, 'github-remote').ok, true);
   assert.equal(byId(f, 'settings').ok, true);
-  assert.equal(byId(f, 'toolkit-version').ok, true);
 });
 
 test('missing status labels are named', () => {
@@ -258,7 +257,7 @@ test('a full project with no open version milestone is told which to open, whate
     write(repo.dir, '.claude/dev-toolkit.json', { ...full, level });
     const exec = fakeExec({ 'gh label list': '[]', 'gh api repos/o/n/milestones': JSON.stringify([{ title: 'Someday' }]) });
     const findings = auditReadOnly(repo, { exec });
-    assert.equal(findings.length, 15);
+    assert.equal(findings.length, 14);
     const f = byId(findings, 'milestone');
     assert.equal(f.ok, false, level);
     assert.match(f.change, /v0\.4\.0/);
@@ -272,7 +271,7 @@ test('a light project needs no milestone, whatever its level, and gh is not aske
     write(repo.dir, '.claude/dev-toolkit.json', { ...settings, level });
     const calls = fakeExec({ 'gh label list': '[]' });
     const findings = auditReadOnly(repo, { exec: calls });
-    assert.equal(findings.length, 15);
+    assert.equal(findings.length, 14);
     const f = byId(findings, 'milestone');
     assert.equal(f.ok, true, level);
     assert.match(f.found, /light/);
@@ -408,25 +407,23 @@ test('Remote Control passes when nothing turns it off, and says whether terminal
   assert.equal(broken.ok, true, 'a user settings file that does not parse sets nothing');
 });
 
-test('a toolkit older than projectsNeed is found, and one only older than the newest is not', () => {
-  const repo = tempRepo();
-  write(repo.dir, '.claude/dev-toolkit.json', settings);
-  const f = byId(auditReadOnly(repo, { projectsNeed: '0.2.0' }), 'toolkit-version');
-  assert.equal(f.ok, false);
-  assert.equal(f.found, 'toolkit 0.1.0, older than the 0.2.0 projects need');
-  assert.match(f.change, /\/devkit:refresh/);
-  const newer = byId(auditReadOnly(repo, { projectsNeed: '0.1.0', toolkitVersion: '0.9.0' }), 'toolkit-version');
-  assert.deepEqual([newer.ok, newer.found], [true, 'toolkit 0.1.0']);
+test('settings on an old toolkit, or naming none, fail nothing, and no check is of the toolkit\'s version', () => {
+  for (const s of [{ ...settings, toolkit: '0.0.1' }, (({ toolkit, ...rest }) => rest)(settings)]) {
+    const { repo, exec } = goodProject();
+    write(repo.dir, '.claude/dev-toolkit.json', s);
+    const findings = auditReadOnly(repo, { exec, userSettingsPath: userSettings({ remoteControlAtStartup: true }) });
+    assert.equal(findings.some((f) => f.id === 'toolkit-version'), false);
+    for (const f of findings) assert.equal(f.ok, true, `${f.id}: ${f.found}`);
+  }
 });
 
-test('an older toolkit section in CLAUDE.md is found, and the change is to rewrite it from the template', () => {
+test('a section older than the template passes, saying the next release brings it up', () => {
   const repo = tempRepo();
   write(repo.dir, '.claude/dev-toolkit.json', settings);
   write(repo.dir, 'CLAUDE.md', '# N\n\n<!-- devkit:start -->\n## How Portal is worked on\n\n- An older rule.\n<!-- devkit:end -->\n\nThe project\'s own notes.\n');
   const f = byId(auditReadOnly(repo), 'claude-md');
-  assert.equal(f.ok, false);
-  assert.equal(f.found, "the toolkit's section is older than the toolkit's");
-  assert.match(f.change, /rewrite the section between its markers from the toolkit's template/);
+  assert.deepEqual([f.ok, f.change], [true, '']);
+  assert.equal(f.found, "the toolkit's section is there; it differs from the toolkit's template, and the release manager brings it up with the next release");
 });
 
 test('the current section, filled for the project, passes, whatever its line endings and what surrounds it', () => {
@@ -450,7 +447,7 @@ test('a check that throws is reported for its id and the others still run', () =
   mkdirSync(join(repo.dir, 'CLAUDE.md'));
   write(repo.dir, 'package.json', '{ not json');
   const findings = auditReadOnly(repo);
-  assert.equal(findings.length, 15);
+  assert.equal(findings.length, 14);
   for (const id of ['claude-md', 'version-tag']) {
     assert.equal(byId(findings, id).ok, false);
     assert.match(byId(findings, id).found, /^could not check: /, id);
@@ -458,10 +455,10 @@ test('a check that throws is reported for its id and the others still run', () =
   assert.equal(byId(findings, 'production-branch').ok, true);
 });
 
-test('a folder that is not a git repo still gets fifteen findings', () => {
+test('a folder that is not a git repo still gets fourteen findings', () => {
   const dir = mkdtempSync(join(tmpdir(), 'devkit not a repo '));
   try {
-    const findings = audit(dir, { exec: fakeExec({}), userSettingsPath: NO_USER_SETTINGS, toolkitVersion: '0.1.0' });
+    const findings = audit(dir, { exec: fakeExec({}), userSettingsPath: NO_USER_SETTINGS });
     assert.deepEqual(findings.map((f) => f.id), IDS);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -492,7 +489,7 @@ test('the table has three columns, a mark on each row, and fits 100 columns', ()
   assert.match(text, /The change/);
   for (const line of text.split('\n')) assert.ok(line.length <= 100, `too wide: "${line}"`);
   const marks = text.split('\n').filter((line) => /^[✓✗] /.test(line));
-  assert.equal(marks.length, 15);
+  assert.equal(marks.length, 14);
   assert.ok(marks.some((line) => line.startsWith('✓')));
   assert.ok(marks.some((line) => line.startsWith('✗')));
   assert.match(text, /claude\/app-rename-/);
@@ -560,14 +557,13 @@ test('a project refreshed onto develop, its main still on the older settings, is
   write(repo.dir, 'CLAUDE.md', `# N\n\n${section('Portal', 'npm test', 'main')}`);
   repo.git('commit', '-q', '-am', 'As main stands: the older toolkit, no develop');
   repo.git('update-ref', '-d', 'refs/remotes/origin/develop');
-  const lagging = auditReadOnly(repo, { exec, projectsNeed: '0.1.0' });
-  for (const id of ['develop-branch', 'toolkit-version']) assert.equal(byId(lagging, id).ok, false, `${id} before develop holds the refresh`);
+  const lagging = auditReadOnly(repo, { exec });
+  assert.equal(byId(lagging, 'develop-branch').ok, false, 'develop-branch before develop holds the refresh');
 
   developAhead(repo, { '.claude/dev-toolkit.json': settings, 'CLAUDE.md': `# N\n\n${section()}` });
-  const findings = auditReadOnly(repo, { exec, projectsNeed: '0.1.0' });
-  for (const id of ['settings', 'develop-branch', 'claude-md', 'toolkit-version']) {
+  const findings = auditReadOnly(repo, { exec });
+  for (const id of ['settings', 'develop-branch', 'claude-md']) {
     assert.equal(byId(findings, id).ok, true, `${id}: ${byId(findings, id).found}`);
   }
   assert.equal(byId(findings, 'settings').found, "the settings file reads cleanly; origin/develop's copy is the one in use until main has it");
-  assert.equal(byId(findings, 'toolkit-version').found, 'toolkit 0.1.0');
 });

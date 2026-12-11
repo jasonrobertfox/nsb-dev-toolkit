@@ -69,7 +69,7 @@ const notOnGitHub = {
 };
 
 test('planNewProject: the repo, the folder and the settings', () => {
-  const plan = planNewProject({ name: 'Tank Level Alarm', effort: 'Wood Boiler', config, toolkitVersion: '0.1.0' });
+  const plan = planNewProject({ name: 'Tank Level Alarm', effort: 'Wood Boiler', config });
   assert.equal(plan.repo, 'jasonrobertfox/tank-level-alarm');
   assert.ok(plan.dir.endsWith('tank-level-alarm'));
   assert.equal(plan.visibility, 'private');
@@ -81,7 +81,7 @@ test('planNewProject: the repo, the folder and the settings', () => {
   assert.equal(s.shipping, 'light');
   assert.deepEqual(s.branches, { main: 'main', develop: null, production: null }, 'a new project is basics: no develop branch');
   assert.deepEqual(s.keepEfforts, ['Wood Boiler']);
-  assert.equal(s.toolkit, '0.1.0');
+  assert.equal('toolkit' in s, false, 'a new project names no toolkit version');
   assert.equal(s.project, 'Tank Level Alarm');
   assert.equal(s.repo, 'jasonrobertfox/tank-level-alarm');
   assert.equal(s.commands.check, 'echo no checks yet');
@@ -95,7 +95,7 @@ test('planNewProject: the repo, the folder and the settings', () => {
 });
 
 test('planNewProject: CLAUDE.md is the name, then the template filled in', () => {
-  const plan = planNewProject({ name: 'Tank Level Alarm', config, toolkitVersion: '0.1.0' });
+  const plan = planNewProject({ name: 'Tank Level Alarm', config });
   const expected = '# Tank Level Alarm\n\n'
     + TEMPLATE.replaceAll('{{project}}', 'Tank Level Alarm').replaceAll('{{check}}', 'echo no checks yet')
       .replaceAll('{{base}}', 'main').replaceAll('{{live}}', '`main` or `production`');
@@ -104,24 +104,24 @@ test('planNewProject: CLAUDE.md is the name, then the template filled in', () =>
 });
 
 test('planNewProject: no effort means no keep efforts', () => {
-  const plan = planNewProject({ name: 'Tank Level Alarm', config, toolkitVersion: '0.1.0' });
+  const plan = planNewProject({ name: 'Tank Level Alarm', config });
   assert.deepEqual(JSON.parse(plan.files['.claude/dev-toolkit.json']).keepEfforts, []);
 });
 
 test('planNewProject: a given slug names the folder and the repo', () => {
-  const plan = planNewProject({ name: 'Tank Level Alarm', slug: 'tank-alarm', config, toolkitVersion: '0.1.0' });
+  const plan = planNewProject({ name: 'Tank Level Alarm', slug: 'tank-alarm', config });
   assert.equal(plan.repo, 'jasonrobertfox/tank-alarm');
   assert.ok(plan.dir.endsWith('tank-alarm'));
   assert.equal(JSON.parse(plan.files['.claude/dev-toolkit.json']).project, 'Tank Level Alarm');
 });
 
 test('planNewProject: every word of a long name goes into the slug', () => {
-  const plan = planNewProject({ name: 'The Big Shop Tank Level Alarm Two', config, toolkitVersion: '0.1.0' });
+  const plan = planNewProject({ name: 'The Big Shop Tank Level Alarm Two', config });
   assert.equal(plan.repo, 'jasonrobertfox/the-big-shop-tank-level-alarm-two');
 });
 
 test('planNewProject: a name with $ signs is written as typed', () => {
-  const plan = planNewProject({ name: 'Cash $$ Tracker $& $1', config, toolkitVersion: '0.1.0' });
+  const plan = planNewProject({ name: 'Cash $$ Tracker $& $1', config });
   assert.equal(plan.repo, 'jasonrobertfox/cash-tracker-1');
   assert.ok(plan.files['CLAUDE.md'].startsWith('# Cash $$ Tracker $& $1\n\n'));
   assert.ok(plan.files['CLAUDE.md'].includes('## How Cash $$ Tracker $& $1 is worked on'));
@@ -131,7 +131,7 @@ test('planNewProject: a name with $ signs is written as typed', () => {
 test('planNewProject: refuses a name with a control character', () => {
   for (const name of ['Tank\nAlarm', 'Tank\tAlarm', 'Tank\rAlarm', 'Tank\u0000Alarm', 'Tank\u007fAlarm']) {
     assert.throws(
-      () => planNewProject({ name, slug: 'tank-alarm', config, toolkitVersion: '0.1.0' }),
+      () => planNewProject({ name, slug: 'tank-alarm', config }),
       /control character/,
       JSON.stringify(name),
     );
@@ -141,7 +141,7 @@ test('planNewProject: refuses a name with a control character', () => {
 test('planNewProject: only private repos', () => {
   for (const visibility of ['public', 'internal', undefined]) {
     assert.throws(
-      () => planNewProject({ name: 'Tank', config: { ...config, visibility }, toolkitVersion: '0.1.0' }),
+      () => planNewProject({ name: 'Tank', config: { ...config, visibility } }),
       /config\.json: visibility must be private/,
       String(visibility),
     );
@@ -149,7 +149,7 @@ test('planNewProject: only private repos', () => {
 });
 
 test('planNewProject: refuses a bad name or slug', () => {
-  const base = { config, toolkitVersion: '0.1.0' };
+  const base = { config };
   assert.throws(() => planNewProject({ ...base, name: '  ' }), /name/);
   assert.throws(() => planNewProject({ ...base, name: '!!!' }), /slug/);
   assert.throws(() => planNewProject({ ...base, name: 'Café Menu' }), /slug/);
@@ -160,7 +160,7 @@ test('planNewProject: refuses a bad name or slug', () => {
 
 test('createProject: the folder, the four files, one commit on main, the repo and the labels', () => {
   const root = projectsRoot();
-  const plan = planNewProject({ name: 'Tank Level Alarm', effort: 'Wood Boiler', config: configAt(root), toolkitVersion: '0.1.0' });
+  const plan = planNewProject({ name: 'Tank Level Alarm', effort: 'Wood Boiler', config: configAt(root) });
   const exec = testExec(notOnGitHub);
 
   createProject(plan, exec);
@@ -195,7 +195,7 @@ test('createProject: the folder, the four files, one commit on main, the repo an
 
 test('createProject: a second run refuses, calls nothing and leaves the folder alone', () => {
   const root = projectsRoot();
-  const plan = planNewProject({ name: 'Tank Level Alarm', config: configAt(root), toolkitVersion: '0.1.0' });
+  const plan = planNewProject({ name: 'Tank Level Alarm', config: configAt(root) });
   createProject(plan, testExec(notOnGitHub));
   const head = run('git', ['rev-parse', 'HEAD'], { cwd: plan.dir });
 
@@ -207,7 +207,7 @@ test('createProject: a second run refuses, calls nothing and leaves the folder a
 
 test('createProject: a repo already on GitHub is refused before any folder is made', () => {
   const root = projectsRoot();
-  const plan = planNewProject({ name: 'Tank Level Alarm', config: configAt(root), toolkitVersion: '0.1.0' });
+  const plan = planNewProject({ name: 'Tank Level Alarm', config: configAt(root) });
   const exec = testExec({ 'gh repo view': '{"name":"tank-level-alarm"}' });
   assert.throws(() => createProject(plan, exec), /already on GitHub/);
   assert.deepEqual(exec.calls.map((call) => call.key), ['gh repo view jasonrobertfox/tank-level-alarm']);
@@ -217,7 +217,7 @@ test('createProject: a repo already on GitHub is refused before any folder is ma
 
 test('createProject: gh repo create failing stops, keeps the folder and says what was made', () => {
   const root = projectsRoot();
-  const plan = planNewProject({ name: 'Tank Level Alarm', config: configAt(root), toolkitVersion: '0.1.0' });
+  const plan = planNewProject({ name: 'Tank Level Alarm', config: configAt(root) });
   const exec = testExec(
     { ...notOnGitHub, 'gh repo create': new Error('gh repo create failed: HTTP 401 Bad credentials') },
     { laterViews: [notOnGitHub['gh repo view']] },
@@ -233,7 +233,7 @@ test('createProject: gh repo create failing stops, keeps the folder and says wha
 
 test('createProject: gh repo create failing after the repo exists says so and how to finish', () => {
   const root = projectsRoot();
-  const plan = planNewProject({ name: 'Tank Level Alarm', config: configAt(root), toolkitVersion: '0.1.0' });
+  const plan = planNewProject({ name: 'Tank Level Alarm', config: configAt(root) });
   const exec = testExec(
     { ...notOnGitHub, 'gh repo create': new Error('gh repo create failed: failed to push') },
     { laterViews: ['{"name":"tank-level-alarm"}'] },
@@ -253,7 +253,7 @@ test('createProject: gh repo create failing after the repo exists says so and ho
 
 test('createProject: gh repo create failing with no repo on GitHub says it was not created', () => {
   const root = projectsRoot();
-  const plan = planNewProject({ name: 'Tank Level Alarm', config: configAt(root), toolkitVersion: '0.1.0' });
+  const plan = planNewProject({ name: 'Tank Level Alarm', config: configAt(root) });
   const exec = testExec(
     { ...notOnGitHub, 'gh repo create': new Error('gh repo create failed: HTTP 422') },
     { laterViews: [new Error("gh repo view failed: GraphQL: Could not resolve to a Repository with the name 'jasonrobertfox/tank-level-alarm'.")] },
@@ -267,7 +267,7 @@ test('createProject: gh repo create failing with no repo on GitHub says it was n
 
 test('createProject: gh repo create failing when GitHub cannot be asked says it could not tell', () => {
   const root = projectsRoot();
-  const plan = planNewProject({ name: 'Tank Level Alarm', config: configAt(root), toolkitVersion: '0.1.0' });
+  const plan = planNewProject({ name: 'Tank Level Alarm', config: configAt(root) });
   const exec = testExec(
     { ...notOnGitHub, 'gh repo create': new Error('gh repo create failed: connection reset') },
     { laterViews: [new Error('gh repo view failed: error connecting to api.github.com')] },
@@ -280,7 +280,7 @@ test('createProject: gh repo create failing when GitHub cannot be asked says it 
 
 test('createProject: a failure mid-way says what was made and what failed, and keeps the folder', () => {
   const root = projectsRoot();
-  const plan = planNewProject({ name: 'Tank Level Alarm', config: configAt(root), toolkitVersion: '0.1.0' });
+  const plan = planNewProject({ name: 'Tank Level Alarm', config: configAt(root) });
   const exec = testExec(notOnGitHub, { failGit: 'commit' });
   assert.throws(
     () => createProject(plan, exec),
@@ -293,7 +293,7 @@ test('createProject: a failure mid-way says what was made and what failed, and k
 
 test('createProject: a folder that cannot be made says nothing was made', () => {
   const root = projectsRoot();
-  const plan = planNewProject({ name: 'Tank Level Alarm', config: configAt(root), toolkitVersion: '0.1.0' });
+  const plan = planNewProject({ name: 'Tank Level Alarm', config: configAt(root) });
   // A file where the projects folder should be: the project folder cannot be made inside it.
   const blocked = { ...plan, dir: join(root, 'a file', 'tank-level-alarm') };
   writeFileSync(join(root, 'a file'), '');
@@ -302,7 +302,7 @@ test('createProject: a folder that cannot be made says nothing was made', () => 
 
 test('createProject: the labels failing says the repo was made', () => {
   const root = projectsRoot();
-  const plan = planNewProject({ name: 'Tank Level Alarm', config: configAt(root), toolkitVersion: '0.1.0' });
+  const plan = planNewProject({ name: 'Tank Level Alarm', config: configAt(root) });
   const exec = testExec({ ...notOnGitHub, 'gh label list': new Error('gh label list failed: HTTP 502') });
   assert.throws(
     () => createProject(plan, exec),
@@ -326,7 +326,6 @@ test('--dry-run prints the plan and makes nothing', () => {
   const plan = planNewProject({
     name: 'Scratch Lark', effort: 'Wood Boiler',
     config: { ...JSON.parse(readFileSync(join(PLUGIN, 'config.json'), 'utf8')), projectsRoot: root },
-    toolkitVersion: JSON.parse(readFileSync(join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8')).version,
   });
   assert.ok(result.stdout.includes(plan.dir), 'the folder');
   assert.ok(result.stdout.includes('jasonrobertfox/scratch-lark'), 'the repo');
@@ -353,16 +352,10 @@ test('the command line refuses bad arguments with a plain message and makes noth
   assert.deepEqual(readdirSync(root), []);
 });
 
-test('config.json names the owner, the projects folder, the visibility, the toolkit version projects need and the shared packages', () => {
-  const { projectsNeed, ...rest } = JSON.parse(readFileSync(join(PLUGIN, 'config.json'), 'utf8'));
-  assert.deepEqual(rest, {
+test('config.json names the owner, the projects folder, the visibility and the shared packages, and no toolkit version projects need', () => {
+  const config = JSON.parse(readFileSync(join(PLUGIN, 'config.json'), 'utf8'));
+  assert.deepEqual(config, {
     owner: 'jasonrobertfox', projectsRoot: 'C:/Software Development', visibility: 'private',
     shared: [{ package: 'nsb-feedback', repo: 'jasonrobertfox/nsb-feedback' }],
   });
-  // A ship raises projectsNeed when projects have to do something, never past the toolkit's own version.
-  assert.match(projectsNeed, /^\d+\.\d+\.\d+$/);
-  const version = JSON.parse(readFileSync(join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8')).version;
-  const parts = (v) => v.split('.').map(Number);
-  const [a, b] = [parts(projectsNeed), parts(version)];
-  assert.ok(a[0] < b[0] || (a[0] === b[0] && (a[1] < b[1] || (a[1] === b[1] && a[2] <= b[2]))), `projectsNeed ${projectsNeed} is past the toolkit's ${version}`);
 });

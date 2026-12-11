@@ -13,7 +13,7 @@ import { STATUS_LABELS } from './labels.mjs';
 import { isMain } from './lib/main.mjs';
 import { projectFile, projectSettings } from './lib/project.mjs';
 import { run } from './lib/run.mjs';
-import { filledSection, olderVersion, sectionOf } from './lib/section.mjs';
+import { filledSection, sectionOf } from './lib/section.mjs';
 import { SETTINGS_FILE, SettingsError } from './lib/settings.mjs';
 import { nextVersion } from './next-version.mjs';
 
@@ -281,7 +281,7 @@ const CHECKS = [
       const name = settings.branches.develop;
       if (!name) {
         return notOk('managed, and its settings name no develop',
-          'make develop with develop.mjs, run the whole check on it, push it, and set branches.develop, as /devkit:refresh does');
+          'make develop with develop.mjs, run the whole check on it, push it, and set branches.develop, as /devkit:release-manager does at the start of a release');
       }
       if (!ctx.refs().includes(`refs/remotes/origin/${name}`)) {
         return notOk(`origin has no ${name}`, `make it with develop.mjs if it is not here, run the whole check on it, then push it`);
@@ -298,12 +298,12 @@ const CHECKS = [
       if (text === null) return notOk('no CLAUDE.md', "write CLAUDE.md with the toolkit's section");
       const have = sectionOf(text);
       if (have === null) return notOk("CLAUDE.md without the toolkit's section", "add the toolkit's section to CLAUDE.md");
-      // The section is a copy of the toolkit's template, so it falls behind when the template changes.
+      // The section is a copy of the toolkit's template for cloud sessions; one that lags it fails nothing, since
+      // a local session reads the rules from the plugin and the release manager brings the section up with each release.
       const settings = ctx.needSettings();
       if (typeof settings === 'string') return ok("the toolkit's section is there; with no settings to fill it, it could not be compared");
       if (have === filledSection(settings).trim()) return ok("the toolkit's section is there and current");
-      return notOk("the toolkit's section is older than the toolkit's",
-        "rewrite the section between its markers from the toolkit's template, filled for this project, as /devkit:refresh does");
+      return ok("the toolkit's section is there; it differs from the toolkit's template, and the release manager brings it up with the next release");
     },
   },
   {
@@ -401,17 +401,6 @@ const CHECKS = [
         : "nothing turns it off; left to the desktop app's switch");
     },
   },
-  {
-    id: 'toolkit-version',
-    standard: "the settings' toolkit is at least what projects need",
-    check(ctx) {
-      const settings = ctx.needSettings();
-      if (typeof settings === 'string') return notOk(settings, `write ${SETTINGS_FILE} first`);
-      // Most toolkit releases ask nothing of projects: behind means older than what they need.
-      if (!olderVersion(settings.toolkit, ctx.projectsNeed)) return ok(`toolkit ${settings.toolkit}`);
-      return notOk(`toolkit ${settings.toolkit}, older than the ${ctx.projectsNeed} projects need`, 'bring it up with /devkit:refresh');
-    },
-  },
 ];
 
 /** Thrown inside a check when gh fails; reported as "could not reach GitHub". */
@@ -419,22 +408,20 @@ class GitHubUnreachable extends Error {}
 
 /**
  * Where a project stands against the standard: one finding per check,
- * always all fifteen, in order. It only reads.
+ * always all fourteen, in order. It only reads.
  * @param {string} projectDir
- * @param {{ exec: Exec, userSettingsPath: string, desktopDataDir?: string | null, projectsNeed?: string,
+ * @param {{ exec: Exec, userSettingsPath: string, desktopDataDir?: string | null,
  *   shared?: { package: string, repo: string }[] }} opts
  *   `exec` is used for gh only; git is run directly against `projectDir`.
  *   `desktopDataDir` is the desktop app's data folder, which lists the plugins it turns on; null when not known.
- *   `projectsNeed` is the lowest toolkit version a project may be on (config.json's `projectsNeed`).
  *   `shared` names the shared NSB packages and their repos (config.json's `shared`).
  * @returns {Finding[]}
  */
-export function audit(projectDir, { exec, userSettingsPath, desktopDataDir = null, projectsNeed = '', shared = [] }) {
+export function audit(projectDir, { exec, userSettingsPath, desktopDataDir = null, shared = [] }) {
   const git = (...args) => run('git', args, { cwd: projectDir });
   const releases = new Map();
   const ctx = {
     projectDir,
-    projectsNeed,
     shared,
     /** The highest vX.Y.Z tag of a GitHub repo, or null when it has none; read once per repo. */
     latest(repo) {
@@ -553,7 +540,7 @@ const defaultDesktopDataDir = () => (process.env.LOCALAPPDATA ? join(process.env
 
 /**
  * @param {string[]} argv
- * @param {{ exec?: Exec, out?: (text: string) => void, userSettingsPath?: string, desktopDataDir?: string | null, projectsNeed?: string,
+ * @param {{ exec?: Exec, out?: (text: string) => void, userSettingsPath?: string, desktopDataDir?: string | null,
  *   shared?: { package: string, repo: string }[] }} [opts]
  */
 export function main(argv, opts = {}) {
@@ -566,7 +553,6 @@ export function main(argv, opts = {}) {
     exec: opts.exec ?? run,
     userSettingsPath: opts.userSettingsPath ?? join(homedir(), '.claude', 'settings.json'),
     desktopDataDir: opts.desktopDataDir !== undefined ? opts.desktopDataDir : defaultDesktopDataDir(),
-    projectsNeed: opts.projectsNeed ?? String(config.projectsNeed ?? ''),
     shared: opts.shared ?? config.shared ?? [],
   });
   out(argv.includes('--json') ? JSON.stringify(findings, null, 2) : formatTable(findings));
