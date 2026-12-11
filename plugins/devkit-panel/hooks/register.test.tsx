@@ -960,3 +960,58 @@ test("in a narrow panel a lane's name is cut with …, and every lane's bar star
   expect(new Set(names.map(b => b.props.width)).size).toBe(1)
   await ui.unmount()
 })
+
+/** LANED with #18's plan made long: 20 tasks, `done` done and `started` begun, the rest to do. */
+function longLane(done: number, started: number) {
+  const tasks = [
+    ...Array<string>(done).fill('done'),
+    ...Array<string>(started).fill('started'),
+    ...Array<string>(20 - done - started).fill('todo'),
+  ]
+  const project = LANED.projects[0] as (typeof LANED.projects)[number]
+  const plans = project.plans.map(plan => (plan.issues[0] === 18 ? { ...plan, lanes: [lane(null, ...tasks)] } : plan))
+
+  return { ...LANED, projects: [{ ...project, plans }] }
+}
+
+test('a lane of more than 12 tasks is one bar filled in proportion', async ($, on) => {
+  const { time } = laned(on, longLane(5, 2))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+
+  const picture = (await ui.findAll({ type: 'Svg' })).find(s => s.props.alt === '5 of 20 done')
+  const rects = [...String(picture?.props.source).matchAll(/<rect [^>]*width="([\d.]+)"[^>]*fill="(#[0-9a-f]{6})"/g)]
+  expect(rects.map(r => r[2])).toEqual(['#2f9566', '#378add', '#8a96a8'])
+  const widths = rects.map(r => Number(r[1]))
+  expect(widths.map(w => Math.round((w / widths.reduce((a, b) => a + b, 0)) * 20))).toEqual([5, 2, 13])
+  expect(await cardTexts(ui, '#18 ')).toMatch(/5\/20/)
+  await ui.unmount()
+})
+
+test('in a terminal a lane is characters: ■ done, ▣ started, □ to do; a long one is 12 in proportion', async ($, on) => {
+  const { time } = laned(on, longLane(5, 2))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+
+  expect(await cardTexts(ui, '#15 ')).toMatch(/Dashboard script.*■■▣.*2\/3.*Panel card.*■▣□□.*1\/4.*Work brief.*■.*✓/s)
+  expect(await ui.find({ type: 'Text', text: '■■■▣□□□□□□□□' })).toBeDefined()
+  expect(await ui.findAll({ type: 'Svg' })).toHaveLength(0)
+  await ui.unmount()
+})
+
+for (const [done, started, cells, says] of [
+  [0, 1, '▣□□□□□□□□□□□', 'none done shows no ■'],
+  [19, 0, '■■■■■■■■■■■□', 'one not finished never shows all ■'],
+  [20, 0, '■■■■■■■■■■■■', 'one finished is all ■'],
+] as const) {
+  test(`a long lane in a terminal: ${says}`, async ($, on) => {
+    const { time } = laned(on, longLane(done, started))
+    await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+    await time.advance(200)
+    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    expect(await ui.find({ type: 'Text', text: cells })).toBeDefined()
+    await ui.unmount()
+  })
+}

@@ -92,6 +92,10 @@ const TASK_FILL: Record<TaskState, string> = {
   todo: STATUS_FILL.building as string,
 }
 const TASK_STATES: readonly string[] = ['done', 'started', 'todo']
+// In a terminal, as the project bar's glyphs.
+const TASK_GLYPH: Record<TaskState, string> = { done: '■', started: '▣', todo: '□' }
+// A lane longer than this is drawn as one bar filled in proportion; in a terminal, in this many cells.
+const LANE_SEGMENTS = 12
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const READY = /ready to ship/i
 
@@ -246,20 +250,53 @@ function laneWords(lane: Lane, lanes: readonly Lane[]) {
   return `${name === null ? '' : `${name} `}${doneIn(lane)} of ${lane.tasks.length}`
 }
 
-/** A lane's bar as a picture: one segment for each task, in plan order. */
+/**
+ * A long lane in 12 cells: how many are done, started and to do, in
+ * proportion, never a cell less than one for a state that has a task and
+ * never all done before the lane is.
+ */
+function laneCells(tasks: readonly TaskState[]): Record<TaskState, number> {
+  const n = tasks.length
+  const of = (state: TaskState) => tasks.filter(one => one === state).length
+  const [done, started, todo] = [of('done'), of('started'), of('todo')]
+  const share = (k: number) => (k === 0 ? 0 : Math.max(1, Math.round((k * LANE_SEGMENTS) / n)))
+  const d = Math.min(share(done), LANE_SEGMENTS - (started + todo > 0 ? 1 : 0))
+  const s = Math.min(share(started), LANE_SEGMENTS - d - (todo > 0 ? 1 : 0))
+
+  return { done: d, started: s, todo: LANE_SEGMENTS - d - s }
+}
+
+/** A lane's bar as a picture: one segment for each task, in plan order; a long lane one bar filled in proportion. */
 function lanePicture(tasks: readonly TaskState[]) {
   const wide = 1200
   const tall = 6
   const gap = 12
-  const each = (wide - gap * (tasks.length - 1)) / tasks.length
-  const parts = tasks.map(
-    (state, at) =>
-      `<rect x="${(at * (each + gap)).toFixed(2)}" width="${each.toFixed(2)}" height="${tall}" rx="2" fill="${TASK_FILL[state]}"/>`,
-  )
+  const rect = (x: number, width: number, state: TaskState) =>
+    `<rect x="${x.toFixed(2)}" width="${width.toFixed(2)}" height="${tall}" rx="2" fill="${TASK_FILL[state]}"/>`
+  let parts: string[]
+  if (tasks.length > LANE_SEGMENTS) {
+    let x = 0
+    parts = (['done', 'started', 'todo'] as const).flatMap(state => {
+      const width = (wide * tasks.filter(one => one === state).length) / tasks.length
+      const part = width === 0 ? [] : [rect(x, width, state)]
+      x += width
+      return part
+    })
+  } else {
+    const each = (wide - gap * (tasks.length - 1)) / tasks.length
+    parts = tasks.map((state, at) => rect(at * (each + gap), each, state))
+  }
 
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${wide} ${tall}" width="${wide}" height="${tall}" preserveAspectRatio="none">${parts.join('')}</svg>`
 }
 
+/** A lane's bar as characters, as the project bar's: one for each task, a long lane 12 in proportion. */
+function laneGlyphs(tasks: readonly TaskState[]) {
+  if (tasks.length <= LANE_SEGMENTS) return tasks.map(state => TASK_GLYPH[state]).join('')
+  const cells = laneCells(tasks)
+
+  return (['done', 'started', 'todo'] as const).map(state => TASK_GLYPH[state].repeat(cells[state])).join('')
+}
 
 let isBusy = false
 
@@ -864,7 +901,9 @@ export const register: Register = on => {
             </Box>
           )}
           <Box flexGrow={1} flexShrink={1} minWidth={0}>
-            {e.surface !== 'terminal' && (
+            {e.surface === 'terminal' ? (
+              <Text wrap="truncate-end">{laneGlyphs(one.tasks)}</Text>
+            ) : (
               <Svg source={lanePicture(one.tasks)} alt={`${name === null ? '' : `${name}: `}${done} of ${one.tasks.length} done`} height={6} />
             )}
           </Box>
