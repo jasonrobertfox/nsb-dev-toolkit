@@ -45,13 +45,13 @@ A piece has three states Jason ever sees. The second is `finished`, its label to
 - **Finished:** on `develop` and checked; its session is gone.
 - **Live:** shipped.
 
-"To look", "handed over" and "in release" stop being things Jason sees. The board keeps its own `handed-over` mark between the hand-over note and the merge, because the release manager merges only what is marked so.
+The labels are four: `planned`, `building`, `to-look` and `finished`. `to-look` stays (Jason, December 11: "it makes sense to highlight things that need to be looked at"): a work session sets it when something waits on him to look at, its plan, a prototype or a screen he asked to see. "Handed over" and "in release" stop being things Jason sees, and nothing sets `handed-over` any more. The board keeps its own `handed-over` mark between the hand-over note and the merge, because the release manager merges only what is marked so.
 
 ## The design
 
 ### A work session
 
-- When every task in its plan is done and the tests for what it touched pass, it hands over by itself with `/devkit:hand-over`: no "done" from Jason, no `to-look`, no question. It tells Jason in one or two lines that it handed over and anything it found and did not finish, with why.
+- When every task in its plan is done and the tests for what it touched pass, it hands over by itself with `/devkit:hand-over`: no "done" from Jason and no question. It tells Jason in one or two lines that it handed over and anything it found and did not finish, with why.
 - It sends no note but the hand-over note. The "touching a file outside my area" line and the "my plan is two pieces" line go: it touches the file, and a plan that is two pieces says so to Jason when he reads it.
 - It starts no dev server by itself and never asks to. When Jason asks to look before a piece is finished, it starts one for its own worktree on a port of its own (see Ports), gives him the address, and stops it when it hands over. Only where the project's `devServer.oneAtATime` is true, because its servers share something other than a port, does it say in one line that the preview is the one server.
 - What it writes to Jason is short: a few lines, the thing he needs first.
