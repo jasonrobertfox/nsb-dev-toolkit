@@ -103,17 +103,25 @@ test("the folder's own broken file is thrown, whatever origin/develop holds", ()
 });
 
 test("a folder that is not a checkout's top never asks git", () => {
+  let asked = 0;
+  const counting = (...args) => {
+    asked += 1;
+    return run(...args);
+  };
   const plain = mkdtempSync(join(tmpdir(), 'devkit plain '));
   dirs.push(plain);
   write(plain, FILE, OLD);
-  assert.deepEqual(projectSettings(plain, never).ref, null);
-  assert.equal(projectSettings(plain, never).settings.toolkit, '0.6.0');
+  const alone = projectSettings(plain, counting);
+  assert.equal(asked, 0, 'git was asked in a plain folder');
+  assert.equal(alone.ref, null);
+  assert.equal(alone.settings.toolkit, '0.6.0');
 
+  // A folder inside a repo whose origin/develop names develop: with the real runner, git there would answer for the repo above.
   const repo = repoWith();
   developAhead(repo, { [FILE]: NEW });
   write(repo.dir, `sub/${FILE}`, OLD);
-  const inside = projectSettings(join(repo.dir, 'sub'), never);
-  assert.equal(inside.ref, null);
+  const inside = projectSettings(join(repo.dir, 'sub'));
+  assert.equal(inside.ref, null, "the repo above's develop was read");
   assert.equal(inside.settings.toolkit, '0.6.0');
 });
 
