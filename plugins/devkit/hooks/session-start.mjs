@@ -13,12 +13,13 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { baseRef } from '../scripts/lib/base.mjs';
 import { isMain } from '../scripts/lib/main.mjs';
+import { projectFile, projectSettings } from '../scripts/lib/project.mjs';
 import { readRole } from '../scripts/lib/role.mjs';
 import { readWork } from '../scripts/lib/work.mjs';
 import { behind } from '../scripts/lib/section.mjs';
 import { startRecord } from '../scripts/lib/sessions.mjs';
 import { run } from '../scripts/lib/run.mjs';
-import { SETTINGS_FILE, SettingsError, readSettings } from '../scripts/lib/settings.mjs';
+import { SETTINGS_FILE, SettingsError } from '../scripts/lib/settings.mjs';
 
 /** @typedef {import('../scripts/lib/settings.mjs').Settings} Settings */
 /** @typedef {import('../scripts/lib/role.mjs').Role} Role */
@@ -131,10 +132,15 @@ function toolkitVersion() {
   return String(JSON.parse(readFileSync(plugin, 'utf8')).version ?? '');
 }
 
-/** Whether the project's CLAUDE.md section is behind; false when that cannot be read. */
-function sectionBehind(project, settings) {
+/**
+ * Whether the project's CLAUDE.md section is behind; false when that cannot be
+ * read. `ref` is where the settings were read (lib/project.mjs): the section
+ * is compared from the same place.
+ */
+function sectionBehind(project, settings, ref) {
   try {
-    return behind(project, settings, projectsNeed()).section;
+    const opts = ref === null ? {} : { claudeMd: projectFile(project, ref, 'CLAUDE.md') };
+    return behind(project, settings, projectsNeed(), opts).section;
   } catch {
     return false;
   }
@@ -274,10 +280,12 @@ async function main(argv) {
   const [project, gitDir] = run('git', ['rev-parse', '--show-toplevel', '--absolute-git-dir'], { cwd }).split(/\r?\n/);
   if (!isGitHubRepo(project)) return;
 
+  // The project's settings: origin's develop's copy where this folder's own name no develop and that one does.
   let settings = null;
+  let ref = null;
   let settingsProblems;
   try {
-    settings = readSettings(project);
+    ({ settings, ref } = projectSettings(project));
   } catch (err) {
     if (!(err instanceof SettingsError)) throw err;
     if (err.code === 'invalid') settingsProblems = err.problems;
@@ -295,7 +303,7 @@ async function main(argv) {
     settingsProblems,
     work: settings ? workOrNone(data, settings.repo) : [],
     branch: headBranch(gitDir),
-    sectionBehind: settings ? sectionBehind(project, settings) : false,
+    sectionBehind: settings ? sectionBehind(project, settings, ref) : false,
   });
   process.stdout.write(text);
 }
