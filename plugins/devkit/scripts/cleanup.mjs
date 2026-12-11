@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Sweep up worktrees and branches whose work is already on the main branch.
+// Sweep up worktrees and branches whose work has landed: on origin's develop
+// where the project has one, or on main. Never develop itself or its checkout.
 // A dry run unless --apply; it never forces a removal and never loses work.
 // --apply sweeps this clone's worktrees and branches and never touches origin;
 // --apply --remote deletes only the merged branches on origin and removes nothing here.
@@ -7,6 +8,7 @@
 
 import { existsSync, lstatSync, readdirSync, realpathSync, rmdirSync, statSync, unlinkSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
+import { baseRef, landedRefs } from './lib/base.mjs';
 import { isMain } from './lib/main.mjs';
 import { run } from './lib/run.mjs';
 import { readSettings, SettingsError } from './lib/settings.mjs';
@@ -96,7 +98,11 @@ function lookAround(projectDir, dataDir, exec) {
   } catch (err) {
     if (!(err instanceof SettingsError && err.code === 'missing')) problems.push(err.message);
   }
-  const names = { main: settings?.branches.main ?? 'main', production: settings?.branches.production ?? 'production' };
+  const names = {
+    main: settings?.branches.main ?? 'main',
+    develop: settings?.branches.develop ?? null,
+    production: settings?.branches.production ?? 'production',
+  };
   const repo = settings?.repo ?? null;
 
   // The board: branch → state. Null when the project is on the toolkit but its board cannot be read.
@@ -112,30 +118,40 @@ function lookAround(projectDir, dataDir, exec) {
     }
   }
 
-  const protectedBranches = new Set([names.main, names.production, main.branch].filter(Boolean));
+  const protectedBranches = new Set([names.main, names.develop, names.production, main.branch].filter(Boolean));
   const cwd = process.cwd();
-  // The main checkout, the worktree named by --cwd, and any worktree this process stands in.
-  const protectedTree = (path) => [root, here].some((p) => folderKey(p) === folderKey(path)) || within(cwd, path);
+  // The release manager's develop checkout, kept whatever it holds and even before the settings name develop.
+  const developTree = join(root, '.claude', 'worktrees', 'develop');
+  // The main checkout, the develop checkout, the worktree named by --cwd, and any worktree this process stands in.
+  const protectedTree = (path) => [root, here, developTree].some((p) => folderKey(p) === folderKey(path)) || within(cwd, path);
   return { here, trees, root, git, exists, names, repo, board, problems, protectedBranches, protectedTree };
 }
 
-/** The main ref to compare with: origin's main when this clone knows it, else the local main. */
-function mainRefOf({ exists, names }) {
-  const remote = `refs/remotes/origin/${names.main}`;
-  if (exists(remote)) return remote;
-  const local = `refs/heads/${names.main}`;
-  if (exists(local)) return local;
-  throw new Error(`there is no ${names.main} branch to compare with`);
+/** A ref's branch name: `refs/remotes/origin/develop` → `develop`. */
+const shortName = (ref) => ref.replace(/^refs\/(remotes\/origin|heads)\//, '');
+
+/**
+ * Where finished work counts as landed (lib/base.mjs): origin's develop and
+ * origin's main, else the local main; and the base, the one ref counts of
+ * commits not yet landed are taken against.
+ */
+function landingOf({ exists, names }) {
+  const landed = landedRefs(exists, names);
+  if (!landed.length) throw new Error(`there is no ${names.main} branch to compare with`);
+  return { landed, base: baseRef(exists, names), remote: landed[0].startsWith('refs/remotes/') };
 }
 
-function isAncestor(git, ref, mainRef) {
+function isAncestor(git, ref, into) {
   try {
-    git('merge-base', '--is-ancestor', ref, mainRef);
+    git('merge-base', '--is-ancestor', ref, into);
     return true;
   } catch {
     return false;
   }
 }
+
+/** The first landed ref all of `ref`'s commits are in, or null. */
+const landedIn = (git, ref, landed) => landed.find((into) => isAncestor(git, ref, into)) ?? null;
 
 /**
  * Whether a path is a link to a folder (a directory symlink or, on Windows, a
@@ -214,7 +230,7 @@ export function planCleanup(projectDir, { keep = [], dataDir, fetch = true } = {
   } catch (err) {
     problems.unshift(`could not fetch from origin, so this plan uses what this clone last knew: ${firstLine(err.message)}`);
   }
-  const mainRef = mainRefOf(look);
+  const { landed, base, remote } = landingOf(look);
 
   // Candidates: every linked worktree, then every local branch no worktree has.
   const candidates = [];
@@ -234,10 +250,11 @@ export function planCleanup(projectDir, { keep = [], dataDir, fetch = true } = {
     const there = worktree !== null && existsSync(worktree);
     const ref = branch ? `refs/heads/${branch}` : tree.head;
     let why = null;
-    if (!isAncestor(git, ref, mainRef)) {
-      const n = Number(git('rev-list', '--count', `${mainRef}..${ref}`));
-      const last = git('log', '-1', '--format=%cs', `${mainRef}..${ref}`);
-      why = `${n} commit${n === 1 ? '' : 's'} not on main, last one ${last}`;
+    const into = landedIn(git, ref, landed);
+    if (!into) {
+      const n = Number(git('rev-list', '--count', `${base}..${ref}`));
+      const last = git('log', '-1', '--format=%cs', `${base}..${ref}`);
+      why = `${n} commit${n === 1 ? '' : 's'} not on ${shortName(base)}, last one ${last}`;
     } else if (there && keep.some((k) => within(k, worktree))) {
       why = 'an open session is using it';
     } else if (tree?.locked) {
@@ -252,18 +269,18 @@ export function planCleanup(projectDir, { keep = [], dataDir, fetch = true } = {
     if (why) plan.kept.push({ branch, worktree, why });
     else {
       const gone = worktree && !there ? '; its worktree folder is already gone' : '';
-      plan.remove.push({ branch, worktree, why: `all its commits are on main${gone}` });
+      plan.remove.push({ branch, worktree, why: `all its commits are on ${shortName(into)}${gone}` });
     }
   }
 
-  if (mainRef.startsWith('refs/remotes/')) {
+  if (remote) {
     const keptNames = new Set(plan.kept.map((k) => k.branch));
     const inUse = (name) => board === null || (board.has(name) && board.get(name) !== 'handed-over');
     for (const ref of git('for-each-ref', '--format=%(refname)', 'refs/remotes/origin').split('\n').map((l) => l.trim()).filter(Boolean)) {
       const name = ref.slice('refs/remotes/origin/'.length);
       if (!WORK_BRANCH.test(name) || protectedBranches.has(name) || keptNames.has(name) || inUse(name)) continue;
       if (trees.some((t) => t.branch === name && protectedTree(t.path))) continue;
-      if (isAncestor(git, ref, mainRef)) plan.remote.push(name);
+      if (landedIn(git, ref, landed)) plan.remote.push(name);
     }
   }
   return plan;
@@ -339,7 +356,7 @@ function removeFolderLinks(folder, exec) {
 function sweepHere(projectDir, plan, keep, dataDir, exec, removed, failed) {
   const look = lookAround(projectDir, dataDir, exec);
   const { root, git, repo, protectedBranches, protectedTree } = look;
-  const mainRef = mainRefOf(look);
+  const { landed, base } = landingOf(look);
 
   for (const { branch, worktree } of plan.remove) {
     const what = branch ?? worktree;
@@ -350,7 +367,7 @@ function sweepHere(projectDir, plan, keep, dataDir, exec, removed, failed) {
       // Look again: the plan may be old.
       const tree = worktree ? worktrees(exec, root).find((t) => folderKey(t.path) === folderKey(worktree)) : null;
       const ref = branch ? `refs/heads/${branch}` : tree?.head;
-      if (!ref || !isAncestor(git, ref, mainRef)) throw new Error('it has commits not on main now');
+      if (!ref || !landedIn(git, ref, landed)) throw new Error(`it has commits not on ${shortName(base)} now`);
       const board = lookAround(projectDir, dataDir, exec).board;
       if (board === null) throw new Error('the work board could not be read');
       if (branch && board.has(branch) && board.get(branch) !== 'handed-over') throw new Error(`it is on the board as ${board.get(branch)} now`);
@@ -373,7 +390,20 @@ function sweepHere(projectDir, plan, keep, dataDir, exec, removed, failed) {
         removed.push(`worktree ${worktree}`);
       }
       if (branch) {
-        git('branch', '-d', branch);
+        if (isAncestor(git, ref, 'HEAD')) {
+          git('branch', '-d', branch);
+        } else {
+          // Landed on develop, which the main checkout does not have checked out, so `branch -d`
+          // would refuse. Delete the ref only if it still points at the commit checked above.
+          const sha = git('rev-parse', '--verify', '--quiet', `${ref}^{commit}`);
+          if (!landedIn(git, sha, landed)) throw new Error(`it has commits not on ${shortName(base)} now`);
+          git('update-ref', '-d', ref, sha);
+          try {
+            git('config', '--remove-section', `branch.${branch}`);
+          } catch {
+            // it had no settings of its own
+          }
+        }
         removed.push(`branch ${branch}`);
         if (repo && dataDir) {
           try {
@@ -410,7 +440,7 @@ function sweepOrigin(projectDir, plan, keep, dataDir, exec, removed, failed) {
     return;
   }
   const now = planCleanup(projectDir, { keep, dataDir, fetch: false }, exec);
-  const remoteMain = `refs/remotes/origin/${look.names.main}`;
+  const remoteLanded = landingOf(look).landed.filter((r) => r.startsWith('refs/remotes/'));
   for (const name of plan.remote) {
     const what = `origin/${name}`;
     try {
@@ -420,7 +450,7 @@ function sweepOrigin(projectDir, plan, keep, dataDir, exec, removed, failed) {
       if (!now.remote.includes(name)) throw new Error('it is no longer a merged branch on origin that can go');
       const ref = `refs/remotes/origin/${name}`;
       if (!look.exists(ref)) throw new Error('it is no longer on origin');
-      if (!isAncestor(git, ref, remoteMain)) throw new Error('it has commits not on main now');
+      if (!landedIn(git, ref, remoteLanded)) throw new Error(`it has commits not on ${shortName(baseRef(look.exists, look.names) ?? look.names.main)} now`);
       git('push', 'origin', '--delete', name);
       removed.push(what);
     } catch (err) {
@@ -510,7 +540,7 @@ function main(argv) {
     out.push(plan.remote.length ? `Would delete on GitHub (${plan.remote.length}), and nothing here:` : 'No merged branch on GitHub to delete.');
     out.push(...remoteLines);
   } else {
-    out.push(plan.remove.length ? `Would remove (${plan.remove.length}):` : 'Nothing to remove: no worktree or branch here has all its work on main.');
+    out.push(plan.remove.length ? `Would remove (${plan.remove.length}):` : 'Nothing to remove: no worktree or branch here has all its work landed.');
     out.push(...plan.remove.map(itemLine));
   }
   if (!remote && plan.kept.length) {
