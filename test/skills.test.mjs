@@ -234,6 +234,10 @@ test('start-feature sets up the issue, label, branch and session, then brainstor
   const fromBrief = startFeature.slice(startFeature.indexOf('## Started from a brief'), startFeature.indexOf('## In a managed project'));
   assert.match(fromBrief, /read the design/, 'a session started from a brief reads its design first');
   assert.match(fromBrief, /Jason's OK before any code/);
+  assert.ok(fromBrief.indexOf('prototype first') !== -1 && fromBrief.indexOf('prototype first') < fromBrief.indexOf('write the plan'),
+    'a design that says prototype first gets its prototype before the plan');
+  const step10 = startFeature.split('\n').find((l) => l.startsWith('10. '));
+  assert.match(step10, /prototype first[^.]*before (the|its) plan/, 'step 10 puts a prototype the design asks for before the plan');
   assert.match(startFeature, /outside your area/);
   assert.match(startFeature, /no dev server by yourself and never ask to/);
   assert.ok(startFeature.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/ports.mjs" take --cwd . --data "${CLAUDE_PLUGIN_DATA}"'), 'a dev server Jason asks for runs on its own port');
@@ -343,6 +347,10 @@ test('release-manager plans the work, starts the sessions, integrates and ships'
   assert.ok(planningPart.includes("As pieces finish I'll close their sessions and remove their worktrees. OK?"), 'one yes per release to close sessions');
   assert.ok(planningPart.includes('roadmap.mjs" show --cwd . --data "${CLAUDE_PLUGIN_DATA}"'), 'the roadmap is read when the release is planned');
   assert.match(planningPart, /You start no new feature work yourself\./);
+  const designStep = planningPart.split('\n').find((l) => l.startsWith('2. Its design'));
+  for (const word of [/design canvas/, /project's look/, /copied, then changed/, /prototype first/, /builds the prototype, not you/, /canvas's link/]) {
+    assert.match(designStep, word, `the design step lacks ${word}`);
+  }
   assert.match(planningPart, /only to resolve merge conflicts, to fix what the whole check breaks on `develop` at a merge, and to write the version commit/);
   assert.match(planningPart, /one-line fix[^.]*own issue, branch and session/, 'feedback from the preview is a piece of its own');
   assert.ok(part('Starting the release session').includes('labels.mjs" ensure --repo <repo>'), 'the labels are made at the start of a release');
@@ -413,7 +421,7 @@ test('the CLAUDE.md section stands alone for a session without the plugin', () =
   assert.match(text, /A local session opens none/);
   const asking = text.split('\n').find((l) => l.includes('decision card'));
   assert.ok(asking, 'the section tells a cloud session how to ask Jason');
-  for (const word of ['one question at a time', 'problem', 'alternatives', 'recommendation', 'evidence', 'side by side', 'ASCII']) {
+  for (const word of ['one question at a time', 'problem', 'alternatives', 'recommendation', 'evidence', 'side by side', 'ASCII', "the app's own look"]) {
     assert.ok(asking.includes(word), `the asking rule lacks ${word}`);
   }
 });
@@ -421,9 +429,11 @@ test('the CLAUDE.md section stands alone for a session without the plugin', () =
 test('ask makes every question to Jason one decision card, drawn when it is visual, never ASCII art', () => {
   checkSkill('ask', {
     triggers: ['ask Jason', 'decision', 'AskUserQuestion', 'next-step box', 'screen', 'layout', 'where something sits', 'never ASCII art'],
-    mustSay: [/One question at a time/, /side by side/, /show_widget/, /private artifact/, /clickable page/, /on his phone/,
-      /\(Recommended\)/, /only when Jason asks for one/, /HTML file/, /plain go-ahead/,
-      /one plain line with no options/, /describe/, /next to its design doc/],
+    scripts: ['scripts/look.mjs'],
+    mustSay: [/One question at a time/, /side by side/, /show_widget/, /on his phone/,
+      /\(Recommended\)/, /HTML file/, /plain go-ahead/, /one plain line with no options/, /describe/,
+      /design canvas/, /Design System/, /look\.mjs" show/, /look\.mjs" set/, /copied, then changed/, /prototype/,
+      /only when he asks for one/, /mockups\.md/, /in the design doc/],
     mustNotSay: [/node -e/, /fixes #/],
   });
   const text = read('skills/ask/SKILL.md');
@@ -433,6 +443,15 @@ test('ask makes every question to Jason one decision card, drawn when it is visu
   assert.match(card, /evidence/);
   const sizes = text.slice(text.indexOf('## Its three sizes'), text.indexOf('## Never'));
   for (const size of ['**Words**', '**Visual**', '**Big feature**']) assert.ok(sizes.includes(size), `ask lacks the ${size} size`);
+  const visual = sizes.split('\n').find((l) => l.includes('**Visual**'));
+  for (const word of [/stylesheet/, /real sample content/, /never the chat's/, /grey boxes/]) assert.match(visual, word, 'a screen is drawn from the app\'s real look');
+  assert.match(sizes, /diagram/, 'what is not a screen is still drawn in the chat');
+  assert.match(sizes, /prototype[^.]*project's own code/, 'something new is prototyped in the project\'s code');
+  const recipe = read('skills/ask/mockups.md');
+  for (const word of [/built stylesheet/, /upload/, /own origin/, /measure/, /Design System type/, /look\.mjs" set/, /live screen/]) {
+    assert.match(recipe, word, `mockups.md lacks ${word}`);
+  }
+  assert.ok(recipe.split('\n').length < 40, 'mockups.md is 40 lines or more');
   assert.match(text.slice(text.indexOf('## Never')), /Never ASCII art[^.]*AskUserQuestion preview/);
   assert.match(text.slice(text.indexOf('## Never')), /no alternatives, except/, 'a describe-it question is the one without alternatives');
   assert.ok(text.split('\n').length < 40, 'ask is 40 lines or more');
@@ -523,7 +542,8 @@ test('STANDARD.md says how every session asks Jason', () => {
   const at = text.indexOf('\n## Asking Jason\n');
   assert.notEqual(at, -1, 'STANDARD.md has no "Asking Jason" section');
   const asking = text.slice(at, text.indexOf('\n## ', at + 1));
-  for (const word of ['/devkit:ask', 'decision card', 'one at a time', 'evidence', 'side by side', 'clickable page', 'ASCII art']) {
+  for (const word of ['/devkit:ask', 'decision card', 'one at a time', 'evidence', 'side by side', 'clickable', 'ASCII art',
+    'design canvas', "project's own look", 'copied, then changed', 'prototype']) {
     assert.ok(asking.includes(word), `the Asking Jason section lacks ${word}`);
   }
 });
