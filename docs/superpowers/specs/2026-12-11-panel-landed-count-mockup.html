@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>The panel counts landed work: the look Jason picked</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root { color-scheme: light dark; --bg: #f4f6f5; --ink: #18211d; --rule: #c9d2cd; --done: #2f9566; --todo: #8a96a8; }
+@media (prefers-color-scheme: dark) { :root { --bg: #121816; --ink: #e4ebe7; --rule: #3a4541; } }
+body { margin: 0; padding: 1.5rem; background: var(--bg); color: var(--ink); font: 13px/1.35 system-ui, sans-serif; }
+h1 { font-size: 1.1rem; font-weight: 600; margin: 0 0 0.25rem; }
+p { margin: 0 0 1rem; opacity: .7; max-width: 44rem; }
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 1rem; max-width: 44rem; align-items: start; }
+.cap { font-size: 12px; opacity: .7; margin-bottom: 6px; }
+.sub { font-size: 12px; opacity: .6; margin: 10px 0 4px; }
+.pan { border: 1px solid var(--rule); border-radius: 10px; padding: 10px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.dim { opacity: .6; font-size: 12px; }
+.dim b { font-weight: 400; color: var(--done); opacity: 1; }
+.big { font-size: 17px; font-weight: 600; }
+.card { border: 1px solid var(--rule); border-radius: 7px; padding: 4px 7px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card.in { background: var(--done); border-color: var(--done); color: #f2fbf6; }
+.bar { display: flex; gap: 2px; height: 6px; margin: 2px 0; }
+.bar i { flex: 1; border-radius: 1px; background: var(--todo); }
+.bar .d { background: var(--done); }
+</style>
+</head>
+<body>
+<h1>The panel counts landed work: look B, a count</h1>
+<p>Picked by Jason on 11 December 2026 for v0.8.0. A landed piece has no card; the line under the project's name counts what has landed. The pieces and versions are examples.</p>
+<div class="cols">
+  <div>
+    <div class="cap">Today: landed pieces stay as green cards until the release ships.</div>
+    <div class="sub">Two landed, three still building</div>
+    <div class="pan">
+      <div class="big">NSB build portal</div>
+      <div class="dim">v0.51.0 next · live v0.50.1 · 10 Dec</div>
+      <div class="bar"><i class="d"></i><i class="d"></i><i></i><i></i><i></i></div>
+      <div class="card in">◆ #173 Step work on your tasks</div>
+      <div class="card in">◆ #181 Basic subs and their portal</div>
+      <div class="card">◔ #191 Set up from a chat</div>
+      <div class="card">◔ #192 The job's record</div>
+      <div class="card">◔ #193 A partner's lines</div>
+    </div>
+  </div>
+  <div>
+    <div class="cap">Picked, B: the cards go and the line counts what has landed.</div>
+    <div class="sub">Two landed, three still building</div>
+    <div class="pan">
+      <div class="big">NSB build portal</div>
+      <div class="dim">v0.51.0 next · <b>◆</b> 2 landed · live v0.50.1</div>
+      <div class="bar"><i></i><i></i><i></i></div>
+      <div class="card">◔ #191 Set up from a chat</div>
+      <div class="card">◔ #192 The job's record</div>
+      <div class="card">◔ #193 A partner's lines</div>
+    </div>
+    <div class="sub">All five landed</div>
+    <div class="pan">
+      <div class="big">NSB build portal</div>
+      <div class="dim">v0.51.0 · <b>◆</b> 5 landed · ready to ship on your yes</div>
+    </div>
+  </div>
+</div>
+</body>
+</html>
