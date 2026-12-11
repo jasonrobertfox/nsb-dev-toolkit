@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // The push guard: a PreToolUse hook on Bash and PowerShell. In a managed
 // project only the session holding the release manager role may push the live
-// branches (main and production), merge a pull request, or run the project's
-// guarded commands.
+// and integration branches (main, develop and production), merge a pull
+// request, or run the project's guarded commands.
 // Usage (as a hook, the hook's JSON on stdin): node guard.mjs --data <dir>
 // A deny writes the reason to stderr and exits 2. Any error exits 0: the
 // guard never stops work by breaking.
@@ -759,8 +759,9 @@ const holdsGitPush = (text) => /git/i.test(text) && /push/i.test(text);
  * is wrong with a settings file that cannot be used, its role holder, its
  * branch ('' when unknown) and its top folder. A cautious place is the
  * session's own, standing in for a folder that cannot be told.
+ * `live`, when set, is every live or integration branch named in either copy of the settings.
  * @typedef {{ settings: Settings | null, problem?: string, role: Role | null, currentBranch: string,
- *   root?: string, cautious?: boolean }} Place
+ *   root?: string, cautious?: boolean, live?: string[] }} Place
  */
 
 /**
@@ -872,7 +873,10 @@ export function pushTargets(command, currentBranch, { shell = 'bash' } = {}) {
 }
 
 /** Names a push is stopped for when the settings file cannot be read, as a best guess at the live branches. */
-const LIVE_NAMES = ['main', 'master', 'production'];
+const LIVE_NAMES = ['main', 'master', 'develop', 'production'];
+
+/** The live and integration branches a settings file names: main, develop and production. */
+const liveIn = (settings) => (settings ? [settings.branches.main, settings.branches.develop, settings.branches.production].filter(Boolean) : []);
 
 /** Whether the session holds the place's release manager role. */
 const holdsRole = (place, sessionId) => Boolean(place.role && sessionId && place.role.sessionId === sessionId);
@@ -900,8 +904,7 @@ function pushRefusal(place, targets, sessionId) {
   const hits = (names) => targets === 'all' || targets.some((target) => names.includes(target));
   if (place.problem) return hits(LIVE_NAMES) ? `fix .claude/dev-toolkit.json first: ${place.problem}` : null;
   if (!guardedHere(place, sessionId)) return null;
-  const { main, production } = place.settings.branches;
-  return hits([main, production].filter(Boolean)) ? refusal(place) : null;
+  return hits(place.live ?? liveIn(place.settings)) ? refusal(place) : null;
 }
 
 /**
@@ -951,7 +954,7 @@ export function decide({ command, sessionId, settings, role, currentBranch, shel
   const cache = new Map();
   const placeOf = (folder) => {
     if (folder === (cwd ?? '')) return here;
-    const cautious = { settings: here.settings, problem: here.problem, role: here.role, currentBranch: '', cautious: true };
+    const cautious = { settings: here.settings, problem: here.problem, role: here.role, currentBranch: '', cautious: true, live: here.live };
     // A folder that cannot be told is judged by the session's own, so nothing changes in a project that is not
     // managed. An accepted gap: from an unadopted folder, `"<managed>" | Set-Location; git push origin main` passes.
     if (folder === null || folder === '' || !lookup) return cautious;
@@ -1055,6 +1058,8 @@ function placeAt(folder, data) {
     settings = { ...main.settings, guard: { commands: [...new Set(guarded)] } };
   }
   const problem = own.problem ?? main.problem;
+  // A worktree cut before its project named develop, or the other way round, stops every name either copy gives.
+  const live = [...new Set([...liveIn(settings), ...liveIn(own.settings), ...liveIn(main.settings)])];
   let role = null;
   try {
     role = settings ? readRole(data, settings.repo) : null;
@@ -1063,7 +1068,7 @@ function placeAt(folder, data) {
   }
   let branch;
   return {
-    settings, problem, role, root: resolve(root),
+    settings, problem, role, root: resolve(root), live,
     get currentBranch() {
       if (branch === undefined) {
         try {

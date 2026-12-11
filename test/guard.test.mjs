@@ -857,7 +857,7 @@ test('when both copies of the settings say managed, the guarded commands of both
   for (const command of ['npm run special', 'npm run ship-old', 'npm run release', 'npm run deploy', 'git push origin main']) {
     assert.equal(hook(p.data, bash(p.tree, command)).status, 2, command);
   }
-  assert.equal(hook(p.data, bash(p.tree, 'git push origin trunk')).status, 0, 'branch names come from the main checkout');
+  assert.equal(hook(p.data, bash(p.tree, 'git push origin trunk')).status, 2, 'a branch either copy names as live is stopped');
 });
 
 test('the pushes the sessions need still pass', () => {
@@ -905,4 +905,39 @@ test('a popd or Pop-Location with an argument makes the folder unknown', () => {
   assert.equal(from(WORKTREE, `Push-Location "${TOOLKIT}"; Pop-Location -StackName x; git push`, 'powershell'), false);
   assert.equal(from(WORKTREE, `pushd "${TOOLKIT}"; popd; git push origin main`), false, 'a plain popd goes back to the worktree');
   assert.equal(from(WORKTREE, `pushd "${TOOLKIT}"; git push origin main`), true);
+});
+
+// develop
+
+const withDevelop = { ...settings, branches: { main: 'main', develop: 'develop', production: 'production' } };
+
+test('a work session is stopped pushing develop, and the release manager is not', () => {
+  for (const shell of ['bash', 'powershell']) {
+    for (const command of ['git push origin develop', 'git push origin HEAD:develop', 'git push -u origin develop', 'git push origin refs/heads/develop']) {
+      assert.equal(allowIn(command, shell, 'feat/1-x', 'other', withDevelop), false, `${command} (${shell})`);
+      assert.equal(allowIn(command, shell, 'develop', 'mgr', withDevelop), true, `the release manager: ${command} (${shell})`);
+    }
+    assert.equal(allowIn('git push -u origin feat/1-x', shell, 'feat/1-x', 'other', withDevelop), true, shell);
+  }
+  assert.equal(allowIn('git push', 'bash', 'develop', 'other', withDevelop), false, 'a bare push from develop');
+});
+
+const developFile = { ...managedFile, branches: { main: 'main', develop: 'develop' } };
+
+test('a worktree cut before develop was named cannot push it: the main checkout names it', () => {
+  const p = projectWithWorktree({ mainSettings: developFile, treeSettings: managedFile });
+  assert.equal(hook(p.data, bash(p.tree, 'git push origin develop')).status, 2);
+  assert.equal(hook(p.data, bash(p.tree, 'git push -u origin HEAD')).status, 0);
+});
+
+test('nor the other way round: a worktree whose own copy names develop, with the main checkout\'s naming none', () => {
+  const p = projectWithWorktree({ mainSettings: managedFile, treeSettings: developFile });
+  assert.equal(hook(p.data, bash(p.tree, 'git push origin develop')).status, 2);
+});
+
+test('a broken settings file stops a push of develop too', () => {
+  const p = projectWithWorktree({ mainSettings: '{ broken' });
+  const result = hook(p.data, bash(p.tree, 'git push origin develop'));
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /^fix \.claude\/dev-toolkit\.json first: /);
 });
