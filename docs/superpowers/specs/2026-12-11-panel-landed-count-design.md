@@ -4,6 +4,8 @@ December 11, 2026 · designed with Jason in the release session for v0.8.0 · sh
 
 Goes with `2026-12-11-landed-means-finished-design.md`, which closes a piece's session and worktree when it lands. The picked look is drawn in `2026-12-11-panel-landed-count-mockup.html`, beside this file.
 
+> **Changed 2026-12-11, at the plan:** `to-look` stays. Jason: "it makes sense to highlight things that need to be looked at." The labels are four, `planned`, `building`, `to-look`, `landed`; only `handed-over` goes. A piece waiting on his look keeps its card, its ochre ●, its line in Needs you and "waiting on you"; the release is ready only when nothing is building or waiting on him. The plan carries the rest.
+
 ## Intent and why
 
 Jason: "remove that thing from the dev kit panel, so that all that stuff is sort of finished and off the thing, so it doesn't clutter, it doesn't have visual noise." And: "I think we need to have clear terms."
