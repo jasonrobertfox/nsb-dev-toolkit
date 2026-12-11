@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -576,6 +576,30 @@ test('the develop checkout is never removed, even detached', () => {
   const plan = planCleanup(repo.dir, { dataDir: repo.data }, recording());
   assert.ok(![...plan.remove, ...plan.kept].some((e) => e.worktree && realpathSync.native(e.worktree).toLowerCase() === realpathSync.native(repo.developTree).toLowerCase()),
     JSON.stringify(plan, null, 2));
+});
+
+test('a project refreshed onto develop, its main naming none: develop is kept, and a piece on origin/develop is swept', () => {
+  const repo = project();
+  repo.developTree = join(repo.dir, '.claude', 'worktrees', 'develop');
+  repo.git('worktree', 'add', '-q', '-b', 'develop', repo.developTree, 'main');
+  write(repo.developTree, '.claude/dev-toolkit.json', JSON.stringify({
+    toolkit: '0.2.0', project: 'demo', repo: REPO, level: 'managed', commands: { check: 'npm test' },
+    branches: { main: 'main', develop: 'develop', production: 'production' },
+  }));
+  run('git', ['commit', '-q', '-am', 'The refresh, on develop'], { cwd: repo.developTree });
+  const path = wtPath(repo, 'feat/40-landed');
+  repo.git('worktree', 'add', '-q', '-b', 'feat/40-landed', path, 'develop');
+  commitIn(path, 'landed.txt', 'Work on feat/40-landed');
+  run('git', ['merge', '-q', '--ff-only', 'feat/40-landed'], { cwd: repo.developTree });
+  run('git', ['push', '-q', 'origin', 'develop'], { cwd: repo.developTree });
+  repo.git('fetch', '-q', 'origin');
+  putOnBoard(repo, [{ branch: 'feat/40-landed', state: 'handed-over' }]);
+  assert.equal(JSON.parse(readFileSync(join(repo.dir, '.claude/dev-toolkit.json'), 'utf8')).branches.develop, undefined, 'the main checkout names no develop');
+
+  const plan = planCleanup(repo.dir, { dataDir: repo.data }, recording());
+  assert.ok(find(plan.remove, 'feat/40-landed'), JSON.stringify(plan, null, 2));
+  assert.match(find(plan.remove, 'feat/40-landed').why, /all its commits are on develop/);
+  for (const list of [plan.remove, plan.kept]) assert.equal(find(list, 'develop'), undefined, 'develop is listed');
 });
 
 test('no command the sweep ran forces anything', () => {
