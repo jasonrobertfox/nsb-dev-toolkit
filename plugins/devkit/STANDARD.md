@@ -80,12 +80,12 @@ Every one of Jason's software projects works the same way, and every devkit skil
   *The release manager receives a branch that is current, and hand-over goes one way.*
 - A work session never asks leave to start, only Jason's OK on its plan, and a conflict at merge is the release manager's to resolve; where it cannot tell what the work intends, it asks Jason.
   *Nobody waits on a session that has moved on.*
-- A session learns of a toolkit update on Jason's next message to it, re-reads the standard and its skills and follows them from then on, redoing nothing; whoever ships for a project then brings its `CLAUDE.md` section and toolkit version up as its own patch, on Jason's yes, with `/devkit:refresh`.
-  *A toolkit release reaches every session and every project without Jason explaining it again.*
+- A session finishes on the rules it started with, and a new session has the latest; when Jason says "refresh yourself", a session re-reads the standard and its skills with `/devkit:refresh` and follows them from then on, redoing nothing.
+  *A toolkit release reaches every new session without Jason explaining it, and stops no session mid-work.*
 
 ## Designing and building
 
-- Every piece has a design doc Jason approved before its work session starts, except the toolkit refresh patch, which copies rules he already approved, short for small work (a line or two for a one-line fix or an update): in a managed project the release manager designs it with him by `superpowers:brainstorming` in the release session, in a basics project the one session does, and it is committed on the piece's branch under `docs/superpowers/specs/`, never on `main` ahead of the release.
+- Every piece has a design doc Jason approved before its work session starts, short for small work (a line or two for a one-line fix or an update): in a managed project the release manager designs it with him by `superpowers:brainstorming` in the release session, in a basics project the one session does, and it is committed on the piece's branch under `docs/superpowers/specs/`, never on `main` ahead of the release.
   *We build once we know what we are going to build.*
 - A work session writes its plan with `superpowers:writing-plans` under `docs/superpowers/plans/`, its tasks grouped into lanes where they split, and writes no code until Jason approves it, asking him nothing the design settled.
   *Jason sees how it will be built before any of it is, and the panel shows a bar for each lane as it is built.*
@@ -134,7 +134,7 @@ Every one of Jason's software projects works the same way, and every devkit skil
   *A round trip to a session that has moved on costs more than the fix.*
 - The release manager brings `main` up to `origin/main` before it starts, and `develop` up to `origin/develop` in its own checkout of it (`.claude/worktrees/develop`, made by `scripts/develop.mjs`) before it merges anything, by fast-forward only, never by stash, reset or force.
   *Work starts from the latest code.*
-- The release manager starts each release by checking, with `scripts/audit.mjs`, that the project is on the latest toolkit and on the latest release of each shared NSB package (`nsb-feedback` among them), and plans bringing up what is behind as a piece of the release, on Jason's yes; the toolkit's own section and version come up with `/devkit:refresh`, as their own patch.
+- The release manager starts each release by checking, with `scripts/audit.mjs`, that the project is on the latest release of each shared NSB package (`nsb-feedback` among them), and plans bringing up what is behind as a piece of the release, on Jason's yes; the toolkit's own `CLAUDE.md` section it brings up on `develop` with `scripts/refresh.mjs`, one plain commit that rides with the release.
   *Every project stays on the newest shared parts, and an update is checked like any other piece.*
 - The release manager hands out shared numbers when it plans the work, noted on the issue.
   *Two sessions picking the same number break each other.*
@@ -146,7 +146,7 @@ Every one of Jason's software projects works the same way, and every devkit skil
   *Where everything stands is one look away, and no session overwrites another's part.*
 - Once a release has shipped, it asks Jason one closing question, close and clean up or close and start the next release, and his one yes does it all: the release's work sessions archived, the sweep here and on GitHub, the dashboard, one line to each Keep effort, and for the next release a fresh release manager session, detached, while this one stops shipping and is archived.
   *A finished release takes one yes to close, and the next one starts with a clear head.*
-- A change to the toolkit itself, from any project, goes through `/devkit:improve-toolkit`.
+- A change to the toolkit itself, from any project, goes through `/devkit:improve-toolkit`, and asks nothing of a project: a setting it adds has a default, and one it drops is ignored, so no project's settings file changes for a toolkit release.
   *Every project gets the same fix.*
 
 ## Shipping

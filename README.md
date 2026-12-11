@@ -16,11 +16,11 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
     plugins/devkit/
       .claude-plugin/plugin.json        the plugin's name and version
       STANDARD.md                       the standard, one page
-      config.json                       the owner, the projects folder and "private", for new projects, the toolkit version projects need, and the shared NSB packages a project is checked against
+      config.json                       the owner, the projects folder and "private", for new projects, and the shared NSB packages a project is checked against
       hooks/hooks.json                  which hook runs when
       hooks/session-start.mjs           the line every session starts with: level, shipping, release manager, work in flight, session id
       hooks/guard.mjs                   stops a push to main, develop or production, a merge or a ship command from any session but the release manager
-      hooks/toolkit-update.mjs          tells a session once, on Jason's next message, that the toolkit changed while it ran
+      hooks/toolkit-update.mjs          empty: kept for sessions started before 0.8.0, whose hooks still run it
       scripts/audit.mjs                 where a project stands against the standard; only reads
       scripts/check.mjs                 runs the project's check once per state of the code and keeps a receipt
       scripts/cleanup.mjs               sweeps up worktrees and branches already on main or develop; a dry run unless --apply
@@ -31,7 +31,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       scripts/new-project.mjs           a new project in one step: folder, settings, first commit, GitHub repo, labels
       scripts/next-version.mjs          the next version from the repo's tags
       scripts/overlap.mjs               which other unfinished branches touch the same files; only reports
-      scripts/refresh.mjs               brings a project's CLAUDE.md section and toolkit version up to the toolkit
+      scripts/refresh.mjs               brings a project's CLAUDE.md section up to the template, naming any line it would drop
       scripts/release-notes.mjs         what shipped since the last version, from the commits, as notes or data
       scripts/role.mjs                  who holds the release manager role
       scripts/standing.mjs              where one project stands: live, next, work in progress, what waits on Jason
@@ -44,8 +44,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       scripts/lib/project.mjs           a project's settings wherever a script runs: origin's develop's copy while main's name no develop
       scripts/lib/role.mjs              reading and writing the release manager role
       scripts/lib/run.mjs               runs a command and returns its output
-      scripts/lib/section.mjs           the toolkit's CLAUDE.md section, and when a project is behind
-      scripts/lib/sessions.mjs          the toolkit version each session started on
+      scripts/lib/section.mjs           the toolkit's CLAUDE.md section, and the lines a project's lacks of it
       scripts/lib/settings.mjs          reads and checks a project's .claude/dev-toolkit.json
       scripts/lib/work.mjs              reading and writing the board
       skills/start-feature/             starts a piece of work, or claims one started from a brief
@@ -56,7 +55,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       skills/cleanup/                   sweeps up finished worktrees and branches after a dry run and Jason's yes
       skills/dashboard/                 shows where every project stands and publishes the private page
       skills/ask/                       how every session asks Jason: one decision card, drawn when visual
-      skills/refresh/                   a session catches up with a toolkit update; a project behind gets its own patch
+      skills/refresh/                   a running session re-reads the rules when Jason asks; it changes nothing
       templates/dev-toolkit.json        a project's settings file
       templates/claude-md-section.md    the rules written into a project's CLAUDE.md, for cloud sessions
       templates/work-brief.md           the brief a work session starts from

@@ -281,7 +281,7 @@ const CHECKS = [
       const name = settings.branches.develop;
       if (!name) {
         return notOk('managed, and its settings name no develop',
-          'make develop with develop.mjs, run the whole check on it, push it, and set branches.develop, as /devkit:refresh does');
+          'make develop with develop.mjs, run the whole check on it, push it, and set branches.develop, as /devkit:release-manager does at the start of a release');
       }
       if (!ctx.refs().includes(`refs/remotes/origin/${name}`)) {
         return notOk(`origin has no ${name}`, `make it with develop.mjs if it is not here, run the whole check on it, then push it`);
