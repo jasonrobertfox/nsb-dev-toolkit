@@ -1,23 +1,21 @@
 #!/usr/bin/env node
 // The session-start line: a SessionStart hook that tells a new session where
-// its project stands against the toolkit: not adopted, basics, or managed and
+// its project stands: not adopted, basics, or managed and
 // who holds the release manager role; whether it ships light or full; and the
 // work in flight on the board.
 // Usage (as a hook, the hook's JSON on stdin): node session-start.mjs --data <dir>
 // What it prints goes into the session's context. It reads local git only,
-// writes only the record of the toolkit version this session started on, and
-// never calls the network. Any error prints nothing and exits 0.
+// writes nothing, and never calls the network. It never says a project is
+// behind the toolkit: a toolkit release asks nothing of a project.
+// Any error prints nothing and exits 0.
 
 import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { baseRef } from '../scripts/lib/base.mjs';
 import { isMain } from '../scripts/lib/main.mjs';
-import { projectFile, projectSettings } from '../scripts/lib/project.mjs';
+import { projectSettings } from '../scripts/lib/project.mjs';
 import { readRole } from '../scripts/lib/role.mjs';
 import { readWork } from '../scripts/lib/work.mjs';
-import { behind } from '../scripts/lib/section.mjs';
-import { startRecord } from '../scripts/lib/sessions.mjs';
 import { run } from '../scripts/lib/run.mjs';
 import { SETTINGS_FILE, SettingsError } from '../scripts/lib/settings.mjs';
 
@@ -25,7 +23,6 @@ import { SETTINGS_FILE, SettingsError } from '../scripts/lib/settings.mjs';
 /** @typedef {import('../scripts/lib/role.mjs').Role} Role */
 
 const ADOPT = '"bring this project up to standard"';
-const REFRESH = '/devkit:refresh brings it up as a patch.';
 const IN_FLIGHT_SHOWN = 3;
 
 /** `0.12.3` or `v0.12.3` as numbers; null when it is not such a version. */
@@ -40,13 +37,6 @@ function compareParts(a, b) {
     if (a[i] !== b[i]) return a[i] - b[i];
   }
   return 0;
-}
-
-/** Whether version `a` is older than `b`; false when either is not a version. */
-function isOlder(a, b) {
-  const pa = versionParts(a);
-  const pb = versionParts(b);
-  return Boolean(pa && pb) && compareParts(pa, pb) < 0;
 }
 
 /**
@@ -71,14 +61,12 @@ function inFlightLine(work, branch) {
  * `openRelease` is what the next release holds, named only in a managed project: `develop, 3 commits
  * not on main yet` where it has develop on origin, else a branch such as `release/v0.47.0`.
  * `work` is the board of work in flight; `branch` is this session's own, which it leaves out.
- * `projectsNeed` is the lowest toolkit version a project's settings may name without being behind.
- * `sectionBehind` is whether the project's CLAUDE.md section differs from the toolkit's template.
- * @param {{ settings: Settings | null, role: Role | null, sessionId: string, projectsNeed: string,
+ * @param {{ settings: Settings | null, role: Role | null, sessionId: string,
  *   unmerged: number, isGitHubRepo: boolean, openRelease?: string | null, settingsProblems?: string[],
- *   work?: { branch: string, paths: string[], state: string }[], branch?: string | null, sectionBehind?: boolean }} input
+ *   work?: { branch: string, paths: string[], state: string }[], branch?: string | null }} input
  * @returns {string}
  */
-export function startLine({ settings, role, sessionId, projectsNeed, unmerged, isGitHubRepo, openRelease, settingsProblems, work, branch, sectionBehind }) {
+export function startLine({ settings, role, sessionId, unmerged, isGitHubRepo, openRelease, settingsProblems, work, branch }) {
   if (!isGitHubRepo) return '';
   const lines = [];
 
@@ -106,44 +94,10 @@ export function startLine({ settings, role, sessionId, projectsNeed, unmerged, i
     if (openRelease) lines.push(`Open release: ${openRelease}`);
   }
 
-  if (settings && isOlder(settings.toolkit, projectsNeed)) {
-    lines.push(`The project is on toolkit ${settings.toolkit}, behind the toolkit, which needs ${projectsNeed}; ${REFRESH}`);
-  } else if (settings && sectionBehind) {
-    lines.push(`The project's CLAUDE.md section is behind the toolkit's; ${REFRESH}`);
-  }
   const inFlight = settings ? inFlightLine(work ?? [], branch) : '';
   if (inFlight) lines.push(inFlight);
   lines.push(`Session id: ${sessionId || 'unknown'}`);
   return `${lines.join('\n')}\n`;
-}
-
-/**
- * The lowest toolkit version a project must be on, from the toolkit's
- * config.json: raised only when projects must act, not with every release.
- */
-function projectsNeed() {
-  const config = join(dirname(fileURLToPath(import.meta.url)), '..', 'config.json');
-  return String(JSON.parse(readFileSync(config, 'utf8')).projectsNeed ?? '');
-}
-
-/** The toolkit's own version, from its plugin.json. */
-function toolkitVersion() {
-  const plugin = join(dirname(fileURLToPath(import.meta.url)), '..', '.claude-plugin', 'plugin.json');
-  return String(JSON.parse(readFileSync(plugin, 'utf8')).version ?? '');
-}
-
-/**
- * Whether the project's CLAUDE.md section is behind; false when that cannot be
- * read. `ref` is where the settings were read (lib/project.mjs): the section
- * is compared from the same place.
- */
-function sectionBehind(project, settings, ref) {
-  try {
-    const opts = ref === null ? {} : { claudeMd: projectFile(project, ref, 'CLAUDE.md') };
-    return behind(project, settings, projectsNeed(), opts).section;
-  } catch {
-    return false;
-  }
 }
 
 /** Whether origin points at GitHub. Local config only. */
@@ -271,21 +225,14 @@ async function main(argv) {
   if (input === null || typeof input !== 'object') return;
   const cwd =typeof input?.cwd === 'string' && input.cwd ? input.cwd : process.cwd();
   const sessionId = String(input?.session_id ?? '');
-  try {
-    startRecord(data, sessionId, toolkitVersion()); // so the session is told once if the toolkit changes under it
-  } catch {
-    // the record never changes the start line
-  }
-
   const [project, gitDir] = run('git', ['rev-parse', '--show-toplevel', '--absolute-git-dir'], { cwd }).split(/\r?\n/);
   if (!isGitHubRepo(project)) return;
 
   // The project's settings: origin's develop's copy where this folder's own name no develop and that one does.
   let settings = null;
-  let ref = null;
   let settingsProblems;
   try {
-    ({ settings, ref } = projectSettings(project));
+    ({ settings } = projectSettings(project));
   } catch (err) {
     if (!(err instanceof SettingsError)) throw err;
     if (err.code === 'invalid') settingsProblems = err.problems;
@@ -296,14 +243,12 @@ async function main(argv) {
     settings,
     role: managed ? roleOrNull(data, settings.repo) : null,
     sessionId,
-    projectsNeed: projectsNeed(),
     unmerged: settings?.level === 'basics' ? unmergedWorktrees(project, settings.branches) : 0,
     isGitHubRepo: true,
     openRelease: managed ? openRelease(project, settings.branches) : null,
     settingsProblems,
     work: settings ? workOrNone(data, settings.repo) : [],
     branch: headBranch(gitDir),
-    sectionBehind: settings ? sectionBehind(project, settings, ref) : false,
   });
   process.stdout.write(text);
 }
