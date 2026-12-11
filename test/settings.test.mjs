@@ -146,3 +146,26 @@ test('a project names its develop branch, or none', () => {
     assert.match(problems[0], /branches.develop must differ from main and production/);
   }
 });
+
+test('preview defaults to null and keeps an http or https address', () => {
+  const { dir } = tempRepo();
+  writeSettings(dir, JSON.stringify(minimal()));
+  assert.equal(readSettings(dir).preview, null);
+  writeSettings(dir, JSON.stringify({ ...minimal(), preview: 'https://staging.example.com' }));
+  assert.equal(readSettings(dir).preview, 'https://staging.example.com');
+  assert.deepEqual(validateSettings({ ...minimal(), preview: 'http://localhost:4100/' }), []);
+  assert.deepEqual(validateSettings({ ...minimal(), preview: null }), []);
+});
+
+test('a preview that is not an address is refused', () => {
+  for (const preview of ['staging.example.com', 'ftp://x.example', '', 3]) {
+    assert.deepEqual(validateSettings({ ...minimal(), preview }), ['preview must be an http or https address, or null'], String(preview));
+  }
+});
+
+test('the settings template runs dev servers side by side, each on its own port', () => {
+  const template = JSON.parse(readFileSync(TEMPLATE, 'utf8'));
+  assert.equal(template.devServer.oneAtATime, false);
+  assert.match(template.devServer.command, /\{port\}/);
+  assert.equal(template.preview, null);
+});

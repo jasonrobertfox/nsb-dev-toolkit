@@ -4,12 +4,14 @@
 // A dry run unless --apply; it never forces a removal and never loses work.
 // --apply sweeps this clone's worktrees and branches and never touches origin;
 // --apply --remote deletes only the merged branches on origin and removes nothing here.
-// Usage: node cleanup.mjs --cwd <dir> --data <dir> [--keep <folder> …] [--apply] [--remote] [--json]
+// --branch <name> sweeps that one piece and nothing else, as the release manager does when it lands.
+// Usage: node cleanup.mjs --cwd <dir> --data <dir> [--keep <folder> …] [--branch <name>] [--apply] [--remote] [--json]
 
 import { existsSync, lstatSync, readdirSync, realpathSync, rmdirSync, statSync, unlinkSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { baseRef, landedRefs } from './lib/base.mjs';
 import { isMain } from './lib/main.mjs';
+import { givePortBack } from './lib/ports.mjs';
 import { projectSettings } from './lib/project.mjs';
 import { run } from './lib/run.mjs';
 import { SettingsError } from './lib/settings.mjs';
@@ -30,6 +32,13 @@ const REBUILT = new Set([
   'node_modules', 'dist', 'build', 'out', 'coverage', '.next', '.nuxt', '.svelte-kit', '.turbo', '.vite',
   '.parcel-cache', '.cache', '__pycache__', '.pytest_cache',
 ]);
+
+/**
+ * A piece's own scratch folder at the top of its worktree: superpowers' plan
+ * ledger and briefs. Wholly ignored, it goes with the worktree once the piece
+ * has landed (#18); anything else ignored still keeps the worktree.
+ */
+const SCRATCH = '.superpowers/';
 
 const firstLine = (text) => String(text).split('\n')[0];
 
@@ -208,6 +217,7 @@ function unsafeFolder(exec, folder) {
     .filter(Boolean)
     // Exempt only a wholly ignored folder (git shows it as `name/`) whose own name is a rebuilt one, and a folder link.
     .filter((p) => !(p.endsWith('/') && REBUILT.has(noSlash(p).split('/').pop())))
+    .filter((p) => p !== SCRATCH)
     .filter((p) => !isFolderLink(join(folder, noSlash(p))));
   if (ignored.length) {
     return `its worktree holds files git ignores that are not on main and would be deleted: ${ignored.slice(0, 3).join(', ')}${ignored.length > 3 ? ', …' : ''}`;
@@ -220,11 +230,12 @@ function unsafeFolder(exec, folder) {
  * main branch, which stay and why, and which branches on origin are merged.
  * Fetches from origin first (unless `fetch` is false); changes nothing else.
  * @param {string} projectDir
- * @param {{ keep?: string[], dataDir?: string, fetch?: boolean }} opts
+ * With `branch`, only that branch, its worktree and its branch on origin are looked at.
+ * @param {{ keep?: string[], dataDir?: string, fetch?: boolean, branch?: string }} opts
  * @param {Exec} exec
  * @returns {Plan}
  */
-export function planCleanup(projectDir, { keep = [], dataDir, fetch = true } = {}, exec = run) {
+export function planCleanup(projectDir, { keep = [], dataDir, fetch = true, branch: only } = {}, exec = run) {
   const look = lookAround(projectDir, dataDir, exec);
   const { trees, git, board, problems, protectedBranches, protectedTree } = look;
   try {
@@ -248,6 +259,7 @@ export function planCleanup(projectDir, { keep = [], dataDir, fetch = true } = {
 
   const plan = { remove: [], kept: [], remote: [], problems };
   for (const { branch, tree } of candidates) {
+    if (only !== undefined && branch !== only) continue;
     const worktree = tree?.path ?? null;
     const there = worktree !== null && existsSync(worktree);
     const ref = branch ? `refs/heads/${branch}` : tree.head;
@@ -280,6 +292,7 @@ export function planCleanup(projectDir, { keep = [], dataDir, fetch = true } = {
     const inUse = (name) => board === null || (board.has(name) && board.get(name) !== 'handed-over');
     for (const ref of git('for-each-ref', '--format=%(refname)', 'refs/remotes/origin').split('\n').map((l) => l.trim()).filter(Boolean)) {
       const name = ref.slice('refs/remotes/origin/'.length);
+      if (only !== undefined && name !== only) continue;
       if (!WORK_BRANCH.test(name) || protectedBranches.has(name) || keptNames.has(name) || inUse(name)) continue;
       if (trees.some((t) => t.branch === name && protectedTree(t.path))) continue;
       if (landedIn(git, ref, landed)) plan.remote.push(name);
@@ -390,6 +403,13 @@ function sweepHere(projectDir, plan, keep, dataDir, exec, removed, failed) {
           git('worktree', 'prune');
         }
         removed.push(`worktree ${worktree}`);
+        if (dataDir) {
+          try {
+            givePortBack(dataDir, worktree);
+          } catch (err) {
+            failed.push({ what: `the dev server port of ${worktree}`, error: firstLine(err.message) });
+          }
+        }
       }
       if (branch) {
         if (isAncestor(git, ref, 'HEAD')) {
@@ -431,7 +451,7 @@ function sweepHere(projectDir, plan, keep, dataDir, exec, removed, failed) {
  * after a fresh fetch, and deleted only if a fresh plan with the same `keep`
  * still lists it, so a branch kept here for any reason stays on origin too.
  */
-function sweepOrigin(projectDir, plan, keep, dataDir, exec, removed, failed) {
+function sweepOrigin(projectDir, plan, keep, dataDir, branch, exec, removed, failed) {
   if (!plan.remote.length) return;
   const look = lookAround(projectDir, dataDir, exec);
   const { git, protectedBranches } = look;
@@ -441,7 +461,7 @@ function sweepOrigin(projectDir, plan, keep, dataDir, exec, removed, failed) {
     for (const name of plan.remote) failed.push({ what: `origin/${name}`, error: `could not fetch from origin first: ${firstLine(err.message)}` });
     return;
   }
-  const now = planCleanup(projectDir, { keep, dataDir, fetch: false }, exec);
+  const now = planCleanup(projectDir, { keep, dataDir, fetch: false, branch }, exec);
   const remoteLanded = landingOf(look).landed.filter((r) => r.startsWith('refs/remotes/'));
   for (const name of plan.remote) {
     const what = `origin/${name}`;
@@ -472,25 +492,26 @@ function sweepOrigin(projectDir, plan, keep, dataDir, exec, removed, failed) {
  * here. One failure does not stop the rest.
  * @param {string} projectDir
  * @param {Plan} plan
- * @param {{ remote?: boolean, keep?: string[], dataDir?: string }} opts
+ * `branch` is the one piece the plan was made for, if it was.
+ * @param {{ remote?: boolean, keep?: string[], dataDir?: string, branch?: string }} opts
  * @param {Exec} exec
  * @returns {{ removed: string[], failed: { what: string, error: string }[] }}
  */
-export function cleanup(projectDir, plan, { remote = false, keep = [], dataDir } = {}, exec = run) {
+export function cleanup(projectDir, plan, { remote = false, keep = [], dataDir, branch } = {}, exec = run) {
   const removed = [];
   const failed = [];
-  if (remote) sweepOrigin(projectDir, plan, keep, dataDir, exec, removed, failed);
+  if (remote) sweepOrigin(projectDir, plan, keep, dataDir, branch, exec, removed, failed);
   else sweepHere(projectDir, plan, keep, dataDir, exec, removed, failed);
   return { removed, failed };
 }
 
 // The command line.
 
-const VALUED = ['cwd', 'data'];
+const VALUED = ['cwd', 'data', 'branch'];
 const SWITCHES = ['apply', 'remote', 'json'];
 /** Every option the command line accepts, `keep` included. */
 export const OPTIONS = Object.freeze([...VALUED, 'keep', ...SWITCHES]);
-const USAGE = 'Usage: cleanup.mjs --cwd <dir> --data <dir> [--keep <folder> …] [--apply] [--remote] [--json]';
+const USAGE = 'Usage: cleanup.mjs --cwd <dir> --data <dir> [--keep <folder> …] [--branch <name>] [--apply] [--remote] [--json]';
 
 function parse(argv) {
   const flags = { keep: [] };
@@ -521,9 +542,9 @@ const itemLine = (e) => `  ${e.branch ?? '(no branch)'}${e.worktree ? `  (worktr
 function main(argv) {
   const flags = parse(argv);
   const cwd = flags.cwd ?? process.cwd();
-  const plan = planCleanup(cwd, { keep: flags.keep, dataDir: flags.data }, run);
+  const plan = planCleanup(cwd, { keep: flags.keep, dataDir: flags.data, branch: flags.branch }, run);
   const remote = Boolean(flags.remote);
-  const done = flags.apply ? cleanup(cwd, plan, { remote, keep: flags.keep, dataDir: flags.data }, run) : null;
+  const done = flags.apply ? cleanup(cwd, plan, { remote, keep: flags.keep, dataDir: flags.data, branch: flags.branch }, run) : null;
   if (flags.json) {
     console.log(JSON.stringify(done ? { plan, ...done } : plan, null, 2));
     return;

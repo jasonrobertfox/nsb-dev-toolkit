@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cleanup, planCleanup, walkFs } from '../plugins/devkit/scripts/cleanup.mjs';
 import { run } from '../plugins/devkit/scripts/lib/run.mjs';
+import { readPorts, takePort } from '../plugins/devkit/scripts/lib/ports.mjs';
 import { readWork, workFile } from '../plugins/devkit/scripts/lib/work.mjs';
 import { tempRepo } from './helpers.mjs';
 
@@ -611,4 +612,95 @@ test('no command the sweep ran forces anything', () => {
     assert.ok(!/(^|\s)--force\b|(^|\s)-D(\s|$)|(^|\s)-f(\s|$)/.test(call), `forced: ${call}`);
     assert.ok(!/^git (-c \S+ )*(reset|clean|stash|checkout|restore)\b/.test(call), `ran ${call}`);
   }
+});
+
+// A piece's own scratch (#18), and one piece swept by itself.
+
+const WITH_SCRATCH = `${IGNORE}.superpowers/\n`;
+
+test('a finished worktree holding only .superpowers/ is swept, the scratch with it', () => {
+  const repo = project({ ignore: WITH_SCRATCH });
+  const path = mergedWorktree(repo, 'feat/30-scratch');
+  write(path, '.superpowers/sdd/plan/progress.md', '# ledger\n');
+  const plan = planCleanup(repo.dir, { dataDir: repo.data }, recording());
+  assert.ok(find(plan.remove, 'feat/30-scratch'), JSON.stringify(plan, null, 2));
+  const done = cleanup(repo.dir, plan, { dataDir: repo.data }, recording());
+  assert.deepEqual(done.failed, []);
+  assert.equal(existsSync(path), false);
+});
+
+test('.superpowers/ beside another ignored file keeps the worktree, naming that file', () => {
+  const repo = project({ ignore: WITH_SCRATCH });
+  const path = mergedWorktree(repo, 'feat/31-secret');
+  write(path, '.superpowers/sdd/plan/progress.md', '# ledger\n');
+  write(path, '.env', 'TOKEN=1\n');
+  const why = find(planCleanup(repo.dir, { dataDir: repo.data }, recording()).kept, 'feat/31-secret').why;
+  assert.match(why, /\.env/);
+  assert.doesNotMatch(why, /\.superpowers/);
+});
+
+test('a .superpowers folder deeper down is not scratch', () => {
+  const repo = project({ ignore: WITH_SCRATCH });
+  const path = mergedWorktree(repo, 'feat/32-deep');
+  write(path, 'sub/.superpowers/notes.md', 'mine\n');
+  assert.match(find(planCleanup(repo.dir, { dataDir: repo.data }, recording()).kept, 'feat/32-deep').why, /sub\/\.superpowers/);
+});
+
+test('--branch sweeps that piece only', () => {
+  const repo = project();
+  const a = mergedWorktree(repo, 'feat/33-a');
+  const b = mergedWorktree(repo, 'feat/34-b');
+  const plan = planCleanup(repo.dir, { dataDir: repo.data, branch: 'feat/33-a' }, recording());
+  assert.deepEqual(plan.remove.map((e) => e.branch), ['feat/33-a']);
+  assert.deepEqual(plan.kept, []);
+  const done = cleanup(repo.dir, plan, { dataDir: repo.data, branch: 'feat/33-a' }, recording());
+  assert.deepEqual(done.failed, []);
+  assert.equal(existsSync(a), false);
+  assert.ok(existsSync(b) && branchExists(repo, 'feat/34-b'));
+});
+
+test('--branch on a piece still building keeps it and touches nothing else', () => {
+  const repo = project();
+  mergedWorktree(repo, 'feat/35-a');
+  mergedWorktree(repo, 'feat/36-b');
+  putOnBoard(repo, [{ branch: 'feat/35-a', state: 'building' }]);
+  const plan = planCleanup(repo.dir, { dataDir: repo.data, branch: 'feat/35-a' }, recording());
+  assert.deepEqual(plan.remove, []);
+  assert.match(find(plan.kept, 'feat/35-a').why, /building/);
+  assert.equal(plan.kept.length, 1);
+});
+
+test('--branch with --remote deletes only that branch on origin', () => {
+  const repo = project();
+  mergedWorktree(repo, 'feat/37-a');
+  mergedWorktree(repo, 'feat/38-b');
+  repo.git('push', '-q', 'origin', 'feat/37-a', 'feat/38-b');
+  repo.git('fetch', '-q', 'origin');
+  const plan = planCleanup(repo.dir, { dataDir: repo.data, branch: 'feat/37-a' }, recording());
+  assert.deepEqual(plan.remote, ['feat/37-a']);
+  const done = cleanup(repo.dir, plan, { remote: true, dataDir: repo.data, branch: 'feat/37-a' }, recording());
+  assert.deepEqual(done.failed, []);
+  assert.equal(onOrigin(repo, 'feat/37-a'), false);
+  assert.ok(onOrigin(repo, 'feat/38-b'));
+});
+
+test('the command line takes --branch', () => {
+  const repo = project();
+  mergedWorktree(repo, 'feat/39-a');
+  mergedWorktree(repo, 'feat/40-b');
+  const r = spawnSync(process.execPath, [SCRIPT, '--cwd', repo.dir, '--data', repo.data, '--branch', 'feat/39-a'], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /feat\/39-a/);
+  assert.doesNotMatch(r.stdout, /feat\/40-b/);
+});
+
+test("a swept worktree's port comes back", async () => {
+  const repo = project();
+  const path = mergedWorktree(repo, 'feat/41-served');
+  await takePort(repo.data, path, { isFree: async () => true });
+  assert.equal(readPorts(repo.data).length, 1);
+  const done = cleanup(repo.dir, planCleanup(repo.dir, { dataDir: repo.data }, recording()), { dataDir: repo.data }, recording());
+  assert.deepEqual(done.failed, []);
+  assert.equal(existsSync(path), false);
+  assert.deepEqual(readPorts(repo.data), []);
 });

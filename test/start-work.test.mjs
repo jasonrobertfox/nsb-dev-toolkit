@@ -158,20 +158,15 @@ test('startWork makes the worktree at the main ref, the board entry and the labe
   assert.equal(p.git('status', '--porcelain'), before.status);
 });
 
-test('a clash with another board entry refuses and makes nothing; with force it goes ahead', () => {
+test('a clash with another board entry is reported and the work is made anyway', () => {
   const p = project();
   p.git('branch', 'feat/9-money', 'main');
   claim(p.data, 'o/n', { branch: 'feat/9-money', sessionId: 'x', title: '#9 Money', issues: [9], paths: ['src'] });
   const exec = execWith();
   const plan = planWork(p.dir, p.data, { ...ask, exec });
   assert.deepEqual(plan.clashes, [{ branch: 'feat/9-money', shared: ['src'] }]);
-  assert.throws(() => startWork(plan, { projectDir: p.dir, dataDir: p.data, exec }), /feat\/9-money/);
-  assert.equal(existsSync(plan.worktree), false);
-  assert.equal(readWork(p.data, 'o/n').length, 1);
-  assert.deepEqual(exec.calls, []);
-
-  startWork(plan, { projectDir: p.dir, dataDir: p.data, exec, force: true });
-  assert.ok(existsSync(plan.worktree));
+  startWork(plan, { projectDir: p.dir, dataDir: p.data, exec });
+  assert.ok(existsSync(plan.worktree), 'a clash never stops the work: the release manager resolves it at merge');
   assert.equal(readWork(p.data, 'o/n').length, 2);
 });
 
@@ -605,15 +600,18 @@ test('--dry-run prints the plan and makes nothing, in a folder with a space', ()
   assert.deepEqual(readWork(p.data, 'o/n'), []);
 });
 
-test('the command line with a clash prints it and exits 2, having made nothing', () => {
+test('the command line with a clash names it and goes on; --force is still accepted', () => {
   const p = project();
   p.git('branch', 'feat/9-money', 'main');
   claim(p.data, 'o/n', { branch: 'feat/9-money', sessionId: 'x', title: '#9 Money', issues: [9], paths: ['src/bills/x.js'] });
   const r = cli(p, '--type', 'feat', '--issue', '12', '--title', 'Bills list', '--paths', 'src/bills', '--design', DESIGN);
-  assert.equal(r.status, 2, r.stderr);
-  assert.match(r.stdout + r.stderr, /feat\/9-money/);
-  assert.equal(existsSync(join(p.dir, '.claude', 'worktrees', 'feat-12-bills-list')), false);
-  assert.equal(readWork(p.data, 'o/n').length, 1);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /Shares files with other work in flight[^\n]*release manager resolves it at merge/);
+  assert.match(r.stderr, /feat\/9-money: src\/bills\/x\.js/);
+  assert.ok(existsSync(join(p.dir, '.claude', 'worktrees', 'feat-12-bills-list')));
+  assert.equal(readWork(p.data, 'o/n').length, 2);
+  const again = cli(p, '--type', 'feat', '--issue', '14', '--title', 'Bills total', '--paths', 'src/bills', '--design', DESIGN, '--force', '--dry-run');
+  assert.equal(again.status, 0, again.stderr);
 });
 
 test('the command line refuses bad arguments plainly', () => {
@@ -654,6 +652,12 @@ test('the brief template is under 30 lines and never pushes main', () => {
     assert.match(text, words);
   }
   assert.doesNotMatch(text, /Do not ask leave to start/, 'a session waits for Jason\'s OK on its plan');
+  assert.match(text, /hand over by yourself/, 'a session hands over when its plan is done, with no "done" from Jason');
+  assert.doesNotMatch(text, /On his OK, hand over/);
+  assert.match(text, /say so to Jason/, 'a plan that is two pieces is said to Jason, not sent to the release manager');
+  assert.match(text, /no dev server by yourself and never ask to/);
+  assert.ok(text.includes('node "{{ports}}" take --cwd . --data "{{data}}"'), 'a dev server Jason asks for runs on its own port');
+  assert.match(text, /your plan, a prototype, a screen he asked to see/);
   // The plan groups its tasks into lanes, and the building keeps what the panel reads its progress from.
   const step = (n) => text.split('\n').find((line) => line.startsWith(`${n}. `)) ?? '';
   assert.match(step(2), /lanes/);
@@ -677,6 +681,7 @@ test('the printed brief holds real paths, names the standard, and no variable a 
   assert.ok(r.stdout.includes(`--data "${fwd(p.data)}"`), r.stdout);
   assert.ok(r.stdout.includes(fwd(join(ROOT, 'STANDARD.md'))), 'the brief names the standard by its real path');
   assert.ok(r.stdout.includes(`node "${fwd(join(ROOT, 'scripts', 'labels.mjs'))}" set <n> to-look --repo o/n`), r.stdout);
+  assert.ok(r.stdout.includes(`node "${fwd(join(ROOT, 'scripts', 'ports.mjs'))}" take --cwd . --data "${fwd(p.data)}"`), r.stdout);
 });
 
 test('with no paths named, the brief says to claim the area on the board, not to message the release manager', () => {
@@ -698,12 +703,12 @@ test('the brief says finish what you find: the area is where a session starts, n
   for (const words of [
     /A fault or loose end you come across in what you're building is part of this piece: fix it here, even if it's outside your area\./,
     /Your area is where you start, not a fence\./,
-    /Before touching a file outside it, send the release manager one line saying which file and why/,
-    /If another session holds that file, the release manager sequences the two; you don't stop\./,
+    /A file outside it you just touch: the release manager resolves any clash when it merges\./,
     /A GitHub issue is only for what Jason himself sets aside, or for a different feature that needs its own design\. Ask him before filing one\./,
     /Never file an issue to avoid finishing\./,
   ]) assert.match(finish, words);
   assert.doesNotMatch(brief, /If you need a file outside it/, 'the old fence wording is gone');
+  assert.doesNotMatch(brief, /send the release manager one line/, 'the hand-over note is the only message');
 });
 
 test('the claim command in the brief runs as printed, from a plugin and a data folder with a space', async () => {

@@ -41,8 +41,8 @@ Every one of Jason's software projects works the same way, and every devkit skil
   *The issues are the record of what was asked for and what shipped.*
 - In a project that ships `full`, a milestone is a release, named like `v0.47.0`: an issue in it goes out in that release, and an issue with no milestone is not scheduled yet.
   *Anyone can see what the next release holds without asking.*
-- An open issue carries one status label at a time, one of `planned`, `building`, `to-look` (waiting for Jason to look at it in development), `handed-over` or `in-release` (on `develop`, or in the release), and `scripts/labels.mjs` makes them in a repo.
-  *Where each piece of work stands is visible on GitHub.*
+- An open issue carries one status label at a time, one of `planned`, `building`, `to-look` (something waits on Jason to look at: a plan, a prototype, a screen he asked to see) or `finished` (on `develop` and checked, its session closed), and `scripts/labels.mjs` makes them in a repo.
+  *Where each piece of work stands is visible on GitHub, in the three words Jason uses: building, finished, live.*
 - A closed issue means shipped: the ship closes its issues, and nobody closes one by hand.
   *An issue closes when its fix is live, not when a branch merges.*
 - In a project that ships `full`, the milestone's description holds the release's running notes: the merge order and the shared numbers handed out.
@@ -66,22 +66,31 @@ Every one of Jason's software projects works the same way, and every devkit skil
   *Shipping belongs to one session, so releases never collide.*
 - A work session finishes what it finds: a fault or loose end in what it builds is part of its piece, fixed there even outside its area, which is where it starts, not a fence; a GitHub issue is only for what Jason himself sets aside or a different feature that needs its own design, asked of him first, and never filed to avoid finishing.
   *A loose end filed instead of finished is one more thing for Jason to reassess and remember.*
-- A work session sends no message while it builds but one line to the release manager before touching a file outside its area, saying which file and why, and one line when its plan shows its piece is really two pieces; the release manager sequences any clash with another session, and the work session goes on. Shared numbers come with the work, noted on its issue, and where `devServer.oneAtATime` is set it asks Jason before starting the dev server.
+- A work session's hand-over note is its only message to any session: a file outside its area it touches, a plan that is really two pieces says so to Jason when he reads it, the release manager resolves any clash at merge, and shared numbers come with the work, noted on its issue.
   *Every message between sessions costs both of them.*
 - A batch is one session, one branch and one area of the app, answering one or several issues: the branch is named for its lead issue, every commit names the issue it answers, and the hand-over note lists them all.
   *One session per area keeps sessions from talking across each other.*
-- `node "${CLAUDE_PLUGIN_ROOT}/scripts/overlap.mjs" --cwd .` lists every other unfinished branch, the files it touches and which of them this branch touches too; `scripts/start-work.mjs` checks the same when work is set up, and makes nothing on a clash until Jason decides.
-  *Overlap is seen early, not found at merge, and what to do about it is Jason's call.*
+- `node "${CLAUDE_PLUGIN_ROOT}/scripts/overlap.mjs" --cwd .` lists every other unfinished branch, the files it touches and which of them this branch touches too; `scripts/start-work.mjs` names the same when work is set up and goes on, the release manager resolving any clash at merge.
+  *Overlap is seen early, and starting work never waits on it.*
 - A session claims its area on the board at start with `node "${CLAUDE_PLUGIN_ROOT}/scripts/work.mjs" claim`, and reads the board (`work.mjs list`) before touching a file outside that area.
   *Every session sees what the others are working on, even before their first commit.*
 - The release manager merges and checks only work marked handed over on the board, never work in progress, and in a managed project it merges each piece into `develop` as it is handed over, with no yes from Jason, several waiting notes together in one check.
   *A branch that is still changing is not ready to be tried, and a finished one should not wait for the rest.*
-- When Jason says the work is done, the work session rebases on the base its brief names (`origin/develop` in a managed project, `origin/main` in a basics one or for a patch, or the piece it was cut from), runs only the tests for what it touched, once, pushes its own branch and hands over with `/devkit:hand-over`, in one note.
-  *The release manager receives a branch that is current, and hand-over goes one way.*
+- When every task in its plan is done and the tests for what it touched pass, a work session hands over by itself with `/devkit:hand-over`, with no "done" from Jason: it rebases on the base its brief names (`origin/develop` in a managed project, `origin/main` in a basics one or for a patch, or the piece it was cut from), runs only the tests for what it touched, once, pushes its own branch, sends its one note and tells Jason so in a line or two.
+  *The release manager receives a branch that is current, hand-over goes one way, and nothing waits on Jason until the ship.*
 - A work session never asks leave to start, only Jason's OK on its plan, and a conflict at merge is the release manager's to resolve; where it cannot tell what the work intends, it asks Jason.
   *Nobody waits on a session that has moved on.*
 - A session learns of a toolkit update on Jason's next message to it, re-reads the standard and its skills and follows them from then on, redoing nothing; whoever ships for a project then brings its `CLAUDE.md` section and toolkit version up as its own patch, on Jason's yes, with `/devkit:refresh`.
   *A toolkit release reaches every session and every project without Jason explaining it again.*
+
+## Dev servers
+
+- A session starts no dev server by itself and never asks to; when Jason asks to look at a piece before it is finished, its session starts one for its own worktree on the port `node "${CLAUDE_PLUGIN_ROOT}/scripts/ports.mjs" take --cwd . --data "${CLAUDE_PLUGIN_DATA}"` gives it, gives him the address, stops it when it hands over, and only where `devServer.oneAtATime` is true says in one line that the preview is the one server.
+  *Jason looks at built work when he chooses, and is never asked about a server.*
+- Each folder's dev server runs on its own port, unique across every project and given back when its worktree is swept, as `PORT` in its environment and in place of `{port}` in `devServer.command`, and a session stops only a dev server it started.
+  *Several dev servers run at once, and none stops another session's or another project's.*
+- A managed project has one preview, run by the release manager from its develop checkout and restarted as each piece is finished, or its `preview` address where `develop` deploys by itself; what Jason finds there becomes a piece of its own.
+  *Jason looks at built work in one place, and it always shows `develop`.*
 
 ## Designing and building
 
@@ -130,21 +139,25 @@ Every one of Jason's software projects works the same way, and every devkit skil
   *The guard needs to know which session may ship.*
 - In a managed project work starts at the release manager: Jason plans and designs each piece with it, and it sets up each batch with `scripts/start-work.mjs` and starts the batch's session, or gives Jason the folder and the brief to paste.
   *One session sees all the work, so no two batches claim the same files.*
-- The release manager starts no new feature work, but the final adjustments and bug fixes of consolidating are its own: merge conflicts, what the review pass finds and what the whole check turns up are fixed on the candidate, not sent back.
-  *A round trip to a session that has moved on costs more than the fix.*
+- The release manager starts no new feature work: it is a work coordinator and planner that changes a project's files itself only to resolve merge conflicts, to fix what the whole check breaks on `develop` at a merge (and, in a full ship, what its one review pass finds serious), and to write the version commit, and every other change, a one-line fix from the preview included, is a piece with its own issue, branch and session.
+  *The work happens in the pieces' branches, where it is designed, tested and seen (Jason: "not trying to do the work that an issue encapsulates").*
 - The release manager brings `main` up to `origin/main` before it starts, and `develop` up to `origin/develop` in its own checkout of it (`.claude/worktrees/develop`, made by `scripts/develop.mjs`) before it merges anything, by fast-forward only, never by stash, reset or force.
   *Work starts from the latest code.*
 - The release manager starts each release by checking, with `scripts/audit.mjs`, that the project is on the latest toolkit and on the latest release of each shared NSB package (`nsb-feedback` among them), and plans bringing up what is behind as a piece of the release, on Jason's yes; the toolkit's own section and version come up with `/devkit:refresh`, as their own patch.
   *Every project stays on the newest shared parts, and an update is checked like any other piece.*
 - The release manager hands out shared numbers when it plans the work, noted on the issue.
   *Two sessions picking the same number break each other.*
-- On each hand-over it merges the piece into `develop`, runs the whole check, fixes what breaks, and only then pushes `develop` and labels the issue `in-release`; when every planned piece is on `develop`, or when Jason says, it proposes the release, puts it together as the Shipping section says, and asks Jason "Ready to release?".
-  *Nothing finished is left behind without Jason knowing.*
+- On each hand-over it merges the piece into `develop`, runs the whole check, fixes what breaks, and only then pushes `develop`, labels the issue `finished`, closes the piece (its session archived, its worktree, local branch and branch on GitHub removed with `cleanup.mjs --branch`, its entry off the board), restarts the preview, updates the project's roadmap where `scripts/roadmap.mjs` names one, and tells Jason "#n finished."; when every planned piece is on `develop`, or when Jason says, it proposes the release, puts it together as the Shipping section says, and asks Jason "Ready to release?".
+  *A finished piece leaves nothing for Jason to tidy, and nothing finished is left behind without him knowing.*
+- It archives other sessions only on Jason's word, so it asks him once, as it plans a release, whether it may close sessions and remove worktrees as pieces finish, and his yes stands for that release session.
+  *The app lets one session archive another only when Jason says so.*
+- It writes to Jason only when it needs him, when a piece is finished, or when something failed, and on a status event or a note that needs nothing from him it does its work and writes nothing.
+  *Every line Jason reads is worth reading.*
 - It ships the way the Shipping section says for the project's `shipping`, and after a light ship only what follows every ship comes next: the GitHub release with its notes, the issues closed, and the closing question, whose yes sweeps up and refreshes the dashboard.
   *A light ship takes minutes, not an afternoon.*
 - After each ship, and whenever Jason asks, the dashboard is refreshed: one private page, "Development standing", rebuilt whole from every project by `/devkit:dashboard`.
   *Where everything stands is one look away, and no session overwrites another's part.*
-- Once a release has shipped, it asks Jason one closing question, close and clean up or close and start the next release, and his one yes does it all: the release's work sessions archived, the sweep here and on GitHub, the dashboard, one line to each Keep effort, and for the next release a fresh release manager session, detached, while this one stops shipping and is archived.
+- Once a release has shipped, it asks Jason one closing question, close and clean up or close and start the next release, and his one yes does it all: the release's work sessions archived (most closed as they finished), the sweep of what is left here and on GitHub, the dashboard, one line to each Keep effort, and for the next release a fresh release manager session, detached, while this one stops shipping and is archived.
   *A finished release takes one yes to close, and the next one starts with a clear head.*
 - A change to the toolkit itself, from any project, goes through `/devkit:improve-toolkit`.
   *Every project gets the same fix.*
@@ -201,10 +214,10 @@ A full ship, in this order:
 
 ## Cleanup
 
-- After a ship, `/devkit:cleanup` sweeps up worktrees and branches whose work is already on the main branch or on `origin/develop`, never `develop` or its checkout, with a dry run first: after a release it is shown in the closing question, whose one yes covers the sweep and the merged branches on GitHub; a sweep Jason asks for by itself removes on his yes, and its merged branches on GitHub go only on a separate yes.
+- Each piece is swept by itself as it is finished (`cleanup.mjs --branch`), and after a ship `/devkit:cleanup` sweeps up worktrees and branches whose work is already on the main branch or on `origin/develop`, never `develop` or its checkout, with a dry run first: after a release it is shown in the closing question, whose one yes covers the sweep and the merged branches on GitHub; a sweep Jason asks for by itself removes on his yes, and its merged branches on GitHub go only on a separate yes.
   *Finished work leaves no clutter for the next session to wonder about.*
-- It never removes a worktree with uncommitted changes or one an open session is using, never an unmerged branch, and never with force.
-  *A sweep that could lose work would not be run.*
+- It counts a piece's `.superpowers/` folder as its own scratch, deleted with its worktree, and never removes a worktree with uncommitted changes, other files git ignores that are not rebuilt, or one an open session is using, never an unmerged branch, and never with force.
+  *A sweep that could lose work would not be run, and a finished piece's plan ledger is in its commits.*
 
 ## Cloud sessions
 
