@@ -11,6 +11,7 @@ import { existsSync, lstatSync, readdirSync, realpathSync, rmdirSync, statSync, 
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { baseRef, landedRefs } from './lib/base.mjs';
 import { isMain } from './lib/main.mjs';
+import { givePortBack } from './lib/ports.mjs';
 import { projectSettings } from './lib/project.mjs';
 import { run } from './lib/run.mjs';
 import { SettingsError } from './lib/settings.mjs';
@@ -402,6 +403,13 @@ function sweepHere(projectDir, plan, keep, dataDir, exec, removed, failed) {
           git('worktree', 'prune');
         }
         removed.push(`worktree ${worktree}`);
+        if (dataDir) {
+          try {
+            givePortBack(dataDir, worktree);
+          } catch (err) {
+            failed.push({ what: `the dev server port of ${worktree}`, error: firstLine(err.message) });
+          }
+        }
       }
       if (branch) {
         if (isAncestor(git, ref, 'HEAD')) {

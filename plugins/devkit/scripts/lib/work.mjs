@@ -225,6 +225,31 @@ function releaseLock(lock, token) {
 }
 
 /**
+ * Run `fn` holding the board's kind of lock on any file (`lock`, made beside
+ * what it guards), and release it once `fn` returns or, when it returns a
+ * promise, once that settles. Throws BoardBusyError after two seconds' wait.
+ * @template T
+ * @param {string} lock
+ * @param {() => T} fn
+ * @returns {T}
+ */
+export function withFileLock(lock, fn) {
+  const token = takeLock(lock);
+  let result;
+  try {
+    result = fn();
+  } catch (err) {
+    releaseLock(lock, token);
+    throw err;
+  }
+  if (result && typeof result.then === 'function') {
+    return result.finally(() => releaseLock(lock, token));
+  }
+  releaseLock(lock, token);
+  return result;
+}
+
+/**
  * Run `change` on the board's entries under the board's lock, and write what
  * it returns, unless it returns null.
  * @template T

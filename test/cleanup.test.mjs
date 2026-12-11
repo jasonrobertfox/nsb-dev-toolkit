@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cleanup, planCleanup, walkFs } from '../plugins/devkit/scripts/cleanup.mjs';
 import { run } from '../plugins/devkit/scripts/lib/run.mjs';
+import { readPorts, takePort } from '../plugins/devkit/scripts/lib/ports.mjs';
 import { readWork, workFile } from '../plugins/devkit/scripts/lib/work.mjs';
 import { tempRepo } from './helpers.mjs';
 
@@ -691,4 +692,15 @@ test('the command line takes --branch', () => {
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /feat\/39-a/);
   assert.doesNotMatch(r.stdout, /feat\/40-b/);
+});
+
+test("a swept worktree's port comes back", async () => {
+  const repo = project();
+  const path = mergedWorktree(repo, 'feat/41-served');
+  await takePort(repo.data, path, { isFree: async () => true });
+  assert.equal(readPorts(repo.data).length, 1);
+  const done = cleanup(repo.dir, planCleanup(repo.dir, { dataDir: repo.data }, recording()), { dataDir: repo.data }, recording());
+  assert.deepEqual(done.failed, []);
+  assert.equal(existsSync(path), false);
+  assert.deepEqual(readPorts(repo.data), []);
 });
