@@ -109,7 +109,8 @@ import { SettingsError, readSettings } from '../scripts/lib/settings.mjs';
 //   and rollback commands, when set; `npm.cmd`, `npx.cmd`, `pnpm.cmd` and
 //   `yarn.cmd` match as npm, npx, pnpm and yarn.
 // - The toolkit's finish.mjs and ship.mjs, run with node by any path, are
-//   guarded the same way: they push develop and main.
+//   guarded the same way: they push develop and main. They are judged by the
+//   project their --cwd names, as a push is by git -C.
 // - A settings file that exists but cannot be used stops a push of main,
 //   master or production, or one with no refspec, for every session, saying
 //   what to fix. A missing settings file allows everything.
@@ -844,6 +845,12 @@ function actions(read, cwd, placeOf) {
         found.push({ kind: 'push', place: at, targets: run.viaXargs ? 'all' : targets });
       }
     }
+    if (runsReleaseScript(run.words)) {
+      // finish.mjs and ship.mjs act on the project their --cwd names, not the folder they run in: judged there.
+      const at = run.words.indexOf('--cwd');
+      const named = at === -1 ? run.folder : folderOf(run.folder, run.words[at + 1]);
+      found.push({ kind: 'release', place: named === run.folder ? place : placeOf(named) });
+    }
     found.push({ kind: 'run', place, words: run.words, net: run.net });
   }
   return found;
@@ -998,8 +1005,10 @@ export function decide({ command, sessionId, settings, role, currentBranch, shel
     if (action.kind === 'push') {
       const reason = pushRefusal(action.place, action.targets, sessionId);
       if (reason) return { allow: false, reason };
+    } else if (action.kind === 'release') {
+      if (guardedHere(action.place, sessionId)) return { allow: false, reason: refusal(action.place) };
     } else if (guardedHere(action.place, sessionId)
-      && (mergesPullRequest(action.words) || runsReleaseScript(action.words) || runsGuarded(action.place.settings, action, structured))) {
+      && (mergesPullRequest(action.words) || runsGuarded(action.place.settings, action, structured))) {
       return { allow: false, reason: refusal(action.place) };
     }
   }

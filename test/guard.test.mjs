@@ -994,3 +994,19 @@ test('a release script is seen after a node option that takes a value', async ()
   assert.equal(runsReleaseScript(['node', 'plugins/devkit/scripts/check.mjs', '--cwd', '.']), false);
   assert.equal(runsReleaseScript(['git', 'add', 'ship.mjs']), false);
 });
+
+test('a release script is judged by the project its --cwd names', () => {
+  const managed = { settings, role, currentBranch: 'main' };
+  const open = { settings: basics, role: null, currentBranch: 'main' };
+  const lookup = (folder) => (/managed$/.test(folder) ? managed : open);
+  const from = (here, sessionId, command) => decide({ command, sessionId, here, cwd: 'C:/here', lookup, currentBranch: 'main', settings: here.settings, role: here.role }).allow;
+  // From a basics project, a session without the role cannot ship the managed one.
+  assert.equal(from(open, 'other', 'node C:/devkit/scripts/ship.mjs --cwd C:/work/managed --data x'), false);
+  assert.equal(from(open, 'other', 'cd C:/elsewhere && node C:/devkit/scripts/finish.mjs feat/1-x --cwd C:/work/managed --data x'), false);
+  // Its release manager can, from wherever it sits, even a managed project whose role it lacks.
+  assert.equal(from(open, 'mgr', 'node C:/devkit/scripts/ship.mjs --cwd C:/work/managed --data x'), true);
+  const other = { settings, role: { ...role, sessionId: 'someone' }, currentBranch: 'feat/1-x' };
+  assert.equal(from(other, 'mgr', 'node C:/devkit/scripts/ship.mjs --cwd C:/work/managed --data x'), true);
+  // A --cwd that cannot be told is judged as the session's own project.
+  assert.equal(from(other, 'mgr', 'node C:/devkit/scripts/ship.mjs --cwd "$WHERE" --data x'), false);
+});
