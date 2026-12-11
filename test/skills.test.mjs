@@ -265,8 +265,10 @@ test('hand-over rebases, runs only its own tests, pushes and hands the branch to
   assert.match(handOver, /the session that started this one/);
   assert.match(handOver, /pass it on/);
   const rebase = handOver.split('\n').find((l) => l.startsWith('1. '));
-  assert.match(rebase, /rebase on the branch yours started from: `git rebase origin\/main`, or `git rebase origin\/<that branch>` when your brief started it from another/,
-    'a branch started from a release candidate rebases on it, not on main, which would flatten its merges');
+  assert.match(rebase, /rebase on the base your brief names: `git rebase origin\/develop` in a managed project, `git rebase origin\/main` in a basics one or for a patch, or `git rebase origin\/<that branch>` when your brief started it from another piece/,
+    'a branch rebases on the base its brief names, never main for work cut from develop, which would flatten its merges');
+  assert.match(handOver, /git log origin\/<base>\.\.HEAD/, 'the commit check reads only what the branch adds to its base');
+  assert.match(handOver, /never on `main`, `develop` or `production`/);
   assert.match(read('STANDARD.md'), /rebases on the base its brief names \(`origin\/develop` in a managed project, `origin\/main` in a basics one or for a patch, or the piece it was cut from\)/);
   const managedPath = handOver.slice(handOver.indexOf('## In a managed project'), handOver.indexOf('## In a basics project'));
   assert.match(managedPath, /note holds[^\n]*anything you found and didn't finish, with why\. "Outside my area" is not a reason\./, 'the note lists what was found and not finished');
@@ -282,14 +284,15 @@ test('hand-over rebases, runs only its own tests, pushes and hands the branch to
 
 const RELEASE_MANAGER_SECTIONS = [
   'Starting the release session', 'Planning the work with Jason', 'When work comes back',
-  'When everything is back', 'Shipping', 'Afterwards',
+  'Putting the release together', 'Shipping', 'Afterwards',
 ];
 
 test('release-manager plans the work, starts the sessions, integrates and ships', () => {
   checkSkill('release-manager', {
     triggers: ['release manager', 'start a release manager', 'ship the release', 'plan the work',
       'next release', 'this is the release session', 'release session'],
-    scripts: ['scripts/role.mjs', 'scripts/start-work.mjs', 'scripts/work.mjs', 'scripts/check.mjs', 'scripts/next-version.mjs', 'scripts/names.mjs'],
+    scripts: ['scripts/role.mjs', 'scripts/start-work.mjs', 'scripts/work.mjs', 'scripts/check.mjs', 'scripts/next-version.mjs', 'scripts/names.mjs',
+      'scripts/develop.mjs', 'scripts/labels.mjs'],
     mustSay: [/role\.mjs take/, /start-work\.mjs/, /work\.mjs list/, /check\.mjs/, /Jason's yes/i, /leave_off/,
       /never by hand/, /no new feature work/, /`shipping` is `full`/, /one review pass/, /never rerun/, /follow-up/, /nothing uncommitted/,
       /github\.com\/.*\/actions/, /Ready to release\?/, /--dry-run/, /`use_worktree: false`/, /under 60 characters/,
@@ -300,24 +303,36 @@ test('release-manager plans the work, starts the sessions, integrates and ships'
   });
   const text = read('skills/release-manager/SKILL.md');
   const part = (title) => { const at = text.indexOf(`\n## ${title}\n`); const next = text.indexOf('\n## ', at + 1); return text.slice(at, next === -1 ? undefined : next); };
-  const back = part('When everything is back');
-  const order = ['Merge the handed-over branches', '/code-review', 'check.mjs', 'Fix what breaks', 'Ready to release?'].map((w) => back.indexOf(w));
-  assert.ok(order.every((at, i) => at !== -1 && (i === 0 || at > order[i - 1])), `merge, review, check once, fix, ask: ${order}`);
-  assert.match(back, /a fix after a failed check earns the next run/);
+  const comesBack = part('When work comes back');
+  // Each piece lands on develop as it is handed over: fast-forward, merge, check, and only then push and label.
+  const landing = ['git merge --ff-only origin/develop', 'git merge --no-ff origin/<branch>', 'check.mjs', 'Fix what breaks', 'git push origin develop', 'in-release'].map((w) => comesBack.indexOf(w));
+  assert.ok(landing.every((at, i) => at !== -1 && (i === 0 || at > landing[i - 1])), `fast-forward, merge, check, fix, push develop, label: ${landing}`);
+  assert.match(comesBack, /no yes from Jason/);
+  assert.match(comesBack, /develop checkout/);
+  assert.match(comesBack, /a fix after a failed check earns the next run/);
+  assert.match(comesBack, /a piece before any piece that builds on it/);
+  assert.match(comesBack, /Only once it has passed/);
+  assert.doesNotMatch(comesBack, /a release waits for the whole batch/);
+  const back = part('Putting the release together');
+  const order = ['Merge nothing more into `develop`', '/code-review', 'check.mjs', 'Ready to release?'].map((w) => back.indexOf(w));
+  assert.ok(order.every((at, i) => at !== -1 && (i === 0 || at > order[i - 1])), `freeze, review, check, ask: ${order}`);
+  assert.match(back, /origin\/main\.\.develop/);
   assert.match(back, /staging/);
   assert.match(back, /`commands\.rollback`/);
-  const comesBack = part('When work comes back');
+  assert.match(part('Starting the release session'), /scripts\/develop\.mjs" --cwd \./, 'the release manager makes its develop checkout at the start');
   assert.match(comesBack, /outside its area/);
   assert.match(comesBack, /sequence the two: decide which goes in first and resolve the clash when you merge/, 'a file outside an area is sequenced');
   assert.match(comesBack, /Never refuse it or stop the session/);
   assert.match(comesBack, /never ask it to file an issue instead of finishing/);
   assert.doesNotMatch(comesBack, /say yes, or say which piece holds/, 'the release manager no longer refuses');
   assert.match(part('Starting the release session'), /git merge --ff-only origin\/main/);
-  assert.match(back, /git merge --ff-only origin\/main/, 'the candidate starts from the latest main');
-  assert.ok(back.indexOf('--ff-only') < back.indexOf('Merge the handed-over branches'), 'fast-forward before any piece is merged');
   assert.match(text, /never stash, reset or force/);
-  assert.ok(back.includes('labels.mjs" set <n> in-release --repo <repo>'), 'a merged piece is labelled in-release');
+  assert.ok(comesBack.includes('labels.mjs" set <n> in-release --repo <repo>'), 'a piece on develop is labelled in-release');
   const ship = part('Shipping');
+  assert.match(ship, /git merge --ff-only origin\/develop/, 'main fast-forwards to develop');
+  assert.match(ship, /never force/);
+  assert.match(ship, /git merge origin\/main/, 'a patch is merged back into develop');
+  assert.match(ship, /git push origin develop/);
   assert.match(ship, /release-notes\.mjs" --cwd \. --json/);
   assert.match(ship, /gh release create <version> --repo <repo> --title <version> --notes-file/);
   assert.doesNotMatch(text, /gh release create[^\n]*(--notes "|--generate-notes)/);
