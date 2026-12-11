@@ -130,12 +130,13 @@ export function plansOf(entries, projectDir, exec) {
  * @param {string} projectDir
  * @param {Exec} exec  every git and gh call goes through it
  * @param {Date} [now]
- * @param {{ dataDir?: string }} [opts]  dataDir: the toolkit's data folder, which holds the board; none, no batches
+ * @param {{ dataDir?: string, settings?: import('./lib/settings.mjs').Settings }} [opts]  dataDir: the toolkit's data folder,
+ *   which holds the board; none, no batches. settings: the project's, read elsewhere; none, read from projectDir
  * @returns {Standing}
  * @throws {import('./lib/settings.mjs').SettingsError} when the settings are missing or invalid
  */
-export function standing(projectDir, exec, now = new Date(), { dataDir } = {}) {
-  const settings = readSettings(projectDir);
+export function standing(projectDir, exec, now = new Date(), { dataDir, settings: given } = {}) {
+  const settings = given ?? readSettings(projectDir);
   const problems = [];
 
   let live = null;

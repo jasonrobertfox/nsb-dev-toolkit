@@ -101,6 +101,44 @@ test('dashboard: a repo found in two folders carries a problem line naming the o
   assert.ok(d.projects[0].problems.includes(`also found in ${join(root, 'a worktree')}`), d.projects[0].problems.join('; '));
 });
 
+/** A project at root/name whose folder is on feat/school-site, a branch without the settings file. */
+function offMain(root, name, opts) {
+  const dir = project(root, name, opts);
+  const git = (...args) => run('git', args, { cwd: dir });
+  git('checkout', '-q', '-b', 'feat/school-site');
+  git('rm', '-q', '.claude/dev-toolkit.json');
+  git('commit', '-q', '-m', 'A branch without the settings');
+  return { dir, git };
+}
+
+test('dashboard: a project whose folder is on a branch without the settings is found through its worktree on main, once, under its own folder', () => {
+  const root = tempDir();
+  const { dir, git } = offMain(root, 'wabi sabi', { project: 'Wabi Sabi web', repo: 'o/wabi' });
+  // A worktree on another branch, whose settings name the project otherwise: main's win.
+  git('branch', 'old', 'main');
+  git('worktree', 'add', '-q', '.claude/worktrees/old', 'old');
+  write(join(dir, '.claude/worktrees/old'), '.claude/dev-toolkit.json', { toolkit: '0.1.0', project: 'Old name', repo: 'o/wabi', level: 'managed', commands: { check: 'npm test' } });
+  git('worktree', 'add', '-q', '.claude/worktrees/main', 'main');
+
+  assert.deepEqual(projectsUnder(root), [dir]);
+  const d = dashboard({ root }, execWith({ 'gh issue list --repo o/wabi': JSON.stringify([issue('o/wabi', 61, ['building'], 'School site match')]) }));
+  assert.equal(d.projects.length, 1);
+  const [wabi] = d.projects;
+  assert.equal(wabi.project, 'Wabi Sabi web');
+  assert.equal(wabi.folder, dir);
+  assert.deepEqual(wabi.items.map((i) => i.number), [61]);
+  assert.ok(wabi.problems.includes('its folder is on feat/school-site, not main'), wabi.problems.join('; '));
+});
+
+test('dashboard: a clone on main and a folder of the same repo on a feature branch are listed once, the clone kept', () => {
+  const root = tempDir();
+  offMain(root, 'a feature folder', { project: 'Portal', repo: 'o/portal' }).git('worktree', 'add', '-q', '.claude/worktrees/main', 'main');
+  const clone = project(root, 'z clone', { project: 'Portal', repo: 'o/portal' });
+  const d = dashboard({ root }, execWith({ 'gh issue list --repo o/portal': '[]' }));
+  assert.deepEqual(d.projects.map((p) => p.folder), [clone]);
+  assert.ok(d.projects[0].problems.includes(`also found in ${join(root, 'a feature folder')}`), d.projects[0].problems.join('; '));
+});
+
 test('dashboard: every project, the broken one with its problem, and what needs him', () => {
   const root = projectsFolder();
   const exec = execWith({
