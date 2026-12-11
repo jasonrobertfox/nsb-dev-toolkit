@@ -9,10 +9,10 @@ import { SettingsError } from '../plugins/devkit/scripts/lib/settings.mjs';
 import { developAhead, tempRepo } from './helpers.mjs';
 
 const FILE = '.claude/dev-toolkit.json';
-/** A managed project's settings from before it had develop, as main still holds them. */
-const OLD = { toolkit: '0.6.0', project: 'Portal', repo: 'o/n', level: 'managed', commands: { check: 'npm test' } };
+/** A managed project's settings from before it had develop, as main still holds them. `project` tells the copies apart: `toolkit` is no longer read. */
+const OLD = { toolkit: '0.6.0', project: 'Portal on main', repo: 'o/n', level: 'managed', commands: { check: 'npm test' } };
 /** The same project's settings after its refresh, as origin/develop holds them. */
-const NEW = { ...OLD, toolkit: '0.7.0', branches: { main: 'main', develop: 'develop' } };
+const NEW = { ...OLD, toolkit: '0.7.0', project: 'Portal on develop', branches: { main: 'main', develop: 'develop' } };
 
 const dirs = [];
 process.on('exit', () => {
@@ -45,7 +45,7 @@ test('origin/develop naming develop is read when the folder names none', () => {
   const { settings, ref } = projectSettings(repo.dir);
   assert.equal(ref, DEVELOP_REF);
   assert.equal(DEVELOP_REF, 'refs/remotes/origin/develop');
-  assert.equal(settings.toolkit, '0.7.0');
+  assert.equal(settings.project, 'Portal on develop');
   assert.equal(settings.branches.develop, 'develop');
   assert.equal(projectFile(repo.dir, DEVELOP_REF, 'CLAUDE.md'), '# On develop');
   assert.equal(projectFile(repo.dir, null, 'CLAUDE.md'), null, 'the folder itself has none');
@@ -55,11 +55,11 @@ test('origin/develop naming develop is read when the folder names none', () => {
 });
 
 test("the folder's own file wins once it names develop", () => {
-  const repo = repoWith({ ...NEW, toolkit: '0.7.1' });
+  const repo = repoWith({ ...NEW, project: 'Portal, its own file' });
   developAhead(repo, { [FILE]: NEW });
   const { settings, ref } = projectSettings(repo.dir);
   assert.equal(ref, null);
-  assert.equal(settings.toolkit, '0.7.1');
+  assert.equal(settings.project, 'Portal, its own file');
 });
 
 test("a folder with no settings file takes origin/develop's, and with neither it is missing", () => {
@@ -81,7 +81,7 @@ test("origin/develop's copy is passed over when it is broken or names no develop
     developAhead(repo, { [FILE]: copy });
     const { settings, ref } = projectSettings(repo.dir);
     assert.equal(ref, null, copy);
-    assert.equal(settings.toolkit, '0.6.0', copy);
+    assert.equal(settings.project, 'Portal on main', copy);
   }
 });
 
@@ -93,7 +93,7 @@ test('a local develop is never read', () => {
   assert.equal(repo.git('show', `develop:${FILE}`), JSON.stringify(NEW), 'the local develop does hold the new settings');
   const { settings, ref } = projectSettings(repo.dir);
   assert.equal(ref, null);
-  assert.equal(settings.toolkit, '0.6.0');
+  assert.equal(settings.project, 'Portal on main');
 });
 
 test("the folder's own broken file is thrown, whatever origin/develop holds", () => {
@@ -114,7 +114,7 @@ test("a folder that is not a checkout's top never asks git", () => {
   const alone = projectSettings(plain, counting);
   assert.equal(asked, 0, 'git was asked in a plain folder');
   assert.equal(alone.ref, null);
-  assert.equal(alone.settings.toolkit, '0.6.0');
+  assert.equal(alone.settings.project, 'Portal on main');
 
   // A folder inside a repo whose origin/develop names develop: with the real runner, git there would answer for the repo above.
   const repo = repoWith();
@@ -122,7 +122,7 @@ test("a folder that is not a checkout's top never asks git", () => {
   write(repo.dir, `sub/${FILE}`, OLD);
   const inside = projectSettings(join(repo.dir, 'sub'));
   assert.equal(inside.ref, null, "the repo above's develop was read");
-  assert.equal(inside.settings.toolkit, '0.6.0');
+  assert.equal(inside.settings.project, 'Portal on main');
 });
 
 test("a linked worktree cut from main reads origin/develop's too", () => {
@@ -142,6 +142,6 @@ test("git failing gives the folder's own", () => {
   developAhead(repo, { [FILE]: NEW });
   const { settings, ref } = projectSettings(repo.dir, never);
   assert.equal(ref, null);
-  assert.equal(settings.toolkit, '0.6.0');
+  assert.equal(settings.project, 'Portal on main');
   assert.equal(projectFile(repo.dir, DEVELOP_REF, 'CLAUDE.md', never), null);
 });
