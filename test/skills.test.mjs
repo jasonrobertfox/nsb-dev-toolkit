@@ -651,7 +651,8 @@ test("the toolkit's own settings file is managed, light, and valid", () => {
   assert.equal(settings.repo, 'jasonrobertfox/nsb-dev-toolkit');
   assert.equal(settings.commands.check, 'npm test');
   assert.equal(settings.commands.ship, null);
-  assert.equal('toolkit' in settings, false, 'the toolkit names no version of itself in its own settings');
+  // Kept until 0.8.0 is live: 0.7.x's scripts, which the release manager runs on develop until then, require it. Nothing reads it.
+  assert.match(settings.toolkit, /^\d+\.\d+\.\d+$/, 'the toolkit\'s own settings still name a toolkit, for the scripts live before 0.8.0');
 });
 
 test('the README says what the toolkit is, how it is installed, and names every script and skill', () => {
