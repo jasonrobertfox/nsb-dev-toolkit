@@ -299,15 +299,20 @@ test('release-manager plans the work, starts the sessions, integrates and ships'
       /github\.com\/.*\/actions/, /Ready to release\?/, /--dry-run/, /`use_worktree: false`/, /under 60 characters/,
       /gh issue list --repo <repo> --state open --search "<words>"/, /before `main` is pushed/,
       /superpowers:brainstorming/, /--design <doc>/, /--from <branch>/, /docs\/superpowers\/specs\//, /one plain line/, /\/devkit:ask/,
-      /handed over/, /never superpowers' browser-tab companion/, /\/devkit:refresh/, /a piece before any piece that builds on it/, /what was not built as designed/, /two pieces/],
-    mustNotSay: [/shipRunsCheck/, /skip this step/, /gh run/, /\bCI\b/, /after each merge/, /node -e/, /fixes #/, /send(s)? (it|the branch) back/, /once more/],
+      /handed over/, /never superpowers' browser-tab companion/, /\/devkit:refresh/, /a piece before any piece that builds on it/, /what was not built as designed/],
+    mustNotSay: [/exits 2/, /outside its area/, /set <n> (in-release|handed-over)/, /shipRunsCheck/, /skip this step/, /gh run/, /\bCI\b/, /after each merge/, /node -e/, /fixes #/, /send(s)? (it|the branch) back/, /once more/],
   });
   const text = read('skills/release-manager/SKILL.md');
   const part = (title) => { const at = text.indexOf(`\n## ${title}\n`); const next = text.indexOf('\n## ', at + 1); return text.slice(at, next === -1 ? undefined : next); };
   const comesBack = part('When work comes back');
   // Each piece lands on develop as it is handed over: fast-forward, merge, check, and only then push and label.
-  const landing = ['git merge --ff-only origin/develop', 'git merge --no-ff origin/<branch>', 'check.mjs', 'Fix what breaks', 'git push origin develop', 'in-release'].map((w) => comesBack.indexOf(w));
-  assert.ok(landing.every((at, i) => at !== -1 && (i === 0 || at > landing[i - 1])), `fast-forward, merge, check, fix, push develop, label: ${landing}`);
+  const landing = ['git merge --ff-only origin/develop', 'git merge --no-ff origin/<branch>', 'check.mjs', 'Fix what breaks', 'git push origin develop',
+    'labels.mjs" set <n> finished --repo <repo>', 'archive', 'cleanup.mjs" --cwd . --data "${CLAUDE_PLUGIN_DATA}" --branch <branch> --apply', '--apply --remote',
+    'ports.mjs" take --cwd "<develop checkout>"', 'roadmap', '"#<n> finished."'].map((w) => comesBack.indexOf(w));
+  assert.ok(landing.every((at, i) => at !== -1 && (i === 0 || at > landing[i - 1])), `fast-forward, merge, check, fix, push develop, label, close, preview, roadmap, one line: ${landing}`);
+  assert.match(comesBack, /needs nothing from him, do the work and write nothing/, 'an event that needs nothing from Jason gets no line');
+  assert.match(comesBack, /`preview`/);
+  assert.match(comesBack, /stops the preview only to restart it/);
   assert.match(comesBack, /no yes from Jason/);
   assert.match(comesBack, /develop checkout/);
   assert.match(comesBack, /a fix after a failed check earns the next run/);
@@ -321,14 +326,19 @@ test('release-manager plans the work, starts the sessions, integrates and ships'
   assert.match(back, /staging/);
   assert.match(back, /`commands\.rollback`/);
   assert.match(part('Starting the release session'), /scripts\/develop\.mjs" --cwd \./, 'the release manager makes its develop checkout at the start');
-  assert.match(comesBack, /outside its area/);
-  assert.match(comesBack, /sequence the two: decide which goes in first and resolve the clash when you merge/, 'a file outside an area is sequenced');
-  assert.match(comesBack, /Never refuse it or stop the session/);
-  assert.match(comesBack, /never ask it to file an issue instead of finishing/);
+  assert.match(comesBack, /resolve the clash when you merge/, 'shared files are the release manager\'s to resolve at merge');
+  assert.match(text, /Never ask a session to file an issue instead of finishing/);
+  const planningPart = part('Planning the work with Jason');
+  assert.ok(planningPart.includes("As pieces finish I'll close their sessions and remove their worktrees. OK?"), 'one yes per release to close sessions');
+  assert.ok(planningPart.includes('roadmap.mjs" show --cwd . --data "${CLAUDE_PLUGIN_DATA}"'), 'the roadmap is read when the release is planned');
+  assert.match(planningPart, /You start no new feature work yourself\./);
+  assert.match(planningPart, /only to resolve merge conflicts, to fix what the whole check breaks on `develop` at a merge, and to write the version commit/);
+  assert.match(planningPart, /one-line fix[^.]*own issue, branch and session/, 'feedback from the preview is a piece of its own');
+  assert.ok(part('Starting the release session').includes('labels.mjs" ensure --repo <repo>'), 'the labels are made at the start of a release');
   assert.doesNotMatch(comesBack, /say yes, or say which piece holds/, 'the release manager no longer refuses');
   assert.match(part('Starting the release session'), /git merge --ff-only origin\/main/);
   assert.match(text, /never stash, reset or force/);
-  assert.ok(comesBack.includes('labels.mjs" set <n> in-release --repo <repo>'), 'a piece on develop is labelled in-release');
+  assert.ok(comesBack.includes('labels.mjs" set <n> finished --repo <repo>'), 'a piece on develop is labelled finished');
   const ship = part('Shipping');
   assert.match(ship, /git merge --ff-only origin\/develop/, 'main fast-forwards to develop');
   assert.match(ship, /never force/);
@@ -362,7 +372,7 @@ test('release-manager plans the work, starts the sessions, integrates and ships'
   assert.ok(closeOrder.every((at, i) => at !== -1 && (i === 0 || at > closeOrder[i - 1])), `dry run, the question, A, B, one yes, archive, sweep, dashboard, Keep, then B's fresh session: ${closeOrder}`);
   assert.match(after, /dry run's few lines/, 'the dry run is shown in the question, so the one yes is an informed yes');
   assert.match(after, /issues closed at the ship/);
-  assert.match(after, /the ones this session started; every other open session's folder[^.]*goes in `--keep`/, 'only the release\'s own work sessions are archived and swept');
+  assert.match(after, /the ones this session started and has not closed yet; every other open session's folder[^.]*goes in `--keep`/, 'only the release\'s own work sessions are archived and swept');
   assert.match(after, /cannot tell which sessions are open, the answers sweep nothing/);
   assert.match(after, /`use_worktree: false`[^.]*on Fable[^.]*`\/devkit:release-manager` as its first message/);
   assert.match(after, /stop shipping here/);
