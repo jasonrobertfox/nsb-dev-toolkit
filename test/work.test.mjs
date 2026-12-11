@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { board, claim, cloneOf, drop, lockFs, readWork, setState, workFile } from '../plugins/devkit/scripts/lib/work.mjs';
-import { tempRepo } from './helpers.mjs';
+import { developAhead, tempRepo } from './helpers.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'devkit', 'scripts', 'work.mjs');
 
@@ -509,4 +509,26 @@ test('board: with develop on origin, files are counted from develop, and a hande
   p.git('update-ref', 'refs/remotes/origin/develop', 'feat/2-b');
   assert.deepEqual(board(p.dir, p.data), [], 'on develop counts as finished, before main has it');
   assert.deepEqual(readWork(p.data, 'o/n'), []);
+});
+
+test('board: a project refreshed onto develop, its main naming none, is compared with origin/develop', () => {
+  const p = project();
+  developAhead(p, {
+    '.claude/dev-toolkit.json': {
+      toolkit: '0.7.0', project: 'Portal', repo: 'o/n', level: 'managed', commands: { check: 'npm test' }, branches: { main: 'main', develop: 'develop' },
+    },
+    'src/a.txt': 'landed\n',
+  });
+  p.git('branch', 'feat/5-landed', 'refs/remotes/origin/develop');
+  p.git('checkout', '-q', '-b', 'feat/6-new', 'refs/remotes/origin/develop');
+  write(p.dir, 'src/c.txt', 'new\n');
+  p.git('add', '-A');
+  p.git('commit', '-q', '-m', 'Work on feat/6-new');
+  p.git('checkout', '-q', 'main');
+  claim(p.data, 'o/n', ours(p, 'feat/5-landed'));
+  setState(p.data, 'o/n', 'feat/5-landed', 'handed-over');
+  claim(p.data, 'o/n', ours(p, 'feat/6-new'));
+  const rows = board(p.dir, p.data);
+  assert.deepEqual(rows.map((r) => r.branch), ['feat/6-new'], 'the piece on origin/develop has left the board');
+  assert.deepEqual(row(rows, 'feat/6-new').files, ['src/c.txt']);
 });

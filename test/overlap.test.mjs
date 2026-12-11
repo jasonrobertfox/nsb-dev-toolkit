@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { overlap } from '../plugins/devkit/scripts/overlap.mjs';
-import { tempRepo } from './helpers.mjs';
+import { developAhead, tempRepo } from './helpers.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'devkit', 'scripts', 'overlap.mjs');
 
@@ -220,4 +220,25 @@ test('in a project with develop on origin, branches are compared with it, and de
   assert.equal(byBranch(list, 'develop'), undefined, 'develop is not another unfinished branch');
   assert.equal(byBranch(list, 'origin/develop'), undefined);
   assert.deepEqual(byBranch(list, 'feat/7-next').files, ['next.txt'], 'only its own files, not what develop already holds');
+});
+
+// A project whose refresh onto develop has not reached main yet
+
+test('a project refreshed onto develop: develop is the base and is never listed', () => {
+  const repo = tempRepo();
+  const old = { toolkit: '0.6.0', project: 'Portal', repo: 'o/n', level: 'managed', commands: { check: 'npm test' } };
+  write(repo.dir, '.claude/dev-toolkit.json', JSON.stringify(old));
+  repo.git('add', '-A');
+  repo.git('commit', '-q', '-m', 'Settings, naming no develop');
+  repo.git('update-ref', 'refs/remotes/origin/main', 'main');
+  developAhead(repo, {
+    '.claude/dev-toolkit.json': { ...old, toolkit: '0.7.0', branches: { main: 'main', develop: 'develop' } },
+    'src/a.txt': 'landed\n',
+  });
+  repo.git('branch', 'develop', 'refs/remotes/origin/develop');
+  branchWith(repo, 'feat/3-x', 'refs/remotes/origin/develop', { 'src/b.txt': 'new\n' });
+  repo.git('checkout', '-q', 'main');
+  assert.deepEqual(overlap(repo.dir, { paths: ['src'] }), [
+    { branch: 'feat/3-x', worktree: null, files: ['src/b.txt'], shared: ['src/b.txt'] },
+  ]);
 });
