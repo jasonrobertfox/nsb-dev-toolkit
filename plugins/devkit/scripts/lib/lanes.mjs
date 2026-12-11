@@ -152,3 +152,20 @@ export function readLanes(worktree) {
     return null;
   }
 }
+
+/**
+ * Each branch's worktree folder, from `git worktree list --porcelain`. A
+ * detached or bare worktree has no branch and is left out.
+ * @param {string} porcelain
+ * @returns {Map<string, string>}
+ */
+export function worktreesOf(porcelain) {
+  const trees = new Map();
+  let folder = null;
+  for (const line of porcelain.split(/\r?\n/)) {
+    if (line.startsWith('worktree ')) folder = line.slice('worktree '.length);
+    else if (line.startsWith('branch refs/heads/') && folder !== null) trees.set(line.slice('branch refs/heads/'.length), folder);
+    else if (line === '') folder = null;
+  }
+  return trees;
+}

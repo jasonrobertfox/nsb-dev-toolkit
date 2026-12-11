@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { doneIds, lanesOf, planTasks, readLanes } from '../plugins/devkit/scripts/lib/lanes.mjs';
+import { doneIds, lanesOf, planTasks, readLanes, worktreesOf } from '../plugins/devkit/scripts/lib/lanes.mjs';
 
 const FENCE = '```';
 
@@ -195,4 +195,18 @@ test('readLanes: a progress.md of unreadable bytes counts nothing done', () => {
   const dir = worktree({ ledger: null, briefs: [] });
   writeFileSync(join(dir, '.superpowers/sdd/p/progress.md'), Buffer.from([0xff, 0xfe, 0x00, 0x54, 0x61]));
   assert.deepEqual(readLanes(dir), [{ name: 'Script', tasks: ['todo', 'todo'] }, { name: 'Panel', tasks: ['todo'] }]);
+});
+
+test('worktreesOf: each branch to its folder; a detached or bare worktree is left out', () => {
+  const porcelain = [
+    'worktree C:/Software Development/repo', 'HEAD 1111111', 'branch refs/heads/main', '',
+    'worktree C:/Software Development/repo/.claude/worktrees/feat-12-lanes', 'HEAD 2222222', 'branch refs/heads/feat/12-lanes', '',
+    'worktree C:/elsewhere/detached', 'HEAD 3333333', 'detached', '',
+    'worktree C:/elsewhere/bare', 'bare', '',
+  ].join('\r\n');
+  assert.deepEqual([...worktreesOf(porcelain)], [
+    ['main', 'C:/Software Development/repo'],
+    ['feat/12-lanes', 'C:/Software Development/repo/.claude/worktrees/feat-12-lanes'],
+  ]);
+  assert.deepEqual([...worktreesOf('')], []);
 });
