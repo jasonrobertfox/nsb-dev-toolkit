@@ -9,7 +9,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { STATUS_LABELS } from './labels.mjs';
+import { RETIRED_LABELS, STATUS_LABELS } from './labels.mjs';
 import { isMain } from './lib/main.mjs';
 import { projectFile, projectSettings } from './lib/project.mjs';
 import { run } from './lib/run.mjs';
@@ -231,15 +231,18 @@ const CHECKS = [
   },
   {
     id: 'status-labels',
-    standard: `the five status labels: ${STATUS_LABELS.join(', ')}`,
+    standard: `the four status labels: ${STATUS_LABELS.join(', ')}`,
     check(ctx) {
       const repo = ctx.repo();
-      if (repo === null) return notOk('no GitHub repo to read', 'create the five labels once the repo is on GitHub');
+      if (repo === null) return notOk('no GitHub repo to read', 'create the four labels once the repo is on GitHub');
       const names = new Set(JSON.parse(ctx.gh(['label', 'list', '--repo', repo, '--json', 'name', '--limit', '1000']))
         .map((label) => label.name));
       const missing = STATUS_LABELS.filter((label) => !names.has(label));
-      if (missing.length === 0) return ok('all five');
-      return notOk(`missing: ${missing.join(', ')}`, `create ${missing.join(', ')} (labels.mjs ensure)`);
+      const old = Object.keys(RETIRED_LABELS).filter((label) => names.has(label));
+      if (missing.length === 0 && old.length === 0) return ok('all four');
+      const found = [missing.length && `missing: ${missing.join(', ')}`, old.length && `old: ${old.join(', ')}`].filter(Boolean);
+      const change = [missing.length && `create ${missing.join(', ')}`, old.length && `move off ${old.join(', ')}`].filter(Boolean);
+      return notOk(found.join('; '), `${change.join(' and ')} (labels.mjs ensure)`);
     },
   },
   {
