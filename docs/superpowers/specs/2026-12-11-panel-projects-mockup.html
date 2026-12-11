@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>The panel tells projects apart: the look Jason picked</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root { color-scheme: light dark; --bg: #f4f6f5; --ink: #18211d; --rule: #c9d2cd; --done: #2f9566; --now: #378add; --todo: #d5ddd8; }
+@media (prefers-color-scheme: dark) { :root { --bg: #121816; --ink: #e4ebe7; --rule: #3a4541; --todo: #2f3a36; } }
+body { margin: 0; padding: 1.5rem; background: var(--bg); color: var(--ink); font: 13px/1.35 system-ui, sans-serif; }
+h1 { font-size: 1.1rem; font-weight: 600; margin: 0 0 0.25rem; }
+p { margin: 0 0 1rem; opacity: .7; max-width: 44rem; }
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 1rem; max-width: 44rem; align-items: start; }
+.cap { font-size: 12px; opacity: .7; margin-bottom: 6px; }
+.pan { border: 1px solid var(--rule); border-radius: 10px; padding: 10px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.dim { opacity: .6; font-size: 12px; }
+.big { font-size: 17px; font-weight: 600; }
+.ver { font-size: 16px; font-weight: 600; }
+.card { border: 1px solid var(--rule); border-radius: 7px; padding: 4px 7px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bar { display: flex; gap: 2px; height: 6px; margin: 2px 0; }
+.bar i { flex: 1; border-radius: 1px; background: var(--todo); }
+.bar .d { background: var(--done); } .bar .n { background: var(--now); }
+.gap { height: 8px; }
+hr { border: 0; border-top: 1px solid var(--rule); margin: 6px 0 2px; width: 100%; }
+</style>
+</head>
+<body>
+<h1>The panel tells projects apart: look B, bigger name and a line</h1>
+<p>Picked by Jason on 11 December 2026 for issue #17. A project with work in progress leads with its name, big; a rule sits above each project; quiet projects are gathered at the bottom. Versions and issues other than #15 and #16 are examples.</p>
+<div class="cols">
+  <div>
+    <div class="cap">Today: the version leads, every project looks the same, and Wabi Sabi is missing.</div>
+    <div class="pan">
+      <div><span class="ver">v0.7.0</span>&nbsp; NSB dev toolkit</div>
+      <div class="dim">Live v0.6.0 · Dec 10</div>
+      <div class="bar"><i class="d"></i><i class="n"></i></div>
+      <div class="card">✓ #15 Progress lanes in the panel</div>
+      <div class="card">● #16 Develop branch</div>
+      <div class="gap"></div>
+      <div><span class="ver">v0.54.0</span>&nbsp; Keep</div>
+      <div class="dim">Live v0.53.0 · Dec 8</div>
+      <div class="dim">Nothing planned</div>
+      <div class="gap"></div>
+      <div class="dim">Other sessions</div>
+      <div>Release manager (v0.1.0)</div>
+      <div>#61 school site match</div>
+    </div>
+  </div>
+  <div>
+    <div class="cap">Picked, B: bigger name and a line.</div>
+    <div class="pan">
+      <div class="big">NSB dev toolkit</div>
+      <div class="dim">v0.7.0 next · live v0.6.0 · Dec 10</div>
+      <div class="bar"><i class="d"></i><i class="n"></i></div>
+      <div class="card">✓ #15 Progress lanes in the panel</div>
+      <div class="card">● #16 Develop branch</div>
+      <hr>
+      <div class="big">Wabi Sabi web</div>
+      <div class="dim">v0.1.0 next · nothing shipped yet</div>
+      <div class="bar"><i class="n"></i><i class="n"></i><i></i></div>
+      <div class="card">● #61 School site match</div>
+      <div class="card">● #64 Festival site match</div>
+      <hr>
+      <div class="dim">Nothing in progress</div>
+      <div class="dim">Keep · live v0.53.0</div>
+      <div class="dim">Autogram · live v0.9.2</div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

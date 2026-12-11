@@ -2,19 +2,27 @@
 
 A panel beside the chat in Claude Code, titled "Development standing". It shows what `/devkit:dashboard` shows, without asking for it:
 
-- each project led by its next release, with the live version, a progress bar with one segment for each piece of work, and each piece with its status (links to the issues);
+- each project in progress led by its name, big, with its next release and live version on one dim line under it, a progress bar with one segment for each piece of work, and each piece with its status (links to the issues); a rule between projects, and the quiet ones gathered at the bottom (see below);
 - each piece as a small card on one line, cut where the card ends, so it fits a panel an eighth of the screen wide; its status is an icon: ✓ handed over, ready to integrate (the card outlined in its bar segment's light green, the ✓ in that green), ◆ in release (the card filled with its segment's dark green, its words in light ink), ● waiting on you, ◔ building; in a terminal, where cards have no border, a handed-over row has its green ✓ and an in-release row the dark green behind it;
 - a piece being built, or waiting on you, shows a progress bar for each lane of its plan under its card (see below);
 - a session working on several pieces at once is one bubble: a line with the session's name and how many, then one line for each piece with its own icon; the bubble is outlined or filled as a whole, like a card (see below);
 - a click on a card opens the session working on that piece, else its issue on GitHub (see below);
 - inside each project, the sessions waiting on you;
-- the active projects first: one with a session waiting on you, then one with something else waiting on you, then the one with the newest commit on any branch.
+- the active projects first: one with a session waiting on you, then one with something else waiting on you, then the one with the newest commit on any branch; projects with nothing in progress last.
 
 It opens by itself in the desktop app. In a terminal, type `/standing`. Minimized, it shrinks to one line for what needs you and one for each release.
 
 ## How it gets its figures
 
 It runs the toolkit's own `dashboard.mjs --json`, which only reads the projects, with `--data` set to the devkit plugin's data folder (`plugins/data/devkit-nsb` under `CLAUDE_CONFIG_DIR`, else under the home folder's `.claude`), where it reads each project's board of work in flight. Every open session shares one reading. A session reads the projects again when that reading is more than a minute old. It also reads them again when one of its turns ends, unless the reading is only a few seconds old. Refresh reads them at once. Issue titles are other people's words: they are shown as text, and only a github.com address becomes a link.
+
+## Projects told apart
+
+A project is in progress when it has a piece of work in its next release (building, waiting on you, handed over or in release) or a session of its own waiting on you. Each one leads with its name at heading size, then one dim line: `v0.7.0 next · live v0.6.0 · 10 Dec`, or `nothing shipped yet` where nothing is live. Its bar, caption, cards and lanes follow; a project in progress only for a waiting session has no bar. A thin rule sits above every project in progress but the first (a line of `─` in a terminal). Read aloud, each bar starts with its project's name.
+
+The quiet projects are gathered at the bottom, under a rule and a dim line "Nothing in progress": one dim line each, `Keep · live v0.53.0` or `Autogram · nothing shipped yet`, with any problem under it. "Other sessions" stays below them.
+
+A project whose own folder is on a branch without the toolkit's settings file is still listed, under its own folder, so its sessions land under it: the dashboard reads the settings from a worktree of the same repo, the one on the main branch first, else from the main branch through git. Its problem line says which branch its folder is on, for example `its folder is on feat/school-site, not main`.
 
 ## Sessions waiting on you
 

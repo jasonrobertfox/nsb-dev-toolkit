@@ -114,6 +114,9 @@ function shortDay(date: string) {
   return found && month ? `${Number(found[3])} ${month}` : date
 }
 
+/** What is live of a project: "live v0.47.0 · 9 Dec", or "nothing shipped yet". */
+const liveWords = (p: Project) => (p.live === null ? 'nothing shipped yet' : `live ${p.live.version} · ${shortDay(p.live.date)}`)
+
 /** The time of day a reading was taken, in this computer's own time. */
 function clock(iso: string) {
   const at = new Date(iso)
@@ -228,6 +231,10 @@ function barPicture(items: readonly Item[]) {
 
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${wide} ${tall}" width="${wide}" height="${tall}" preserveAspectRatio="none">${parts.join('')}</svg>`
 }
+
+/** The rule between projects as a picture: one thin line in the building grey, faint on a light or a dark window. */
+const RULE_PICTURE =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 1" width="1200" height="1" preserveAspectRatio="none"><rect width="1200" height="1" fill="#8a96a8" fill-opacity="0.4"/></svg>'
 
 /** The bar as characters, for a surface that draws no picture. */
 function barGlyphs(items: readonly Item[]) {
@@ -984,18 +991,35 @@ export const register: Register = on => {
       )
     }
 
-    const bars = projects.map(p => {
+    // In progress: a piece in the reading, or a session of its own waiting on him. The rest are quiet.
+    const inProgress = (p: Project) => p.items.length > 0 || hasSession(p)
+    const busy = projects.filter(inProgress)
+    const still = projects.filter(p => !inProgress(p))
+    /** The rule between projects: a thin line, or a line of ─ in a terminal. */
+    const rule = () => (
+      <Box marginTop={1} minWidth={0} overflow="hidden">
+        {e.surface === 'terminal' ? (
+          <Text dimColor wrap="truncate-end">
+            {'─'.repeat(columns ?? 24)}
+          </Text>
+        ) : (
+          <ui.Svg source={RULE_PICTURE} alt="" height={1} />
+        )}
+      </Box>
+    )
+    const bars = new Map(busy.map(p => {
       const asking = askingIn(p)
       const said = caption(p, needs, asking).words
       // An item a session is asking him about reads as waiting on him.
       const shown = p.items.map(item => (asking.has(item.number) ? { ...item, status: 'to-look' } : item))
       if (e.surface === 'terminal') {
-        return <Text>{shown.length === 0 ? '·' : barGlyphs(shown)}</Text>
+        return [p, <Text>{shown.length === 0 ? '·' : barGlyphs(shown)}</Text>] as const
       }
       const { Svg } = $.ui.resolve(e)
 
-      return <Svg source={barPicture(shown)} alt={said} height={8} />
-    })
+      // Read aloud, the bar starts with its project's name.
+      return [p, <Svg source={barPicture(shown)} alt={`${p.project}: ${said}`} height={8} />] as const
+    }))
 
     return (
       <Box flexDirection="column" gap={1}>
@@ -1003,37 +1027,37 @@ export const register: Register = on => {
           <Text dimColor>No project uses the toolkit yet. Open one in Claude Code and run /devkit:adopt.</Text>
         )}
 
-        {projects.map((p, at) => {
+        {busy.map((p, at) => {
           const said = caption(p, needs, askingIn(p))
 
           return (
             <Box flexDirection="column" marginTop={1}>
-              <Text wrap="truncate-end">
-                <Text size="heading" weight="semibold">
-                  {p.next ?? 'Next release unknown'}
-                </Text>
-                {'  '}
-                {/* The heading's letters are wider: count them half again. */}
-                {fit(p.project, room(Math.ceil((p.next ?? 'Next release unknown').length * 1.5) + 3))}
+              {at > 0 && rule()}
+              <Text size="heading" weight="semibold" wrap="truncate-end">
+                {/* The heading's letters are wider: half again as many columns each. */}
+                {fit(p.project, columns === null ? null : Math.max(8, Math.floor(columns / 1.5)))}
               </Text>
               <Text dimColor size="footnote" wrap="truncate-end">
-                {p.live === null ? 'Nothing shipped yet' : `Live ${p.live.version} · ${shortDay(p.live.date)}`}
+                {`${p.next === null ? 'next release unknown' : `${p.next} next`} · ${liveWords(p)}`}
               </Text>
               {(onProject.get(p) ?? []).map(one => (
                 <Box marginTop={1}>{markedRow(ui, <Text wrap="truncate-end">{one.name}</Text>, one.says)}</Box>
               ))}
-              <Box marginTop={1} flexDirection="column">
-                {bars[at]}
-                <Text
-                  size="footnote"
-                  dimColor={!said.isReady}
-                  color={said.isReady ? 'success' : undefined}
-                  weight={said.isReady ? 'semibold' : undefined}
-                  wrap="truncate-end"
-                >
-                  {said.words}
-                </Text>
-              </Box>
+              {/* A project here only for a session waiting on him has no pieces: no bar to draw. */}
+              {p.items.length > 0 && (
+                <Box marginTop={1} flexDirection="column">
+                  {bars.get(p)}
+                  <Text
+                    size="footnote"
+                    dimColor={!said.isReady}
+                    color={said.isReady ? 'success' : undefined}
+                    weight={said.isReady ? 'semibold' : undefined}
+                    wrap="truncate-end"
+                  >
+                    {said.words}
+                  </Text>
+                </Box>
+              )}
               {p.items.length > 0 && (
                 <Box flexDirection="column" gap="xs" marginTop={1}>
                   {(pieces.get(p) ?? []).map(piece => {
@@ -1143,6 +1167,27 @@ export const register: Register = on => {
             </Box>
           )
         })}
+
+        {still.length > 0 && (
+          <Box flexDirection="column" marginTop={1}>
+            {busy.length > 0 && rule()}
+            <Text dimColor size="footnote">
+              Nothing in progress
+            </Text>
+            {still.map(p => (
+              <Box flexDirection="column" minWidth={0}>
+                <Text dimColor size="footnote" wrap="truncate-end">
+                  {fit(`${p.project} · ${p.live === null ? 'nothing shipped yet' : `live ${p.live.version}`}`, room(0))}
+                </Text>
+                {p.problems.map(problem => (
+                  <Text color="warning" size="footnote" wrap="truncate-end">
+                    Problem: {problem}
+                  </Text>
+                ))}
+              </Box>
+            ))}
+          </Box>
+        )}
 
         {otherRows.length > 0 && (
           <Box flexDirection="column" gap={1} marginTop={1}>

@@ -8,9 +8,10 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { worktreesOf } from './lib/lanes.mjs';
 import { isMain } from './lib/main.mjs';
 import { run } from './lib/run.mjs';
-import { readSettings, SETTINGS_FILE, SettingsError } from './lib/settings.mjs';
+import { readSettings, SETTINGS_FILE, SettingsError, settingsFrom } from './lib/settings.mjs';
 import { problemLine, standing } from './standing.mjs';
 
 /** @typedef {import('./lib/run.mjs').Exec} Exec */
@@ -43,7 +44,8 @@ export function defaultRoot() {
 }
 
 /**
- * The direct subfolders of `root` that hold a toolkit settings file, sorted by name.
+ * The direct subfolders of `root` that are projects, sorted by name: those
+ * holding a toolkit settings file, and those whose main branch holds one.
  * @param {string} root
  * @returns {string[]}
  */
@@ -51,13 +53,65 @@ export function projectsUnder(root) {
   return findProjects(root).folders;
 }
 
+/** @typedef {{ settings: import('./lib/settings.mjs').Settings | null, error: Error | null, branch: string | null }} Elsewhere */
+
 /**
- * The project folders under `root`, and for each kept folder the other
- * folders found for the same repo.
- * @param {string} root
- * @returns {{ folders: string[], also: Map<string, string[]> }}
+ * The settings of a git folder that has none of its own, read from its main
+ * branch: from a worktree of the same repo that holds them, the one on the
+ * main branch first. Null when none is found or git cannot be read; it never throws.
+ * @param {string} folder
+ * @param {Exec} exec
+ * @returns {Elsewhere | null}
  */
-function findProjects(root) {
+function settingsElsewhere(folder, exec) {
+  if (!existsSync(join(folder, '.git'))) return null; // git here would find a repo above it
+  try {
+    const git = (...args) => exec('git', args, { cwd: folder }).trim();
+    let main = 'main';
+    try {
+      main = git('symbolic-ref', '--short', 'refs/remotes/origin/HEAD').replace(/^origin\//, '') || 'main';
+    } catch {
+      // no origin/HEAD: the main branch is main
+    }
+    const trees = worktreesOf(git('worktree', 'list', '--porcelain'));
+    const holder = [trees.get(main), ...trees.values()]
+      .find((tree) => tree !== undefined && existsSync(join(tree, SETTINGS_FILE)));
+    let read;
+    if (holder !== undefined) read = () => readSettings(holder);
+    else {
+      // No worktree holds them: the main branch's own copy, local or as fetched.
+      let text = null;
+      for (const ref of [main, `origin/${main}`]) {
+        try {
+          text = exec('git', ['show', `${ref}:${SETTINGS_FILE}`], { cwd: folder });
+          break;
+        } catch {
+          // not on this ref: try the next
+        }
+      }
+      if (text === null) return null;
+      read = () => settingsFrom(text);
+    }
+    const branch = git('branch', '--show-current') || null;
+    try {
+      return { settings: read(), error: null, branch };
+    } catch (err) {
+      return { settings: null, error: err, branch };
+    }
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The project folders under `root`, for each kept folder the other folders
+ * found for the same repo, and the settings of each folder whose own are
+ * missing but whose main branch has them.
+ * @param {string} root
+ * @param {Exec} [exec]
+ * @returns {{ folders: string[], also: Map<string, string[]>, found: Map<string, Elsewhere> }}
+ */
+function findProjects(root, exec = run) {
   let entries;
   try {
     entries = readdirSync(root, { withFileTypes: true });
@@ -65,16 +119,25 @@ function findProjects(root) {
     if (err.code === 'ENOENT') throw new Error(`no folder at ${root}`);
     throw err;
   }
+  const found = new Map();
   const folders = entries
-    .filter((entry) => entry.isDirectory() && existsSync(join(root, entry.name, SETTINGS_FILE)))
+    .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name)
     .sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' }))
-    .map((name) => join(root, name));
+    .map((name) => join(root, name))
+    .filter((folder) => {
+      if (existsSync(join(folder, SETTINGS_FILE))) return true;
+      const elsewhere = settingsElsewhere(folder, exec);
+      if (elsewhere !== null) found.set(folder, elsewhere);
+      return elsewhere !== null;
+    });
 
-  // Two folders for one repo (a clone and a worktree, say) show once: the
+  // Two folders for one repo (a clone and a worktree, say) show once: one
+  // holding its own settings before one read from its main branch, then the
   // one whose .git is a folder, else the first by name.
   const chosen = new Map();
   const repoOf = (folder) => {
+    if (found.has(folder)) return found.get(folder).settings?.repo ?? null;
     try {
       return readSettings(folder).repo;
     } catch {
@@ -88,6 +151,7 @@ function findProjects(root) {
       return false;
     }
   };
+  const rank = (folder) => (found.has(folder) ? 0 : 2) + (isClone(folder) ? 1 : 0);
   const kept = [];
   const sameRepo = new Map();
   for (const folder of folders) {
@@ -101,7 +165,7 @@ function findProjects(root) {
     if (before === undefined) {
       chosen.set(repo, folder);
       kept.push(folder);
-    } else if (!isClone(before) && isClone(folder)) {
+    } else if (rank(folder) > rank(before)) {
       chosen.set(repo, folder);
       kept[kept.indexOf(before)] = folder;
     }
@@ -110,7 +174,7 @@ function findProjects(root) {
   for (const [repo, found] of sameRepo) {
     if (found.length > 1) also.set(chosen.get(repo), found.filter((f) => f !== chosen.get(repo)));
   }
-  return { folders: kept.sort((a, b) => basename(a).localeCompare(basename(b), 'en', { sensitivity: 'base' })), also };
+  return { folders: kept.sort((a, b) => basename(a).localeCompare(basename(b), 'en', { sensitivity: 'base' })), also, found };
 }
 
 /** Every project's needsYou, each with its project's name and its issue's url (null for none). */
@@ -130,16 +194,21 @@ export function gatherNeedsYou(projects) {
  * @returns {Dashboard}
  */
 export function dashboard({ root, data }, exec, now = new Date()) {
-  const { folders, also } = findProjects(root);
+  const { folders, also, found } = findProjects(root, exec);
   const projects = folders.map((folder) => {
+    const elsewhere = found.get(folder);
     let project;
     try {
-      project = standing(folder, exec, now, { dataDir: data });
+      if (elsewhere?.error) throw elsewhere.error;
+      project = standing(folder, exec, now, { dataDir: data, settings: elsewhere?.settings ?? undefined });
     } catch (err) {
       const problem = err instanceof SettingsError
         ? problemLine('could not read the settings', err)
         : problemLine('could not read the project', err);
       project = { project: basename(folder), folder, problems: [problem] };
+    }
+    if (elsewhere?.settings) {
+      project.problems.push(`its folder is on ${elsewhere.branch ?? 'no branch'}, not ${elsewhere.settings.branches.main}`);
     }
     for (const other of also.get(folder) ?? []) project.problems.push(`also found in ${other}`);
     return project;
