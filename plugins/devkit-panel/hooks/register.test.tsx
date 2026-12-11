@@ -21,15 +21,16 @@ const READING = {
   projects: [
     {
       project: 'NSB portal',
+      repo: 'o/portal',
       folder: 'C:\\Software Development\\nsb-portal',
       next: 'v0.48.0',
       live: { version: 'v0.47.0', date: '2026-12-09' },
       items: [
-        { number: 147, title: 'Waiting sheets', status: 'in-release', url: 'https://github.com/o/portal/issues/147' },
+        { number: 147, title: 'Waiting sheets', status: 'finished', url: 'https://github.com/o/portal/issues/147' },
         { number: 143, title: 'Work in hand', status: 'to-look', url: 'https://evil.example/143' },
         { number: 151, title: 'Crew calendar', status: 'building', url: 'https://github.com/o/portal/issues/151' },
       ],
-      progress: { total: 3, back: 1, waiting: 1, building: 1 },
+      progress: { total: 3, building: 1, waiting: 1, finished: 1 },
       later: 3,
       problems: [],
     },
@@ -38,15 +39,16 @@ const READING = {
       folder: 'C:/Software Development/timber-frame',
       next: 'v0.53.0',
       live: null,
+      // An old label: handed-over reads as building.
       items: [{ number: 12, title: 'App rename', status: 'handed-over', url: 'https://github.com/o/timber/issues/12' }],
-      progress: { total: 1, back: 1, waiting: 0, building: 0 },
+      progress: { total: 1, building: 0, waiting: 0, finished: 1 },
       later: 0,
       problems: ['could not read GitHub issues'],
     },
   ],
   needsYou: [
     { project: 'NSB portal', number: 143, title: 'Work in hand', why: 'waiting on you', url: 'https://github.com/o/portal/issues/143' },
-    { project: 'Timber Frame Analyzer', number: null, title: 'v0.53.0', why: 'everything is back: ready to ship on your yes', url: null },
+    { project: 'Timber Frame Analyzer', number: null, title: 'v0.53.0', why: 'everything is finished: ready to ship on your yes', url: null },
   ],
 }
 
@@ -81,12 +83,9 @@ test('the panel shows each next release, its progress and what needs you', async
     const ui = await $.ui.mount({ ...PANE, surface })
 
     expect(await ui.find({ type: 'Text', text: /v0\.48\.0/ })).toBeDefined()
-    expect((await ui.find({ type: 'Text', text: /of 3 back/ }))?.text).toBe(
-      '1 of 3 back · 1 on you · 1 building',
-    )
-    expect((await ui.find({ type: 'Text', text: /^All 1 back/ }))?.text).toBe(
-      'All 1 back: ready to ship on your yes',
-    )
+    expect(await ui.find({ type: 'Text', text: '1 building · 1 waiting on you' })).toBeDefined()
+    // Timber's one piece is still out, so its release is not called ready, whatever the reading says.
+    expect(await ui.find({ type: 'Text', text: /ready to ship|back/ })).toBeUndefined()
     expect(await ui.find({ type: 'Text', text: 'v0.48.0 next · live v0.47.0 · 9 Dec' })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: /Later: 3 not started/ })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: /Problem: could not read GitHub issues/ })).toBeDefined()
@@ -94,7 +93,7 @@ test('the panel shows each next release, its progress and what needs you', async
     expect(await ui.find({ type: 'Text', text: /^#143$/ })).toBeDefined()
     expect(await ui.find({ type: 'Link' })).toBeUndefined()
     // A status is an icon, not a word: only the item waiting on his look has the dot.
-    expect(await ui.find({ type: 'Text', text: /^(waiting on you|in release|handed over|building)$/ })).toBeUndefined()
+    expect(await ui.find({ type: 'Text', text: /^(waiting on you|in release|handed over|building|finished)$/ })).toBeUndefined()
     expect(await ui.findAll({ type: 'Text', text: '●' })).toHaveLength(1)
     expect((await ui.find({ type: 'Text', text: '◔' }))?.props.dimColor).toBe(true)
     // No section at the top, and with no session waiting no session row.
@@ -102,37 +101,23 @@ test('the panel shows each next release, its progress and what needs you', async
     expect(await ui.find({ type: 'Text', text: 'Other sessions' })).toBeUndefined()
     // Each card is one Button, labelled with its number, title and status.
     const labels = (await ui.findAll({ type: 'Button' })).map(b => String(b.props.label ?? ''))
+    // A finished piece has no card: #147 is not drawn.
     expect(labels.filter(label => label.startsWith('#'))).toEqual([
-      '#147 Waiting sheets, in release',
       '#143 Work in hand, waiting on you',
       '#151 Crew calendar, building',
-      '#12 App rename, handed over',
+      '#12 App rename, building',
     ])
+    expect(await ui.find({ type: 'Text', text: /Waiting sheets|^#147$/ })).toBeUndefined()
 
-    // Each issue is a card (a border, but not in a terminal): an in-release one is filled with its bar's
-    // dark green, its words and ◆ in light ink; a handed-over one, ready to integrate, is only outlined in
-    // its bar's light green, its ✓ in that green and its words in the theme's ink.
+    // Each piece still out is a card (a border, but not in a terminal), outlined, never filled.
     const boxes = await ui.findAll({ type: 'Box' })
     const cards = boxes.filter(b => b.props.borderStyle === 'round')
-    expect(cards).toHaveLength(surface === 'terminal' ? 0 : 4)
-    const filled = boxes.filter(b => b.props.backgroundColor !== undefined)
-    expect(filled).toHaveLength(1)
-    expect(filled[0]?.props.backgroundColor).toBe('#2f9566')
-    expect(filled[0]?.text).toMatch(/Waiting sheets/)
-    const outlined = boxes.filter(b => b.props.borderColor === '#7cc7a3')
-    expect(outlined).toHaveLength(surface === 'terminal' ? 0 : 1)
-    if (surface !== 'terminal') {
-      expect(filled[0]?.props.borderColor).toBe('#2f9566')
-      expect(outlined[0]?.text).toMatch(/App rename/)
-    }
-    for (const text of ['◆', '#147', 'Waiting sheets']) {
-      expect((await ui.find({ type: 'Text', text }))?.props.color).toBe('#f2fbf6')
-    }
-    expect((await ui.find({ type: 'Text', text: '✓' }))?.props.color).toBe('#7cc7a3')
-    expect((await ui.find({ type: 'Text', text: 'App rename' }))?.props.color).toBeUndefined()
+    expect(cards).toHaveLength(surface === 'terminal' ? 0 : 3)
+    expect(boxes.filter(b => b.props.backgroundColor !== undefined)).toHaveLength(0)
+    expect(await ui.find({ type: 'Text', text: /^[◆✓]$/ })).toBeUndefined()
     // Nothing wraps: the header, the live line, the caption and each title stay on one line, cut at the edge.
-    for (const line of ['NSB portal', /^v0\.48\.0 next/, /of 3 back/, /^All 1 back/, /^Problem:/,
-      'Waiting sheets', 'Work in hand', 'Crew calendar', 'App rename']) {
+    for (const line of ['NSB portal', /^v0\.48\.0 next/, '1 building · 1 waiting on you', /^Problem:/,
+      'Work in hand', 'Crew calendar', 'App rename']) {
       expect((await ui.find({ type: 'Text', text: line }))?.props.wrap).toBe('truncate-end')
     }
     await ui.unmount()
@@ -168,8 +153,8 @@ test('a project in progress leads with its name, big, then its next release and 
     if (surface !== 'terminal') {
       // Each bar is read aloud starting with its project's name.
       const alts = (await ui.findAll({ type: 'Svg' })).map(svg => String(svg.props.alt))
-      expect(alts).toContain('NSB portal: 1 of 3 back · 1 on you · 1 building')
-      expect(alts).toContain('Timber Frame Analyzer: All 1 back: ready to ship on your yes')
+      expect(alts).toContain('NSB portal: 1 building · 1 waiting on you')
+      expect(alts).toContain('Timber Frame Analyzer: 1 building')
     }
     await ui.unmount()
   }
@@ -183,7 +168,7 @@ function engine(on: On, now: number) {
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('turn.complete', (_, e) => ({ text: e.answer }))
   const time = mock.clock(on, { now })
-  mock.store(on, { 'standing-4': { at: READING.at, standing: READING } })
+  mock.store(on, { 'standing-5': { at: READING.at, standing: READING } })
   on('fs.stat', () => ({ value: { kind: 'file', size: 1, mtimeMs: 0, isLink: false } }))
   on('process.run', () => {
     seen.runs += 1
@@ -249,7 +234,7 @@ function sessions(
 ) {
   const opened: string[][] = []
   const store = new Map<string, { value: unknown; version: number }>()
-  for (const [key, value] of Object.entries({ 'standing-4': { at: READING.at, standing: READING }, ...entries })) {
+  for (const [key, value] of Object.entries({ 'standing-5': { at: READING.at, standing: READING }, ...entries })) {
     store.set(key, { value, version: 1 })
   }
   const version = (key: string) => store.get(key)?.version ?? 0
@@ -399,13 +384,13 @@ test('each waiting session is drawn in its project, or under Other sessions; a s
     // The items asked about: their own lines, the question under them, no status word.
     expect(await ui.find({ type: 'Text', text: '#151' })).toBeDefined()
     expect(await line('Crew calendar')).toBeDefined()
-    expect(await line('building')).toBeUndefined()
+    expect(await line(/^(building|waiting on you)$/)).toBeUndefined()
     // A question under a card is cut with … to the card's room: 48 columns less 8.
     expect(await line(/^Ship v0\.48\.0 now/)).toMatch(/^.{39}…$/)
     expect(await line('Does it look right?')).toBeDefined()
     // ...amber in the bar, and counted once each under waiting.
-    expect(await line(/of 3 back/)).toBe('1 of 3 back · 2 on you')
-    if (surface === 'terminal') expect(await line(/^[■▣□]+$/)).toBe('■▣▣')
+    expect(await line('2 waiting on you')).toBeDefined()
+    if (surface === 'terminal') expect(await line(/^[▣□]+$/)).toBe('▣▣')
 
     // Sessions of a project on no item of it, under its header.
     expect(await line('#3 stored keys take the new')).toBeDefined()
@@ -415,7 +400,7 @@ test('each waiting session is drawn in its project, or under Other sessions; a s
     const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
     const where = (text: string | RegExp) => texts.findIndex(t => (typeof text === 'string' ? t === text : text.test(t)))
     expect(where('Main session')).toBeGreaterThan(where(/^v0\.48\.0 next/))
-    expect(where('Main session')).toBeLessThan(where(/of 3 back/))
+    expect(where('Main session')).toBeLessThan(where('2 waiting on you'))
     // Other sessions come after every project.
     expect(where('Other sessions')).toBeGreaterThan(where('App rename'))
     expect(await line('Waiting on your answer')).toBeDefined()
@@ -464,16 +449,16 @@ test('a card with no saved session opens its issue on GitHub; a saved link that 
   const now = READ_AT + 5_000
   mock.env(on, { OS: 'Windows_NT' })
   const { time, opened } = sessions(on, now, {
-    'issue:c:/software development/nsb-portal#147': { link: 'https://evil.example/147', seenAt: now - 1_000 },
+    'issue:c:/software development/nsb-portal#151': { link: 'https://evil.example/151', seenAt: now - 1_000 },
   })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
 
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  await ui.press({ key: 'card-0-147' })
+  await ui.press({ key: 'card-0-151' })
   // An address that is not GitHub's is never opened: the card of #143 does nothing.
   await ui.press({ key: 'card-0-143' })
-  expect(opened).toEqual([['explorer.exe', 'https://github.com/o/portal/issues/147']])
+  expect(opened).toEqual([['explorer.exe', 'https://github.com/o/portal/issues/151']])
   await ui.unmount()
 })
 
@@ -492,10 +477,10 @@ test("a session in an issue's worktree saves its link, and that issue's card ope
   expect(kept('issue:c:/software development/nsb-portal#151')?.title).toBe('#151 crew calendar')
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   await ui.press({ key: 'card-0-151' })
-  await ui.press({ key: 'card-0-147' })
+  await ui.press({ key: 'card-1-12' })
   expect(opened).toEqual([
     ['open', `claude://claude.ai/epitaxy/${HOST}`],
-    ['open', 'https://github.com/o/portal/issues/147'],
+    ['open', 'https://github.com/o/timber/issues/12'],
   ])
   await ui.unmount()
 })
@@ -548,17 +533,17 @@ const BATCHED = {
       next: 'v0.9.0',
       live: { version: 'v0.8.0', date: '2026-12-08' },
       items: [
-        piece(20, 'Feedback link', 'in-release'),
-        piece(9, 'Worker thread', 'handed-over'),
-        piece(15, 'Joinery cards', 'handed-over'),
-        piece(16, 'Old greys', 'handed-over'),
+        piece(20, 'Feedback link', 'finished'),
+        piece(9, 'Worker thread', 'building'),
+        piece(15, 'Joinery cards', 'building'),
+        piece(16, 'Old greys', 'building'),
         piece(8, 'Thumbnail cache', 'building'),
         piece(10, 'Joint figures', 'building'),
         piece(12, 'Architecture overhaul plan', 'building'),
         piece(13, 'Daimochi of two depths', 'building'),
         piece(30, 'Alone in its batch', 'building'),
       ],
-      progress: { total: 9, back: 4, waiting: 0, building: 5 },
+      progress: { total: 9, building: 5, waiting: 0, finished: 4 },
       later: 0,
       problems: [],
       batches: [
@@ -574,7 +559,7 @@ const BATCHED = {
 
 /** The engine with BATCHED kept in the store. */
 const batched = (on: On, now: number, entries: Record<string, unknown> = {}, root?: string) =>
-  sessions(on, now, { 'standing-4': { at: BATCHED.at, standing: BATCHED }, ...entries }, root)
+  sessions(on, now, { 'standing-5': { at: BATCHED.at, standing: BATCHED }, ...entries }, root)
 
 test('a session on several issues is one bubble: its name, how many, a line for each; one issue stays one card', async ($, on) => {
   const { time } = batched(on, READ_AT + 5_000)
@@ -586,9 +571,8 @@ test('a session on several issues is one bubble: its name, how many, a line for 
     // One button for each card or bubble, in the list's order: a bubble where its least far along issue would be.
     const labels = (await ui.findAll({ type: 'Button' })).map(b => String(b.props.label ?? '')).filter(l => l.startsWith('#'))
     expect(labels).toEqual([
-      '#20 Feedback link, in release',
-      '#15 joinery cards and old greys, 2 issues (#15, #16), handed over',
       '#12 architecture overhaul plan, 4 issues (#12, #9, #8, #10), building',
+      '#15 joinery cards and old greys, 2 issues (#15, #16), building',
       '#13 Daimochi of two depths, building',
       '#30 Alone in its batch, building',
     ])
@@ -599,94 +583,65 @@ test('a session on several issues is one bubble: its name, how many, a line for 
     expect(await ui.find({ type: 'Text', text: '· 2 issues' })).toBeDefined()
     // Then a line for each issue, the lead first, each with its own icon, number and title.
     const bubble = (await ui.findAll({ type: 'Button' })).find(b => String(b.props.label).startsWith('#12 '))
-    expect(bubble?.text).toMatch(/· 4 issues.*◔.*#12.*Architecture overhaul plan.*✓.*#9.*Worker thread.*◔.*#8.*◔.*#10/s)
+    expect(bubble?.text).toMatch(/· 4 issues.*◔.*#12.*Architecture overhaul plan.*◔.*#9.*Worker thread.*◔.*#8.*◔.*#10/s)
     for (const title of ['Architecture overhaul plan', 'Worker thread', 'Thumbnail cache', 'Joint figures']) {
       expect((await ui.find({ type: 'Text', text: title }))?.props.wrap).toBe('truncate-end')
     }
-    // A handed-over issue's ✓ is the light green wherever it is, in a bubble still building too.
-    const ticks = await ui.findAll({ type: 'Text', text: '✓' })
-    expect(ticks.map(t => t.props.color)).toEqual(['#7cc7a3', '#7cc7a3', '#7cc7a3'])
-    // A card or bubble each: five, with a border beside the chat; none in a terminal.
+    // A card or bubble each: four, with a border beside the chat; none in a terminal. #20 is finished: no card.
     const boxes = await ui.findAll({ type: 'Box' })
-    expect(boxes.filter(b => b.props.borderStyle === 'round')).toHaveLength(surface === 'terminal' ? 0 : 5)
+    expect(boxes.filter(b => b.props.borderStyle === 'round')).toHaveLength(surface === 'terminal' ? 0 : 4)
+    expect(await ui.find({ type: 'Text', text: 'Feedback link' })).toBeUndefined()
     await ui.unmount()
   }
 })
 
-test('a handed-over batch is one bubble outlined in light green, as ready to integrate, and not filled', async ($, on) => {
-  const { time } = batched(on, READ_AT + 5_000)
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  await time.advance(200)
-
-  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  const boxes = await ui.findAll({ type: 'Box' })
-  const outlined = boxes.filter(b => b.props.borderColor === '#7cc7a3')
-  // One outlined box: the bubble, its two issues inside it, not a card each.
-  expect(outlined).toHaveLength(1)
-  expect(outlined[0]?.props.backgroundColor).toBeUndefined()
-  expect(outlined[0]?.text).toMatch(/#15 joinery cards and old greys.*· 2 issues.*Joinery cards.*Old greys/s)
-  // Its words keep the theme's ink; the only filled card is #20's, in release.
-  for (const text of ['#15 joinery cards and old greys', 'Joinery cards', 'Old greys']) {
-    expect((await ui.find({ type: 'Text', text }))?.props.color).toBeUndefined()
-  }
-  const filled = boxes.filter(b => b.props.backgroundColor !== undefined)
-  expect(filled).toHaveLength(1)
-  expect(filled[0]?.text).toMatch(/Feedback link/)
-  await ui.unmount()
-})
-
-/** BATCHED with the joinery session's issues moved on: both into the release, or only #15. */
-const moved = (released: number[]) => ({
+/** BATCHED with the joinery session's issues moved on: both finished, or only #15. */
+const moved = (finished: number[]) => ({
   ...BATCHED,
   projects: BATCHED.projects.map(p => ({
     ...p,
-    items: p.items.map(i => (released.includes(i.number) ? { ...i, status: 'in-release' } : i)),
+    items: p.items.map(i => (finished.includes(i.number) ? { ...i, status: 'finished' } : i)),
   })),
 })
 
-test('an in-release batch fills dark green as one bubble, every word and icon in it light enough to read', async ($, on) => {
-  const released = moved([15, 16])
-  const { time } = sessions(on, READ_AT + 5_000, { 'standing-4': { at: released.at, standing: released } })
+test('a batch with one issue still out is that one card', async ($, on) => {
+  const half = moved([15])
+  const { time } = sessions(on, READ_AT + 5_000, { 'standing-5': { at: half.at, standing: half } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
-
-  for (const surface of ['terminal', 'desktop'] as const) {
-    const ui = await $.ui.mount({ ...PANE, surface })
-    const label = (await ui.findAll({ type: 'Button' })).map(b => String(b.props.label)).find(l => l.startsWith('#15 '))
-    expect(label).toBe('#15 joinery cards and old greys, 2 issues (#15, #16), in release')
-    // Two filled boxes: #20's card and the bubble, its two issues inside it, not a card each.
-    const filled = (await ui.findAll({ type: 'Box' })).filter(b => b.props.backgroundColor !== undefined)
-    expect(filled.map(b => b.props.backgroundColor)).toEqual(['#2f9566', '#2f9566'])
-    const bubble = filled.find(b => /joinery/.test(b.text))
-    expect(bubble?.text).toMatch(/#15 joinery cards and old greys.*· 2 issues.*◆.*#15.*Joinery cards.*◆.*#16.*Old greys/s)
-    if (surface === 'desktop') expect(bubble?.props.borderColor).toBe('#2f9566')
-    for (const text of ['#15 joinery cards and old greys', '· 2 issues', 'Joinery cards', 'Old greys', '#15', '#16']) {
-      expect((await ui.find({ type: 'Text', text }))?.props.color).toBe('#f2fbf6')
-    }
-    // #20's ◆ and the bubble's two, all in the light ink.
-    const diamonds = await ui.findAll({ type: 'Text', text: '◆' })
-    expect(diamonds.map(d => d.props.color)).toEqual(['#f2fbf6', '#f2fbf6', '#f2fbf6'])
-    await ui.unmount()
-  }
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const labels = (await ui.findAll({ type: 'Button' })).map(b => String(b.props.label ?? '')).filter(l => l.startsWith('#'))
+  expect(labels).toContain('#16 Old greys, building')
+  expect(labels.some(l => /joinery|#15/.test(l))).toBe(false)
+  await ui.unmount()
 })
 
-test('a batch with one issue in release and one handed over is outlined as ready, not filled', async ($, on) => {
-  const half = moved([15])
-  const { time } = sessions(on, READ_AT + 5_000, { 'standing-4': { at: half.at, standing: half } })
+test('a batch whose issues are all finished draws no card for it', async ($, on) => {
+  const both = moved([15, 16])
+  const { time } = sessions(on, READ_AT + 5_000, { 'standing-5': { at: both.at, standing: both } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
-
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  const bubble = (await ui.findAll({ type: 'Box' })).find(
-    b => b.props.borderStyle === 'round' && /joinery/.test(b.text),
-  )
-  expect(bubble?.props.borderColor).toBe('#7cc7a3')
-  expect(bubble?.props.backgroundColor).toBeUndefined()
-  // Each issue keeps its own icon: #15's ◆ the theme's green, #16's ✓ the light green.
-  expect(bubble?.text).toMatch(/◆.*#15.*✓.*#16/s)
-  const icons = await ui.findAll({ type: 'Text', text: /^[◆✓]$/ })
-  expect(icons.filter(t => t.text === '◆').map(t => t.props.color)).toEqual(['#f2fbf6', 'success'])
-  expect(icons.filter(t => t.text === '✓').every(t => t.props.color === '#7cc7a3')).toBe(true)
+  const labels = (await ui.findAll({ type: 'Button' })).map(b => String(b.props.label ?? '')).filter(l => l.startsWith('#'))
+  expect(labels.some(l => /joinery|Old greys|#15|#16/.test(l))).toBe(false)
+  await ui.unmount()
+})
+
+test('old labels in a reading: in-release is finished and not drawn, handed-over draws as building', async ($, on) => {
+  const old = {
+    ...BATCHED,
+    projects: BATCHED.projects.map(p => ({
+      ...p,
+      items: p.items.map(i => (i.number === 20 ? { ...i, status: 'in-release' } : i.number === 13 ? { ...i, status: 'handed-over' } : i)),
+    })),
+  }
+  const { time } = sessions(on, READ_AT + 5_000, { 'standing-5': { at: old.at, standing: old } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const labels = (await ui.findAll({ type: 'Button' })).map(b => String(b.props.label ?? '')).filter(l => l.startsWith('#'))
+  expect(labels).toContain('#13 Daimochi of two depths, building')
+  expect(await ui.find({ type: 'Text', text: 'Feedback link' })).toBeUndefined()
   await ui.unmount()
 })
 
@@ -737,9 +692,9 @@ test('a batch session waiting on him shows the dot and its question under the he
     expect(String(bubble?.props.label)).toMatch(/, waiting on you$/)
     expect((await ui.find({ type: 'Text', text: 'Split the worker out first?' }))?.props.wrap).toBe('truncate-end')
     // Its four issues read as waiting on him in the caption and the bar; the issues keep their own icons.
-    expect((await ui.find({ type: 'Text', text: /of 9 back/ }))?.text).toBe('3 of 9 back · 4 on you · 2 building')
-    if (surface === 'terminal') expect((await ui.find({ type: 'Text', text: /^[■▣□]+$/ }))?.text).toBe('■▣■■▣▣▣□□')
-    expect(await ui.findAll({ type: 'Text', text: '◔' })).toHaveLength(5)
+    expect(await ui.find({ type: 'Text', text: '4 building · 4 waiting on you' })).toBeDefined()
+    if (surface === 'terminal') expect((await ui.find({ type: 'Text', text: /^[▣□]+$/ }))?.text).toBe('▣□□▣▣▣□□')
+    expect(await ui.findAll({ type: 'Text', text: '◔' })).toHaveLength(8)
     await ui.unmount()
   }
 })
@@ -755,9 +710,8 @@ test('issues whose saved session links are the same are one bubble, named for th
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   const labels = (await ui.findAll({ type: 'Button' })).map(b => String(b.props.label ?? '')).filter(l => /^#|^Crew/.test(l))
   expect(labels).toEqual([
-    '#147 Waiting sheets, in release',
     'Crew calendar and work in hand, 2 issues (#143, #151), building',
-    '#12 App rename, handed over',
+    '#12 App rename, building',
   ])
   expect(await ui.find({ type: 'Text', text: 'Crew calendar and work in hand' })).toBeDefined()
   await ui.unmount()
@@ -822,7 +776,7 @@ const LANED = {
       next: 'v0.7.0',
       live: { version: 'v0.6.0', date: '2026-12-10' },
       items: [
-        { number: 17, title: 'Keep effort named in settings', status: 'handed-over', url: tk(17) },
+        { number: 17, title: 'Keep effort named in settings', status: 'finished', url: tk(17) },
         { number: 20, title: 'Looked at', status: 'to-look', url: tk(20) },
         { number: 15, title: 'Progress lanes in the panel', status: 'building', url: tk(15) },
         { number: 14, title: "Refresh keeps a project's own lines", status: 'building', url: tk(14) },
@@ -830,7 +784,7 @@ const LANED = {
         { number: 18, title: 'Plain plan', status: 'building', url: tk(18) },
         { number: 19, title: 'Mixed plan', status: 'building', url: tk(19) },
       ],
-      progress: { total: 7, back: 1, waiting: 1, building: 5 },
+      progress: { total: 7, building: 5, waiting: 1, finished: 1 },
       later: 0,
       problems: [],
       batches: [{ branch: 'fix/14-refresh', title: 'Refresh fixes', state: 'building', issues: [14, 16] }],
@@ -853,7 +807,7 @@ const LANED = {
 
 /** The engine with `reading` kept in the store, seen a few seconds after it was read. */
 const laned = (on: On, reading: unknown = LANED, entries: Record<string, unknown> = {}) =>
-  sessions(on, READ_AT + 5_000, { 'standing-4': { at: READING.at, standing: reading }, ...entries })
+  sessions(on, READ_AT + 5_000, { 'standing-5': { at: READING.at, standing: reading }, ...entries })
 
 /** Every Text's words inside a Button whose label starts with `start`. */
 async function cardTexts(ui: Awaited<ReturnType<any>>, start: string) {
@@ -925,7 +879,7 @@ test('one unnamed lane is drawn with no name; beside named lanes it is called Ot
   await ui.unmount()
 })
 
-test('a handed-over piece shows no lanes; one waiting on him, or one a session asks about, keeps them', async ($, on) => {
+test('a finished piece has no card, so no lanes; one waiting on him, or one a session asks about, keeps them', async ($, on) => {
   const { time } = laned(on, LANED, {
     'waiting:x': {
       cwd: `${TOOLKIT_FOLDER}/.claude/worktrees/feat-15-progress-lanes`,
@@ -940,7 +894,7 @@ test('a handed-over piece shows no lanes; one waiting on him, or one a session a
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
 
   expect(await ui.find({ type: 'Text', text: 'Handed lane' })).toBeUndefined()
-  expect(await cardTexts(ui, '#17 ')).not.toMatch(/✓.*✓/s)
+  expect(await cardTexts(ui, '#17 ')).toBe('')
   expect(await ui.find({ type: 'Text', text: 'Look lane' })).toBeDefined()
   expect(await cardTexts(ui, '#15 ')).toMatch(/Is the bar right\?.*Dashboard script/s)
   await ui.unmount()
@@ -1055,7 +1009,7 @@ const quiet = (project: string, folder: string, live: { version: string; date: s
   next: null,
   live,
   items: [],
-  progress: { total: 0, back: 0, waiting: 0, building: 0 },
+  progress: { total: 0, building: 0, waiting: 0, finished: 0 },
   later: 2,
   problems,
 })
@@ -1076,7 +1030,7 @@ test('projects in progress are divided by a rule; the quiet ones are gathered at
   const now = READ_AT + 5_000
   const at = (cwd: string) => ({ cwd, title: null, waitingFor: 'input needed', seenAt: now - 1_000 })
   const { time } = sessions(on, now, {
-    'standing-4': { at: MIXED.at, standing: MIXED },
+    'standing-5': { at: MIXED.at, standing: MIXED },
     'waiting:w': at('C:/Software Development/wabi-sabi-web'),
     'waiting:x': at('D:/elsewhere/sideline'),
   })
@@ -1118,7 +1072,7 @@ test('projects in progress are divided by a rule; the quiet ones are gathered at
 
 test('with every project quiet there is no rule above the quiet group', async ($, on) => {
   const allQuiet = { ...MIXED, projects: MIXED.projects.slice(1) }
-  const { time } = sessions(on, READ_AT + 5_000, { 'standing-4': { at: MIXED.at, standing: allQuiet } })
+  const { time } = sessions(on, READ_AT + 5_000, { 'standing-5': { at: MIXED.at, standing: allQuiet } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
 

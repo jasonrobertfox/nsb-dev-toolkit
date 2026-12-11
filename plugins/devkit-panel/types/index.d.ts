@@ -1,6 +1,7 @@
 export type Item = { number: number; title: string; status: string; url: string | null }
 
-export type Progress = { total: number; back: number; waiting: number; building: number }
+/** The pieces still out (total), each building or waiting on his look, and how many are finished. */
+export type Progress = { total: number; building: number; waiting: number; finished: number }
 
 /** A session on the toolkit's board working on more than one of a project's items, its lead issue first. */
 export type Batch = { title: string; issues: number[] }
@@ -20,8 +21,11 @@ export type Project = {
   folder: string | null
   next: string | null
   live: { version: string; date: string } | null
+  /** Its pieces still out: building, or waiting on his look. A finished piece is only counted. */
   items: Item[]
   progress: Progress
+  /** Its open issues labelled finished on GitHub; null when the reading names no repo. */
+  finishedAt: string | null
   later: number
   problems: string[]
   /** The sessions working on several of its items, each drawn as one bubble. */
