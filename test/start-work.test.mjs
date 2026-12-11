@@ -158,20 +158,15 @@ test('startWork makes the worktree at the main ref, the board entry and the labe
   assert.equal(p.git('status', '--porcelain'), before.status);
 });
 
-test('a clash with another board entry refuses and makes nothing; with force it goes ahead', () => {
+test('a clash with another board entry is reported and the work is made anyway', () => {
   const p = project();
   p.git('branch', 'feat/9-money', 'main');
   claim(p.data, 'o/n', { branch: 'feat/9-money', sessionId: 'x', title: '#9 Money', issues: [9], paths: ['src'] });
   const exec = execWith();
   const plan = planWork(p.dir, p.data, { ...ask, exec });
   assert.deepEqual(plan.clashes, [{ branch: 'feat/9-money', shared: ['src'] }]);
-  assert.throws(() => startWork(plan, { projectDir: p.dir, dataDir: p.data, exec }), /feat\/9-money/);
-  assert.equal(existsSync(plan.worktree), false);
-  assert.equal(readWork(p.data, 'o/n').length, 1);
-  assert.deepEqual(exec.calls, []);
-
-  startWork(plan, { projectDir: p.dir, dataDir: p.data, exec, force: true });
-  assert.ok(existsSync(plan.worktree));
+  startWork(plan, { projectDir: p.dir, dataDir: p.data, exec });
+  assert.ok(existsSync(plan.worktree), 'a clash never stops the work: the release manager resolves it at merge');
   assert.equal(readWork(p.data, 'o/n').length, 2);
 });
 
@@ -605,15 +600,18 @@ test('--dry-run prints the plan and makes nothing, in a folder with a space', ()
   assert.deepEqual(readWork(p.data, 'o/n'), []);
 });
 
-test('the command line with a clash prints it and exits 2, having made nothing', () => {
+test('the command line with a clash names it and goes on; --force is still accepted', () => {
   const p = project();
   p.git('branch', 'feat/9-money', 'main');
   claim(p.data, 'o/n', { branch: 'feat/9-money', sessionId: 'x', title: '#9 Money', issues: [9], paths: ['src/bills/x.js'] });
   const r = cli(p, '--type', 'feat', '--issue', '12', '--title', 'Bills list', '--paths', 'src/bills', '--design', DESIGN);
-  assert.equal(r.status, 2, r.stderr);
-  assert.match(r.stdout + r.stderr, /feat\/9-money/);
-  assert.equal(existsSync(join(p.dir, '.claude', 'worktrees', 'feat-12-bills-list')), false);
-  assert.equal(readWork(p.data, 'o/n').length, 1);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /Shares files with other work in flight[^\n]*release manager resolves it at merge/);
+  assert.match(r.stderr, /feat\/9-money: src\/bills\/x\.js/);
+  assert.ok(existsSync(join(p.dir, '.claude', 'worktrees', 'feat-12-bills-list')));
+  assert.equal(readWork(p.data, 'o/n').length, 2);
+  const again = cli(p, '--type', 'feat', '--issue', '14', '--title', 'Bills total', '--paths', 'src/bills', '--design', DESIGN, '--force', '--dry-run');
+  assert.equal(again.status, 0, again.stderr);
 });
 
 test('the command line refuses bad arguments plainly', () => {

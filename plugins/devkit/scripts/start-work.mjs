@@ -8,8 +8,9 @@
 //          [--force] [--dry-run] [--json] --cwd <dir> --data <dir>
 // New work is cut from origin's develop where the project has one, else from
 // origin's main; --patch cuts a fix from origin's main, and --from from the
-// piece it builds on. A managed project's piece needs --design. Exits 2, having made nothing, when
-// the work clashes with other work and --force is not given.
+// piece it builds on. A managed project's piece needs --design. Work that shares files with other
+// work in flight is named on stderr and made anyway: the release manager resolves it at merge.
+// --force is still accepted and changes nothing.
 
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, statSync, unlinkSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve } from 'node:path';
@@ -299,14 +300,11 @@ function baseLine(builtOn, patch, branches) {
  * `building`. A failed fetch, push, link, draft removal or label call is named
  * in `problems` and the rest goes on; a failed worktree or design step stops everything.
  * @param {Plan} plan
- * @param {{ projectDir: string, dataDir: string, exec: Exec, force?: boolean }} opts
+ * Shared files never stop it (`plan.clashes` is for telling): the release manager resolves them at merge.
+ * @param {{ projectDir: string, dataDir: string, exec: Exec }} opts
  * @returns {{ branch: string, worktree: string, sessionTitle: string, brief: string, problems: string[] }}
  */
-export function startWork(plan, { projectDir, dataDir, exec, force = false }) {
-  if (plan.clashes.length && !force) {
-    const list = plan.clashes.map((c) => `${c.branch} (${c.shared.join(', ')})`).join('; ');
-    throw new Error(`the work shares files with ${list}; make it one batch or one after the other, or go ahead with force`);
-  }
+export function startWork(plan, { projectDir, dataDir, exec }) {
   const { root, common } = mainCheckout(projectDir, exec);
   const { repo, branches } = projectSettings(root, exec).settings;
   const main = branches.main;
@@ -459,18 +457,12 @@ function main(argv) {
     exec: run,
   });
 
-  if (plan.clashes.length && !flags.force) {
-    if (flags.json) console.log(JSON.stringify(plan, null, 2));
-    else {
-      console.log(`Nothing made: ${plan.branch} would share files with other work in flight.`);
-      for (const c of plan.clashes) console.log(`  ${c.branch}: ${c.shared.join(', ')}`);
-      console.log('Make it one batch, or one after the other, or run again with --force.');
-    }
-    process.exitCode = 2;
-    return;
+  if (plan.clashes.length) {
+    console.error(`Shares files with other work in flight (the release manager resolves it at merge):`);
+    for (const c of plan.clashes) console.error(`  ${c.branch}: ${c.shared.join(', ')}`);
   }
 
-  const done = flags['dry-run'] ? { ...plan, problems: [] } : startWork(plan, { projectDir: cwd, dataDir, exec: run, force: true });
+  const done = flags['dry-run'] ? { ...plan, problems: [] } : startWork(plan, { projectDir: cwd, dataDir, exec: run });
   if (flags.json) {
     console.log(JSON.stringify(done, null, 2));
     return;
