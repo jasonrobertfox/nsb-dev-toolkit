@@ -34,11 +34,24 @@ test('ensureLabels creates only what is missing', () => {
   assert.equal(exec.calls.some((call) => /label (delete|edit)|issue/.test(call)), false);
 });
 
-test('finished is described as on develop and not shipped yet', () => {
+test('the label descriptions say what the standard says, and ensure brings an old one up to date', () => {
   const exec = fakeExec({ 'gh label list': '[]', 'gh label create': '' });
   ensureLabels('o/n', exec);
-  const create = exec.calls.find((call) => call.startsWith('gh label create finished'));
-  assert.ok(create.includes('--description On develop, in the next release; not shipped yet'), create);
+  const described = (name) => exec.calls.find((call) => call.startsWith(`gh label create ${name} `));
+  assert.ok(described('planned').includes("--description Taken into a release's planning; not started yet"), described('planned'));
+  assert.ok(described('building').includes('--description Being built on its branch'), described('building'));
+  assert.ok(described('to-look').includes('--description Waiting on Jason to look: a plan, a prototype or a screen'), described('to-look'));
+  assert.ok(described('finished').includes('--description On develop and checked; ships with the next release'), described('finished'));
+  const old = fakeExec({
+    'gh label list': JSON.stringify([
+      { name: 'planned', description: 'Planned: not started yet' },
+      { name: 'building', description: 'Being built on its branch' },
+    ]),
+    'gh label create': '', 'gh label edit': '',
+  });
+  ensureLabels('o/n', old);
+  assert.deepEqual(old.calls.filter((c) => c.startsWith('gh label edit')),
+    ["gh label edit planned --repo o/n --description Taken into a release's planning; not started yet"]);
 });
 
 test('ensure renames in-release to finished when finished is missing, so its issues keep it', () => {

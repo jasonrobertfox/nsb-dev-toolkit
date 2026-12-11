@@ -1,15 +1,15 @@
 #!/usr/bin/env node
-// Sweep up worktrees and branches whose work has landed: on origin's develop
+// Sweep up worktrees and branches whose work is finished: on origin's develop
 // where the project has one, or on main. Never develop itself or its checkout.
 // A dry run unless --apply; it never forces a removal and never loses work.
 // --apply sweeps this clone's worktrees and branches and never touches origin;
 // --apply --remote deletes only the merged branches on origin and removes nothing here.
-// --branch <name> sweeps that one piece and nothing else, as the release manager does when it lands.
+// --branch <name> sweeps that one piece and nothing else, as the release manager does when it is finished.
 // Usage: node cleanup.mjs --cwd <dir> --data <dir> [--keep <folder> …] [--branch <name>] [--apply] [--remote] [--json]
 
 import { existsSync, lstatSync, readdirSync, realpathSync, rmdirSync, statSync, unlinkSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
-import { baseRef, landedRefs } from './lib/base.mjs';
+import { baseRef, finishedRefs } from './lib/base.mjs';
 import { isMain } from './lib/main.mjs';
 import { givePortBack } from './lib/ports.mjs';
 import { projectSettings } from './lib/project.mjs';
@@ -36,7 +36,7 @@ const REBUILT = new Set([
 /**
  * A piece's own scratch folder at the top of its worktree: superpowers' plan
  * ledger and briefs. Wholly ignored, it goes with the worktree once the piece
- * has landed (#18); anything else ignored still keeps the worktree.
+ * is finished (#18); anything else ignored still keeps the worktree.
  */
 const SCRATCH = '.superpowers/';
 
@@ -142,14 +142,14 @@ function lookAround(projectDir, dataDir, exec) {
 const shortName = (ref) => ref.replace(/^refs\/(remotes\/origin|heads)\//, '');
 
 /**
- * Where finished work counts as landed (lib/base.mjs): origin's develop and
+ * Where work counts as finished (lib/base.mjs): origin's develop and
  * origin's main, else the local main; and the base, the one ref counts of
- * commits not yet landed are taken against.
+ * commits not yet finished are taken against.
  */
-function landingOf({ exists, names }) {
-  const landed = landedRefs(exists, names);
-  if (!landed.length) throw new Error(`there is no ${names.main} branch to compare with`);
-  return { landed, base: baseRef(exists, names), remote: landed[0].startsWith('refs/remotes/') };
+function finishingOf({ exists, names }) {
+  const finished = finishedRefs(exists, names);
+  if (!finished.length) throw new Error(`there is no ${names.main} branch to compare with`);
+  return { finished, base: baseRef(exists, names), remote: finished[0].startsWith('refs/remotes/') };
 }
 
 function isAncestor(git, ref, into) {
@@ -161,8 +161,8 @@ function isAncestor(git, ref, into) {
   }
 }
 
-/** The first landed ref all of `ref`'s commits are in, or null. */
-const landedIn = (git, ref, landed) => landed.find((into) => isAncestor(git, ref, into)) ?? null;
+/** The first finished ref all of `ref`'s commits are in, or null. */
+const finishedIn = (git, ref, finished) => finished.find((into) => isAncestor(git, ref, into)) ?? null;
 
 /**
  * Whether a path is a link to a folder (a directory symlink or, on Windows, a
@@ -236,14 +236,17 @@ function unsafeFolder(exec, folder) {
  * @returns {Plan}
  */
 export function planCleanup(projectDir, { keep = [], dataDir, fetch = true, branch: only } = {}, exec = run) {
+  // Fetched first: the settings are read after it, so a refresh onto origin's develop counts at once.
+  let fetchProblem = null;
+  try {
+    if (fetch) exec('git', ['-c', 'core.quotepath=off', 'fetch', '--prune', 'origin'], { cwd: projectDir });
+  } catch (err) {
+    fetchProblem = `could not fetch from origin, so this plan uses what this clone last knew: ${firstLine(err.message)}`;
+  }
   const look = lookAround(projectDir, dataDir, exec);
   const { trees, git, board, problems, protectedBranches, protectedTree } = look;
-  try {
-    if (fetch) git('fetch', '--prune', 'origin');
-  } catch (err) {
-    problems.unshift(`could not fetch from origin, so this plan uses what this clone last knew: ${firstLine(err.message)}`);
-  }
-  const { landed, base, remote } = landingOf(look);
+  if (fetchProblem) problems.unshift(fetchProblem);
+  const { finished, base, remote } = finishingOf(look);
 
   // Candidates: every linked worktree, then every local branch no worktree has.
   const candidates = [];
@@ -264,7 +267,7 @@ export function planCleanup(projectDir, { keep = [], dataDir, fetch = true, bran
     const there = worktree !== null && existsSync(worktree);
     const ref = branch ? `refs/heads/${branch}` : tree.head;
     let why = null;
-    const into = landedIn(git, ref, landed);
+    const into = finishedIn(git, ref, finished);
     if (!into) {
       const n = Number(git('rev-list', '--count', `${base}..${ref}`));
       const last = git('log', '-1', '--format=%cs', `${base}..${ref}`);
@@ -295,7 +298,7 @@ export function planCleanup(projectDir, { keep = [], dataDir, fetch = true, bran
       if (only !== undefined && name !== only) continue;
       if (!WORK_BRANCH.test(name) || protectedBranches.has(name) || keptNames.has(name) || inUse(name)) continue;
       if (trees.some((t) => t.branch === name && protectedTree(t.path))) continue;
-      if (landedIn(git, ref, landed)) plan.remote.push(name);
+      if (finishedIn(git, ref, finished)) plan.remote.push(name);
     }
   }
   return plan;
@@ -371,7 +374,7 @@ function removeFolderLinks(folder, exec) {
 function sweepHere(projectDir, plan, keep, dataDir, exec, removed, failed) {
   const look = lookAround(projectDir, dataDir, exec);
   const { root, git, repo, protectedBranches, protectedTree } = look;
-  const { landed, base } = landingOf(look);
+  const { finished, base } = finishingOf(look);
 
   for (const { branch, worktree } of plan.remove) {
     const what = branch ?? worktree;
@@ -382,7 +385,7 @@ function sweepHere(projectDir, plan, keep, dataDir, exec, removed, failed) {
       // Look again: the plan may be old.
       const tree = worktree ? worktrees(exec, root).find((t) => folderKey(t.path) === folderKey(worktree)) : null;
       const ref = branch ? `refs/heads/${branch}` : tree?.head;
-      if (!ref || !landedIn(git, ref, landed)) throw new Error(`it has commits not on ${shortName(base)} now`);
+      if (!ref || !finishedIn(git, ref, finished)) throw new Error(`it has commits not on ${shortName(base)} now`);
       const board = lookAround(projectDir, dataDir, exec).board;
       if (board === null) throw new Error('the work board could not be read');
       if (branch && board.has(branch) && board.get(branch) !== 'handed-over') throw new Error(`it is on the board as ${board.get(branch)} now`);
@@ -415,10 +418,10 @@ function sweepHere(projectDir, plan, keep, dataDir, exec, removed, failed) {
         if (isAncestor(git, ref, 'HEAD')) {
           git('branch', '-d', branch);
         } else {
-          // Landed on develop, which the main checkout does not have checked out, so `branch -d`
+          // Finished on develop, which the main checkout does not have checked out, so `branch -d`
           // would refuse. Delete the ref only if it still points at the commit checked above.
           const sha = git('rev-parse', '--verify', '--quiet', `${ref}^{commit}`);
-          if (!landedIn(git, sha, landed)) throw new Error(`it has commits not on ${shortName(base)} now`);
+          if (!finishedIn(git, sha, finished)) throw new Error(`it has commits not on ${shortName(base)} now`);
           git('update-ref', '-d', ref, sha);
           try {
             git('config', '--remove-section', `branch.${branch}`);
@@ -462,7 +465,7 @@ function sweepOrigin(projectDir, plan, keep, dataDir, branch, exec, removed, fai
     return;
   }
   const now = planCleanup(projectDir, { keep, dataDir, fetch: false, branch }, exec);
-  const remoteLanded = landingOf(look).landed.filter((r) => r.startsWith('refs/remotes/'));
+  const remoteFinished = finishingOf(look).finished.filter((r) => r.startsWith('refs/remotes/'));
   for (const name of plan.remote) {
     const what = `origin/${name}`;
     try {
@@ -472,7 +475,7 @@ function sweepOrigin(projectDir, plan, keep, dataDir, branch, exec, removed, fai
       if (!now.remote.includes(name)) throw new Error('it is no longer a merged branch on origin that can go');
       const ref = `refs/remotes/origin/${name}`;
       if (!look.exists(ref)) throw new Error('it is no longer on origin');
-      if (!landedIn(git, ref, remoteLanded)) throw new Error(`it has commits not on ${shortName(baseRef(look.exists, look.names) ?? look.names.main)} now`);
+      if (!finishedIn(git, ref, remoteFinished)) throw new Error(`it has commits not on ${shortName(baseRef(look.exists, look.names) ?? look.names.main)} now`);
       git('push', 'origin', '--delete', name);
       removed.push(what);
     } catch (err) {
@@ -563,7 +566,7 @@ function main(argv) {
     out.push(plan.remote.length ? `Would delete on GitHub (${plan.remote.length}), and nothing here:` : 'No merged branch on GitHub to delete.');
     out.push(...remoteLines);
   } else {
-    out.push(plan.remove.length ? `Would remove (${plan.remove.length}):` : 'Nothing to remove: no worktree or branch here has all its work landed.');
+    out.push(plan.remove.length ? `Would remove (${plan.remove.length}):` : 'Nothing to remove: no worktree or branch here has all its work finished.');
     out.push(...plan.remove.map(itemLine));
   }
   if (!remote && plan.kept.length) {

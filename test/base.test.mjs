@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { baseName, baseRef, landedRefs } from '../plugins/devkit/scripts/lib/base.mjs';
+import { baseName, baseRef, finishedRefs } from '../plugins/devkit/scripts/lib/base.mjs';
 
 const has = (...refs) => (ref) => refs.includes(ref);
 const plain = { main: 'main', develop: null, production: null };
@@ -23,10 +23,10 @@ test('baseRef: origin\'s develop, else origin\'s main, else the local main', () 
   assert.equal(baseRef(has(), managed), null);
 });
 
-test('landedRefs: every ref finished work can be in', () => {
-  assert.deepEqual(landedRefs(has('refs/remotes/origin/develop', 'refs/remotes/origin/main', 'refs/heads/main'), managed),
+test('finishedRefs: every ref finished work can be in', () => {
+  assert.deepEqual(finishedRefs(has('refs/remotes/origin/develop', 'refs/remotes/origin/main', 'refs/heads/main'), managed),
     ['refs/remotes/origin/develop', 'refs/remotes/origin/main']);
-  assert.deepEqual(landedRefs(has('refs/remotes/origin/develop', 'refs/remotes/origin/main'), plain), ['refs/remotes/origin/main']);
-  assert.deepEqual(landedRefs(has('refs/heads/main', 'refs/heads/develop'), managed), ['refs/heads/main'], 'no origin: the local main only');
-  assert.deepEqual(landedRefs(has(), managed), []);
+  assert.deepEqual(finishedRefs(has('refs/remotes/origin/develop', 'refs/remotes/origin/main'), plain), ['refs/remotes/origin/main']);
+  assert.deepEqual(finishedRefs(has('refs/heads/main', 'refs/heads/develop'), managed), ['refs/heads/main'], 'no origin: the local main only');
+  assert.deepEqual(finishedRefs(has(), managed), []);
 });

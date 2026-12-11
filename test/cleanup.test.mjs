@@ -603,6 +603,36 @@ test('a project refreshed onto develop, its main naming none: develop is kept, a
   for (const list of [plan.remove, plan.kept]) assert.equal(find(list, 'develop'), undefined, 'develop is listed');
 });
 
+test('nothing to remove says no work here is finished', () => {
+  const repo = project();
+  const r = spawnSync(process.execPath, [SCRIPT, '--cwd', repo.dir, '--data', repo.data], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /Nothing to remove: no worktree or branch here has all its work finished\./);
+  assert.doesNotMatch(r.stdout, /landed/);
+});
+
+test('the sweep reads the settings after its own fetch', () => {
+  const repo = project();
+  const developTree = join(repo.dir, '.claude', 'worktrees', 'develop');
+  repo.git('worktree', 'add', '-q', '-b', 'develop', developTree, 'main');
+  write(developTree, '.claude/dev-toolkit.json', JSON.stringify({
+    toolkit: '0.2.0', project: 'demo', repo: REPO, level: 'managed', commands: { check: 'npm test' },
+    branches: { main: 'main', develop: 'develop', production: 'production' },
+  }));
+  run('git', ['commit', '-q', '-am', 'The refresh, on develop'], { cwd: developTree });
+  const path = wtPath(repo, 'feat/41-fetched');
+  repo.git('worktree', 'add', '-q', '-b', 'feat/41-fetched', path, 'develop');
+  commitIn(path, 'fetched.txt', 'Work on feat/41-fetched');
+  run('git', ['merge', '-q', '--ff-only', 'feat/41-fetched'], { cwd: developTree });
+  run('git', ['push', '-q', 'origin', 'develop'], { cwd: developTree });
+  repo.git('update-ref', '-d', 'refs/remotes/origin/develop');
+  putOnBoard(repo, [{ branch: 'feat/41-fetched', state: 'handed-over' }]);
+
+  const plan = planCleanup(repo.dir, { dataDir: repo.data }, recording());
+  assert.ok(find(plan.remove, 'feat/41-fetched'), JSON.stringify(plan, null, 2));
+  assert.match(find(plan.remove, 'feat/41-fetched').why, /all its commits are on develop/);
+});
+
 test('no command the sweep ran forces anything', () => {
   // Runs last: every command recorded by the tests above.
   assert.ok(allCalls.some((c) => c.startsWith('git ') && c.includes(' worktree remove ')));

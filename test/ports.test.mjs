@@ -7,6 +7,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PORT_RANGE, givePortBack, readPorts, takePort } from '../plugins/devkit/scripts/lib/ports.mjs';
+import { holder, oneServerRefusal } from '../plugins/devkit/scripts/ports.mjs';
+import { tempRepo } from './helpers.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'devkit', 'scripts', 'ports.mjs');
 const made = [];
@@ -110,4 +112,38 @@ test('the command line refuses what it does not know', () => {
   assert.equal(r.status, 1);
   assert.match(r.stderr, /take, give-back or list/);
   assert.doesNotMatch(r.stderr, /\n\s+at /);
+});
+
+/** A repo whose settings name a dev server, one at a time or not, and a linked worktree of it. */
+function serverProject(oneAtATime) {
+  const repo = tempRepo();
+  mkdirSync(join(repo.dir, '.claude'));
+  writeFileSync(join(repo.dir, '.claude', 'dev-toolkit.json'), JSON.stringify({
+    toolkit: '0.1.0', project: 'P', repo: 'o/n', level: 'managed', commands: { check: 'npm test' },
+    devServer: { command: 'npm run dev -- --port {port}', oneAtATime },
+  }));
+  repo.git('add', '-A');
+  repo.git('commit', '-q', '-m', 'Settings');
+  const tree = join(tempDir('devkit tree '), 'w');
+  repo.git('worktree', 'add', '-q', '-b', 'feat/1-x', tree);
+  return { main: repo.dir, tree };
+}
+
+test('with oneAtATime, a second folder of the project is refused while the first server runs', async () => {
+  const data = tempDir();
+  const p = serverProject(true);
+  const port = await takePort(data, p.main, { isFree: free });
+  const running = async (n) => n !== port;
+  const held = await holder(data, p.tree, { isFree: running });
+  assert.equal(held?.port, port);
+  assert.match(oneServerRefusal(held), new RegExp(`one dev server at a time here: .* runs one on ${port}`));
+  assert.equal(await holder(data, p.tree, { isFree: free }), null, 'a port held with no server running does not count');
+  assert.equal(await holder(data, p.main, { isFree: running }), null, 'its own folder is no other');
+});
+
+test('without oneAtATime, both folders run servers', async () => {
+  const data = tempDir();
+  const p = serverProject(false);
+  const port = await takePort(data, p.main, { isFree: free });
+  assert.equal(await holder(data, p.tree, { isFree: async (n) => n !== port }), null);
 });

@@ -3,11 +3,15 @@
 // or a piece's worktree, unique across every project on this computer.
 // `take` prints the folder's port and, where the project names a devServer,
 // its command with every {port} filled; start it with PORT set to that port.
+// Where the project sets devServer.oneAtATime, `take` refuses while another
+// folder of the same project has its server running, and names that folder.
 // Usage: node ports.mjs take|give-back --cwd <folder> --data <dir>
 //        node ports.mjs list --data <dir>
 
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { isMain } from './lib/main.mjs';
-import { givePortBack, readPorts, takePort } from './lib/ports.mjs';
+import { givePortBack, portFree, readPorts, takePort } from './lib/ports.mjs';
 import { run } from './lib/run.mjs';
 import { readSettings } from './lib/settings.mjs';
 
@@ -33,6 +37,47 @@ function devCommand(folder, port) {
   return settings.devServer ? settings.devServer.command.replaceAll('{port}', String(port)) : null;
 }
 
+/** A checkout's git folder, the same from the main checkout and its worktrees; null outside a repo. */
+function cloneOf(folder) {
+  try {
+    return resolve(run('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: folder })).toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Where the project's settings set `devServer.oneAtATime`: another folder of
+ * the same repo whose dev server is running on its port, or null. A port
+ * held with nothing listening on it does not count.
+ * @param {string} dataDir
+ * @param {string} folder
+ * @param {{ isFree?: (port: number) => Promise<boolean> }} [opts]
+ * @returns {Promise<{ folder: string, port: number } | null>}
+ */
+export async function holder(dataDir, folder, { isFree = portFree } = {}) {
+  let settings;
+  try {
+    settings = readSettings(folder);
+  } catch {
+    return null;
+  }
+  if (!settings.devServer?.oneAtATime) return null;
+  const clone = cloneOf(folder);
+  if (clone === null) return null;
+  const self = resolve(folder).toLowerCase();
+  for (const r of readPorts(dataDir)) {
+    if (resolve(r.folder).toLowerCase() === self || !existsSync(r.folder) || cloneOf(r.folder) !== clone) continue;
+    if (!(await isFree(r.port))) return { folder: r.folder, port: r.port };
+  }
+  return null;
+}
+
+/** What `take` says when the project's one server is already running elsewhere. */
+export function oneServerRefusal(held) {
+  return `one dev server at a time here: ${held.folder} runs one on ${held.port}. Ask Jason before stopping a server this session did not start.`;
+}
+
 function parse(argv) {
   const [command, ...rest] = argv;
   const flags = {};
@@ -52,6 +97,8 @@ async function main(argv) {
   if (command === 'list') {
     for (const r of readPorts(data).sort((a, b) => a.port - b.port)) console.log(`${r.port}  ${r.folder}`);
   } else if (command === 'take') {
+    const held = await holder(data, folder);
+    if (held) throw new Error(oneServerRefusal(held));
     const port = await takePort(data, folder);
     const line = devCommand(folder, port);
     console.log(line ? `${port}\n${line}` : String(port));
