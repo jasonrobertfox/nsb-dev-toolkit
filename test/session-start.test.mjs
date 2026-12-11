@@ -475,3 +475,56 @@ test('the hook still prints, with no in-flight line, when the board cannot be re
   assert.doesNotMatch(text, /In flight/);
   assert.match(text, /Session id: abc/);
 });
+
+// develop
+
+const withDevelop = { ...settings, branches: { main: 'main', develop: 'develop', production: null } };
+
+test('managed with develop: the release manager alone pushes main and develop', () => {
+  assert.match(startLine({ ...base, settings: withDevelop, role: holder, sessionId: 'mgr' }), /only it pushes main and develop\./);
+  assert.match(startLine({ ...base, settings: withDevelop, role: holder }), /never pushes main and develop;/);
+  assert.match(startLine({ ...base, settings: withDevelop }), /before pushing main or develop\./);
+  assert.doesNotMatch(startLine({ ...base, role: holder }), /develop/);
+});
+
+/** A managed project naming develop, with origin/main and origin/develop at HEAD. */
+function developRepo(level = 'managed') {
+  const repo = gitHubRepo(null);
+  writeSettings(repo.dir, {
+    toolkit: PLUGIN_VERSION, project: 'Portal', repo: 'o/n', level, commands: { check: 'npm test' },
+    branches: { main: 'main', develop: 'develop', production: null },
+  });
+  repo.git('update-ref', 'refs/remotes/origin/develop', 'HEAD');
+  return repo;
+}
+
+test('the hook names develop as the open release when it holds commits main lacks, and no release branch', () => {
+  const { dir, data, git } = developRepo();
+  git('branch', 'release/v0.2.0');
+  assert.doesNotMatch(says(hook(data, start(dir))), /Open release/);
+  git('commit', '-q', '--allow-empty', '-m', 'A piece on develop');
+  git('commit', '-q', '--allow-empty', '-m', 'Another piece on develop');
+  git('update-ref', 'refs/remotes/origin/develop', 'HEAD');
+  const text = says(hook(data, start(dir)));
+  assert.match(text, /Open release: develop, 2 commits not on main yet\n/);
+  assert.doesNotMatch(text, /release\/v0\.2\.0/);
+  git('commit', '-q', '--allow-empty', '-m', 'A third');
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD~2');
+  assert.match(says(hook(data, start(dir))), /Open release: develop, 1 commit not on main yet\n/);
+});
+
+test('the hook names a release branch, as before, while origin has no develop yet', () => {
+  const { dir, data, git } = developRepo();
+  git('update-ref', '-d', 'refs/remotes/origin/develop');
+  assert.doesNotMatch(says(hook(data, start(dir))), /Open release/);
+  git('branch', 'release/v0.2.0');
+  assert.match(says(hook(data, start(dir))), /Open release: release\/v0\.2\.0\n/);
+});
+
+test('the hook counts unmerged worktrees against the base: work cut from develop with nothing of its own does not count', () => {
+  const { dir, data, git } = developRepo('basics');
+  git('commit', '-q', '--allow-empty', '-m', 'On develop, not main');
+  git('update-ref', 'refs/remotes/origin/develop', 'HEAD');
+  for (const name of ['feat/1-a', 'feat/2-b']) git('worktree', 'add', '-q', '-b', name, join(tempDir('devkit worktree '), 'tree'), 'origin/develop');
+  assert.doesNotMatch(says(hook(data, start(dir))), /start a release manager/);
+});
