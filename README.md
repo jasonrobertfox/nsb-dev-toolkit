@@ -27,6 +27,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       scripts/dashboard.mjs             every project's standing as text and as one private page
       scripts/develop.mjs               makes the develop branch and the release manager's checkout of it; never pushes
       scripts/labels.mjs                makes the four status labels, and gives an issue one of them
+      scripts/look.mjs                  where a project's look is written down (its design system page), kept in the data folder
       scripts/names.mjs                 branch, session, release and release manager names
       scripts/new-project.mjs           a new project in one step: folder, settings, first commit, GitHub repo, labels
       scripts/next-version.mjs          the next version from the repo's tags
@@ -39,6 +40,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       scripts/standing.mjs              where one project stands: live, next, work in progress, what waits on Jason
       scripts/start-work.mjs            sets up a piece of work: branch, worktree, approved design, board entry, labels, brief
       scripts/work.mjs                  the board of work in flight: claim, hand-over, drop, list
+      scripts/lib/address.mjs           one page address per project in the data folder: the roadmap's and the look's
       scripts/lib/base.mjs              a project's base: origin's develop where it has one, else origin's main
       scripts/lib/lanes.mjs             how far along a piece being built is, by its plan's lanes
       scripts/lib/main.mjs              whether a module is run as a command
