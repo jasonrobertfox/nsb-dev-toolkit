@@ -23,7 +23,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       hooks/toolkit-update.mjs          tells a session once, on Jason's next message, that the toolkit changed while it ran
       scripts/audit.mjs                 where a project stands against the standard; only reads
       scripts/check.mjs                 runs the project's check once per state of the code and keeps a receipt
-      scripts/cleanup.mjs               sweeps up worktrees and branches already on main or develop; a dry run unless --apply
+      scripts/cleanup.mjs               sweeps up worktrees and branches already on main or develop, or one finished piece; a dry run unless --apply
       scripts/dashboard.mjs             every project's standing as text and as one private page
       scripts/develop.mjs               makes the develop branch and the release manager's checkout of it; never pushes
       scripts/labels.mjs                makes the five status labels, and gives an issue one of them
@@ -31,8 +31,10 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       scripts/new-project.mjs           a new project in one step: folder, settings, first commit, GitHub repo, labels
       scripts/next-version.mjs          the next version from the repo's tags
       scripts/overlap.mjs               which other unfinished branches touch the same files; only reports
+      scripts/ports.mjs                 a dev server port of its own for each folder, unique across every project
       scripts/refresh.mjs               brings a project's CLAUDE.md section and toolkit version up to the toolkit
       scripts/release-notes.mjs         what shipped since the last version, from the commits, as notes or data
+      scripts/roadmap.mjs               where a project's roadmap page is, kept in the data folder
       scripts/role.mjs                  who holds the release manager role
       scripts/standing.mjs              where one project stands: live, next, work in progress, what waits on Jason
       scripts/start-work.mjs            sets up a piece of work: branch, worktree, approved design, board entry, labels, brief
@@ -41,6 +43,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       scripts/lib/lanes.mjs             how far along a piece being built is, by its plan's lanes
       scripts/lib/main.mjs              whether a module is run as a command
       scripts/lib/names.mjs             the naming rules the scripts share
+      scripts/lib/ports.mjs             the book of dev server ports, under a lock
       scripts/lib/project.mjs           a project's settings wherever a script runs: origin's develop's copy while main's name no develop
       scripts/lib/role.mjs              reading and writing the release manager role
       scripts/lib/run.mjs               runs a command and returns its output

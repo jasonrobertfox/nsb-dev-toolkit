@@ -78,7 +78,7 @@ test('STANDARD.md names the whole standard on one page', () => {
   const text = read('STANDARD.md');
   for (const word of [
     'feat/', 'fix/', 'chore/', '`develop`', '`production`',
-    '`planned`', '`building`', '`to-look`', '`handed-over`', '`in-release`',
+    '`planned`', '`building`', '`to-look`', '`finished`',
     'Reports: #n', 'v0.1.0', 'patch', 'basics', 'managed',
   ]) {
     assert.ok(text.includes(word), `STANDARD.md lacks ${word}`);
@@ -86,7 +86,7 @@ test('STANDARD.md names the whole standard on one page', () => {
   assert.match(text, /remote controllable by default/i);
   assert.match(text, /never sets `remoteControlAtStartup` to `false`/);
   assert.match(text, /gh pr merge/);
-  assert.ok(text.split('\n').length <= 215, 'STANDARD.md is over 215 lines');
+  assert.ok(text.split('\n').length <= 230, 'STANDARD.md is over 230 lines');
 });
 
 test('STANDARD.md says how heavy a ship is, that checks run once, and how batches hand over', () => {
@@ -143,7 +143,6 @@ test('STANDARD.md says how heavy a ship is, that checks run once, and how batche
   assert.doesNotMatch(text, /lends the dev server/);
   assert.doesNotMatch(text, /once more/);
   assert.match(text, /In a managed project a work session never pushes `main`/);
-  assert.match(text, /asks Jason before starting the dev server/);
   const light = shipping.slice(shipping.indexOf('A light ship'), shipping.indexOf('A full ship'));
   const lightOrder = ['check.mjs', "Jason's yes", 'Merge the branch into `main`', 'push `main`', 'run `commands.ship`'].map((w) => light.indexOf(w));
   assert.ok(lightOrder.every((at, i) => at !== -1 && (i === 0 || at > lightOrder[i - 1])), `the light order is check, yes, merge, push, ship: ${lightOrder}`);
@@ -195,7 +194,7 @@ test('STANDARD.md says how sessions use the board of work in flight', () => {
   assert.match(sessions, /work in progress/);
   assert.doesNotMatch(sessions, /sends it back to that session/, 'a conflict is the release manager\'s to resolve');
   assert.doesNotMatch(sessions, /runs the check, pushes/, 'a work session does not run the whole check before handing over');
-  assert.ok(text.split('\n').length <= 215, 'STANDARD.md is over 215 lines');
+  assert.ok(text.split('\n').length <= 230, 'STANDARD.md is over 230 lines');
 });
 
 test('STANDARD.md says a work session finishes what it finds, and its area is no fence', () => {
@@ -212,10 +211,12 @@ test('STANDARD.md says a work session finishes what it finds, and its area is no
   assert.match(rule, /asked of him first/);
   assert.match(rule, /never filed to avoid finishing/);
   assert.match(lines[finish + 1], /^ {2}\*[^*]+\*$/, 'the rule has its italic why on the next line');
-  const message = lines.find((l) => l.startsWith('- A work session sends no message while it builds'));
-  assert.match(message, /one line to the release manager before touching a file outside its area, saying which file and why/);
-  assert.match(message, /sequences any clash[^.]*goes on/);
-  assert.ok(text.split('\n').length <= 215, 'STANDARD.md is over 215 lines');
+  const message = lines.find((l) => l.startsWith("- A work session's hand-over note is its only message"));
+  assert.match(message, /hand-over note[^.]*only message/);
+  assert.match(message, /file outside its area it touches/);
+  assert.doesNotMatch(message, /one line to the release manager/, 'no note but the hand-over note');
+  assert.match(message, /release manager resolves any clash at merge/);
+  assert.ok(text.split('\n').length <= 230, 'STANDARD.md is over 230 lines');
 });
 
 test('start-feature sets up the issue, label, branch and session, then brainstorms', () => {
@@ -459,7 +460,7 @@ test('STANDARD.md says each piece is designed, then planned, then built test-fir
   assert.match(section('Asking Jason'), /one plain line/);
   const review = section('Shipping').split('\n').find((l) => l.startsWith('3. `/code-review`'));
   assert.match(review, /design/, 'the review pass reads each piece\'s design');
-  assert.ok(text.split('\n').length <= 215, 'STANDARD.md is over 215 lines');
+  assert.ok(text.split('\n').length <= 230, 'STANDARD.md is over 230 lines');
 });
 
 test('refresh re-reads the rules, answers Jason first, and lets only the shipper bring the project up as one patch', () => {
@@ -489,7 +490,7 @@ test('STANDARD.md says how sessions and projects catch up with a toolkit update'
   assert.match(sessions[at + 1], /^ {2}\*[^*]+\*$/, 'the rule has its italic why on the next line');
   assert.match(section('Designing and building').find((l) => l.startsWith('- Every piece has a design doc')), /except the toolkit refresh patch/);
   assert.match(section('The release manager').find((l) => l.includes('starts each release by checking')), /\/devkit:refresh/);
-  assert.ok(text.split('\n').length <= 215, 'STANDARD.md is over 215 lines');
+  assert.ok(text.split('\n').length <= 230, 'STANDARD.md is over 230 lines');
 });
 
 test('STANDARD.md says how every session asks Jason', () => {
@@ -723,4 +724,51 @@ test('refresh: when origin/develop holds the settings and is behind, the skill s
   assert.match(step4, /skip steps 6 to 8/);
   assert.match(step4, /`\.claude\/worktrees\/develop`/);
   assert.match(step4, /ships with that release/);
+});
+
+test('STANDARD.md says a piece is finished on develop, closed as it is, and that dev servers never wait on Jason', () => {
+  const text = read('STANDARD.md');
+  const section = (title) => {
+    const at = text.indexOf(`\n## ${title}\n`);
+    assert.notEqual(at, -1, `STANDARD.md has no "${title}" section`);
+    const next = text.indexOf('\n## ', at + 1);
+    return text.slice(at, next === -1 ? undefined : next);
+  };
+  const labels = section('Issues, milestones and labels').split('\n').find((l) => l.includes('status label'));
+  for (const word of ['`planned`', '`building`', '`to-look`', '`finished`']) assert.ok(labels.includes(word), `the labels rule lacks ${word}`);
+  assert.doesNotMatch(labels, /`handed-over`|`in-release`/, 'handed-over and in-release are no labels');
+  assert.doesNotMatch(text, /set <n> (handed-over|in-release)/);
+
+  const sessions = section('Sessions');
+  assert.match(sessions, /every task in its plan is done and the tests for what it touched pass[^.]*hands over by itself/);
+  assert.doesNotMatch(sessions, /When Jason says the work is done/);
+  assert.match(sessions, /start-work\.mjs` names the same when work is set up and goes on/);
+  assert.doesNotMatch(text, /makes nothing on a clash/);
+
+  const servers = section('Dev servers');
+  assert.match(servers, /starts no dev server by itself and never asks to/);
+  assert.ok(servers.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/ports.mjs" take --cwd . --data "${CLAUDE_PLUGIN_DATA}"'));
+  assert.match(servers, /`PORT`/);
+  assert.match(servers, /`\{port\}`/);
+  assert.match(servers, /stops only a dev server it started/);
+  assert.match(servers, /`devServer\.oneAtATime`/);
+  assert.match(servers, /one preview/);
+  assert.match(servers, /`preview`/);
+  assert.match(servers, /piece of its own/, 'what Jason finds on the preview becomes a piece');
+
+  const manager = section('The release manager');
+  const landing = manager.split('\n').find((l) => l.startsWith('- On each hand-over'));
+  const order = ['merges the piece into `develop`', 'whole check', 'pushes `develop`', '`finished`', 'archived', 'cleanup.mjs --branch', 'preview', 'roadmap', '"#n finished."']
+    .map((w) => landing.indexOf(w));
+  assert.ok(order.every((at, i) => at !== -1 && (i === 0 || at > order[i - 1])), `merge, check, push, label, close, preview, roadmap, one line: ${order}`);
+  assert.match(manager, /once, as it plans a release/, 'one yes per release lets it archive sessions');
+  assert.match(manager, /work coordinator and planner/);
+  assert.match(manager, /only to resolve merge conflicts, to fix what the whole check breaks on `develop`/);
+  assert.match(manager, /version commit/);
+  assert.match(manager, /writes nothing/, 'a status event that needs nothing gets no line');
+  assert.match(manager, /roadmap\.mjs/);
+
+  const cleanup = section('Cleanup');
+  assert.match(cleanup, /`\.superpowers\/`/);
+  assert.match(cleanup, /cleanup\.mjs --branch/);
 });
