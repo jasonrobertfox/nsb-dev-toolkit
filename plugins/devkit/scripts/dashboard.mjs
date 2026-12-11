@@ -352,20 +352,20 @@ const SEARCH = 'A standing page for software projects. For each project it shows
 // tokens fall back to faces every phone and desktop has.
 const FONTS = 'https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600&family=Barlow:wght@400;500;600&display=swap';
 
-// Neutrals lean slightly toward the pine accent. The four status colours:
-// in release (deep pine), handed over (light pine), waiting on his look (ochre), building (slate).
+// Neutrals lean slightly toward the pine accent. The three status colours:
+// finished (deep pine), waiting on his look (ochre), building (slate).
 const LIGHT = {
   bg: '#f4f6f5', ink: '#18211d', muted: '#536059', rule: '#d5ddd8', accent: '#1c6a4e',
-  'st-release': '#237a55', 'st-handed': '#6db592', 'st-look': '#c98418', 'st-building': '#8592a3',
+  'st-finished': '#237a55', 'st-look': '#c98418', 'st-building': '#8592a3',
 };
 const DARK = {
   bg: '#121816', ink: '#e4ebe7', muted: '#9aa8a1', rule: '#2b3531', accent: '#7fcfa8',
-  'st-release': '#56c08f', 'st-handed': '#2f7f5e', 'st-look': '#e0a03c', 'st-building': '#66748a',
+  'st-finished': '#56c08f', 'st-look': '#e0a03c', 'st-building': '#66748a',
 };
 const tokens = (palette) => Object.entries(palette).map(([name, value]) => `--${name}: ${value};`).join(' ');
 
 /** Each status's class, the token it colours with, and its words. */
-const STATUS_TOKENS = { 'in-release': 'release', 'handed-over': 'handed', 'to-look': 'look', building: 'building', planned: 'building' };
+const STATUS_TOKENS = { finished: 'finished', 'to-look': 'look', building: 'building', planned: 'building' };
 
 const STYLE = `
 :root { color-scheme: light; ${tokens(LIGHT)}
@@ -436,33 +436,38 @@ function needsYouSection(d) {
 }
 
 const MAX_SEGMENTS = 24;
-const statusClass = (status) => (Object.hasOwn(STATUS_TOKENS, status) ? status : 'building');
+const statusClass = (status) => (Object.hasOwn(STATUS_TOKENS, statusOf(status)) ? statusOf(status) : 'building');
 
-/** The release's bar and its caption, the caption also being the bar's label. */
+/**
+ * The release's bar and its caption, the caption also being the bar's label.
+ * The bar is the pieces still out; a finished piece has no segment, only the count.
+ */
 function progressBlock(p) {
-  const { total, back, waiting, building } = progressOf(p);
-  if (total === 0) {
+  const { building, waiting, finished } = progressOf(p);
+  const out = outOf(p);
+  if (out.length === 0 && finished === 0) {
     return '<div class="progress"><div class="bar empty" role="img" aria-label="Nothing in progress"></div>'
       + '<p class="caption">Nothing in progress</p></div>';
   }
-  const ready = back === total && (p.needsYou ?? []).some((n) => n.number === null);
-  let caption;
-  if (back === total) caption = ready ? `All ${total} back: ready to ship on your yes` : `All ${total} back`;
-  else {
-    caption = [`${back} of ${total} back`, waiting && `${waiting} waiting on you`, building && `${building} building`]
-      .filter(Boolean).join(' · ');
+  const done = finished ? `◆ ${finished} finished` : '';
+  if (out.length === 0) {
+    // Everything is finished: no bar; ready only when standing called it so.
+    const ready = (p.needsYou ?? []).some((n) => n.number === null);
+    return `<div class="progress"><p class="caption${ready ? ' ready' : ''}">${esc(ready ? `${done}: ready to ship on your yes` : done)}</p></div>`;
   }
+  const caption = [building && `${building} building`, waiting && `${waiting} ${statusWords('to-look')}`, done]
+    .filter(Boolean).join(' · ');
   let segs;
-  if (p.items.length <= MAX_SEGMENTS) {
-    segs = p.items.map((i) => `<span class="seg st-${statusClass(i.status)}"></span>`);
+  if (out.length <= MAX_SEGMENTS) {
+    segs = out.map((i) => `<span class="seg st-${statusClass(i.status)}"></span>`);
   } else {
     // Past 24 pieces, one block per status, as wide as its share.
     const counts = new Map();
-    for (const i of p.items) counts.set(statusClass(i.status), (counts.get(statusClass(i.status)) ?? 0) + 1);
+    for (const i of out) counts.set(statusClass(i.status), (counts.get(statusClass(i.status)) ?? 0) + 1);
     segs = [...counts].map(([cls, n]) => `<span class="seg st-${cls}" style="flex-grow: ${n}"></span>`);
   }
   return `<div class="progress"><div class="bar" role="img" aria-label="${esc(caption)}">${segs.join('')}</div>`
-    + `<p class="caption${ready ? ' ready' : ''}">${esc(caption)}</p></div>`;
+    + `<p class="caption">${esc(caption)}</p></div>`;
 }
 
 function projectSection(p, year) {
@@ -476,7 +481,8 @@ function projectSection(p, year) {
       : '<p class="live">Nothing shipped yet</p>');
     parts.push(progressBlock(p));
     if (p.items.length > 0) {
-      parts.push(`<ul class="rows">\n${p.items.map((i) => `<li class="row"><span class="num">${issueRef(i.number, i.url)}</span>`
+      // The pieces still out, then the finished ones under them.
+      parts.push(`<ul class="rows">\n${[...outOf(p), ...finishedOf(p)].map((i) => `<li class="row"><span class="num">${issueRef(i.number, i.url)}</span>`
         + `<span class="title">${esc(i.title)}</span>`
         + `<span class="chip st-${statusClass(i.status)}">${esc(statusWords(i.status))}</span></li>`).join('\n')}\n</ul>`);
     }
