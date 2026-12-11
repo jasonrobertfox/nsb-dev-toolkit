@@ -163,6 +163,10 @@ function acceptedFlags(script) {
   }
   for (const [, name] of source.matchAll(/name === '([\w-]+)'/g)) flags.add(name);
   for (const [, name] of source.matchAll(/'--([\w-]+)'/g)) flags.add(name);
+  // And every flag its usage lines name.
+  for (const line of source.split('\n').filter((l) => l.startsWith('//') && /Usage|node |\[--/.test(l))) {
+    for (const [, name] of line.matchAll(/--([a-z][\w-]*)/g)) flags.add(name);
+  }
   return flags;
 }
 

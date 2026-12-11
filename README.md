@@ -2,7 +2,7 @@
 
 Never Stop Building's development toolkit: a local Claude Code marketplace `nsb` holding one plugin, `devkit` (Node scripts, hooks and skills), in `plugins/devkit`.
 
-- Every one of Jason's projects works the same way: the same branch, version, label and session names, an issue per piece of work, and one page of rules, `plugins/devkit/STANDARD.md`.
+- Every one of Jason's projects works the same way: the same branch, version, label and session names, an issue per piece of work, and the rules in three pages, one per reader: `plugins/devkit/STANDARD.md` for every session, `WORK.md` for a work session and `RELEASE.md` for the release manager.
 - A project ships `light` (check, Jason's yes, its own ship command, see it live, tag, close the issues) or `full` (adds a milestone, one review pass and the project's staging rules); the toolkit never makes a project heavier.
 - The whole check runs once, on the code that will ship, through `check.mjs`, which keeps a receipt so nobody runs it again on the same code; a work session runs only the tests for what it touched.
 - In a managed project each finished piece lands on `develop` as it is handed over, merged and checked by the release manager, so new work is cut from a known good `origin/develop` at once and a release is `develop` going into `main`.
@@ -15,7 +15,9 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
     .claude/dev-toolkit.json            the toolkit's own settings: managed, light, checked with npm test
     plugins/devkit/
       .claude-plugin/plugin.json        the plugin's name and version
-      STANDARD.md                       the standard, one page
+      STANDARD.md                       the rules every session follows
+      WORK.md                           a work session's rules, and what it changes in superpowers
+      RELEASE.md                        the release manager's rules, and what it changes in superpowers
       config.json                       the owner, the projects folder and "private", for new projects, and the shared NSB packages a project is checked against
       hooks/hooks.json                  which hook runs when
       hooks/session-start.mjs           the line every session starts with: level, shipping, release manager, work in flight, session id
