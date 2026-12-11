@@ -336,11 +336,11 @@ const portalStanding = {
   project: 'NSB portal', repo: 'o/portal', level: 'managed', shipping: 'light',
   live: { version: 'v0.46.0', date: '2026-12-08' }, next: 'v0.47.0',
   items: [
-    { number: 147, title: 'Waiting sheets', status: 'in-release', url: gh('portal', 147) },
-    { number: 146, title: 'Log time from chat', status: 'handed-over', url: gh('portal', 146) },
     { number: 143, title: 'Work in hand', status: 'to-look', url: gh('portal', 143) },
+    { number: 146, title: 'Log time from chat', status: 'building', url: gh('portal', 146) },
+    { number: 147, title: 'Waiting sheets', status: 'finished', url: gh('portal', 147) },
   ],
-  progress: { total: 3, back: 2, waiting: 1, building: 0 },
+  progress: { total: 3, building: 1, waiting: 1, finished: 1 },
   later: 3,
   needsYou: [{ number: 143, title: 'Work in hand', why: 'waiting on you', url: gh('portal', 143) }],
   readAt: AT, problems: [],
@@ -349,7 +349,7 @@ const timberStanding = {
   project: 'Timber Frame Analyzer', repo: 'o/timber', level: 'basics', shipping: 'light',
   live: { version: 'v0.52.0', date: '2026-12-05' }, next: 'v0.53.0',
   items: [{ number: 12, title: 'App rename', status: 'building', url: gh('timber', 12) }],
-  progress: { total: 1, back: 0, waiting: 0, building: 1 },
+  progress: { total: 1, building: 1, waiting: 0, finished: 0 },
   later: 0, needsYou: [], readAt: AT, problems: [],
 };
 const sample = {
@@ -357,19 +357,19 @@ const sample = {
   projects: [portalStanding, timberStanding],
   needsYou: [
     { project: 'NSB portal', number: 143, title: 'Work in hand', why: 'waiting on you', url: gh('portal', 143) },
-    { project: 'NSB portal', number: null, title: 'v0.47.0', why: 'everything is back: ready to ship on your yes', url: null },
+    { project: 'Timber Frame Analyzer', number: null, title: 'v0.53.0', why: 'everything is finished: ready to ship on your yes', url: null },
   ],
 };
 
-/** A project whose every piece is back, with the ready-to-ship entry standing gives it. */
+/** A project whose every piece is finished, with the ready-to-ship entry standing gives it. */
 const readyStanding = {
   ...timberStanding,
   items: [
-    { number: 20, title: 'Joinery table', status: 'in-release', url: gh('timber', 20) },
-    { number: 21, title: 'Beam sizes', status: 'handed-over', url: gh('timber', 21) },
+    { number: 20, title: 'Joinery table', status: 'finished', url: gh('timber', 20) },
+    { number: 21, title: 'Beam sizes', status: 'finished', url: gh('timber', 21) },
   ],
-  progress: { total: 2, back: 2, waiting: 0, building: 0 },
-  needsYou: [{ number: null, title: 'v0.53.0', why: 'everything is back: ready to ship on your yes', url: null }],
+  progress: { total: 2, building: 0, waiting: 0, finished: 2 },
+  needsYou: [{ number: null, title: 'v0.53.0', why: 'everything is finished: ready to ship on your yes', url: null }],
 };
 
 /** `n` pieces with the given statuses, in order. */
@@ -387,21 +387,35 @@ function sectionOf(page, project) {
   return sections.find((s) => s.includes(`<span class="proj">${project}</span>`));
 }
 
-test('renderText: what needs him, then each project led by its next release, a small bar and the count', () => {
+test('renderText: what needs him, then each project led by its next release, what is finished, building and waiting, and what is live', () => {
   assert.equal(renderText(sample), [
     'NEEDS YOU',
-    '  NSB portal  #143 Work in hand  waiting on you',
-    '  NSB portal  v0.47.0            everything is back: ready to ship on your yes',
+    '  NSB portal             #143 Work in hand  waiting on you',
+    '  Timber Frame Analyzer  v0.53.0            everything is finished: ready to ship on your yes',
     '',
-    'NSB portal             next v0.47.0  ■■□  2 of 3 back  live v0.46.0 (2026-12-08)',
-    '  #147 Waiting sheets      in release',
-    '  #146 Log time from chat  handed over',
+    'NSB portal             next v0.47.0  ◆ 1 finished  1 building  1 waiting on you  live v0.46.0 (2026-12-08)',
     '  #143 Work in hand        waiting on you',
+    '  #146 Log time from chat  building',
     '  later: 3 not started',
     '',
-    'Timber Frame Analyzer  next v0.53.0  □    0 of 1 back  live v0.52.0 (2026-12-05)',
+    'Timber Frame Analyzer  next v0.53.0                1 building                    live v0.52.0 (2026-12-05)',
     '  #12  App rename          building',
   ].join('\n'));
+});
+
+test('renderText: no word of the old labels, no bar', () => {
+  const text = renderText(sample);
+  for (const old of ['back', 'in release', 'handed over', '■', '□']) assert.ok(!text.includes(old), old);
+});
+
+test('renderText: an old label in the items reads as its new status', () => {
+  const items = [
+    { number: 1, title: 'Old in release', status: 'in-release', url: gh('portal', 1) },
+    { number: 2, title: 'Old handed over', status: 'handed-over', url: gh('portal', 2) },
+  ];
+  const lines = renderText({ ...sample, needsYou: [], projects: [{ ...portalStanding, items, progress: undefined }] }).split('\n');
+  assert.match(lines[2], /next v0\.47\.0  ◆ 1 finished  1 building  live/);
+  assert.deepEqual(lines.filter((l) => l.startsWith('  #')), ['  #2 Old handed over  building']);
 });
 
 test('renderText: nothing waiting, nothing in flight, nothing shipped, problems, long titles', () => {
@@ -409,8 +423,8 @@ test('renderText: nothing waiting, nothing in flight, nothing shipped, problems,
   const d = {
     root: 'C:/Projects', at: AT, needsYou: [],
     projects: [
-      { ...timberStanding, items: [], progress: { total: 0, back: 0, waiting: 0, building: 0 }, live: null, next: 'v0.1.0' },
-      { ...portalStanding, items: [{ ...portalStanding.items[0], title: long }], progress: { total: 1, back: 1, waiting: 0, building: 0 }, later: 0, problems: ['could not read the version tags: boom'] },
+      { ...timberStanding, items: [], progress: { total: 0, building: 0, waiting: 0, finished: 0 }, live: null, next: 'v0.1.0' },
+      { ...portalStanding, items: [{ ...portalStanding.items[1], title: long }], progress: { total: 1, building: 1, waiting: 0, finished: 0 }, later: 0, problems: ['could not read the version tags: boom'] },
       { project: 'broken', folder: 'C:/Projects/broken', problems: ['.claude/dev-toolkit.json is invalid: not valid JSON'] },
     ],
   };
@@ -418,12 +432,11 @@ test('renderText: nothing waiting, nothing in flight, nothing shipped, problems,
   assert.equal(lines[0], 'NEEDS YOU: nothing');
   const timber = lines.find((l) => l.startsWith('Timber'));
   const portal = lines.find((l) => l.startsWith('NSB portal'));
-  assert.match(timber, /^Timber Frame Analyzer  next v0\.1\.0 +nothing shipped yet$/, 'nothing in progress: no bar');
-  assert.ok(!timber.includes('□') && !timber.includes('back'));
+  assert.match(timber, /^Timber Frame Analyzer  next v0\.1\.0 +nothing shipped yet$/, 'nothing in progress: no count');
   assert.equal(timber.indexOf('nothing shipped'), portal.indexOf('live '), 'the columns line up');
-  assert.match(portal, /next v0\.47\.0  ■  1 of 1 back  live/);
+  assert.match(portal, /next v0\.47\.0  1 building  live/, 'a column no project fills is left out');
   assert.ok(lines.includes('  nothing in flight'));
-  const cut = lines.find((l) => l.startsWith('  #147 '));
+  const cut = lines.find((l) => l.startsWith('  #146 '));
   assert.ok(cut.includes(`${long.slice(0, 47)}…`), cut);
   assert.ok(!cut.includes(long.slice(0, 48)));
   assert.ok(lines.includes('  ! could not read the version tags: boom'));
@@ -432,16 +445,11 @@ test('renderText: nothing waiting, nothing in flight, nothing shipped, problems,
   assert.ok(!lines.some((l) => l.includes('later:')));
 });
 
-test('renderText: the bar is full only when all are back, and never empty when any is back', () => {
-  const header = (back, total) => {
-    const items = pieces([['in-release', back], ['building', total - back]]);
-    const d = { ...sample, needsYou: [], projects: [{ ...portalStanding, items, progress: { total, back, waiting: 0, building: total - back } }] };
-    return renderText(d).split('\n').find((l) => l.startsWith('NSB portal'));
-  };
-  assert.match(header(29, 30), /  ■{11}□  29 of 30 back  /);
-  assert.match(header(1, 30), /  ■□{11}  1 of 30 back  /);
-  assert.match(header(30, 30), /  ■{12}  30 of 30 back  /);
-  assert.match(header(0, 30), /  □{12}  0 of 30 back  /);
+test('renderText: everything finished lists no piece, and says nothing is in flight only when nothing has finished either', () => {
+  const lines = renderText({ ...sample, needsYou: [], projects: [readyStanding] }).split('\n');
+  assert.match(lines[2], /^Timber Frame Analyzer  next v0\.53\.0  ◆ 2 finished  live v0\.52\.0/);
+  assert.ok(!lines.some((l) => l.startsWith('  #')));
+  assert.ok(!lines.includes('  nothing in flight'));
 });
 
 test('the page escapes issue numbers and the later count, and sets problems in the body face', () => {
@@ -452,13 +460,6 @@ test('the page escapes issue numbers and the later count, and sets problems in t
   assert.match(page, /#1&lt;b&gt;/);
   assert.match(page, /Later: 2&lt;i&gt; not started/);
   assert.match(styleOf(page), /\.warn \{[^}]*font-family: var\(--font-body\)/);
-});
-
-test('renderText: a long release keeps its bar small, scaled to twelve cells', () => {
-  const items = pieces([['in-release', 15], ['building', 15]]);
-  const d = { ...sample, needsYou: [], projects: [{ ...portalStanding, items, progress: { total: 30, back: 15, waiting: 0, building: 15 } }] };
-  const header = renderText(d).split('\n').find((l) => l.startsWith('NSB portal'));
-  assert.match(header, /  ■{6}□{6}  15 of 30 back  /);
 });
 
 // The page

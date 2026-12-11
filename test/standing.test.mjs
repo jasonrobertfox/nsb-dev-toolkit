@@ -354,7 +354,7 @@ test('the CLI prints the project in the dashboard\'s text form, or as JSON', asy
   const lines = printed.join('\n').split('\n');
   assert.equal(lines[0], 'NEEDS YOU');
   assert.match(lines[1], /^ {2}Portal {2}#143 Work in hand {2}waiting on you$/);
-  assert.ok(lines.some((l) => /^Portal {2}next v0\.47\.0 {2}□ {2}0 of 1 back {2}live v0\.46\.0 \(2026-12-08\)$/.test(l)), lines.join('\n'));
+  assert.ok(lines.some((l) => /^Portal {2}next v0\.47\.0 {2}1 waiting on you {2}live v0\.46\.0 \(2026-12-08\)$/.test(l)), lines.join('\n'));
   printed.length = 0;
   await main(['--cwd', r.dir, '--json'], { exec, out: (t) => printed.push(t) });
   assert.equal(JSON.parse(printed.join('\n')).project, 'Portal');

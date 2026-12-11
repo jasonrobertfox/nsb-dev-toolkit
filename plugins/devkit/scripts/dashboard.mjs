@@ -12,6 +12,7 @@ import { worktreesOf } from './lib/lanes.mjs';
 import { isMain } from './lib/main.mjs';
 import { run } from './lib/run.mjs';
 import { readSettings, SETTINGS_FILE, SettingsError, settingsFrom } from './lib/settings.mjs';
+import { RETIRED_LABELS } from './labels.mjs';
 import { problemLine, standing } from './standing.mjs';
 
 /** @typedef {import('./lib/run.mjs').Exec} Exec */
@@ -28,15 +29,23 @@ import { problemLine, standing } from './standing.mjs';
 const CONFIG = join(dirname(fileURLToPath(import.meta.url)), '..', 'config.json');
 const TITLE_WIDTH = 48;
 
-/** How each status label reads to a person. */
+/** How each status reads to a person. */
 const STATUS_WORDS = {
   planned: 'planned',
   building: 'building',
   'to-look': 'waiting on you',
-  'handed-over': 'handed over',
-  'in-release': 'in release',
+  finished: 'finished',
 };
-const statusWords = (status) => (Object.hasOwn(STATUS_WORDS, status) ? STATUS_WORDS[status] : status);
+/** A status as the toolkit names it now: an old label as the status it became. */
+const statusOf = (status) => (Object.hasOwn(RETIRED_LABELS, status) ? RETIRED_LABELS[status] : status);
+const statusWords = (status) => {
+  const now = statusOf(status);
+  return Object.hasOwn(STATUS_WORDS, now) ? STATUS_WORDS[now] : now;
+};
+/** A project's items still out: waiting on his look or being built. */
+const outOf = (p) => (p.items ?? []).filter((i) => statusOf(i.status) !== 'finished');
+/** A project's finished items. */
+const finishedOf = (p) => (p.items ?? []).filter((i) => statusOf(i.status) === 'finished');
 
 /** The projects folder named in the toolkit's config.json. */
 export function defaultRoot() {
@@ -236,31 +245,12 @@ const widest = (texts) => Math.max(0, ...texts.map((t) => t.length));
 const isRead = (p) => Array.isArray(p.items);
 const liveText = (p) => (p.live ? `live ${p.live.version} (${p.live.date})` : 'nothing shipped yet');
 
-const BACK = new Set(['handed-over', 'in-release']);
 /** A project's progress: from standing, or counted from its items. */
 function progressOf(p) {
   if (p.progress) return p.progress;
   const items = p.items ?? [];
-  return {
-    total: items.length,
-    back: items.filter((i) => BACK.has(i.status)).length,
-    waiting: items.filter((i) => i.status === 'to-look').length,
-    building: items.filter((i) => i.status === 'building').length,
-  };
-}
-
-const TEXT_BAR_CELLS = 12;
-/**
- * ■ for each piece back, □ for each not; scaled to twelve cells past twelve,
- * full only when all are back and never empty when any is; no bar with
- * nothing in progress.
- */
-function textBar(back, total) {
-  if (total === 0) return '';
-  const cells = Math.min(total, TEXT_BAR_CELLS);
-  const scaled = Math.round((back / total) * cells);
-  const filled = total <= TEXT_BAR_CELLS ? back : Math.min(Math.max(scaled, back > 0 ? 1 : 0), back < total ? cells - 1 : cells);
-  return '■'.repeat(filled) + '□'.repeat(cells - filled);
+  const count = (status) => items.filter((i) => statusOf(i.status) === status).length;
+  return { total: items.length, building: count('building'), waiting: count('to-look'), finished: count('finished') };
 }
 
 /**
@@ -283,17 +273,19 @@ export function renderText(d) {
   }
 
   const read = d.projects.filter(isRead);
-  const items = read.flatMap((p) => p.items);
+  const items = read.flatMap(outOf);
   const numW = widest(items.map((i) => `#${i.number}`));
   const tw = widest(items.map((i) => cut(i.title)));
 
-  // Each header is columns: name, next release, a small bar, the count, what is live.
-  // A column no project fills is left out; an empty cell is padded.
+  // Each header is columns: name, next release, how many are finished, building
+  // and waiting on him, what is live. A column no project fills is left out; an empty cell is padded.
   const headers = new Map(read.map((p) => {
-    const { total, back } = progressOf(p);
-    return [p, [p.project, `next ${p.next}`, textBar(back, total), total ? `${back} of ${total} back` : '', liveText(p)]];
+    const { building, waiting, finished } = progressOf(p);
+    return [p, [p.project, `next ${p.next}`, finished ? `◆ ${finished} finished` : '',
+      building ? `${building} building` : '', waiting ? `${waiting} ${statusWords('to-look')}` : '', liveText(p)]];
   }));
-  const widths = [0, 1, 2, 3].map((col) => widest([...headers.values()].map((h) => h[col])));
+  const COUNTED = [0, 1, 2, 3, 4];
+  const widths = COUNTED.map((col) => widest([...headers.values()].map((h) => h[col])));
   widths[0] = widest(d.projects.map((p) => p.project));
 
   for (const p of d.projects) {
@@ -301,11 +293,12 @@ export function renderText(d) {
     if (!isRead(p)) lines.push(p.project);
     else {
       const cells = headers.get(p);
-      lines.push([0, 1, 2, 3].filter((col) => widths[col] > 0)
+      lines.push(COUNTED.filter((col) => widths[col] > 0)
         .map((col) => cells[col].padEnd(widths[col]))
-        .concat(cells[4])
+        .concat(cells[5])
         .join('  '));
-      for (const i of p.items) {
+      // The finished pieces are counted in the header, not listed.
+      for (const i of outOf(p)) {
         lines.push(`  ${`#${i.number}`.padEnd(numW)} ${cut(i.title).padEnd(tw)}  ${statusWords(i.status)}`);
       }
       if (p.items.length === 0 && p.problems.length === 0) lines.push('  nothing in flight');
