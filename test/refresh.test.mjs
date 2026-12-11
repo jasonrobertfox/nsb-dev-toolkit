@@ -46,7 +46,7 @@ function project({ settings = handSettings('0.5.0'), claudeMd = `# Portal\n\nOwn
 const read = (dir, file) => readFileSync(join(dir, file), 'utf8');
 
 /** The template filled for the project, missing one of its lines: a section that only lags the template. */
-const lagging = (fill) => filledSection(fill).split('\n').filter((l) => !l.startsWith('- Never write GitHub')).join('\n');
+const lagging = (fill) => filledSection(fill).split('\n').filter((l) => !l.startsWith('- Never set `remoteControlAtStartup`')).join('\n');
 /** The template filled for the project, holding a project's own line. */
 const OWN = '- Our own rule: deploy only on Fridays.';
 const withOwn = (fill) => filledSection(fill).replace('<!-- devkit:end -->', `${OWN}\n<!-- devkit:end -->`);
