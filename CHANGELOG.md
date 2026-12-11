@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.1
+
+A managed project whose refresh went onto `develop` is read from there, and the toolkit has a `develop` branch of its own. Projects have nothing to do, and `projectsNeed` stays 0.7.0.
+
+- Where a folder's own settings name no `develop`, or are missing, and `origin/develop`'s copy reads cleanly and names it, the toolkit's scripts and hooks use that copy: `start-work`, the overlap check, the board, the sweep, the audit, the refresh's dry run, the session-start line and the guard. New work is then cut from `origin/develop` with no `--from` and no `--force`, and the project is not called behind. New script: `lib/project.mjs`. Only local refs are read, never a fetch. `refresh.mjs` writes nothing in a checkout that only lags `origin/develop`.
+- The toolkit's own settings name `develop`, and its finished work comes together there.
+
 ## 0.7.0
 
 In a managed project, finished work comes together on a `develop` branch that is always known good, and the panel shows a bar for each lane of a piece being built and tells the projects apart. Projects have to do something: their `CLAUDE.md` section now names the branch work is cut from, so each is behind until its refresh patch ships. `projectsNeed` is 0.7.0. Whoever ships for the project runs `/devkit:refresh`; in a managed project it also makes `develop`, from the unshipped candidate where there is one, else from `origin/main`, and names it in the settings. A basics project keeps `main` alone.
