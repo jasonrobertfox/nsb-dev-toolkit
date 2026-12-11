@@ -421,9 +421,11 @@ test('the CLAUDE.md section stands alone for a session without the plugin', () =
 test('ask makes every question to Jason one decision card, drawn when it is visual, never ASCII art', () => {
   checkSkill('ask', {
     triggers: ['ask Jason', 'decision', 'AskUserQuestion', 'next-step box', 'screen', 'layout', 'where something sits', 'never ASCII art'],
-    mustSay: [/One question at a time/, /side by side/, /show_widget/, /private artifact/, /clickable page/, /on his phone/,
-      /\(Recommended\)/, /only when Jason asks for one/, /HTML file/, /plain go-ahead/,
-      /one plain line with no options/, /describe/, /next to its design doc/],
+    scripts: ['scripts/look.mjs'],
+    mustSay: [/One question at a time/, /side by side/, /show_widget/, /on his phone/,
+      /\(Recommended\)/, /HTML file/, /plain go-ahead/, /one plain line with no options/, /describe/,
+      /design canvas/, /Design System/, /look\.mjs" show/, /look\.mjs" set/, /copied, then changed/, /prototype/,
+      /only when he asks for one/, /mockups\.md/, /in the design doc/],
     mustNotSay: [/node -e/, /fixes #/],
   });
   const text = read('skills/ask/SKILL.md');
@@ -433,6 +435,15 @@ test('ask makes every question to Jason one decision card, drawn when it is visu
   assert.match(card, /evidence/);
   const sizes = text.slice(text.indexOf('## Its three sizes'), text.indexOf('## Never'));
   for (const size of ['**Words**', '**Visual**', '**Big feature**']) assert.ok(sizes.includes(size), `ask lacks the ${size} size`);
+  const visual = sizes.split('\n').find((l) => l.includes('**Visual**'));
+  for (const word of [/stylesheet/, /real sample content/, /never the chat's/, /grey boxes/]) assert.match(visual, word, 'a screen is drawn from the app\'s real look');
+  assert.match(sizes, /diagram/, 'what is not a screen is still drawn in the chat');
+  assert.match(sizes, /prototype[^.]*project's own code/, 'something new is prototyped in the project\'s code');
+  const recipe = read('skills/ask/mockups.md');
+  for (const word of [/built stylesheet/, /upload/, /own origin/, /measure/, /Design System type/, /look\.mjs" set/, /live screen/]) {
+    assert.match(recipe, word, `mockups.md lacks ${word}`);
+  }
+  assert.ok(recipe.split('\n').length < 40, 'mockups.md is 40 lines or more');
   assert.match(text.slice(text.indexOf('## Never')), /Never ASCII art[^.]*AskUserQuestion preview/);
   assert.match(text.slice(text.indexOf('## Never')), /no alternatives, except/, 'a describe-it question is the one without alternatives');
   assert.ok(text.split('\n').length < 40, 'ask is 40 lines or more');
