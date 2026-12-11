@@ -77,7 +77,7 @@ test('checkSkill passes a good skill and stops a bad one', (t) => {
 test('STANDARD.md names the whole standard on one page', () => {
   const text = read('STANDARD.md');
   for (const word of [
-    'feat/', 'fix/', 'chore/', 'release/vX.Y.0', '`production`',
+    'feat/', 'fix/', 'chore/', '`develop`', '`production`',
     '`planned`', '`building`', '`to-look`', '`handed-over`', '`in-release`',
     'Reports: #n', 'v0.1.0', 'patch', 'basics', 'managed',
   ]) {
@@ -98,12 +98,15 @@ test('STANDARD.md says how heavy a ship is, that checks run once, and how batche
     return text.slice(at, next === -1 ? undefined : next);
   };
   const shipping = section('Shipping');
-  for (const word of ['`light`', '`full`', '`commands.check`', '`commands.ship`', '`commands.rollback`', '/code-review', '/security-review', 'release/vX.Y.0', 'scripts/next-version.mjs']) {
+  for (const word of ['`light`', '`full`', '`commands.check`', '`commands.ship`', '`commands.rollback`', '/code-review', '/security-review', '`develop`', 'scripts/next-version.mjs']) {
     assert.ok(shipping.includes(word), `the Shipping section lacks ${word}`);
   }
   assert.match(shipping, /^1\. /m, 'the Shipping section has numbered steps');
-  assert.match(shipping, /after the last/, 'a full batch is checked once, after its last branch');
-  assert.doesNotMatch(text, /after each merge/, 'the check does not run after each merge');
+  assert.match(shipping, /after the last/, 'a full release is checked once, after its last merge and fix');
+  assert.doesNotMatch(text, /release\/vX\.Y\.0/, 'develop is the candidate: no release branch');
+  assert.match(shipping, /fast-forward `main` to `develop`/, 'a managed release is develop going into main');
+  assert.match(shipping, /origin\/main\.\.develop/, 'the review pass reads what develop holds that main lacks');
+  assert.match(shipping, /merges nothing more into `develop`|nothing more is merged into `develop`/, 'a release freezes develop');
   assert.match(shipping, /`commands\.ship` where it has one/, 'a light project may have no ship command');
   assert.match(shipping, /asks Jason how the project ships/);
   const full = shipping.slice(shipping.indexOf('A full ship'));
@@ -124,9 +127,10 @@ test('STANDARD.md says how heavy a ship is, that checks run once, and how batche
   assert.match(section('Shipping'), /GitHub release/, 'a ship writes a GitHub release with notes');
   assert.ok(section('Shipping').indexOf('GitHub release') > section('Shipping').indexOf('Tag the version'), 'the GitHub release comes after the tag');
   const cleanup = section('Cleanup');
-  for (const word of ['already on the main branch', 'uncommitted', 'open session', 'unmerged', 'force', 'dry run']) {
+  for (const word of ['already on the main branch', '`origin/develop`', 'uncommitted', 'open session', 'unmerged', 'force', 'dry run']) {
     assert.ok(cleanup.includes(word), 'the Cleanup section lacks ' + word);
   }
+  assert.match(cleanup, /never `develop` or its checkout/);
   assert.match(cleanup, /after a release it is shown in the closing question, whose one yes covers the sweep and the merged branches on GitHub/);
   assert.match(cleanup, /a sweep Jason asks for by itself removes on his yes, and its merged branches on GitHub go only on a separate yes/);
   assert.match(cleanup, /never with force\./, 'a sweep never forces, whoever asks for it');
@@ -158,6 +162,9 @@ test('STANDARD.md says how heavy a ship is, that checks run once, and how batche
   assert.doesNotMatch(checking, /always checks its own work once/, 'a work session no longer checks before handing over');
   assert.match(checking, /once, on the candidate/);
   assert.match(checking, /clean checkout/);
+  assert.match(checking, /on `develop` after each merge, before `develop` is pushed/, 'develop is pushed only once the whole check has passed on it');
+  assert.match(checking, /A release is what is on `develop`/);
+  assert.doesNotMatch(checking, /A release waits for the whole batch/);
   assert.match(shipping, /Actions page/, 'a ship through a GitHub workflow is watched on its Actions page');
   assert.doesNotMatch(text, /gh run/, 'STANDARD.md names no CI run command');
   assert.doesNotMatch(text, /\bCI\b/, 'testing is local: STANDARD.md does not lean on CI');
@@ -260,7 +267,7 @@ test('hand-over rebases, runs only its own tests, pushes and hands the branch to
   const rebase = handOver.split('\n').find((l) => l.startsWith('1. '));
   assert.match(rebase, /rebase on the branch yours started from: `git rebase origin\/main`, or `git rebase origin\/<that branch>` when your brief started it from another/,
     'a branch started from a release candidate rebases on it, not on main, which would flatten its merges');
-  assert.match(read('STANDARD.md'), /rebases on the branch it started from \(`origin\/main` unless its brief names another\)/);
+  assert.match(read('STANDARD.md'), /rebases on the base its brief names \(`origin\/develop` in a managed project, `origin\/main` in a basics one or for a patch, or the piece it was cut from\)/);
   const managedPath = handOver.slice(handOver.indexOf('## In a managed project'), handOver.indexOf('## In a basics project'));
   assert.match(managedPath, /note holds[^\n]*anything you found and didn't finish, with why\. "Outside my area" is not a reason\./, 'the note lists what was found and not finished');
   const basicsPath = handOver.slice(handOver.indexOf('## In a basics project'));
@@ -416,6 +423,21 @@ test('STANDARD.md says each piece is designed, then planned, then built test-fir
   assert.match(plan[1], /panel shows a bar for each/);
   for (const i of rules) assert.match(lines[i + 1], /^ {2}\*[^*]+\*$/, `the rule "${lines[i].slice(0, 40)}" has its italic why on the next line`);
   assert.match(section('Branches'), /or from the piece it builds on/);
+  assert.match(section('Branches'), /cut from the project's base, `origin\/develop` in a managed project and `origin\/main` in a basics one/);
+  const develop = section('Branches').split('\n').find((l) => l.startsWith('- ') && l.includes('comes together on `develop`'));
+  assert.ok(develop, 'Branches has a develop rule');
+  assert.match(develop, /known good/);
+  assert.match(develop, /a release is `develop` going into `main`/);
+  assert.match(building, /waits until that one is handed over and on `develop`/, 'a piece that builds on another waits until it is on develop');
+  assert.match(section('Sessions'), /merges each piece into `develop` as it is handed over/);
+  assert.match(section('Sessions'), /never pushes `main` or `develop`/);
+  const patch = section('Patches').split('\n').find((l) => l.startsWith('- A patch is'));
+  assert.match(patch, /cut from `origin\/main`/);
+  assert.match(patch, /never from `develop`/);
+  assert.match(patch, /merges `main` into `develop`/, 'a patch is merged back into develop');
+  assert.match(section('Cloud sessions'), /draft pull request against the project's base/);
+  assert.match(section('The release manager'), /`main`, `develop` and `production`/);
+  assert.match(section('The release manager'), /scripts\/develop\.mjs/);
   const sessions = section('Sessions');
   assert.match(sessions, /only Jason's OK on its plan/);
   assert.match(sessions, /two pieces/);
