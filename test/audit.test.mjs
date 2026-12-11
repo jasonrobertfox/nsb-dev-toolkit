@@ -53,7 +53,7 @@ function auditReadOnly(repo, opts = {}) {
   const branchesBefore = repo.git('branch', '--list');
   const tagsBefore = repo.git('tag', '--list');
   const findings = audit(repo.dir, {
-    exec: fakeExec({}), userSettingsPath: NO_USER_SETTINGS, toolkitVersion: '0.1.0', ...opts,
+    exec: fakeExec({}), userSettingsPath: NO_USER_SETTINGS, ...opts,
   });
   assert.equal(repo.git('status', '--porcelain'), before, 'the audit changed the working tree');
   assert.equal(repo.git('branch', '--list'), branchesBefore, 'the audit changed the branches');
@@ -231,7 +231,7 @@ test('gh failing marks status-labels and milestone "could not reach GitHub" and 
   repo.git('remote', 'add', 'origin', 'git@github.com:o/n.git');
   write(repo.dir, '.claude/dev-toolkit.json', full);
   const exec = fakeExec({ 'gh': new Error('HTTP 401') });
-  const f = auditReadOnly(repo, { exec, userSettingsPath: NO_USER_SETTINGS, toolkitVersion: '0.1.0' });
+  const f = auditReadOnly(repo, { exec, userSettingsPath: NO_USER_SETTINGS });
   assert.equal(byId(f, 'status-labels').found, 'could not reach GitHub');
   assert.equal(byId(f, 'milestone').found, 'could not reach GitHub');
   assert.equal(byId(f, 'status-labels').ok, false);
@@ -458,7 +458,7 @@ test('a check that throws is reported for its id and the others still run', () =
 test('a folder that is not a git repo still gets fourteen findings', () => {
   const dir = mkdtempSync(join(tmpdir(), 'devkit not a repo '));
   try {
-    const findings = audit(dir, { exec: fakeExec({}), userSettingsPath: NO_USER_SETTINGS, toolkitVersion: '0.1.0' });
+    const findings = audit(dir, { exec: fakeExec({}), userSettingsPath: NO_USER_SETTINGS });
     assert.deepEqual(findings.map((f) => f.id), IDS);
   } finally {
     rmSync(dir, { recursive: true, force: true });
