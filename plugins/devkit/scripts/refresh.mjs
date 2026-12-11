@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Bring a project that is behind the toolkit up to it: its CLAUDE.md section,
-// rewritten from the toolkit's template, and its settings' toolkit, set to this
-// toolkit's version. Forward only. The session that ships for the project
+// rewritten from the toolkit's template, its settings' toolkit, set to this
+// toolkit's version, and, in a managed project naming none, its develop branch
+// named in the settings (the refresh skill makes the branch with develop.mjs). Forward only. The session that ships for the project
 // commits what it writes and ships it as a patch (/devkit:refresh).
 // Usage: node refresh.mjs --cwd <dir> [--dry-run]
 // Prints each change, or "nothing behind"; a refusal exits 1.
@@ -37,6 +38,30 @@ function withToolkit(text, version) {
   return next;
 }
 
+/** The develop branch a managed project gets when its settings name none. */
+const DEVELOP = 'develop';
+
+/**
+ * The settings file's text with `branches.develop` set to `develop`, keeping
+ * the file's layout: a `null` is replaced, else the name goes in after
+ * `branches.main`. Throws when that would change anything else.
+ */
+function withDevelop(text) {
+  const next = /"develop"\s*:\s*null/.test(text)
+    ? text.replace(/("develop"\s*:\s*)null/, (all, before) => `${before}"${DEVELOP}"`)
+    : text.replace(/("branches"\s*:\s*\{\s*"main"\s*:\s*"[^"\\]*")(\s*,?)/, (all, before, comma) => `${before}, "develop": "${DEVELOP}"${comma}`);
+  const want = JSON.parse(text);
+  want.branches = { ...want.branches, develop: DEVELOP };
+  let same = false;
+  try {
+    same = isDeepStrictEqual(JSON.parse(next), want);
+  } catch {
+    // the rewrite broke the file
+  }
+  if (!same) throw new Error(`${SETTINGS_FILE} could not be changed safely: set branches.develop to ${DEVELOP} by hand`);
+  return next;
+}
+
 /**
  * Bring the project up when it is behind (lib/section.mjs's `behind`), never
  * down: a project on a newer toolkit is left as it is. Every write is worked
@@ -57,18 +82,30 @@ export function refresh(projectDir, { toolkitVersion, projectsNeed, apply }) {
     return { changes: [`the project is on toolkit ${settings.toolkit}, newer than this toolkit's ${toolkitVersion}: nothing written`] };
   }
   const lag = behind(projectDir, settings, projectsNeed);
+  const needsDevelop = settings.level === 'managed' && !settings.branches.develop;
+  const after = needsDevelop ? { ...settings, branches: { ...settings.branches, develop: DEVELOP } } : settings;
   const writes = [];
   const changes = [];
-  if (lag.section) {
+  if (lag.section || (needsDevelop && behind(projectDir, after, projectsNeed).section)) {
     const file = join(projectDir, 'CLAUDE.md');
-    writes.push([file, withSection(readFileSync(file, 'utf8'), filledSection(settings))]);
+    writes.push([file, withSection(readFileSync(file, 'utf8'), filledSection(after))]);
     changes.push("CLAUDE.md's section, from the toolkit's template");
   }
-  if ((lag.section || lag.version) && olderVersion(settings.toolkit, toolkitVersion)) {
+  const raise = (lag.section || lag.version || needsDevelop) && olderVersion(settings.toolkit, toolkitVersion);
+  if (raise || needsDevelop) {
     const file = join(projectDir, SETTINGS_FILE);
-    writes.push([file, withToolkit(readFileSync(file, 'utf8'), toolkitVersion)]);
-    changes.push(`${SETTINGS_FILE}'s toolkit, ${settings.toolkit} to ${toolkitVersion}`);
+    let text = readFileSync(file, 'utf8');
+    if (raise) {
+      text = withToolkit(text, toolkitVersion);
+      changes.push(`${SETTINGS_FILE}'s toolkit, ${settings.toolkit} to ${toolkitVersion}`);
+    }
+    if (needsDevelop) {
+      text = withDevelop(text);
+      changes.push(`${SETTINGS_FILE}'s branches.develop, set to ${DEVELOP}`);
+    }
+    writes.push([file, text]);
   }
+
   if (apply) for (const [file, text] of writes) writeFileSync(file, text);
   return { changes };
 }
