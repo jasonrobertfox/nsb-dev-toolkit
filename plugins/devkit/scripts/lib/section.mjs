@@ -54,6 +54,29 @@ export function sectionOf(text) {
   return (end === -1 ? body.slice(start) : body.slice(start, end + SECTION_END.length)).trim();
 }
 
+/**
+ * The lines of `text`'s section that the template, filled for the project,
+ * does not have: a project's own line, or a rule the toolkit has since
+ * changed or let go. Bounded as `sectionOf` bounds it; compared trimmed,
+ * blank lines and the markers skipped. `line` counts from 1 in `text`.
+ * @param {string} text  a whole CLAUDE.md
+ * @param {Parameters<typeof filledSection>[0]} settings
+ * @returns {{ line: number, text: string }[]}
+ */
+export function extraLines(text, settings) {
+  const lines = unix(text).split('\n');
+  const start = lines.findIndex((l) => l.includes(SECTION_START));
+  if (start === -1) return [];
+  const template = new Set(filledSection(settings).split('\n').map((l) => l.trim()));
+  const extra = [];
+  for (let i = start + 1; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (line.includes(SECTION_END)) break;
+    if (line !== '' && !template.has(line)) extra.push({ line: i + 1, text: line });
+  }
+  return extra;
+}
+
 /** `0.12.3` or `v0.12.3` as numbers; null when it is not such a version. */
 function versionParts(text) {
   const match = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(String(text ?? '').trim());

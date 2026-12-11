@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { SECTION_END, SECTION_START, behind, filledSection, olderVersion, sectionOf } from '../plugins/devkit/scripts/lib/section.mjs';
+import { SECTION_END, SECTION_START, behind, extraLines, filledSection, olderVersion, sectionOf } from '../plugins/devkit/scripts/lib/section.mjs';
 
 const TEMPLATE = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'devkit', 'templates', 'claude-md-section.md'), 'utf8');
 const settings = { project: 'Portal', toolkit: '0.2.0', commands: { check: 'npm test' } };
@@ -83,4 +83,18 @@ test('behind compares a CLAUDE.md text it is given, not the folder\'s', () => {
   assert.equal(behind(old, settings, '0.2.0', { claudeMd: `# Portal\n\n${filledSection(settings)}` }).section, false);
   assert.equal(behind(old, settings, '0.2.0', { claudeMd: null }).section, false, 'none where the settings were read: adopt adds it');
   assert.equal(behind(project(), settings, '0.2.0', { claudeMd: '<!-- devkit:start -->\nold rules\n<!-- devkit:end -->' }).section, true);
+});
+
+test('extraLines names the section\'s lines the template lacks, with their line numbers in the file', () => {
+  const filled = filledSection(settings);
+  const own = filled.replace(SECTION_END, `- Our own rule.\n${SECTION_END}`);
+  const text = `# Portal\n\nNotes.\n\n${own}\nMore notes.\n`.replace(/\n/g, '\r\n');
+  const at = text.split('\r\n').findIndex((l) => l === '- Our own rule.') + 1;
+  assert.deepEqual(extraLines(text, settings), [{ line: at, text: '- Our own rule.' }]);
+  assert.deepEqual(extraLines(`# Portal\n\n${filled}`, settings), [], 'the template filled for the project');
+  const lagging = filled.split('\n').filter((l) => !l.startsWith('- Never write GitHub')).join('\n');
+  assert.deepEqual(extraLines(lagging, settings), [], 'a section that only lacks lines of the template');
+  assert.deepEqual(extraLines('# Portal\n\nNo section.\n', settings), [], 'no section');
+  assert.deepEqual(extraLines(`${SECTION_START}\n## How Portal is worked on\n  \nOwn notes.  \n`, settings), [{ line: 4, text: 'Own notes.' }],
+    'a start marker with no end: the text after it, trimmed, blank lines skipped');
 });
