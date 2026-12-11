@@ -139,6 +139,66 @@ test('dashboard: a clone on main and a folder of the same repo on a feature bran
   assert.ok(d.projects[0].problems.includes(`also found in ${join(root, 'a feature folder')}`), d.projects[0].problems.join('; '));
 });
 
+test('dashboard: with no worktree holding the settings, they are read from the main branch through git', () => {
+  const root = tempDir();
+  const { dir } = offMain(root, 'wabi sabi', { project: 'Wabi Sabi web', repo: 'o/wabi' });
+  assert.deepEqual(projectsUnder(root), [dir]);
+  const d = dashboard({ root }, execWith({ 'gh issue list --repo o/wabi': '[]' }));
+  assert.deepEqual(d.projects.map((p) => [p.project, p.folder]), [['Wabi Sabi web', dir]]);
+  assert.ok(d.projects[0].problems.includes('its folder is on feat/school-site, not main'), d.projects[0].problems.join('; '));
+});
+
+test('dashboard: the main branch is the one origin/HEAD names', () => {
+  const root = tempDir();
+  const dir = join(root, 'trunk project');
+  mkdirSync(dir);
+  const git = (...args) => run('git', args, { cwd: dir });
+  git('init', '-q', '-b', 'trunk');
+  git('config', 'user.name', 'Devkit Test');
+  git('config', 'user.email', 'devkit-test@example.invalid');
+  git('config', 'commit.gpgsign', 'false');
+  write(dir, '.claude/dev-toolkit.json', { toolkit: '0.1.0', project: 'Trunk', repo: 'o/trunk', level: 'managed', branches: { main: 'trunk' }, commands: { check: 'npm test' } });
+  git('add', '.');
+  git('commit', '-q', '-m', 'Settings');
+  git('update-ref', 'refs/remotes/origin/trunk', 'trunk');
+  git('symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/trunk');
+  git('checkout', '-q', '-b', 'feat/x');
+  git('branch', '-q', '-D', 'trunk');
+  git('rm', '-q', '.claude/dev-toolkit.json');
+  git('commit', '-q', '-m', 'A branch without the settings');
+  const d = dashboard({ root }, execWith({ 'gh issue list --repo o/trunk': '[]' }));
+  assert.deepEqual(d.projects.map((p) => p.project), ['Trunk']);
+  assert.ok(d.projects[0].problems.includes('its folder is on feat/x, not trunk'), d.projects[0].problems.join('; '));
+});
+
+test('dashboard: a git folder with no settings on its main branch, and a plain folder, are not projects', () => {
+  const root = tempDir();
+  const repo = join(root, 'just a repo');
+  mkdirSync(repo);
+  run('git', ['init', '-q', '-b', 'main'], { cwd: repo });
+  write(repo, 'README.md', 'no toolkit here');
+  mkdirSync(join(root, 'plain folder'));
+  // A repo around the root: git in the plain folder would find it, and its settings, if it were asked.
+  const around = project(tempDir(), 'around', { project: 'Around', repo: 'o/around' });
+  mkdirSync(join(around, 'inner'));
+  assert.deepEqual(projectsUnder(root), []);
+  assert.deepEqual(projectsUnder(around), []);
+  assert.deepEqual(dashboard({ root }, execWith({})).projects, []);
+});
+
+test('dashboard: settings on the main branch that are not JSON list the folder with its settings problem', () => {
+  const root = tempDir();
+  const { dir, git } = offMain(root, 'broken main', { project: 'Broken', repo: 'o/broken' });
+  git('checkout', '-q', 'main');
+  write(dir, '.claude/dev-toolkit.json', '{ not json');
+  git('commit', '-q', '-am', 'Broken settings');
+  git('checkout', '-q', 'feat/school-site');
+  const d = dashboard({ root }, execWith({}));
+  assert.equal(d.projects.length, 1);
+  assert.equal(d.projects[0].folder, dir);
+  assert.match(d.projects[0].problems[0], /dev-toolkit\.json is invalid/);
+});
+
 test('dashboard: every project, the broken one with its problem, and what needs him', () => {
   const root = projectsFolder();
   const exec = execWith({

@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { worktreesOf } from './lib/lanes.mjs';
 import { isMain } from './lib/main.mjs';
 import { run } from './lib/run.mjs';
-import { readSettings, SETTINGS_FILE, SettingsError } from './lib/settings.mjs';
+import { readSettings, SETTINGS_FILE, SettingsError, settingsFrom } from './lib/settings.mjs';
 import { problemLine, standing } from './standing.mjs';
 
 /** @typedef {import('./lib/run.mjs').Exec} Exec */
@@ -76,10 +76,25 @@ function settingsElsewhere(folder, exec) {
     const trees = worktreesOf(git('worktree', 'list', '--porcelain'));
     const holder = [trees.get(main), ...trees.values()]
       .find((tree) => tree !== undefined && existsSync(join(tree, SETTINGS_FILE)));
-    if (holder === undefined) return null;
+    let read;
+    if (holder !== undefined) read = () => readSettings(holder);
+    else {
+      // No worktree holds them: the main branch's own copy, local or as fetched.
+      let text = null;
+      for (const ref of [main, `origin/${main}`]) {
+        try {
+          text = exec('git', ['show', `${ref}:${SETTINGS_FILE}`], { cwd: folder });
+          break;
+        } catch {
+          // not on this ref: try the next
+        }
+      }
+      if (text === null) return null;
+      read = () => settingsFrom(text);
+    }
     const branch = git('branch', '--show-current') || null;
     try {
-      return { settings: readSettings(holder), error: null, branch };
+      return { settings: read(), error: null, branch };
     } catch (err) {
       return { settings: null, error: err, branch };
     }

@@ -137,7 +137,16 @@ export function readSettings(projectDir) {
     if (err.code === 'ENOENT') throw new SettingsError('missing', [`no file at ${file}`]);
     throw err;
   }
+  return settingsFrom(text);
+}
 
+/**
+ * Check and complete a settings file's text, read from a file or from git.
+ * @param {string} text
+ * @returns {Settings}
+ * @throws {SettingsError}
+ */
+export function settingsFrom(text) {
   let obj;
   try {
     obj = JSON.parse(text);
