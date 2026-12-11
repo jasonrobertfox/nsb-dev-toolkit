@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { doneIds, lanesOf, planTasks } from '../plugins/devkit/scripts/lib/lanes.mjs';
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { doneIds, lanesOf, planTasks, readLanes } from '../plugins/devkit/scripts/lib/lanes.mjs';
 
 const FENCE = '```';
 
@@ -90,4 +93,106 @@ test('lanesOf: done, started and to do in plan order; a done task with a brief i
     { name: null, tasks: ['todo'] },
   ]);
   assert.deepEqual(lanesOf([], new Set(), new Set()), []);
+});
+
+const made = [];
+process.on('exit', () => {
+  for (const dir of made) rmSync(dir, { recursive: true, force: true });
+});
+
+/** A new folder whose name holds a space, removed at exit. */
+function folder() {
+  const dir = mkdtempSync(join(tmpdir(), 'devkit lanes '));
+  made.push(dir);
+  return dir;
+}
+
+function put(dir, file, text) {
+  mkdirSync(dirname(join(dir, file)), { recursive: true });
+  writeFileSync(join(dir, file), text);
+}
+
+const PLAN = plan('# P', '### Task 1', '**Lane:** Script', '### Task 2', '**Lane:** Panel', '### Task 3', '**Lane:** Script');
+const LEDGER = '# SDD ledger — plan: docs/superpowers/plans/p.md\nTask 1: complete (commits a..b)\n';
+
+/** A worktree with a plan inside it, as superpowers lays out its folder for it. */
+function worktree({ planText = PLAN, ledger = LEDGER, briefs = ['1', '2'], name = 'p' } = {}) {
+  const dir = folder();
+  put(dir, `docs/superpowers/plans/${name}.md`, planText);
+  put(dir, `.superpowers/sdd/${name}/plan-path`, `docs/superpowers/plans/${name}.md\n`);
+  if (ledger !== null) put(dir, `.superpowers/sdd/${name}/progress.md`, ledger);
+  for (const id of briefs) put(dir, `.superpowers/sdd/${name}/task-${id}-brief.md`, `### Task ${id}\n`);
+  return dir;
+}
+
+test('readLanes: a plan inside the worktree, named relative, with done, started and to do', () => {
+  assert.deepEqual(readLanes(worktree()), [
+    { name: 'Script', tasks: ['done', 'todo'] },
+    { name: 'Panel', tasks: ['started'] },
+  ]);
+});
+
+test('readLanes: no progress.md yet: every task started or to do', () => {
+  assert.deepEqual(readLanes(worktree({ ledger: null, briefs: ['1'] })), [
+    { name: 'Script', tasks: ['started', 'todo'] },
+    { name: 'Panel', tasks: ['todo'] },
+  ]);
+});
+
+test('readLanes: no .superpowers folder, an empty one, a missing plan, a plan with no tasks: null', () => {
+  assert.equal(readLanes(folder()), null);
+  const empty = folder();
+  mkdirSync(join(empty, '.superpowers', 'sdd'), { recursive: true });
+  assert.equal(readLanes(empty), null);
+  const gone = worktree();
+  rmSync(join(gone, 'docs'), { recursive: true });
+  assert.equal(readLanes(gone), null);
+  assert.equal(readLanes(worktree({ planText: '# Nothing to do' })), null);
+  assert.equal(readLanes(join(folder(), 'not there')), null);
+});
+
+test('readLanes: of two plan folders, the one whose progress.md changed last; with none, the plan changed last', () => {
+  const dir = worktree({ name: 'old' });
+  put(dir, 'docs/superpowers/plans/new.md', plan('### Task 1', '### Task 2'));
+  put(dir, '.superpowers/sdd/new/plan-path', 'docs/superpowers/plans/new.md\n');
+  put(dir, '.superpowers/sdd/new/progress.md', LEDGER);
+  const at = (file, seconds) => utimesSync(join(dir, file), seconds, seconds);
+  at('.superpowers/sdd/old/progress.md', 2_000_000_000);
+  at('.superpowers/sdd/new/progress.md', 1_000_000_000);
+  assert.equal(readLanes(dir).length, 2, 'the old plan, whose ledger changed last');
+  at('.superpowers/sdd/new/progress.md', 2_100_000_000);
+  assert.deepEqual(readLanes(dir), [{ name: null, tasks: ['done', 'todo'] }]);
+
+  const fresh = worktree({ name: 'old', ledger: null });
+  put(fresh, 'docs/superpowers/plans/new.md', plan('### Task 1'));
+  put(fresh, '.superpowers/sdd/new/plan-path', 'docs/superpowers/plans/new.md\n');
+  utimesSync(join(fresh, 'docs/superpowers/plans/old.md'), 1_000_000_000, 1_000_000_000);
+  utimesSync(join(fresh, 'docs/superpowers/plans/new.md'), 2_000_000_000, 2_000_000_000);
+  assert.deepEqual(readLanes(fresh), [{ name: null, tasks: ['todo'] }]);
+});
+
+test('readLanes: a plan outside the worktree named in Git Bash spelling, /c/…, is read', { skip: process.platform !== 'win32' }, () => {
+  const outside = folder();
+  put(outside, 'plan.md', PLAN);
+  const dir = folder();
+  const bash = join(outside, 'plan.md').replace(/\\/g, '/').replace(/^([A-Za-z]):/, (_, d) => `/${d.toLowerCase()}`);
+  put(dir, '.superpowers/sdd/plan/plan-path', `${bash}\n`);
+  put(dir, '.superpowers/sdd/plan/progress.md', LEDGER);
+  assert.deepEqual(readLanes(dir), [{ name: 'Script', tasks: ['done', 'todo'] }, { name: 'Panel', tasks: ['todo'] }]);
+});
+
+test('readLanes: a plan-path that names a folder, or that is a folder itself: null, never a throw', () => {
+  const dir = worktree();
+  put(dir, '.superpowers/sdd/p/plan-path', 'docs/superpowers/plans\n');
+  assert.equal(readLanes(dir), null);
+  const odd = worktree();
+  rmSync(join(odd, '.superpowers/sdd/p/plan-path'));
+  mkdirSync(join(odd, '.superpowers/sdd/p/plan-path'));
+  assert.equal(readLanes(odd), null);
+});
+
+test('readLanes: a progress.md of unreadable bytes counts nothing done', () => {
+  const dir = worktree({ ledger: null, briefs: [] });
+  writeFileSync(join(dir, '.superpowers/sdd/p/progress.md'), Buffer.from([0xff, 0xfe, 0x00, 0x54, 0x61]));
+  assert.deepEqual(readLanes(dir), [{ name: 'Script', tasks: ['todo', 'todo'] }, { name: 'Panel', tasks: ['todo'] }]);
 });

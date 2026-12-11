@@ -9,7 +9,11 @@
  * @typedef {{ id: string, lane: string | null }} PlanTask
  */
 
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { isAbsolute, join } from 'node:path';
+
 const CUT = 80;
+const BRIEF = /^task-([A-Za-z0-9]+(?:\.[A-Za-z0-9]+)*)-brief\.md$/;
 const FENCE = /^```/;
 // A Task heading as superpowers' task-brief reads it: `Task` and an id of
 // letters and digits, dot-separated, holding a digit.
@@ -91,4 +95,60 @@ export function lanesOf(tasks, done, started) {
     lanes.get(lane).tasks.push(done.has(id) ? 'done' : started.has(id) ? 'started' : 'todo');
   }
   return [...lanes.values()];
+}
+
+/** When a file last changed, or null when it cannot be read as a file. */
+function changedAt(file) {
+  try {
+    const stat = statSync(file);
+    return stat.isFile() ? stat.mtimeMs : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The plan a `plan-path` names, as a file Node can open: relative to the
+ * worktree when it is inside it; on Windows, Git Bash's `/c/...` as `C:/...`.
+ */
+function planFile(worktree, named) {
+  const drive = /^\/([A-Za-z])\/(.*)$/.exec(named);
+  if (drive && process.platform === 'win32') return `${drive[1].toUpperCase()}:/${drive[2]}`;
+  return isAbsolute(named) ? named : join(worktree, named);
+}
+
+/**
+ * The lanes of the plan a worktree is building, from superpowers' folder for
+ * it, `.superpowers/sdd/<plan>/`. With several plans there, the one whose
+ * ledger changed last, else whose plan changed last. Null when there is
+ * nothing to show; it never throws.
+ * @param {string} worktree
+ * @returns {Lane[] | null}
+ */
+export function readLanes(worktree) {
+  try {
+    const sdd = join(worktree, '.superpowers', 'sdd');
+    const found = [];
+    for (const name of readdirSync(sdd)) {
+      const dir = join(sdd, name);
+      let plan;
+      try {
+        plan = planFile(worktree, readFileSync(join(dir, 'plan-path'), 'utf8').trim());
+      } catch {
+        continue;
+      }
+      const planAt = changedAt(plan);
+      if (planAt === null) continue;
+      found.push({ dir, plan, planAt, progressAt: changedAt(join(dir, 'progress.md')) });
+    }
+    const latest = found.sort((a, b) => (b.progressAt ?? -1) - (a.progressAt ?? -1) || b.planAt - a.planAt)[0];
+    if (latest === undefined) return null;
+    const tasks = planTasks(readFileSync(latest.plan, 'utf8'));
+    if (tasks.length === 0) return null;
+    const progress = latest.progressAt === null ? '' : readFileSync(join(latest.dir, 'progress.md'), 'utf8');
+    const started = new Set(readdirSync(latest.dir).map((file) => BRIEF.exec(file)?.[1]).filter(Boolean));
+    return lanesOf(tasks, doneIds(progress), started);
+  } catch {
+    return null;
+  }
 }
