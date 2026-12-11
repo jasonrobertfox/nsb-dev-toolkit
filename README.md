@@ -26,6 +26,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       scripts/cleanup.mjs               sweeps up worktrees and branches already on main or develop, or one finished piece; a dry run unless --apply
       scripts/dashboard.mjs             every project's standing as text and as one private page
       scripts/develop.mjs               makes the develop branch and the release manager's checkout of it; never pushes
+      scripts/finish.mjs                the release manager takes handed-over pieces into develop: merge, check, push, label, sweep
       scripts/hand-over.mjs             a work session's hand-over: rebase, commits checked, its tests, push, board, labels, the note's facts
       scripts/labels.mjs                makes the four status labels, and gives an issue one of them
       scripts/look.mjs                  where a project's look is written down (its design system page), kept in the data folder
