@@ -71,3 +71,8 @@ test('the cleanup skill never forces anything', () => {
   assert.ok(!text.includes('--force'));
   assert.ok(!text.includes('-D'));
 });
+
+test('the cleanup skill says a finished piece is swept by itself, its .superpowers scratch with it', () => {
+  assert.match(text, /`--branch <branch>`/);
+  assert.match(text, /`\.superpowers\/`/);
+});

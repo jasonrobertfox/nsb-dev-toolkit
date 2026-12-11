@@ -234,15 +234,21 @@ test('start-feature sets up the issue, label, branch and session, then brainstor
   const fromBrief = startFeature.slice(startFeature.indexOf('## Started from a brief'), startFeature.indexOf('## In a managed project'));
   assert.match(fromBrief, /read the design/, 'a session started from a brief reads its design first');
   assert.match(fromBrief, /Jason's OK before any code/);
-  assert.match(startFeature, /ask Jason before starting the dev server/i);
   assert.match(startFeature, /outside your area/);
+  assert.match(startFeature, /no dev server by yourself and never ask to/);
+  assert.ok(startFeature.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/ports.mjs" take --cwd . --data "${CLAUDE_PLUGIN_DATA}"'), 'a dev server Jason asks for runs on its own port');
+  assert.match(startFeature, /stop it when you hand over/);
+  assert.doesNotMatch(startFeature, /exits 2|--force/, 'start-work.mjs never refuses over shared files');
+  assert.match(startFeature, /hand over by yourself/);
   const finish = startFeature.split('\n').find((l) => l.startsWith('- Finish what you find'));
   assert.ok(finish, 'All along says finish what you find');
   assert.match(finish, /fixed here even outside your area, which is where you start, not a fence/);
   assert.match(finish, /only for what Jason himself sets aside or a different feature that needs its own design, after asking him, and never to avoid finishing/);
-  const message = startFeature.split('\n').find((l) => l.startsWith('- Send the release manager no message'));
-  assert.match(message, /but one line before touching a file outside your area, saying which file and why/);
-  assert.match(message, /sequences any clash[^.]*you go on/);
+  const message = startFeature.split('\n').find((l) => l.startsWith('- Send no message to any session but your hand-over note'));
+  assert.ok(message, 'All along says the hand-over note is the only message');
+  assert.match(message, /a file outside your area you just touch/);
+  assert.match(message, /release manager resolves any clash when it merges/);
+  assert.doesNotMatch(startFeature, /one line before touching a file outside your area/);
   assert.doesNotMatch(startFeature, /except one when you need a file/, 'the old fence wording is gone');
   assert.match(startFeature, /In a managed project, never push `main`/);
   assert.match(startFeature, /In a basics project.*ship/);
@@ -255,13 +261,18 @@ test('hand-over rebases, runs only its own tests, pushes and hands the branch to
   checkSkill('hand-over', {
     triggers: ['hand over', 'ready to ship'],
     scripts: ['scripts/labels.mjs', 'scripts/role.mjs', 'scripts/work.mjs'],
-    mustSay: [/handed-over/, /Reports: #/, /rebase/, /`shipping`/, /STANDARD\.md/, /never on/, /Shipping section/,
+    mustSay: [/by yourself/, /Reports: #/, /rebase/, /`shipping`/, /STANDARD\.md/, /never on/, /Shipping section/,
       /only the tests for what you touched/, /full suite only if Jason asks/, /work\.mjs hand-over/, /one note/,
       /never `superpowers:finishing-a-development-branch`/, /names the design and plan files/],
     mustNotSay: [/git push origin main/, /node -e/, /fixes #/, /check\.mjs/, /\bCI\b/, /gh run/, /commands\.check`\s+(again|twice)/, /Run `commands\.check`/,
-      /overlap\.mjs/, /to-look/],
+      /overlap\.mjs/, /set <n> handed-over/],
   });
   const handOver = read('skills/hand-over/SKILL.md');
+  assert.match(handOver, /every task in your plan is done and the tests for what you touched pass/, 'a session hands over by itself');
+  assert.match(handOver, /no "done" from Jason/);
+  assert.match(handOver, /set <n> building/, 'a to-look label goes back to building at hand-over');
+  assert.match(handOver, /Stop any dev server this session started/);
+  assert.match(handOver, /tell Jason in one or two lines/);
   assert.match(handOver, /titled[^.]*role/, 'the note goes to the release manager found by its title');
   assert.match(handOver, /the session that started this one/);
   assert.match(handOver, /pass it on/);
