@@ -79,6 +79,7 @@ test('planNewProject: the repo, the folder and the settings', () => {
   assert.deepEqual(validateSettings(s), []);
   assert.equal(s.level, 'basics');
   assert.equal(s.shipping, 'light');
+  assert.deepEqual(s.branches, { main: 'main', develop: null, production: null }, 'a new project is basics: no develop branch');
   assert.deepEqual(s.keepEfforts, ['Wood Boiler']);
   assert.equal(s.toolkit, '0.1.0');
   assert.equal(s.project, 'Tank Level Alarm');

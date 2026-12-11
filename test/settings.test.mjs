@@ -35,7 +35,7 @@ test('a valid file reads with defaults filled', () => {
   const settings = readSettings(dir);
   assert.equal(settings.project, 'Timber Frame Analyzer');
   assert.deepEqual(settings.keepEfforts, []);
-  assert.deepEqual(settings.branches, { main: 'main', production: null });
+  assert.deepEqual(settings.branches, { main: 'main', develop: null, production: null });
   assert.equal(settings.branches.production, null);
   assert.deepEqual(settings.commands, {
     check: 'npm test', ship: null, patch: null, rollback: null, live: null,
@@ -117,7 +117,7 @@ test('the template is itself a valid settings file', () => {
   assert.deepEqual(validateSettings(template), []);
   assert.equal(template.level, 'basics', 'adoption always lands at basics');
   assert.ok(!('shipRunsCheck' in template.commands), 'no setting skips the whole check before the push');
-  assert.deepEqual(template.branches, { main: 'main', production: 'production' });
+  assert.deepEqual(template.branches, { main: 'main', develop: null, production: 'production' });
   assert.equal(template.shipping, 'light');
 });
 
@@ -130,4 +130,19 @@ test('a commands.shipRunsCheck left in a project\'s file is read past: nothing s
   const { commands } = readSettings(dir);
   assert.ok(!('shipRunsCheck' in commands), 'the old setting is not passed on to any script');
   assert.equal(commands.ship, 'npm run release');
+});
+
+test('a project names its develop branch, or none', () => {
+  const { dir } = tempRepo();
+  writeSettings(dir, JSON.stringify({ ...minimal(), level: 'managed', branches: { develop: 'develop' } }));
+  assert.deepEqual(readSettings(dir).branches, { main: 'main', develop: 'develop', production: null });
+  assert.deepEqual(validateSettings({ ...minimal(), branches: { develop: null } }), []);
+  const notText = validateSettings({ ...minimal(), branches: { develop: 7 } });
+  assert.equal(notText.length, 1);
+  assert.match(notText[0], /branches.develop must be text or null/);
+  for (const same of [{ develop: 'main' }, { main: 'trunk', develop: 'trunk' }, { develop: 'production', production: 'production' }]) {
+    const problems = validateSettings({ ...minimal(), branches: same });
+    assert.equal(problems.length, 1, JSON.stringify(same));
+    assert.match(problems[0], /branches.develop must differ from main and production/);
+  }
 });
