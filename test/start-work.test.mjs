@@ -544,6 +544,13 @@ test('the brief template is under 30 lines and never pushes main', () => {
     assert.match(text, words);
   }
   assert.doesNotMatch(text, /Do not ask leave to start/, 'a session waits for Jason\'s OK on its plan');
+  // The plan groups its tasks into lanes, and the building keeps what the panel reads its progress from.
+  const step = (n) => text.split('\n').find((line) => line.startsWith(`${n}. `)) ?? '';
+  assert.match(step(2), /lanes/);
+  assert.ok(step(2).includes('`**Lane:** <name>`'), 'step 2 shows the lane line');
+  assert.match(step(3), /keep the plan's `\.superpowers\/sdd` folder until you hand over/i);
+  assert.match(step(3), /keeps its tasks' numbers/);
+  assert.match(step(3), /new file name/);
   assert.doesNotMatch(text, /^\d+\. Build\./m);
   const chain = ['superpowers:writing-plans', 'superpowers:test-driven-development', '/devkit:hand-over'].map((w) => text.indexOf(w));
   assert.ok(chain.every((at, i) => i === 0 || at > chain[i - 1]), `plan, then build test-first, then hand over: ${chain}`);

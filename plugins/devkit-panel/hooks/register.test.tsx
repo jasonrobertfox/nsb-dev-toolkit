@@ -150,7 +150,7 @@ function engine(on: On, now: number) {
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('turn.complete', (_, e) => ({ text: e.answer }))
   const time = mock.clock(on, { now })
-  mock.store(on, { 'standing-3': { at: READING.at, standing: READING } })
+  mock.store(on, { 'standing-4': { at: READING.at, standing: READING } })
   on('fs.stat', () => ({ value: { kind: 'file', size: 1, mtimeMs: 0, isLink: false } }))
   on('process.run', () => {
     seen.runs += 1
@@ -216,7 +216,7 @@ function sessions(
 ) {
   const opened: string[][] = []
   const store = new Map<string, { value: unknown; version: number }>()
-  for (const [key, value] of Object.entries({ 'standing-3': { at: READING.at, standing: READING }, ...entries })) {
+  for (const [key, value] of Object.entries({ 'standing-4': { at: READING.at, standing: READING }, ...entries })) {
     store.set(key, { value, version: 1 })
   }
   const version = (key: string) => store.get(key)?.version ?? 0
@@ -541,7 +541,7 @@ const BATCHED = {
 
 /** The engine with BATCHED kept in the store. */
 const batched = (on: On, now: number, entries: Record<string, unknown> = {}, root?: string) =>
-  sessions(on, now, { 'standing-3': { at: BATCHED.at, standing: BATCHED }, ...entries }, root)
+  sessions(on, now, { 'standing-4': { at: BATCHED.at, standing: BATCHED }, ...entries }, root)
 
 test('a session on several issues is one bubble: its name, how many, a line for each; one issue stays one card', async ($, on) => {
   const { time } = batched(on, READ_AT + 5_000)
@@ -613,7 +613,7 @@ const moved = (released: number[]) => ({
 
 test('an in-release batch fills dark green as one bubble, every word and icon in it light enough to read', async ($, on) => {
   const released = moved([15, 16])
-  const { time } = sessions(on, READ_AT + 5_000, { 'standing-3': { at: released.at, standing: released } })
+  const { time } = sessions(on, READ_AT + 5_000, { 'standing-4': { at: released.at, standing: released } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
 
@@ -639,7 +639,7 @@ test('an in-release batch fills dark green as one bubble, every word and icon in
 
 test('a batch with one issue in release and one handed over is outlined as ready, not filled', async ($, on) => {
   const half = moved([15])
-  const { time } = sessions(on, READ_AT + 5_000, { 'standing-3': { at: half.at, standing: half } })
+  const { time } = sessions(on, READ_AT + 5_000, { 'standing-4': { at: half.at, standing: half } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
 
@@ -774,3 +774,244 @@ test('with no reading yet the panel says it is reading', async $ => {
   expect((await ui.find({ type: 'Text' }))?.text).toBe('Reading your projects…')
   await ui.unmount()
 })
+
+const TOOLKIT_FOLDER = 'C:/Software Development/nsb-dev-toolkit'
+const tk = (n: number) => `https://github.com/o/toolkit/issues/${n}`
+const lane = (name: string | null, ...tasks: string[]) => ({ name, tasks })
+
+/** A reading with one project whose pieces being built carry their plans' lanes, as in the mock-up. */
+const LANED = {
+  ...READING,
+  projects: [
+    {
+      project: 'NSB dev toolkit',
+      folder: TOOLKIT_FOLDER,
+      next: 'v0.7.0',
+      live: { version: 'v0.6.0', date: '2026-12-10' },
+      items: [
+        { number: 17, title: 'Keep effort named in settings', status: 'handed-over', url: tk(17) },
+        { number: 20, title: 'Looked at', status: 'to-look', url: tk(20) },
+        { number: 15, title: 'Progress lanes in the panel', status: 'building', url: tk(15) },
+        { number: 14, title: "Refresh keeps a project's own lines", status: 'building', url: tk(14) },
+        { number: 16, title: 'Audit names lines it would drop', status: 'building', url: tk(16) },
+        { number: 18, title: 'Plain plan', status: 'building', url: tk(18) },
+        { number: 19, title: 'Mixed plan', status: 'building', url: tk(19) },
+      ],
+      progress: { total: 7, back: 1, waiting: 1, building: 5 },
+      later: 0,
+      problems: [],
+      batches: [{ branch: 'fix/14-refresh', title: 'Refresh fixes', state: 'building', issues: [14, 16] }],
+      plans: [
+        { branch: 'feat/15-lanes', issues: [15], lanes: [
+          lane('Dashboard script', 'done', 'done', 'started'),
+          lane('Panel card', 'done', 'started', 'todo', 'todo'),
+          lane('Work brief', 'done'),
+        ] },
+        { branch: 'fix/14-refresh', issues: [14, 16], lanes: [lane('Refresh script', 'done', 'done', 'done'), lane('Audit and adopt', 'started', 'todo')] },
+        { branch: 'feat/17-effort', issues: [17], lanes: [lane('Handed lane', 'done')] },
+        { branch: 'feat/20-looked', issues: [20], lanes: [lane('Look lane', 'done', 'todo')] },
+        { branch: 'feat/18-plain', issues: [18], lanes: [lane(null, 'done', 'done', 'done', 'started', 'todo', 'todo')] },
+        { branch: 'feat/19-mixed', issues: [19], lanes: [lane('Named', 'done'), lane(null, 'todo', 'todo')] },
+      ],
+    },
+  ],
+  needsYou: [],
+}
+
+/** The engine with `reading` kept in the store, seen a few seconds after it was read. */
+const laned = (on: On, reading: unknown = LANED, entries: Record<string, unknown> = {}) =>
+  sessions(on, READ_AT + 5_000, { 'standing-4': { at: READING.at, standing: reading }, ...entries })
+
+/** Every Text's words inside a Button whose label starts with `start`. */
+async function cardTexts(ui: Awaited<ReturnType<any>>, start: string) {
+  const card = (await ui.findAll({ type: 'Button' })).find((b: any) => String(b.props.label).startsWith(start))
+
+  return String(card?.text ?? '')
+}
+
+test('a building card shows a line for each lane: its name, its bar and its count, ✓ when done', async ($, on) => {
+  const { time } = laned(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+
+  // Its issue line, then a line for each lane in the plan's order.
+  expect(await cardTexts(ui, '#15 ')).toMatch(/#15.*Progress lanes in the panel.*Dashboard script.*2\/3.*Panel card.*1\/4.*Work brief.*✓/s)
+  expect((await ui.find({ type: 'Text', text: 'Dashboard script' }))?.props.wrap).toBe('truncate-end')
+  // A finished lane's ✓ is in the bar's green.
+  const ticks = (await ui.findAll({ type: 'Text', text: '✓' })).filter(t => t.props.color === '#2f9566')
+  expect(ticks.length).toBeGreaterThan(0)
+  // Each lane is a picture, read aloud as its name and count.
+  const alts = (await ui.findAll({ type: 'Svg' })).map(s => String(s.props.alt))
+  expect(alts).toContain('Dashboard script: 2 of 3 done')
+  expect(alts).toContain('Panel card: 1 of 4 done')
+  // The card's label ends with its lanes in words.
+  const labels = (await ui.findAll({ type: 'Button' })).map(b => String(b.props.label ?? ''))
+  expect(labels).toContain('#15 Progress lanes in the panel, building, Dashboard script 2 of 3, Panel card 1 of 4, Work brief 1 of 1')
+  await ui.unmount()
+})
+
+test('a lane picture is one segment per task in its colour: done green, started blue, to do grey', async ($, on) => {
+  const { time } = laned(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+
+  const picture = (await ui.findAll({ type: 'Svg' })).find(s => s.props.alt === 'Panel card: 1 of 4 done')
+  const fills = [...String(picture?.props.source).matchAll(/fill="(#[0-9a-f]{6})"/g)].map(m => m[1])
+  expect(fills).toEqual(['#2f9566', '#378add', '#8a96a8', '#8a96a8'])
+  await ui.unmount()
+})
+
+test('a bubble shows its lanes once, under its issue lines', async ($, on) => {
+  const { time } = laned(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+
+  expect(await cardTexts(ui, 'Refresh fixes')).toMatch(/Refresh fixes.*· 2 issues.*#14.*#16.*Refresh script.*✓.*Audit and adopt.*0\/2/s)
+  expect(await ui.findAll({ type: 'Text', text: 'Refresh script' })).toHaveLength(1)
+  const labels = (await ui.findAll({ type: 'Button' })).map(b => String(b.props.label ?? ''))
+  expect(labels).toContain('Refresh fixes, 2 issues (#14, #16), building, Refresh script 3 of 3, Audit and adopt 0 of 2')
+  await ui.unmount()
+})
+
+test('one unnamed lane is drawn with no name; beside named lanes it is called Other', async ($, on) => {
+  const { time } = laned(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+
+  const plain = await cardTexts(ui, '#18 ')
+  expect(plain).toMatch(/Plain plan.*3\/6/s)
+  expect(plain).not.toMatch(/Other|Tasks/)
+  expect(await cardTexts(ui, '#19 ')).toMatch(/Named.*✓.*Other.*0\/2/s)
+  const labels = (await ui.findAll({ type: 'Button' })).map(b => String(b.props.label ?? ''))
+  expect(labels).toContain('#18 Plain plan, building, 3 of 6')
+  expect(labels).toContain('#19 Mixed plan, building, Named 1 of 1, Other 0 of 2')
+  await ui.unmount()
+})
+
+test('a handed-over piece shows no lanes; one waiting on him, or one a session asks about, keeps them', async ($, on) => {
+  const { time } = laned(on, LANED, {
+    'waiting:x': {
+      cwd: `${TOOLKIT_FOLDER}/.claude/worktrees/feat-15-progress-lanes`,
+      title: null,
+      waitingFor: 'answer',
+      ask: 'Is the bar right?',
+      seenAt: READ_AT + 4_000,
+    },
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+
+  expect(await ui.find({ type: 'Text', text: 'Handed lane' })).toBeUndefined()
+  expect(await cardTexts(ui, '#17 ')).not.toMatch(/✓.*✓/s)
+  expect(await ui.find({ type: 'Text', text: 'Look lane' })).toBeDefined()
+  expect(await cardTexts(ui, '#15 ')).toMatch(/Is the bar right\?.*Dashboard script/s)
+  await ui.unmount()
+})
+
+test('a plans field that is not as expected draws the cards as one line each', async ($, on) => {
+  const project = LANED.projects[0] as Record<string, unknown>
+  const odd = {
+    ...LANED,
+    projects: [
+      { ...project, plans: 'not a list' },
+      {
+        ...project,
+        project: 'Odd plans',
+        folder: 'C:/Software Development/odd',
+        plans: [
+          { issues: [15], lanes: [{ name: 'Empty', tasks: [] }, { name: 'Halves', tasks: ['half', 'done'] }, 'nope'] },
+          { issues: [99], lanes: [lane('Not open', 'done')] },
+          { issues: 'x', lanes: [lane('No issues', 'done')] },
+          { issues: [18], lanes: 'none' },
+          null,
+        ],
+      },
+    ],
+  }
+  const { time } = laned(on, odd)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+
+  for (const name of ['Empty', 'Not open', 'No issues', 'Dashboard script']) {
+    expect(await ui.find({ type: 'Text', text: name })).toBeUndefined()
+  }
+  // An unknown task state counts as to do.
+  expect((await ui.findAll({ type: 'Text', text: 'Halves' }))).toHaveLength(1)
+  expect(await ui.find({ type: 'Text', text: '1/2' })).toBeDefined()
+  await ui.unmount()
+})
+
+test("in a narrow panel a lane's name is cut with …, and every lane's bar starts at the same column", async ($, on) => {
+  const { time } = laned(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop', props: { ...PANE.props, bodyColumns: 24 } })
+
+  expect(await ui.find({ type: 'Text', text: 'Dashboa…' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: '2/3' })).toBeDefined()
+  const names = (await ui.findAll({ type: 'Box' })).filter(b => b.props.width !== undefined && /^(Dashboa…|Panel c…|Work br…)$/.test(String(b.text)))
+  expect(names).toHaveLength(3)
+  expect(new Set(names.map(b => b.props.width)).size).toBe(1)
+  await ui.unmount()
+})
+
+/** LANED with #18's plan made long: 20 tasks, `done` done and `started` begun, the rest to do. */
+function longLane(done: number, started: number) {
+  const tasks = [
+    ...Array<string>(done).fill('done'),
+    ...Array<string>(started).fill('started'),
+    ...Array<string>(20 - done - started).fill('todo'),
+  ]
+  const project = LANED.projects[0] as (typeof LANED.projects)[number]
+  const plans = project.plans.map(plan => (plan.issues[0] === 18 ? { ...plan, lanes: [lane(null, ...tasks)] } : plan))
+
+  return { ...LANED, projects: [{ ...project, plans }] }
+}
+
+test('a lane of more than 12 tasks is one bar filled in proportion', async ($, on) => {
+  const { time } = laned(on, longLane(5, 2))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+
+  const picture = (await ui.findAll({ type: 'Svg' })).find(s => s.props.alt === '5 of 20 done')
+  const rects = [...String(picture?.props.source).matchAll(/<rect [^>]*width="([\d.]+)"[^>]*fill="(#[0-9a-f]{6})"/g)]
+  expect(rects.map(r => r[2])).toEqual(['#2f9566', '#378add', '#8a96a8'])
+  const widths = rects.map(r => Number(r[1]))
+  expect(widths.map(w => Math.round((w / widths.reduce((a, b) => a + b, 0)) * 20))).toEqual([5, 2, 13])
+  expect(await cardTexts(ui, '#18 ')).toMatch(/5\/20/)
+  await ui.unmount()
+})
+
+test('in a terminal a lane is characters: ■ done, ▣ started, □ to do; a long one is 12 in proportion', async ($, on) => {
+  const { time } = laned(on, longLane(5, 2))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+
+  expect(await cardTexts(ui, '#15 ')).toMatch(/Dashboard script.*■■▣.*2\/3.*Panel card.*■▣□□.*1\/4.*Work brief.*■.*✓/s)
+  expect(await ui.find({ type: 'Text', text: '■■■▣□□□□□□□□' })).toBeDefined()
+  expect(await ui.findAll({ type: 'Svg' })).toHaveLength(0)
+  await ui.unmount()
+})
+
+for (const [done, started, cells, says] of [
+  [0, 1, '▣□□□□□□□□□□□', 'none done shows no ■'],
+  [19, 0, '■■■■■■■■■■■□', 'one not finished never shows all ■'],
+  [20, 0, '■■■■■■■■■■■■', 'one finished is all ■'],
+] as const) {
+  test(`a long lane in a terminal: ${says}`, async ($, on) => {
+    const { time } = laned(on, longLane(done, started))
+    await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+    await time.advance(200)
+    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    expect(await ui.find({ type: 'Text', text: cells })).toBeDefined()
+    await ui.unmount()
+  })
+}

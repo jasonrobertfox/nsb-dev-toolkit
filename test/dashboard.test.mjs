@@ -144,6 +144,36 @@ test('dashboard: with the data folder, each project carries the batches on its b
   assert.deepEqual(JSON.parse(printed.join('\n')).projects[0].batches.map((b) => b.issues), [[143, 147]]);
 });
 
+test('dashboard: each project carries the plans of its building pieces, and --json prints them; the page and text do not', async () => {
+  const root = projectsFolder();
+  const tree = join(tempDir('devkit worktree '), 'feat 143');
+  run('git', ['worktree', 'add', '-b', 'feat/143-lanes', tree], { cwd: join(root, 'nsb portal') });
+  write(tree, 'docs/superpowers/plans/p.md', '### Task 1\n**Lane:** Dashboard script\n### Task 2\n**Lane:** Panel card\n');
+  write(tree, '.superpowers/sdd/p/plan-path', 'docs/superpowers/plans/p.md\n');
+  write(tree, '.superpowers/sdd/p/progress.md', 'Task 2: complete\n');
+  const data = tempDir('devkit data ');
+  write(data, 'work/o__portal.json', [
+    { branch: 'feat/143-lanes', sessionId: 's', title: '#143 lanes', issues: [143], paths: [], state: 'building' },
+  ]);
+  const exec = execWith({
+    'gh issue list --repo o/portal': JSON.stringify(portalIssues),
+    'gh issue list --repo o/timber': JSON.stringify(timberIssues),
+  });
+  const lanes = [{ name: 'Dashboard script', tasks: ['todo'] }, { name: 'Panel card', tasks: ['done'] }];
+  const d = dashboard({ root, data }, exec);
+  const plans = Object.fromEntries(d.projects.map((p) => [p.project, p.plans]));
+  assert.deepEqual(plans, {
+    'NSB portal': [{ branch: 'feat/143-lanes', issues: [143], lanes }],
+    'Timber Frame Analyzer': [],
+    broken: undefined,
+  });
+  const printed = [];
+  await main(['--data', data, '--root', root, '--json'], { exec, out: (t) => printed.push(t) });
+  const portal = JSON.parse(printed.join('\n')).projects.find((p) => p.project === 'NSB portal');
+  assert.deepEqual(portal.plans, [{ branch: 'feat/143-lanes', issues: [143], lanes }]);
+  for (const shown of [renderText(d), renderHtml(d)]) assert.doesNotMatch(shown, /Dashboard script|Panel card/);
+});
+
 test('dashboard: the active projects first, waiting on him, then the newest commit', () => {
   const root = tempDir();
   const on = (date, make) => {

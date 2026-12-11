@@ -87,8 +87,8 @@ Every one of Jason's software projects works the same way, and every devkit skil
 
 - Every piece has a design doc Jason approved before its work session starts, except the toolkit refresh patch, which copies rules he already approved, short for small work (a line or two for a one-line fix or an update): in a managed project the release manager designs it with him by `superpowers:brainstorming` in the release session, in a basics project the one session does, and it is committed on the piece's branch under `docs/superpowers/specs/`, never on `main` ahead of the release.
   *We build once we know what we are going to build.*
-- A work session writes its plan with `superpowers:writing-plans` under `docs/superpowers/plans/` and writes no code until Jason approves it, asking him nothing the design settled.
-  *Jason sees how it will be built before any of it is.*
+- A work session writes its plan with `superpowers:writing-plans` under `docs/superpowers/plans/`, its tasks grouped into lanes where they split, and writes no code until Jason approves it, asking him nothing the design settled.
+  *Jason sees how it will be built before any of it is, and the panel shows a bar for each lane as it is built.*
 - It builds inline with `superpowers:executing-plans`, test-first with `superpowers:test-driven-development`, task by task, with no review per task or per branch: the release's one review pass reads each piece's design.
   *One review with the design in hand finds what more rounds would.*
 - Where a superpowers step clashes with the toolkit, the toolkit wins: no whole-suite run (using-git-worktrees' baseline, test-driven-development's, executing-plans' or finishing-a-development-branch's), no second worktree, and `/devkit:hand-over` in place of `superpowers:finishing-a-development-branch`.

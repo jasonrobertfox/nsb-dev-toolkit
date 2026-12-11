@@ -7,6 +7,7 @@
 
 import { homedir } from 'node:os';
 import { STATUS_LABELS } from './labels.mjs';
+import { readLanes, worktreesOf } from './lib/lanes.mjs';
 import { isMain } from './lib/main.mjs';
 import { run } from './lib/run.mjs';
 import { readSettings } from './lib/settings.mjs';
@@ -24,11 +25,13 @@ import { nextVersion } from './next-version.mjs';
  *   later: number,
  *   needsYou: { number: number | null, title: string, why: string, url: string | null }[],
  *   batches: Batch[],
+ *   plans: Plan[],
  *   lastWork: string | null,
  *   readAt: string,
  *   problems: string[],
  * }} Standing
  * @typedef {{ branch: string, title: string, state: string, issues: number[] }} Batch
+ * @typedef {{ branch: string, issues: number[], lanes: import('./lib/lanes.mjs').Lane[] }} Plan
  */
 
 const VERSION_TAG = /^v?(\d+)\.(\d+)\.(\d+)$/;
@@ -92,6 +95,34 @@ export function batchesOf(entries, items) {
     if (issues.length > 1) batches.unshift({ branch: entry.branch, title: entry.title, state: entry.state, issues });
   }
   return batches;
+}
+
+/**
+ * The plans of the pieces being built: for each building entry on the board
+ * with issues, the lanes of the plan its worktree is building, when it has
+ * one. Progress is a nicety: anything missing or failing gives no plan, and
+ * no problem line.
+ * @param {import('./lib/work.mjs').Entry[]} entries
+ * @param {string} projectDir
+ * @param {Exec} exec
+ * @returns {Plan[]}
+ */
+export function plansOf(entries, projectDir, exec) {
+  const wanted = entries.filter((entry) => entry.state === 'building' && entry.issues.length > 0);
+  if (wanted.length === 0) return [];
+  let trees;
+  try {
+    trees = worktreesOf(exec('git', ['worktree', 'list', '--porcelain'], { cwd: projectDir }));
+  } catch {
+    return [];
+  }
+  const plans = [];
+  for (const { branch, issues } of wanted) {
+    const folder = trees.get(branch);
+    const lanes = folder === undefined ? null : readLanes(folder);
+    if (lanes !== null) plans.push({ branch, issues: [...issues], lanes });
+  }
+  return plans;
 }
 
 /**
@@ -170,13 +201,20 @@ export function standing(projectDir, exec, now = new Date(), { dataDir } = {}) {
   const known = allIssues && next !== 'unknown';
   if (known && someBack && !someOut) needsYou.push({ number: null, title: next, why: READY_TO_SHIP, url: null });
 
-  // The sessions working on several of its items, so a reader can show each as one.
+  // The sessions working on several of its items, so a reader can show each
+  // as one, and how far along each piece being built is, by its plan's lanes.
   let batches = [];
+  let plans = [];
   if (dataDir) {
+    let entries = null;
     try {
-      batches = batchesOf(readWork(dataDir, settings.repo), items);
+      entries = readWork(dataDir, settings.repo);
     } catch (err) {
       problems.push(problemLine('could not read the board of work in flight', err));
+    }
+    if (entries !== null) {
+      batches = batchesOf(entries, items);
+      plans = plansOf(entries, projectDir, exec);
     }
   }
 
@@ -201,6 +239,7 @@ export function standing(projectDir, exec, now = new Date(), { dataDir } = {}) {
     later,
     needsYou,
     batches,
+    plans,
     lastWork,
     readAt: now.toISOString(),
     problems,

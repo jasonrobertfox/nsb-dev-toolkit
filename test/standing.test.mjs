@@ -238,6 +238,69 @@ test('a board that cannot be read: no batches, and one plain problem', () => {
   assert.equal(s.items.length, 2);
 });
 
+const LANE_PLAN = ['# Plan', '### Task 1', '**Lane:** Script', '### Task 2', '**Lane:** Panel', '### Task 3', '**Lane:** Script'].join('\n');
+
+/** A worktree of `r` on a new branch, building LANE_PLAN with its first task done; its folder. */
+function building(r, branch) {
+  const dir = join(mkdtempSync(join(tmpdir(), 'devkit worktree ')), 'tree');
+  process.on('exit', () => rmSync(dirname(dir), { recursive: true, force: true }));
+  r.git('worktree', 'add', '-b', branch, dir);
+  write(dir, 'docs/superpowers/plans/p.md', LANE_PLAN);
+  write(dir, '.superpowers/sdd/p/plan-path', 'docs/superpowers/plans/p.md\n');
+  write(dir, '.superpowers/sdd/p/progress.md', '# SDD ledger\nTask 1: complete (commits a..b)\n');
+  write(dir, '.superpowers/sdd/p/task-2-brief.md', '### Task 2\n');
+  return dir;
+}
+
+const LANES = [{ name: 'Script', tasks: ['done', 'todo'] }, { name: 'Panel', tasks: ['started'] }];
+
+test('with the data folder, each building entry with a plan carries its lanes', () => {
+  const r = project(['v0.46.0']);
+  building(r, 'feat/12-lanes');
+  building(r, 'fix/5-one');
+  const exec = ghIssues([issue(12, ['building']), issue(5, ['handed-over'])]);
+  const data = dataFolder([entry('feat/12-lanes', [12]), entry('fix/5-one', [5], 'handed-over')]);
+  const s = standing(r.dir, exec, new Date(), { dataDir: data });
+  // The handed-over entry has a plan too, but only a piece being built shows its lanes.
+  assert.deepEqual(s.plans, [{ branch: 'feat/12-lanes', issues: [12], lanes: LANES }]);
+  assert.deepEqual(s.problems, []);
+  assert.deepEqual(standing(r.dir, exec).plans, [], 'without the data folder, none');
+});
+
+test('a building entry whose worktree is gone, or holds no plan, or has no issues: no plans and no problem', () => {
+  const r = project(['v0.46.0']);
+  const gone = building(r, 'feat/7-gone');
+  r.git('worktree', 'remove', '--force', gone);
+  r.git('worktree', 'add', '-b', 'feat/8-bare', join(dirname(building(r, 'feat/9-no-issues')), 'bare'));
+  const exec = ghIssues([issue(7, ['building']), issue(8, ['building']), issue(9, ['building'])]);
+  const data = dataFolder([entry('feat/7-gone', [7]), entry('feat/8-bare', [8]), { ...entry('feat/9-no-issues', [9]), issues: [] },
+    entry('feat/10-never-made', [10])]);
+  const s = standing(r.dir, exec, new Date(), { dataDir: data });
+  assert.deepEqual([s.plans, s.problems], [[], []]);
+});
+
+test('a failing git worktree list: no plans and no problem line', () => {
+  const r = project(['v0.46.0']);
+  building(r, 'feat/12-lanes');
+  const gh = fakeExec({ 'gh issue list': JSON.stringify([issue(12, ['building'])]) });
+  const exec = (cmd, args, opts) => {
+    if (cmd === 'git' && args[0] === 'worktree') throw new Error('git worktree failed');
+    return cmd === 'git' ? run(cmd, args, opts) : gh(cmd, args, opts);
+  };
+  const s = standing(r.dir, exec, new Date(), { dataDir: dataFolder([entry('feat/12-lanes', [12])]) });
+  assert.deepEqual([s.plans, s.problems], [[], []]);
+  assert.equal(s.items.length, 1);
+});
+
+test('no building entry on the board: git worktree list is not run', () => {
+  const r = project(['v0.46.0']);
+  const exec = ghIssues([issue(12, ['handed-over'])]);
+  const calls = [];
+  const watched = (cmd, args, opts) => (calls.push(`${cmd} ${args[0]}`), exec(cmd, args, opts));
+  standing(r.dir, watched, new Date(), { dataDir: dataFolder([entry('feat/12-lanes', [12], 'handed-over')]) });
+  assert.ok(!calls.includes('git worktree'), calls.join(', '));
+});
+
 test('a problem line: a plain reason, then the error cut to 120 characters, the home folder as ~', () => {
   const r = project(['v0.46.0']);
   const home = homedir();

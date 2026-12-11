@@ -4,6 +4,7 @@ A panel beside the chat in Claude Code, titled "Development standing". It shows 
 
 - each project led by its next release, with the live version, a progress bar with one segment for each piece of work, and each piece with its status (links to the issues);
 - each piece as a small card on one line, cut where the card ends, so it fits a panel an eighth of the screen wide; its status is an icon: ✓ handed over, ready to integrate (the card outlined in its bar segment's light green, the ✓ in that green), ◆ in release (the card filled with its segment's dark green, its words in light ink), ● waiting on you, ◔ building; in a terminal, where cards have no border, a handed-over row has its green ✓ and an in-release row the dark green behind it;
+- a piece being built, or waiting on you, shows a progress bar for each lane of its plan under its card (see below);
 - a session working on several pieces at once is one bubble: a line with the session's name and how many, then one line for each piece with its own icon; the bubble is outlined or filled as a whole, like a card (see below);
 - a click on a card opens the session working on that piece, else its issue on GitHub (see below);
 - inside each project, the sessions waiting on you;
@@ -30,6 +31,12 @@ When a session starts in a worktree named for an issue, like `feat-7-look-and-as
 The toolkit's board names the issues each session works on (`work.mjs claim --issues 12,13`). A session with two or more of a project's open pieces is drawn as one bubble: a header line with the session's name from the board and "· N issues", then one line for each piece, its lead issue first, each with its own icon, number and title, every line cut to fit. Issues whose saved session links are the same are one session too, named with the title saved with the link (or "One session"). A session with one piece keeps its one-line card.
 
 The bubble sits in the list where its least far along piece would, and takes that piece's status: outlined in light green, as ready to integrate, when every piece in it is handed over or in release with at least one handed over; filled dark green, with light ink, when every piece in it is in release. A session waiting on you puts ● and its question under the header, and all its pieces count as waiting on you in the bar and the caption. A click anywhere on the bubble opens the session (the link saved under any of its pieces, its lead's first); with none saved, its lead issue on GitHub. An issue claimed by two sessions goes to the later claim.
+
+## Progress lanes
+
+A lane is one stream of a piece's plan that can be built on its own, such as "Dashboard script" or "Panel card". A plan names each task's lane with a line `**Lane:** <name>` under the task's heading; a plan with none has one lane with no name. The dashboard script reads, for each piece being built on the toolkit's board, the plan its worktree is building and superpowers' own files beside it in `.superpowers/sdd/<plan>/`: a task is done once `progress.md` records it complete, which happens only when its tests pass, and started once its brief is written. Sessions report nothing new. The JSON carries them as each project's `plans`; the dashboard's page and text do not show them.
+
+Under a card or bubble that is building or waiting on you, each lane is one line: its name, cut to fit and as wide on every line so the bars line up; a bar with one segment for each task, in the plan's order, done in the bar's green, started in blue (`#378add`), to do in the building grey; then how many are done, `2/3`, or a green ✓ when all are. A plan's only lane has no name; beside named lanes an unnamed one is called "Other". A lane of more than 12 tasks is one bar filled in proportion. In a terminal the bar is characters: ■ done, ▣ started, □ to do, a long lane 12 of them in proportion. Handed over or in release, a card is its one line again. Lane names are the session's words: shown as text, cut to 80 characters. A bar moves within about a minute of a task's tests passing, when the reading is next taken. A plan or progress file that is missing or odd gives that piece no lanes, and no problem line.
 
 ## Needs
 
