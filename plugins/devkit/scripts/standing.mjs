@@ -6,7 +6,7 @@
 // Usage: node standing.mjs --cwd <dir> [--data <dir>] [--json]
 
 import { homedir } from 'node:os';
-import { STATUS_LABELS } from './labels.mjs';
+import { RETIRED_LABELS, STATUS_LABELS } from './labels.mjs';
 import { readLanes, worktreesOf } from './lib/lanes.mjs';
 import { isMain } from './lib/main.mjs';
 import { run } from './lib/run.mjs';
@@ -21,7 +21,7 @@ import { nextVersion } from './next-version.mjs';
  *   live: { version: string, date: string } | null,
  *   next: string,
  *   items: { number: number, title: string, status: string, url: string }[],
- *   progress: { total: number, back: number, waiting: number, building: number },
+ *   progress: { total: number, building: number, waiting: number, finished: number },
  *   later: number,
  *   needsYou: { number: number | null, title: string, why: string, url: string | null }[],
  *   batches: Batch[],
@@ -35,10 +35,10 @@ import { nextVersion } from './next-version.mjs';
  */
 
 const VERSION_TAG = /^v?(\d+)\.(\d+)\.(\d+)$/;
-const [PLANNED, BUILDING, TO_LOOK, HANDED_OVER] = STATUS_LABELS;
+const [PLANNED, BUILDING, TO_LOOK, FINISHED] = STATUS_LABELS;
 
 export const WAITING_ON_LOOK = 'waiting on you';
-export const READY_TO_SHIP = 'everything is back: ready to ship on your yes';
+export const READY_TO_SHIP = 'everything is finished: ready to ship on your yes';
 
 const ISSUE_LIMIT = 200;
 const DETAIL_WIDTH = 120;
@@ -73,8 +73,12 @@ function highestVersion(tags) {
     .sort((a, b) => b.m[1] - a.m[1] || b.m[2] - a.m[2] || b.m[3] - a.m[3])[0]?.tag ?? null;
 }
 
+/** A label as a status: an old one as the status it became, any other label as itself. */
+const statusOf = (label) => (Object.hasOwn(RETIRED_LABELS, label) ? RETIRED_LABELS[label] : label);
 /** How far along a status is: its place in STATUS_LABELS. */
 const rank = (status) => STATUS_LABELS.indexOf(status);
+/** The order items are listed in: waiting on his look, then building, then finished. */
+const LISTED = [TO_LOOK, BUILDING, FINISHED];
 
 /**
  * The sessions on the board that work on more than one of the project's
@@ -173,8 +177,9 @@ export function standing(projectDir, exec, now = new Date(), { dataDir, settings
       '--json', 'number,title,labels,url',
     ], { cwd: projectDir }));
     for (const { number, title, labels, url } of issues) {
-      // An issue carrying two status labels counts at the one furthest along.
-      const status = (labels ?? []).map((l) => l.name).filter((name) => rank(name) !== -1)
+      // An old label counts as the status it became; an issue carrying two
+      // status labels counts at the one furthest along.
+      const status = (labels ?? []).map((l) => statusOf(l.name)).filter((name) => rank(name) !== -1)
         .sort((a, b) => rank(b) - rank(a))[0];
       // Planned work is not started: it counts as later, with the unlabelled.
       if (status === undefined || status === PLANNED) later += 1;
@@ -184,7 +189,7 @@ export function standing(projectDir, exec, now = new Date(), { dataDir, settings
     if (issues.length >= ISSUE_LIMIT) {
       problems.push(`showing the ${ISSUE_LIMIT} newest open issues; older ones are not counted`);
     } else allIssues = true;
-    items.sort((a, b) => rank(b.status) - rank(a.status) || a.number - b.number);
+    items.sort((a, b) => LISTED.indexOf(a.status) - LISTED.indexOf(b.status) || a.number - b.number);
   } catch (err) {
     items = [];
     later = 0;
@@ -194,13 +199,19 @@ export function standing(projectDir, exec, now = new Date(), { dataDir, settings
   const needsYou = items
     .filter((item) => item.status === TO_LOOK)
     .map(({ number, title, url }) => ({ number, title, why: WAITING_ON_LOOK, url }));
-  // Jason's call: once something is handed over (or further) and nothing is
-  // still being built or waiting on his look, the release is his to say yes to.
+  const progress = {
+    total: items.length,
+    building: items.filter((item) => item.status === BUILDING).length,
+    waiting: items.filter((item) => item.status === TO_LOOK).length,
+    finished: items.filter((item) => item.status === FINISHED).length,
+  };
+  // Jason's call: once something is finished and nothing is still being built
+  // or waiting on his look, the release is his to say yes to.
   // Never a guess: not when some issues went unread, nor when the next version is unknown.
-  const someBack = items.some((item) => rank(item.status) >= rank(HANDED_OVER));
-  const someOut = items.some((item) => item.status === BUILDING || item.status === TO_LOOK);
   const known = allIssues && next !== 'unknown';
-  if (known && someBack && !someOut) needsYou.push({ number: null, title: next, why: READY_TO_SHIP, url: null });
+  if (known && progress.finished > 0 && progress.building === 0 && progress.waiting === 0) {
+    needsYou.push({ number: null, title: next, why: READY_TO_SHIP, url: null });
+  }
 
   // The sessions working on several of its items, so a reader can show each
   // as one, and how far along each piece being built is, by its plan's lanes.
@@ -214,17 +225,11 @@ export function standing(projectDir, exec, now = new Date(), { dataDir, settings
       problems.push(problemLine('could not read the board of work in flight', err));
     }
     if (entries !== null) {
-      batches = batchesOf(entries, items);
+      // A finished issue is no session's work any more: only those still out make a batch.
+      batches = batchesOf(entries, items.filter((item) => item.status !== FINISHED));
       plans = plansOf(entries, projectDir, exec);
     }
   }
-
-  const progress = {
-    total: items.length,
-    back: items.filter((item) => rank(item.status) >= rank(HANDED_OVER)).length,
-    waiting: items.filter((item) => item.status === TO_LOOK).length,
-    building: items.filter((item) => item.status === BUILDING).length,
-  };
 
   return {
     project: settings.project,
