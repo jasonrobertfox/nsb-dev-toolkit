@@ -87,10 +87,22 @@ export function setStatus(repo, issue, status, exec) {
   if (!STATUS_LABELS.includes(status)) {
     throw new Error(`"${status}" is not a status; use one of ${STATUS_LABELS.join(', ')}`);
   }
-  exec('gh', [
-    'issue', 'edit', String(issue), '--repo', repo,
-    '--add-label', status, '--remove-label', othersThan(status).join(','),
-  ]);
+  // gh refuses the whole edit when asked to remove a label the repo does not have (an old label once
+  // ensure has deleted it, or a new one before ensure has run), so each such label is left out and it goes again.
+  let others = othersThan(status);
+  for (;;) {
+    try {
+      exec('gh', [
+        'issue', 'edit', String(issue), '--repo', repo,
+        '--add-label', status, ...(others.length ? ['--remove-label', others.join(',')] : []),
+      ]);
+      return;
+    } catch (err) {
+      const missing = /'([^']+)' not found/.exec(err.message)?.[1];
+      if (!missing || !others.includes(missing)) throw err;
+      others = others.filter((label) => label !== missing);
+    }
+  }
 }
 
 function main(argv) {

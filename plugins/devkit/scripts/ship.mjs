@@ -44,10 +44,19 @@ function withVersion(text, bare) {
   return re.test(text) ? text.replace(re, `$1${bare}$2`) : null;
 }
 
+/** Compare two versions by their numbers: negative, zero or positive. */
+function compareVersions(a, b) {
+  const [x, y] = [a, b].map((v) => v.replace(/^v/, '').split('.').map((n) => Number.parseInt(n, 10) || 0));
+  for (let i = 0; i < 3; i += 1) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) - (y[i] ?? 0);
+  return 0;
+}
+
 /**
  * Set the version in `tree`'s package.json (where it has a version) and in
- * every plugins/<name>/.claude-plugin/plugin.json, and commit them in one
- * sentence. Nothing to set, nothing committed.
+ * the plugins/<name>/.claude-plugin/plugin.json files that carry the
+ * project's version, the highest among them: a plugin that keeps a lower
+ * version of its own is left alone. Commit them in one sentence. Nothing to
+ * set, nothing committed.
  */
 function versionCommit(tree, version, exec) {
   const bare = version.replace(/^v/, '');
@@ -56,10 +65,17 @@ function versionCommit(tree, version, exec) {
   if (existsSync(plugins)) {
     for (const name of readdirSync(plugins)) files.push(`plugins/${name}/.claude-plugin/plugin.json`);
   }
+  const versionOf = (file) => {
+    const at = join(tree, file);
+    return existsSync(at) ? /"version"\s*:\s*"([^"]*)"/.exec(readFileSync(at, 'utf8'))?.[1] ?? null : null;
+  };
+  const pluginVersions = files.slice(1).map(versionOf).filter((v) => v !== null);
+  const highest = pluginVersions.sort(compareVersions).pop() ?? null;
   const changed = [];
   for (const file of files) {
     const at = join(tree, file);
     if (!existsSync(at)) continue;
+    if (file !== 'package.json' && compareVersions(versionOf(file) ?? '0', highest ?? '0') !== 0) continue;
     const text = readFileSync(at, 'utf8');
     const next = withVersion(text, bare);
     if (next !== null && next !== text) {
@@ -91,7 +107,9 @@ export function ship(projectDir, dataDir, { branch, kind, dryRun = false, exec =
   const versionKind = kind ?? (way === 'patch' ? 'patch' : way === 'basics' && branch.startsWith('fix/') ? 'patch' : 'release');
 
   git('fetch', '-q', '--tags', 'origin');
-  const version = nextVersion(git('tag', '--list').split(/\r?\n/).filter(Boolean), versionKind);
+  // From origin's tags: a tag made here whose push failed is this ship's own, so a second run takes the same version.
+  const originTags = git('ls-remote', '--tags', '--refs', 'origin').split(/\r?\n/).map((line) => line.split('refs/tags/')[1]).filter(Boolean);
+  const version = nextVersion(originTags, versionKind);
   const shipCommand = (way === 'patch' && commands.patch) || commands.ship;
   const steps = [
     way === 'release' ? `bring develop up to origin/${names.develop}, checked` : `take origin/${branch} onto origin/${names.main}, checked`,
@@ -122,6 +140,11 @@ export function ship(projectDir, dataDir, { branch, kind, dryRun = false, exec =
     if (dev('status', '--porcelain')) throw new Error(`${tree} has uncommitted changes: commit them or put them back first`);
     dev('fetch', '-q', 'origin');
     dev('merge', '-q', '--ff-only', `origin/${names.develop}`);
+    try {
+      dev('merge-base', '--is-ancestor', `origin/${names.main}`, 'HEAD');
+    } catch {
+      throw new Error(`${names.main} cannot fast-forward to ${names.develop}: ${names.main} holds work ${names.develop} lacks. Tell Jason; never force. Nothing was pushed`);
+    }
     checked(tree, names.develop);
     versionCommit(tree, version, exec);
     dev('push', '-q', 'origin', names.develop);
@@ -200,7 +223,8 @@ export function ship(projectDir, dataDir, { branch, kind, dryRun = false, exec =
     const live = runShell(commands.live, top);
     if (!live.ok) throw new Error(`${commands.live} does not show this commit live: nothing is tagged. Find out why with Jason`);
   }
-  git('tag', version);
+  // Origin has no such tag (the version comes from origin's tags), so one left here by a run that stopped is moved to this commit.
+  git('tag', '-f', version);
   git('push', '-q', 'origin', version);
 
   const folder = mkdtempSync(join(tmpdir(), 'devkit notes '));

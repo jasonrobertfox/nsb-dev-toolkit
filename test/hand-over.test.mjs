@@ -1,14 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { closingWords, handOver } from '../plugins/devkit/scripts/hand-over.mjs';
 import { readWork } from '../plugins/devkit/scripts/lib/work.mjs';
 import { run } from '../plugins/devkit/scripts/lib/run.mjs';
 import { takeRole } from '../plugins/devkit/scripts/lib/role.mjs';
-import { commitOn, ghFake, piece, project } from './helpers.mjs';
+import { claimPiece, commitOn, ghFake, piece, project } from './helpers.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'devkit', 'scripts', 'hand-over.mjs');
 
@@ -143,4 +143,28 @@ test('--dry-run moves nothing and says what it would do', () => {
   assert.equal(w.git('rev-parse', 'HEAD'), head);
   assert.equal(onOrigin(p, 'feat/12-bills'), null);
   assert.equal(entry(p, 'feat/12-bills').state, 'building');
+});
+
+test("the piece's untracked .superpowers folder does not stop a hand-over, and other untracked work does", () => {
+  const p = project();
+  const w = piece(p, 'feat/12-bills', { issues: [12] });
+  mkdirSync(join(w.tree, '.superpowers', 'sdd'), { recursive: true });
+  writeFileSync(join(w.tree, '.superpowers', 'sdd', 'ledger.md'), 'Task 1 done\n');
+  const done = handOver(w.tree, p.data, { tests: ['none'], exec: ghFake(), runTest: tests() });
+  assert.equal(done.branch, 'feat/12-bills');
+  assert.equal(onOrigin(p, 'feat/12-bills'), w.git('rev-parse', 'HEAD'));
+
+  const v = piece(p, 'feat/13-totals', { issues: [13] });
+  writeFileSync(join(v.tree, 'left-out.txt'), 'not committed\n');
+  assert.throws(() => handOver(v.tree, p.data, { tests: ['none'], exec: ghFake(), runTest: tests() }), /uncommitted changes/);
+});
+
+test('a piece built on a finished piece whose branch is gone from origin rebases on develop', () => {
+  const p = project();
+  const w = piece(p, 'feat/15-on-top', { issues: [15] });
+  claimPiece(p, 'feat/15-on-top', { issues: [15], base: 'feat/10-under', tree: w.tree });
+  const done = handOver(w.tree, p.data, { tests: ['none'], exec: ghFake(), runTest: tests() });
+  assert.equal(done.base, 'develop');
+  assert.equal(done.patch, false);
+  assert.equal(onOrigin(p, 'feat/15-on-top'), w.git('rev-parse', 'HEAD'));
 });

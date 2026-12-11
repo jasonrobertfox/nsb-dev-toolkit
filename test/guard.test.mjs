@@ -986,3 +986,11 @@ test('in a basics project anyone runs ship.mjs, and printing the command is not 
   assert.equal(decide({ command: 'echo node scripts/ship.mjs', sessionId: 'other', settings, role, currentBranch: 'feat/1-x' }).allow, true);
   assert.equal(decide({ command: 'cat scripts/finish.mjs', sessionId: 'other', settings, role, currentBranch: 'feat/1-x' }).allow, true);
 });
+
+test('a release script is seen after a node option that takes a value', async () => {
+  const { runsReleaseScript } = await import('../plugins/devkit/hooks/guard.mjs');
+  assert.equal(runsReleaseScript(['node', '-r', './x.mjs', 'plugins/devkit/scripts/ship.mjs', '--cwd', '.']), true);
+  assert.equal(runsReleaseScript(['node', 'C:\\kit\\scripts\\finish.mjs', 'feat/1-a']), true);
+  assert.equal(runsReleaseScript(['node', 'plugins/devkit/scripts/check.mjs', '--cwd', '.']), false);
+  assert.equal(runsReleaseScript(['git', 'add', 'ship.mjs']), false);
+});

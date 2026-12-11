@@ -138,3 +138,25 @@ test('the command line refuses bad arguments before calling gh', () => {
     assert.equal(result.stdout, '');
   }
 });
+
+test('setStatus leaves out a label the repo does not have and goes again', () => {
+  const calls = [];
+  const exec = (cmd, args) => {
+    const call = `${cmd} ${args.join(' ')}`;
+    calls.push(call);
+    const removing = args[args.indexOf('--remove-label') + 1]?.split(',') ?? [];
+    const absent = ['handed-over', 'in-release'].find((label) => removing.includes(label));
+    if (absent) throw new Error(`gh issue edit failed: failed to update https://github.com/o/n/issues/7: '${absent}' not found`);
+    return '';
+  };
+  setStatus('o/n', 7, 'building', exec);
+  assert.equal(calls.length, 3);
+  assert.equal(calls[2], 'gh issue edit 7 --repo o/n --add-label building --remove-label planned,to-look,finished');
+});
+
+test('setStatus still fails when the status itself is not a label of the repo', () => {
+  const exec = () => {
+    throw new Error("gh issue edit failed: 'finished' not found");
+  };
+  assert.throws(() => setStatus('o/n', 7, 'finished', exec), /'finished' not found/);
+});

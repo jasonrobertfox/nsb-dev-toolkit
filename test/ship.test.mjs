@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { check } from '../plugins/devkit/scripts/check.mjs';
 import { develop } from '../plugins/devkit/scripts/develop.mjs';
@@ -157,4 +157,35 @@ test('--dry-run changes nothing and lists the steps', () => {
   assert.equal(originRef(p, 'refs/heads/main'), main);
   assert.deepEqual(runShell.calls, []);
   assert.match(readFileSync(join(p.tree, 'package.json'), 'utf8'), /"version": "0.1.0"/);
+});
+
+test('a second run after the tag was made here and never pushed ships the same version', () => {
+  const p = releaseReady();
+  p.git('tag', 'v0.2.0', 'main');
+  const done = ship(p.dir, p.data, { exec: ghFake(), runShell: shell(), runCheck: shell() });
+  assert.equal(done.version, 'v0.2.0');
+  assert.equal(originRef(p, 'refs/tags/v0.2.0'), originRef(p, 'refs/heads/main'));
+  assert.equal(originRef(p, 'refs/tags/v0.3.0'), null);
+});
+
+test('a plugin that keeps a lower version of its own is left alone', () => {
+  const p = releaseReady();
+  for (const name of ['kit', 'panel']) mkdirSync(join(p.tree, 'plugins', name, '.claude-plugin'), { recursive: true });
+  inTree(p.tree, {
+    'plugins/kit/.claude-plugin/plugin.json': '{ "name": "kit", "version": "0.1.0" }\n',
+    'plugins/panel/.claude-plugin/plugin.json': '{ "name": "panel", "version": "0.0.3" }\n',
+  }, 'Two plugins.\n\nReports: #12');
+  check(p.tree, { dataDir: p.data, runCommand: () => ({ ok: true }) });
+  ship(p.dir, p.data, { exec: ghFake(), runShell: shell(), runCheck: shell() });
+  assert.match(originFile(p, 'refs/heads/main', 'plugins/kit/.claude-plugin/plugin.json'), /"version": "0\.2\.0"/);
+  assert.match(originFile(p, 'refs/heads/main', 'plugins/panel/.claude-plugin/plugin.json'), /"version": "0\.0\.3"/);
+});
+
+test('a release stops before anything is pushed when main holds work develop lacks', () => {
+  const p = releaseReady();
+  onMain(p, { 'hot.txt': 'a fix never merged back\n' }, 'A fix on main.\n\nReports: #30');
+  p.git('push', '-q', 'origin', 'main');
+  const before = originRef(p, 'refs/heads/develop');
+  assert.throws(() => ship(p.dir, p.data, { exec: ghFake(), runShell: shell(), runCheck: shell() }), /cannot fast-forward/);
+  assert.equal(originRef(p, 'refs/heads/develop'), before);
 });

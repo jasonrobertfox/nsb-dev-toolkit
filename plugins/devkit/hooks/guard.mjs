@@ -930,16 +930,15 @@ const RELEASE_SCRIPTS = new Set(['finish.mjs', 'ship.mjs']);
 
 /**
  * Whether a command's words run `finish.mjs` or `ship.mjs` with node: the
- * program is node (any path, `.exe` or not) and its first word that is not
- * an option names one of them, by any path.
+ * program is node (any path, `.exe` or not) and any word after it names one
+ * of them, by any path (an option of node's may take a value before the script).
  * @param {string[]} words
  * @returns {boolean}
  */
 export function runsReleaseScript(words) {
   const name = (word) => word.split(/[\\/]/).pop().toLowerCase();
   if (!words.length || !['node', 'node.exe'].includes(name(words[0]))) return false;
-  const script = words.slice(1).find((word) => !word.startsWith('-'));
-  return script !== undefined && RELEASE_SCRIPTS.has(name(script));
+  return words.slice(1).some((word) => RELEASE_SCRIPTS.has(name(word)));
 }
 
 /**

@@ -29,6 +29,9 @@ export function closingWords(message) {
   return CLOSING.test(message);
 }
 
+/** A piece's own scratch folder, superpowers' progress, kept until the sweep: never work to commit (as in cleanup.mjs). */
+const SCRATCH = /^\?\? "?\.superpowers\//;
+
 /** Run one test command in `cwd` through the shell, its output shown. */
 function shellTest(command, cwd) {
   const child = spawnSync(command, { cwd, shell: true, stdio: 'inherit', windowsHide: true });
@@ -62,10 +65,11 @@ export function handOver(projectDir, dataDir, { tests = [], base, dryRun = false
   }
   const toRun = tests.filter((t) => t && t !== 'none');
   if (!tests.length) throw new Error('name the tests for what you touched with --test "<command>" (or --test none when no test covers the change)');
-  if (git('status', '--porcelain')) throw new Error('there are uncommitted changes: commit everything first, each commit ending with its own Reports: #n line');
+  const uncommitted = git('status', '--porcelain').split(/\r?\n/).filter((line) => line && !SCRATCH.test(line));
+  if (uncommitted.length) throw new Error('there are uncommitted changes: commit everything first, each commit ending with its own Reports: #n line');
 
   const entry = readWork(dataDir, repo).find((e) => e.branch === branch) ?? null;
-  const onto = base ?? entry?.base ?? baseName(branches);
+  let onto = base ?? entry?.base ?? baseName(branches);
   const patch = Boolean(branches.develop) && onto === branches.main;
   const kind = branch.split('/')[0];
   const facts = { branch, base: onto, patch, kind, level, tests: toRun, problems: [] };
@@ -76,6 +80,14 @@ export function handOver(projectDir, dataDir, { tests = [], base, dryRun = false
   }
 
   git('fetch', '-q', 'origin');
+  try {
+    git('rev-parse', '--verify', '--quiet', `refs/remotes/origin/${onto}^{commit}`);
+  } catch {
+    // The piece this one was built on is finished and its branch swept: its work is on the project's base now.
+    if (base || onto === baseName(branches) || patch) throw new Error(`origin has no ${onto} to rebase on: nothing was pushed`);
+    onto = baseName(branches);
+    facts.base = onto;
+  }
   try {
     git('rebase', '-q', `origin/${onto}`);
   } catch (err) {
