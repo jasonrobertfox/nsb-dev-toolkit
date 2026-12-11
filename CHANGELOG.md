@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.8.0
+
+A finished piece is closed as it comes in, each session reads only its own rules, and handing over, finishing a piece and shipping are one command each. Projects have nothing to do: a project's settings no longer name a toolkit version, no session is told a project is behind, and each project's `CLAUDE.md` section and status labels are brought up by its release manager at the start of its next release, on `develop`.
+
+- The status labels are `planned`, `building`, `to-look` and `finished`; `handed-over` and `in-release` are gone, and `labels.mjs ensure` moves a repo off them. A piece on `develop` and checked is finished: the release manager labels it, archives its session, removes its worktree, port and branches (`cleanup.mjs --branch`), and says "#n finished.". The sweep takes a piece's `.superpowers` folder with its worktree.
+- Sessions keep quiet. A work session hands over by itself when its plan is done, and its hand-over note is its only message to any session. A running session is no longer told the toolkit changed. `start-work.mjs` names the files a piece shares with other work and goes on.
+- The release manager coordinates and plans. It changes a project's files only to resolve a merge, to fix what the whole check or the review pass finds, to bring the `CLAUDE.md` section up and to write a release's version. Every release, light or full, gets one review pass before "Ready to release?".
+- Each folder has its own dev server port (`ports.mjs`, 4100 to 4899), so projects and pieces run side by side; a project that sets `devServer.oneAtATime` keeps one. A managed project has one preview, from its develop checkout or its `preview` address. `roadmap.mjs` and `look.mjs` keep where a project's roadmap and its look are written down.
+- A mockup of a screen is made on the design canvas in the project's own look, an existing screen copied and then changed; something new is prototyped in the project's code by its work session before the plan (`skills/ask/mockups.md`).
+- The standard is three pages: `STANDARD.md` for every session, `WORK.md` for a work session and `RELEASE.md` for the release manager, each rule in one place, each with a table of what the toolkit keeps, changes or drops in superpowers. A work session's pages are held under 3,150 words by a test. The brief names the piece and points to the work page.
+- New scripts: `hand-over.mjs` (rebase, commit check, the session's tests, push, board, label), `finish.mjs` (merge into `develop`, the whole check, push, label, sweep) and `ship.mjs` (a release, a patch or a basics branch; never pushes code that has not passed the whole check). The guard lets only the release manager run `finish.mjs` and `ship.mjs`, judged by the project their `--cwd` names.
+- The panel and the dashboard count what is finished and draw a card only for work still out. `refresh.mjs` writes nothing while a section holds lines the template lacks, until `--drop`. The settings lose `toolkit` and `counters`, which are read past where a project still has them, and gain `preview`.
+
 ## 0.7.1
 
 A managed project whose refresh went onto `develop` is read from there, and the toolkit has a `develop` branch of its own. Projects have nothing to do, and `projectsNeed` stays 0.7.0.
