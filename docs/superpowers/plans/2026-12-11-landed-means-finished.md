@@ -1,8 +1,8 @@
-# A landed piece is finished, and sessions keep quiet: implementation plan
+# A piece on develop is finished, and sessions keep quiet: implementation plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task, inline, test-first. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** A piece on `develop` is closed as it lands (session, worktree, branches, board), sessions send only the hand-over note, nobody asks Jason about a dev server, and each folder gets a dev server port of its own.
+**Goal:** A piece on `develop` is closed as it is finished (session, worktree, branches, board), sessions send only the hand-over note, nobody asks Jason about a dev server, and each folder gets a dev server port of its own.
 
 **Architecture:** Four small script changes (start-work warns, cleanup sweeps one piece and its `.superpowers/` scratch, a port book, a roadmap address book, a `preview` setting) and the wording in the standard, four skills and the work brief. The release manager does the closing; the scripts give it safe one-piece commands.
 
@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- The status labels Jason sees are `planned`, `building`, `landed`; `to-look`, `handed-over` and `in-release` are not named as labels in any text this piece writes. The board keeps its own `handed-over` state. `labels.mjs` is #22's: this piece does not touch it.
+- The status labels Jason sees are `planned`, `building`, `finished`; `to-look`, `handed-over` and `in-release` are not named as labels in any text this piece writes. The board keeps its own `handed-over` state. `labels.mjs` is #22's: this piece does not touch it.
 - Each rule in `STANDARD.md` is one sentence with its italic why; `STANDARD.md` stays at or under 215 lines, `release-manager` under 70, `hand-over` and `start-feature` under 60, the brief under 30.
 - Nothing is removed by force; a worktree with uncommitted files or other ignored files is kept and named.
 - A session stops only a dev server it started.
@@ -22,7 +22,7 @@
 ## Review Focus
 
 - A worktree holding `.superpowers/` and also another ignored file (`.env`): kept, naming `.env`, not `.superpowers/`. Test in Task 2.
-- `cleanup.mjs --branch` given a branch that is still building, or not landed: kept, and nothing else in the clone is touched. Test in Task 2.
+- `cleanup.mjs --branch` given a branch that is still building, or not finished: kept, and nothing else in the clone is touched. Test in Task 2.
 - Two projects asking for a port at the same moment get different ports. Test in Task 3.
 - A port someone else's program already listens on is never handed out. Test in Task 3.
 - A recorded folder that no longer exists does not hold its port forever. Test in Task 3.
@@ -58,7 +58,7 @@
 - Produces: `planCleanup(projectDir, { keep, dataDir, fetch, branch })` and `cleanup(projectDir, plan, { remote, keep, dataDir, branch })`; with `branch` the plan's `remove`, `kept` and `remote` hold that branch only. Command line: `--branch <name>`.
 
 - [ ] **Step 1:** Tests:
-  - `a landed worktree holding only .superpowers/ is swept, the scratch with it` (#18): merged worktree, `.superpowers/` in its `.gitignore` fixture, `.superpowers/sdd/progress.json` written; plan's `remove` has the branch; after `cleanup` the folder is gone.
+  - `a finished worktree holding only .superpowers/ is swept, the scratch with it` (#18): merged worktree, `.superpowers/` in its `.gitignore` fixture, `.superpowers/sdd/progress.json` written; plan's `remove` has the branch; after `cleanup` the folder is gone.
   - `.superpowers/ beside another ignored file keeps the worktree, naming that file`: also write `.env`; `kept[0].why` matches `/\.env/` and not `/\.superpowers/`.
   - `a .superpowers folder deeper down is not scratch`: `sub/.superpowers/x` ignored keeps it.
   - `--branch sweeps that piece only`: two merged worktrees; `planCleanup(…, { branch: A })` lists A in `remove` and nothing of B; after apply B's worktree and branch are still there.
@@ -67,7 +67,7 @@
 - [ ] **Step 2:** Run `node --test test/cleanup.test.mjs`; the new tests fail.
 - [ ] **Step 3:** In `unsafeFolder`, exempt the top-level wholly ignored `.superpowers/` (git lists it as `.superpowers/`) alongside the rebuilt folders. In `planCleanup`, skip every candidate and remote name that is not `branch` when it is given; pass `branch` through `sweepOrigin`'s fresh plan. Parse `--branch <name>`.
 - [ ] **Step 4:** Run `node --test test/cleanup.test.mjs`; it passes.
-- [ ] **Step 5:** Commit "cleanup.mjs sweeps one landed piece with --branch, and a piece's .superpowers scratch goes with its worktree." with `Reports: #21` and `Reports: #18`.
+- [ ] **Step 5:** Commit "cleanup.mjs sweeps one finished piece with --branch, and a piece's .superpowers scratch goes with its worktree." with `Reports: #21` and `Reports: #18`.
 
 ### Task 3: a dev server port for each folder
 
@@ -115,7 +115,7 @@
 - [ ] **Step 4:** Run the same command; it passes.
 - [ ] **Step 5:** Commit "Settings name a preview address, roadmap.mjs keeps a project's roadmap address, and new projects run dev servers side by side."
 
-### Task 5: the standard says a landed piece is finished
+### Task 5: the standard says a piece on develop is finished
 
 **Lane:** words
 
@@ -126,13 +126,13 @@
 **Interfaces:**
 - Consumes: Tasks 1–4's commands (`start-work.mjs` warns, `cleanup.mjs --branch`, `ports.mjs take`, `roadmap.mjs show`, `preview`).
 
-- [ ] **Step 1:** Tests: the labels line names `` `planned` ``, `` `building` ``, `` `landed` `` and not `` `to-look` `` or `` `in-release` ``; the Sessions section says a work session hands over by itself when its plan's tasks are done and its tests pass, that the hand-over note is the only message between sessions, and no longer says "outside its area" or "two pieces"; `start-work.mjs` "names what it shares and goes on"; a new Dev servers rule set: no session starts or asks about a dev server by itself, `ports.mjs`, `PORT` and `{port}`, a session stops only a server it started, one preview per project from the develop checkout or `preview`; the release manager on each hand-over labels `landed`, closes the piece (archive, `cleanup.mjs --branch`, board) on one yes per release, restarts the preview, updates the roadmap, tells Jason "#n landed.", and writes nothing on an event that needs nothing; Cleanup counts `.superpowers/` as the piece's scratch. Replace the asserts these contradict (`asks Jason before starting the dev server`, `outside its area`, `two pieces`, `in-release`, `to-look`); line limit 215 stays.
+- [ ] **Step 1:** Tests: the labels line names `` `planned` ``, `` `building` ``, `` `finished` `` and not `` `to-look` `` or `` `in-release` ``; the Sessions section says a work session hands over by itself when its plan's tasks are done and its tests pass, that the hand-over note is the only message between sessions, and no longer says "outside its area" or "two pieces"; `start-work.mjs` "names what it shares and goes on"; a new Dev servers rule set: no session starts or asks about a dev server by itself, `ports.mjs`, `PORT` and `{port}`, a session stops only a server it started, one preview per project from the develop checkout or `preview`; the release manager on each hand-over labels `finished`, closes the piece (archive, `cleanup.mjs --branch`, board) on one yes per release, restarts the preview, updates the roadmap, tells Jason "#n finished.", and writes nothing on an event that needs nothing; the release manager is a work coordinator and planner that changes a project's files only to resolve a merge's conflicts, to fix what the whole check breaks on `develop` at a merge, and to write the version commit, every other change (a one-line fix from the preview included) being a piece with its own issue, branch and session; Cleanup counts `.superpowers/` as the piece's scratch. Replace the asserts these contradict (`asks Jason before starting the dev server`, `outside its area`, `two pieces`, `in-release`, `to-look`); line limit 215 stays.
 - [ ] **Step 2:** Run `node --test test/skills.test.mjs`; the new asserts fail.
 - [ ] **Step 3:** Rewrite those rules in `STANDARD.md`, one sentence each with its why, folding rules together to stay within 215 lines.
 - [ ] **Step 4:** Run `node --test test/skills.test.mjs`; the STANDARD.md tests pass.
-- [ ] **Step 5:** Commit "The standard says a landed piece is closed as it lands, sessions send only the hand-over note, and each folder has its own dev server port."
+- [ ] **Step 5:** Commit "The standard says a piece is closed as it is finished, sessions send only the hand-over note, and each folder has its own dev server port."
 
-### Task 6: the release manager closes each piece as it lands
+### Task 6: the release manager closes each piece as it is finished
 
 **Lane:** words
 
@@ -140,11 +140,11 @@
 - Modify: `plugins/devkit/skills/release-manager/SKILL.md`
 - Test: `test/skills.test.mjs` (the release-manager test)
 
-- [ ] **Step 1:** Tests: in Planning, the once-per-release question "As pieces land I'll close their sessions and remove their worktrees. OK?", and `roadmap.mjs show` read when planning; `start-work.mjs` no longer "exits 2"; When work comes back, in order: merge, `check.mjs`, push develop, `labels.mjs" set <n> landed`, archive the piece's session, `cleanup.mjs" --cwd . --data "${CLAUDE_PLUGIN_DATA}" --branch <branch> --apply` then with `--apply --remote`, `ports.mjs" take --cwd "<develop checkout>"` restarting the preview (or `preview`), the roadmap, "#n landed."; writes nothing on an event that needs nothing; what Jason finds on the preview is a small fix on `develop` or a new piece cut from `origin/develop`; no "outside its area" or "two pieces" handling; under 70 lines.
+- [ ] **Step 1:** Tests: in Planning, the once-per-release question "As pieces finish I'll close their sessions and remove their worktrees. OK?", and `roadmap.mjs show` read when planning; `start-work.mjs` no longer "exits 2"; When work comes back, in order: merge, `check.mjs`, push develop, `labels.mjs" set <n> finished`, archive the piece's session, `cleanup.mjs" --cwd . --data "${CLAUDE_PLUGIN_DATA}" --branch <branch> --apply` then with `--apply --remote`, `ports.mjs" take --cwd "<develop checkout>"` restarting the preview (or `preview`), the roadmap, "#n finished."; writes nothing on an event that needs nothing; what Jason finds on the preview, a one-line fix included, becomes a piece with its own issue, branch and session, cut from `origin/develop`; it changes a project's files only to resolve a merge's conflicts, to fix what the whole check breaks at a merge, and for the version commit, and "You start no new feature work yourself." stays; Starting the release session runs `labels.mjs" ensure`; no "outside its area" or "two pieces" handling; under 70 lines.
 - [ ] **Step 2:** Run `node --test test/skills.test.mjs`; it fails.
 - [ ] **Step 3:** Rewrite the skill's Planning and When work comes back, and the Afterwards gather, which now finds only the release's leftovers.
 - [ ] **Step 4:** Run `node --test test/skills.test.mjs`; the release-manager test passes.
-- [ ] **Step 5:** Commit "The release manager labels a piece landed, closes its session, worktree and branches, restarts the preview and updates the roadmap as it lands."
+- [ ] **Step 5:** Commit "The release manager labels a piece finished, closes its session, worktree and branches, restarts the preview and updates the roadmap as it is finished."
 
 ### Task 7: work sessions hand over by themselves and keep quiet
 
@@ -154,7 +154,7 @@
 - Modify: `plugins/devkit/skills/hand-over/SKILL.md`, `plugins/devkit/skills/start-feature/SKILL.md`, `plugins/devkit/skills/cleanup/SKILL.md`, `plugins/devkit/templates/work-brief.md`, `plugins/devkit/scripts/start-work.mjs` (brief fill: drop `{{labels}}` if unused)
 - Test: `test/skills.test.mjs`, `test/start-work.test.mjs` (brief tests), `test/cleanup-skill.test.mjs`
 
-- [ ] **Step 1:** Tests: hand-over starts by itself when every task in the plan is done and its tests pass, with no `handed-over` label (the board only), tells Jason in one or two lines, stops a dev server it started; start-feature's All along: no dev server by itself or asked about, `ports.mjs take` when Jason asks to look, no `to-look`, no outside-area or two-pieces line, no "exits 2"; cleanup skill names `--branch` and `.superpowers/`; the brief has no "outside it, send the release manager", no "two pieces", no `to-look`, says it hands over by itself, and stays under 30 lines.
+- [ ] **Step 1:** Tests: hand-over starts by itself when every task in the plan is done and its tests pass, with no `handed-over` label (the board only; once #22 is merged `labels.mjs` refuses `to-look` and `handed-over`, so no skill or brief sets either), tells Jason in one or two lines, stops a dev server it started; start-feature's All along: no dev server by itself or asked about, `ports.mjs take` when Jason asks to look, no `to-look`, no outside-area or two-pieces line, no "exits 2"; cleanup skill names `--branch` and `.superpowers/`; the brief has no "outside it, send the release manager", no "two pieces", no `to-look`, says it hands over by itself, and stays under 30 lines.
 - [ ] **Step 2:** Run `node --test test/skills.test.mjs test/start-work.test.mjs test/cleanup-skill.test.mjs`; the new asserts fail.
 - [ ] **Step 3:** Rewrite the three skills and the brief; take `{{labels}}` out of `start-work.mjs`'s fill if the brief no longer uses it.
 - [ ] **Step 4:** Run the same command; it passes.

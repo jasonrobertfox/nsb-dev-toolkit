@@ -1,4 +1,4 @@
-# A landed piece is finished, and sessions keep quiet: design
+# A piece on develop is finished, and sessions keep quiet: design
 
 December 11, 2026 · designed with Jason in the release session for v0.8.0 · answers #18 and this piece's own issue · short design
 
@@ -20,7 +20,7 @@ An audit of 71 sessions in the portal, Japanese Carpentry and Wabi Sabi (9 to 11
 - A piece that is on `develop` and checked is finished: its session is closed, its worktree and branches are gone, and nothing about it is left for Jason to tidy.
 - Jason looks at built work in one place per project, a preview that always shows `develop`, and nobody asks him about a dev server.
 - The only message between sessions is the hand-over note.
-- The release manager writes to Jason only when it needs him, when a piece lands, or when something failed.
+- The release manager writes to Jason only when it needs him, when a piece is finished, or when something failed.
 
 ## Not goals
 
@@ -32,20 +32,20 @@ An audit of 71 sessions in the portal, Japanese Carpentry and Wabi Sabi (9 to 11
 
 Where Jason looks at built work, put to him as a drawn card:
 
-- **A. On develop (picked by Jason):** a built piece hands over by itself, lands, and its session closes; one preview per project shows `develop`; what he finds goes to the release manager. Nothing waits on him until the ship. `develop` can hold work he has not looked at, so his look is part of his yes to ship.
-- B. In the piece's own session, before it lands: `develop` holds only what he has seen, at the cost of one more wait per piece, and pieces queue for the one dev server.
+- **A. On develop (picked by Jason):** a built piece hands over by itself, is finished, and its session closes; one preview per project shows `develop`; what he finds goes to the release manager. Nothing waits on him until the ship. `develop` can hold work he has not looked at, so his look is part of his yes to ship.
+- B. In the piece's own session, before it is finished: `develop` holds only what he has seen, at the cost of one more wait per piece, and pieces queue for the one dev server.
 
 How it is built is Claude's call; Jason handed it over ("I don't know how you're going to handle…").
 
 ## The words
 
-A piece has three states Jason ever sees:
+A piece has three states Jason ever sees. The second is `finished`, its label too (Jason, December 11: "I don't want that word landed anymore. It should be finished. That's the whole point."):
 
 - **Building:** a session is on it.
-- **Landed:** on `develop` and checked; its session is gone.
+- **Finished:** on `develop` and checked; its session is gone.
 - **Live:** shipped.
 
-"To look", "handed over" and "in release" stop being things Jason sees. The board keeps its own `handed-over` mark between the hand-over note and the landing, because the release manager merges only what is marked so.
+"To look", "handed over" and "in release" stop being things Jason sees. The board keeps its own `handed-over` mark between the hand-over note and the merge, because the release manager merges only what is marked so.
 
 ## The design
 
@@ -53,35 +53,36 @@ A piece has three states Jason ever sees:
 
 - When every task in its plan is done and the tests for what it touched pass, it hands over by itself with `/devkit:hand-over`: no "done" from Jason, no `to-look`, no question. It tells Jason in one or two lines that it handed over and anything it found and did not finish, with why.
 - It sends no note but the hand-over note. The "touching a file outside my area" line and the "my plan is two pieces" line go: it touches the file, and a plan that is two pieces says so to Jason when he reads it.
-- It starts no dev server by itself and never asks to. When Jason asks to look before a piece lands, it starts one for its own worktree on a port of its own (see Ports), gives him the address, and stops it when it hands over. Only where the project's `devServer.oneAtATime` is true, because its servers share something other than a port, does it say in one line that the preview is the one server.
+- It starts no dev server by itself and never asks to. When Jason asks to look before a piece is finished, it starts one for its own worktree on a port of its own (see Ports), gives him the address, and stops it when it hands over. Only where the project's `devServer.oneAtATime` is true, because its servers share something other than a port, does it say in one line that the preview is the one server.
 - What it writes to Jason is short: a few lines, the thing he needs first.
 
 ### The release manager, on each hand-over
 
 As today: merge into `develop` in its checkout, the whole check, fix what breaks, push `develop`. Then, with no yes per piece:
 
-1. Label each issue `landed`.
+1. Label each issue `finished`.
 2. Close the piece: archive its session, remove its worktree, its local branch and its branch on GitHub, and take it off the board. The sweep counts `.superpowers/` in a worktree as the piece's own scratch, deleted with it once the piece is on `origin/develop` (#18). Never by force: a worktree with uncommitted or other ignored files is kept and named in one line.
 3. Restart the preview (below).
 4. Update the project's roadmap, where it has one (below).
-5. Tell Jason in one line: "#n landed."
+5. Tell Jason in one line: "#n finished."
 
-The app lets a session archive another only on Jason's word. So when the release manager plans a release it asks him once, a plain yes or no: "As pieces land I'll close their sessions and remove their worktrees. OK?" His yes stands for that release session. Without it, step 2 archives nothing and says so once.
+The app lets a session archive another only on Jason's word. So when the release manager plans a release it asks him once, a plain yes or no: "As pieces finish I'll close their sessions and remove their worktrees. OK?" His yes stands for that release session. Without it, step 2 archives nothing and says so once.
 
 On a status event or a note that needs nothing from Jason, the release manager does its work and writes nothing.
 
 ### The preview
 
-- One per project, run by the release manager from the develop checkout: `devServer.command`, started after the first landing of a release and restarted after each. It gives Jason the address once.
+- One per project, run by the release manager from the develop checkout: `devServer.command`, started after the first piece of a release is finished and restarted after each. It gives Jason the address once.
 - A project whose `develop` already deploys somewhere by itself (a staging site) names that address in its settings as `preview`; then no server is started and that address is the preview. A project with neither has no preview.
-- What Jason finds there he tells the release manager: a small fix it makes on `develop` itself, checked as any change there; anything bigger is a new piece, cut from `origin/develop`, whose session reads the first piece's design and plan from the repo.
+- What Jason finds there he tells the release manager, which makes it a piece of its own, a one-line fix included: its own issue, branch and session, cut from `origin/develop`, whose session reads the first piece's design and plan from the repo.
+- The release manager is a work coordinator and planner (Jason, December 11: "not trying to do the work that an issue encapsulates or a work session encapsulates … the work happens in the individual branches"). It changes a project's files itself only to resolve a merge's conflicts, to fix what the whole check breaks on `develop` at a merge, and to write the version commit; it starts no new feature work itself. The roadmap is an artifact page, so keeping it needs no commit.
 
 ### The roadmap
 
 Jason: "there should be instructions that when you merge features into develop, it removes the stuff, it archives those sessions, and it updates. The manager will update the roadmap and maintain that."
 
 - A project's roadmap is one private artifact page in Jason's Claude account, which any session can read and the release manager keeps. Its address is recorded in the toolkit's data folder, so no project carries a commit for it.
-- The release manager reads it when it plans a release, and updates it when a piece lands and when a release ships. No other session writes to it.
+- The release manager reads it when it plans a release, and updates it when a piece is finished and when a release ships. No other session writes to it.
 - What the page holds and how it is first made is its own short design, with Jason; this piece only gives the release manager the step and the place the address is kept. A project with no roadmap skips the step.
 
 ### Ports
@@ -99,7 +100,7 @@ Jason: "the dev toolkit should maybe help coordinating dev server ports. I think
 
 ### The closing question
 
-With pieces closed as they land, the question after a ship has only the release's own leftovers to sweep. It stays one question and one yes.
+With pieces closed as they finish, the question after a ship has only the release's own leftovers to sweep. It stays one question and one yes.
 
 ## What is left to the builder
 
@@ -107,7 +108,7 @@ With pieces closed as they land, the question after a ship has only the release'
 - How `cleanup.mjs` tells a piece's scratch folder from other ignored files, and its per-piece form (one branch, not the whole sweep).
 - The shape of `preview` in the settings, with a default so no project has to add it.
 - The port script: its range, its record, how it tells a port is really free, and how a port is given back at the sweep; `test/` covers two projects asking at once and a swept worktree's port coming back.
-- Tests: `test/cleanup.test.mjs` for a landed worktree holding `.superpowers/`; `test/start-work.test.mjs` for a clash that warns and goes on; `test/skills.test.mjs` and `test/settings.test.mjs` as the wording and the setting need.
+- Tests: `test/cleanup.test.mjs` for a finished worktree holding `.superpowers/`; `test/start-work.test.mjs` for a clash that warns and goes on; `test/skills.test.mjs` and `test/settings.test.mjs` as the wording and the setting need.
 - The area: `plugins/devkit/STANDARD.md`, `plugins/devkit/skills`, `plugins/devkit/templates/work-brief.md`, `plugins/devkit/scripts/cleanup.mjs`, `plugins/devkit/scripts/start-work.mjs`, `plugins/devkit/scripts/lib/settings.mjs`.
 
 The changelog entry and the version are the release manager's, at the ship.
