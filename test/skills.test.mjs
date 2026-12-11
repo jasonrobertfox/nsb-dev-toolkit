@@ -410,6 +410,10 @@ test('STANDARD.md says each piece is designed, then planned, then built test-fir
   const lines = building.split('\n');
   const rules = lines.flatMap((l, i) => (l.startsWith('- ') ? [i] : []));
   assert.equal(rules.length, 5, 'Designing and building has five rules');
+  // The plan's tasks are grouped into lanes, because the panel shows a bar for each.
+  const plan = rules.map((i) => [lines[i], lines[i + 1]]).find(([rule]) => rule.includes('superpowers:writing-plans'));
+  assert.match(plan[0], /its tasks grouped into lanes where they split/);
+  assert.match(plan[1], /panel shows a bar for each/);
   for (const i of rules) assert.match(lines[i + 1], /^ {2}\*[^*]+\*$/, `the rule "${lines[i].slice(0, 40)}" has its italic why on the next line`);
   assert.match(section('Branches'), /or from the piece it builds on/);
   const sessions = section('Sessions');
