@@ -38,7 +38,7 @@ Every one of Jason's projects works this way. This page holds what every session
 - A project's settings file, `.claude/dev-toolkit.json`, says its `level` (`basics` or `managed`) and its `shipping` (`light`, the default, or `full`).
 - The level decides who ships. At `basics` the one session ships. At `managed`, once two sessions run at once or the project has real users, a release manager session plans, merges and ships. Jason turns it on by saying "this is the release session"; `/devkit:adopt` always brings a project in at `basics`.
 - The weight decides how heavy a ship is. `full`, which only Jason chooses, adds a milestone, the project's own staging rules and `commands.rollback`. No skill or script makes a light project do a full step.
-- Every project names `commands.check`, and `commands.ship` where it has one; with none, the session asks Jason how the project ships. On Windows these run under `cmd.exe`.
+- Every project names `commands.check`, and where it has them `commands.ship`, `commands.patch` (a patch's own ship) and `commands.live` (whether production runs a commit); with no ship command, the session asks Jason how the project ships. On Windows these run under `cmd.exe`.
 - `scripts/audit.mjs` checks a project against this standard without changing anything.
 
 ## Checking
