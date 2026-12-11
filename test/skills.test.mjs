@@ -74,7 +74,7 @@ test('each page and skill stays under its cap', () => {
   const caps = { 'STANDARD.md': 70, 'WORK.md': 60, 'RELEASE.md': 100, [SECTION]: 20, [BRIEF]: 15 };
   for (const [file, cap] of Object.entries(caps)) assert.ok(lines(read(file)) <= cap, `${file} is over ${cap} lines`);
   for (const name of SKILLS) {
-    const cap = name === 'release-manager' ? 60 : 45;
+    const cap = { 'release-manager': 60, adopt: 55 }[name] ?? 45; // adopt is many one-off steps, read once per project
     assert.ok(lines(read(`skills/${name}/SKILL.md`)) <= cap, `${name} is over ${cap} lines`);
   }
 });

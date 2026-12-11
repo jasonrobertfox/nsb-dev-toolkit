@@ -5,9 +5,7 @@ description: 'Use when Jason says "clean up", "sweep", "stale worktrees", "old b
 
 # Clean up
 
-It removes only what is already safe on main or on `origin/develop`, never `develop` or its checkout. A piece's `.superpowers/` folder is its own scratch, deleted with its worktree; any other file git ignores that is not rebuilt keeps the worktree. It never uses a forced removal, never touches a branch that is not merged, and tells no other session anything.
-
-As each piece is finished, the release manager sweeps it alone, with `--branch <branch>` (`/devkit:release-manager`, When work comes back). After a release, the release manager's closing question (`/devkit:release-manager`, Afterwards) shows this dry run, and Jason's one yes to it covers steps 3 and 4 together, with no second yes. A sweep he asks for by itself goes step by step, as below.
+What a sweep may remove is in `RELEASE.md`'s Closing; the script keeps to it and tells no other session anything. As each piece is finished, `finish.mjs` sweeps it alone. After a release, the closing question in `/devkit:release-manager` shows this dry run, and Jason's one yes covers steps 3 and 4. A sweep he asks for by itself goes step by step:
 
 1. Find the folders open sessions are using: with a tool that lists this app's sessions if you have one, else ask Jason which sessions are open. Each folder is a `--keep`. If you cannot tell which sessions are open, do not apply: show the dry run and stop.
 2. Dry run, which changes nothing:
