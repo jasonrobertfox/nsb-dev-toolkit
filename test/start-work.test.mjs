@@ -730,3 +730,18 @@ test('the claim command in the brief runs as printed, from a plugin and a data f
   assert.equal(r.status, 0, r.stderr + r.stdout);
   assert.equal(readWork(p.data, 'o/n')[0].sessionId, 'session-7');
 });
+
+test('the board entry names the base the work was cut from', () => {
+  const p = withDevelop();
+  const exec = execWith();
+  const entryOf = (branch) => readWork(p.data, 'o/n').find((e) => e.branch === branch);
+  startWork(planWork(p.dir, p.data, { ...ask, exec }), { projectDir: p.dir, dataDir: p.data, exec });
+  assert.equal(entryOf('feat/12-bills-list').base, 'develop');
+  startWork(planWork(p.dir, p.data, { ...ask, issue: 14, issues: [], paths: ['src/due'], type: 'fix', title: 'Bill total', patch: true, exec }),
+    { projectDir: p.dir, dataDir: p.data, exec });
+  assert.equal(entryOf('fix/14-bill-total').base, 'main');
+  const q = project();
+  builtOn(q);
+  startWork(planWork(q.dir, q.data, { ...ask, from: 'feat/9-money', exec }), { projectDir: q.dir, dataDir: q.data, exec });
+  assert.equal(readWork(q.data, 'o/n').find((e) => e.branch === 'feat/12-bills-list').base, 'feat/9-money');
+});

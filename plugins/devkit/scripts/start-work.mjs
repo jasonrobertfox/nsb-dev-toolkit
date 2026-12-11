@@ -187,8 +187,8 @@ export function planWork(projectDir, dataDir, { type, issue, title, issues = [],
   if (bad !== undefined) throw new Error(`a path must be text, not empty, with no line breaks or control characters, not ${JSON.stringify(bad)}`);
 
   const { root } = mainCheckout(projectDir, exec);
-  // A project not on the toolkit is refused here, before anything else. Its settings are origin's develop's where the
-  // main checkout's own name no develop and that copy does (lib/project.mjs), so the base is develop from its refresh on.
+  // Settings that are missing or broken are refused here, once the arguments are checked and the main checkout found.
+  // They are origin's develop's where the main checkout's own name no develop and that copy does (lib/project.mjs).
   const { repo, level, branches } = projectSettings(root, exec).settings;
   const files = designFiles(level, design, mockups);
   const builtOn = from === undefined || from === null || from === '' ? null : String(from);
@@ -369,7 +369,7 @@ export function startWork(plan, { projectDir, dataDir, exec }) {
   }
 
   try {
-    claim(dataDir, repo, { branch: plan.branch, sessionId: null, title: plan.sessionTitle, issues: plan.issues, paths: plan.paths, clone: common });
+    claim(dataDir, repo, { branch: plan.branch, sessionId: null, title: plan.sessionTitle, issues: plan.issues, paths: plan.paths, clone: common, base: plan.base });
   } catch (err) {
     throw new Error(`the branch ${plan.branch} and the worktree ${plan.worktree} now exist, but the board entry could not be written (${err.message}); `
       + `to finish, run in the worktree: ${claimCommand(dataDir, plan.branch).replace('<your session id>', '<session id>')}; `

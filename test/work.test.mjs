@@ -532,3 +532,12 @@ test('board: a project refreshed onto develop, its main naming none, is compared
   assert.deepEqual(rows.map((r) => r.branch), ['feat/6-new'], 'the piece on origin/develop has left the board');
   assert.deepEqual(row(rows, 'feat/6-new').files, ['src/c.txt']);
 });
+
+test('a claim keeps the base it was given, and a later claim without one keeps it', () => {
+  const data = tempDir();
+  claim(data, 'o/n', { ...entry('fix/14-total'), base: 'main' });
+  claim(data, 'o/n', { branch: 'fix/14-total', sessionId: 'abc' });
+  assert.equal(readWork(data, 'o/n')[0].base, 'main');
+  claim(data, 'o/n', entry('feat/15-plain'));
+  assert.equal(readWork(data, 'o/n').find((e) => e.branch === 'feat/15-plain').base, null);
+});
