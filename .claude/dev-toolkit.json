@@ -5,7 +5,7 @@
   "level": "managed",
   "shipping": "light",
   "keepEfforts": [],
-  "branches": { "main": "main", "production": null },
+  "branches": { "main": "main", "develop": "develop", "production": null },
   "commands": {
     "check": "npm test",
     "ship": null,
