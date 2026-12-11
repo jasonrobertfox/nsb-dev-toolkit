@@ -1,6 +1,6 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { run } from '../plugins/devkit/scripts/lib/run.mjs';
 
 const madeDirs = [];
@@ -46,4 +46,35 @@ export function fakeExec(table) {
   };
   exec.calls = calls;
   return exec;
+}
+
+/**
+ * Put a repo in the state after its project's refresh went onto develop:
+ * origin's develop one commit ahead of where the repo stands, that commit
+ * holding `files` (path → text, or an object written as JSON). With `push`
+ * it is pushed to origin's develop and fetched; else only the remote-tracking
+ * ref is set. The checkout is left on its branch, as it was.
+ * @param {{ dir: string }} repo
+ * @param {Record<string, string | object>} files
+ * @param {{ push?: boolean }} [opts]
+ */
+export function developAhead(repo, files, { push = false } = {}) {
+  const git = (...args) => run('git', args, { cwd: repo.dir });
+  const back = git('symbolic-ref', '--short', 'HEAD');
+  const tmp = 'devkit-test-develop';
+  git('checkout', '-q', '-b', tmp);
+  for (const [file, content] of Object.entries(files)) {
+    mkdirSync(dirname(join(repo.dir, file)), { recursive: true });
+    writeFileSync(join(repo.dir, file), typeof content === 'string' ? content : JSON.stringify(content));
+  }
+  git('add', '--', ...Object.keys(files));
+  git('commit', '-q', '--allow-empty', '-m', 'The refresh, on develop');
+  if (push) {
+    git('push', '-q', 'origin', `${tmp}:develop`);
+    git('fetch', '-q', 'origin');
+  } else {
+    git('update-ref', 'refs/remotes/origin/develop', 'HEAD');
+  }
+  git('checkout', '-q', back);
+  git('branch', '-q', '-D', tmp);
 }

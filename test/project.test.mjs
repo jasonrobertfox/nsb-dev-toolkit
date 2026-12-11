@@ -1,0 +1,139 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { DEVELOP_REF, projectFile, projectSettings } from '../plugins/devkit/scripts/lib/project.mjs';
+import { run } from '../plugins/devkit/scripts/lib/run.mjs';
+import { SettingsError } from '../plugins/devkit/scripts/lib/settings.mjs';
+import { developAhead, tempRepo } from './helpers.mjs';
+
+const FILE = '.claude/dev-toolkit.json';
+/** A managed project's settings from before it had develop, as main still holds them. */
+const OLD = { toolkit: '0.6.0', project: 'Portal', repo: 'o/n', level: 'managed', commands: { check: 'npm test' } };
+/** The same project's settings after its refresh, as origin/develop holds them. */
+const NEW = { ...OLD, toolkit: '0.7.0', branches: { main: 'main', develop: 'develop' } };
+
+const dirs = [];
+process.on('exit', () => {
+  for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
+});
+
+function write(dir, file, content) {
+  mkdirSync(dirname(join(dir, file)), { recursive: true });
+  writeFileSync(join(dir, file), typeof content === 'string' ? content : JSON.stringify(content));
+}
+
+/** A repo on main whose committed settings are `own` (none when null). */
+function repoWith(own = OLD) {
+  const repo = tempRepo();
+  if (own !== null) {
+    write(repo.dir, FILE, own);
+    repo.git('add', '-A');
+    repo.git('commit', '-q', '-m', 'Settings');
+  }
+  return repo;
+}
+
+const never = () => {
+  throw new Error('git was asked');
+};
+
+test('origin/develop naming develop is read when the folder names none', () => {
+  const repo = repoWith();
+  developAhead(repo, { [FILE]: NEW, 'CLAUDE.md': '# On develop\n' });
+  const { settings, ref } = projectSettings(repo.dir);
+  assert.equal(ref, DEVELOP_REF);
+  assert.equal(DEVELOP_REF, 'refs/remotes/origin/develop');
+  assert.equal(settings.toolkit, '0.7.0');
+  assert.equal(settings.branches.develop, 'develop');
+  assert.equal(projectFile(repo.dir, DEVELOP_REF, 'CLAUDE.md'), '# On develop');
+  assert.equal(projectFile(repo.dir, null, 'CLAUDE.md'), null, 'the folder itself has none');
+  assert.equal(projectFile(repo.dir, DEVELOP_REF, 'nope.md'), null);
+  write(repo.dir, 'CLAUDE.md', '# Here\n');
+  assert.equal(projectFile(repo.dir, null, 'CLAUDE.md'), '# Here\n');
+});
+
+test("the folder's own file wins once it names develop", () => {
+  const repo = repoWith({ ...NEW, toolkit: '0.7.1' });
+  developAhead(repo, { [FILE]: NEW });
+  const { settings, ref } = projectSettings(repo.dir);
+  assert.equal(ref, null);
+  assert.equal(settings.toolkit, '0.7.1');
+});
+
+test("a folder with no settings file takes origin/develop's, and with neither it is missing", () => {
+  const repo = repoWith(null);
+  assert.throws(() => projectSettings(repo.dir), (err) => err instanceof SettingsError && err.code === 'missing');
+  developAhead(repo, { [FILE]: NEW });
+  assert.equal(projectSettings(repo.dir).ref, DEVELOP_REF);
+});
+
+test("origin/develop's copy is passed over when it is broken or names no develop", () => {
+  const copies = [
+    '{ not json',
+    JSON.stringify(OLD),
+    JSON.stringify({ ...NEW, branches: { develop: 'next' } }),
+    JSON.stringify({ ...NEW, level: 'odd' }),
+  ];
+  for (const copy of copies) {
+    const repo = repoWith();
+    developAhead(repo, { [FILE]: copy });
+    const { settings, ref } = projectSettings(repo.dir);
+    assert.equal(ref, null, copy);
+    assert.equal(settings.toolkit, '0.6.0', copy);
+  }
+});
+
+test('a local develop is never read', () => {
+  const repo = repoWith();
+  developAhead(repo, { [FILE]: NEW });
+  repo.git('branch', 'develop', 'refs/remotes/origin/develop');
+  repo.git('update-ref', '-d', 'refs/remotes/origin/develop');
+  assert.equal(repo.git('show', `develop:${FILE}`), JSON.stringify(NEW), 'the local develop does hold the new settings');
+  const { settings, ref } = projectSettings(repo.dir);
+  assert.equal(ref, null);
+  assert.equal(settings.toolkit, '0.6.0');
+});
+
+test("the folder's own broken file is thrown, whatever origin/develop holds", () => {
+  const repo = repoWith('{');
+  developAhead(repo, { [FILE]: NEW });
+  assert.throws(() => projectSettings(repo.dir), (err) => err instanceof SettingsError && err.code === 'invalid');
+});
+
+test("a folder that is not a checkout's top never asks git", () => {
+  const plain = mkdtempSync(join(tmpdir(), 'devkit plain '));
+  dirs.push(plain);
+  write(plain, FILE, OLD);
+  assert.deepEqual(projectSettings(plain, never).ref, null);
+  assert.equal(projectSettings(plain, never).settings.toolkit, '0.6.0');
+
+  const repo = repoWith();
+  developAhead(repo, { [FILE]: NEW });
+  write(repo.dir, `sub/${FILE}`, OLD);
+  const inside = projectSettings(join(repo.dir, 'sub'), never);
+  assert.equal(inside.ref, null);
+  assert.equal(inside.settings.toolkit, '0.6.0');
+});
+
+test("a linked worktree cut from main reads origin/develop's too", () => {
+  const repo = repoWith();
+  developAhead(repo, { [FILE]: NEW });
+  const tree = join(mkdtempSync(join(tmpdir(), 'devkit tree ')), 'tree');
+  dirs.push(dirname(tree));
+  repo.git('worktree', 'add', '-q', '-b', 'feat/1-old', tree, 'main');
+  const { settings, ref } = projectSettings(tree);
+  assert.equal(ref, DEVELOP_REF);
+  assert.equal(settings.branches.develop, 'develop');
+  run('git', ['worktree', 'remove', '--force', tree], { cwd: repo.dir });
+});
+
+test("git failing gives the folder's own", () => {
+  const repo = repoWith();
+  developAhead(repo, { [FILE]: NEW });
+  const { settings, ref } = projectSettings(repo.dir, never);
+  assert.equal(ref, null);
+  assert.equal(settings.toolkit, '0.6.0');
+  assert.equal(projectFile(repo.dir, DEVELOP_REF, 'CLAUDE.md', never), null);
+});
