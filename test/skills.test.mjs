@@ -343,6 +343,10 @@ test('release-manager plans the work, starts the sessions, integrates and ships'
   assert.ok(planningPart.includes("As pieces finish I'll close their sessions and remove their worktrees. OK?"), 'one yes per release to close sessions');
   assert.ok(planningPart.includes('roadmap.mjs" show --cwd . --data "${CLAUDE_PLUGIN_DATA}"'), 'the roadmap is read when the release is planned');
   assert.match(planningPart, /You start no new feature work yourself\./);
+  const designStep = planningPart.split('\n').find((l) => l.startsWith('2. Its design'));
+  for (const word of [/design canvas/, /project's look/, /copied, then changed/, /prototype first/, /builds the prototype, not you/, /canvas's link/]) {
+    assert.match(designStep, word, `the design step lacks ${word}`);
+  }
   assert.match(planningPart, /only to resolve merge conflicts, to fix what the whole check breaks on `develop` at a merge, and to write the version commit/);
   assert.match(planningPart, /one-line fix[^.]*own issue, branch and session/, 'feedback from the preview is a piece of its own');
   assert.ok(part('Starting the release session').includes('labels.mjs" ensure --repo <repo>'), 'the labels are made at the start of a release');
