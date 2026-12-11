@@ -234,6 +234,10 @@ test('start-feature sets up the issue, label, branch and session, then brainstor
   const fromBrief = startFeature.slice(startFeature.indexOf('## Started from a brief'), startFeature.indexOf('## In a managed project'));
   assert.match(fromBrief, /read the design/, 'a session started from a brief reads its design first');
   assert.match(fromBrief, /Jason's OK before any code/);
+  assert.ok(fromBrief.indexOf('prototype first') !== -1 && fromBrief.indexOf('prototype first') < fromBrief.indexOf('write the plan'),
+    'a design that says prototype first gets its prototype before the plan');
+  const step10 = startFeature.split('\n').find((l) => l.startsWith('10. '));
+  assert.match(step10, /prototype first[^.]*before (the|its) plan/, 'step 10 puts a prototype the design asks for before the plan');
   assert.match(startFeature, /outside your area/);
   assert.match(startFeature, /no dev server by yourself and never ask to/);
   assert.ok(startFeature.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/ports.mjs" take --cwd . --data "${CLAUDE_PLUGIN_DATA}"'), 'a dev server Jason asks for runs on its own port');

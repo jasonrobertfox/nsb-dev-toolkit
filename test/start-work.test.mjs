@@ -87,6 +87,9 @@ test('planWork names the branch, the worktree, the title and the brief, and make
   assert.match(plan.brief, /only the tests for what you touch, once/);
   assert.doesNotMatch(plan.brief, /\{\{/);
   assert.doesNotMatch(plan.brief, /builds on/, 'a piece cut from main builds on nothing');
+  const prototype = plan.brief.indexOf('prototype first');
+  assert.ok(prototype !== -1 && prototype < plan.brief.indexOf('superpowers:writing-plans'), 'a prototype the design asks for comes before the plan');
+  for (const word of [/no tests and no review/, /your worktree's own dev server/, /into the design doc/]) assert.match(plan.brief, word);
   assert.equal(existsSync(plan.worktree), false);
   assert.throws(() => p.git('rev-parse', '--verify', '--quiet', 'refs/heads/feat/12-bills-list'));
   assert.equal(p.git('status', '--porcelain'), before);
