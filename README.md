@@ -2,7 +2,7 @@
 
 Never Stop Building's development toolkit: a local Claude Code marketplace `nsb` holding one plugin, `devkit` (Node scripts, hooks and skills), in `plugins/devkit`.
 
-- Every one of Jason's projects works the same way: the same branch, version, label and session names, an issue per piece of work, and one page of rules, `plugins/devkit/STANDARD.md`.
+- Every one of Jason's projects works the same way: the same branch, version, label and session names, an issue per piece of work, and the rules in three pages, one per reader: `plugins/devkit/STANDARD.md` for every session, `WORK.md` for a work session and `RELEASE.md` for the release manager.
 - A project ships `light` (check, Jason's yes, its own ship command, see it live, tag, close the issues) or `full` (adds a milestone, one review pass and the project's staging rules); the toolkit never makes a project heavier.
 - The whole check runs once, on the code that will ship, through `check.mjs`, which keeps a receipt so nobody runs it again on the same code; a work session runs only the tests for what it touched.
 - In a managed project each finished piece lands on `develop` as it is handed over, merged and checked by the release manager, so new work is cut from a known good `origin/develop` at once and a release is `develop` going into `main`.
@@ -15,7 +15,9 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
     .claude/dev-toolkit.json            the toolkit's own settings: managed, light, checked with npm test
     plugins/devkit/
       .claude-plugin/plugin.json        the plugin's name and version
-      STANDARD.md                       the standard, one page
+      STANDARD.md                       the rules every session follows
+      WORK.md                           a work session's rules, and what it changes in superpowers
+      RELEASE.md                        the release manager's rules, and what it changes in superpowers
       config.json                       the owner, the projects folder and "private", for new projects, and the shared NSB packages a project is checked against
       hooks/hooks.json                  which hook runs when
       hooks/session-start.mjs           the line every session starts with: level, shipping, release manager, work in flight, session id
@@ -26,6 +28,8 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       scripts/cleanup.mjs               sweeps up worktrees and branches already on main or develop, or one finished piece; a dry run unless --apply
       scripts/dashboard.mjs             every project's standing as text and as one private page
       scripts/develop.mjs               makes the develop branch and the release manager's checkout of it; never pushes
+      scripts/finish.mjs                the release manager takes handed-over pieces into develop: merge, check, push, label, sweep
+      scripts/hand-over.mjs             a work session's hand-over: rebase, commits checked, its tests, push, board, labels, the note's facts
       scripts/labels.mjs                makes the four status labels, and gives an issue one of them
       scripts/look.mjs                  where a project's look is written down (its design system page), kept in the data folder
       scripts/names.mjs                 branch, session, release and release manager names
@@ -37,6 +41,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       scripts/release-notes.mjs         what shipped since the last version, from the commits, as notes or data
       scripts/roadmap.mjs               where a project's roadmap page is, kept in the data folder
       scripts/role.mjs                  who holds the release manager role
+      scripts/ship.mjs                  the ship after Jason's yes: a release, a patch or a basics branch into main, checked, tagged, released
       scripts/standing.mjs              where one project stands: live, next, work in progress, what waits on Jason
       scripts/start-work.mjs            sets up a piece of work: branch, worktree, approved design, board entry, labels, brief
       scripts/work.mjs                  the board of work in flight: claim, hand-over, drop, list
@@ -84,5 +89,3 @@ Checked with Claude Code 2.1.92: validation passed with no warnings.
     claude plugin install devkit-panel@nsb
 
 Then `claude plugin list` should show `devkit@nsb` and `devkit-panel@nsb`. The panel needs a Claude Code new enough to load a hooks module, so check it with that one: `claude plugin validate plugins/devkit-panel` and `claude plugin test plugins/devkit-panel`.
-
-Until the toolkit has its GitHub repository and `origin/main`, `/devkit:improve-toolkit` and the toolkit's own session-start line do nothing useful: the first works from `origin/main`, and the second only speaks in a repo whose origin is on GitHub.

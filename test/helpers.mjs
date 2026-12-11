@@ -1,7 +1,8 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { run } from '../plugins/devkit/scripts/lib/run.mjs';
+import { claim, cloneOf } from '../plugins/devkit/scripts/lib/work.mjs';
 
 const madeDirs = [];
 process.on('exit', () => {
@@ -77,4 +78,85 @@ export function developAhead(repo, files, { push = false } = {}) {
   }
   git('checkout', '-q', back);
   git('branch', '-q', '-D', tmp);
+}
+
+/**
+ * A project `o/n` with its settings committed, a bare origin holding main
+ * and, when `develop`, a develop branch one commit ahead pushed there; and
+ * a data folder. `level` and `extra` settings go into the settings file.
+ * The worktrees folder is kept out of the status, as start-work does.
+ * @returns {{ dir: string, git: (...args: string[]) => string, bare: string, data: string }}
+ */
+export function project({ develop = true, level = 'managed', extra = {} } = {}) {
+  const repo = tempRepo();
+  const bare = mkdtempSync(join(tmpdir(), 'devkit origin '));
+  const data = mkdtempSync(join(tmpdir(), 'devkit data '));
+  madeDirs.push(bare, data);
+  const settings = {
+    toolkit: '0.1.0', project: 'Portal', repo: 'o/n', level, commands: { check: 'npm test' },
+    ...(develop ? { branches: { develop: 'develop' } } : {}), ...extra,
+  };
+  writeFileSync(join(repo.dir, 'README.md'), 'Portal\n');
+  mkdirSync(join(repo.dir, '.claude'), { recursive: true });
+  writeFileSync(join(repo.dir, '.claude', 'dev-toolkit.json'), `${JSON.stringify(settings, null, 2)}\n`);
+  writeFileSync(join(repo.dir, '.git', 'info', 'exclude'), '.claude/worktrees/\n');
+  repo.git('add', '-A');
+  repo.git('commit', '-q', '-m', 'Settings');
+  run('git', ['init', '-q', '--bare', '-b', 'main', bare]);
+  repo.git('remote', 'add', 'origin', bare);
+  repo.git('push', '-q', 'origin', 'main');
+  if (develop) {
+    repo.git('branch', 'develop', 'main');
+    commitOn(repo.dir, 'develop', { 'finished.txt': 'a finished piece\n' }, 'A finished piece.\n\nReports: #1');
+    repo.git('push', '-q', 'origin', 'develop');
+  }
+  repo.git('fetch', '-q', 'origin');
+  return { ...repo, bare, data };
+}
+
+/** Commit `files` (path → text) on `branch` without checking it out in `dir`, through a throwaway worktree. */
+export function commitOn(dir, branch, files, message) {
+  const tree = join(mkdtempSync(join(tmpdir(), 'devkit commit ')), 'w');
+  madeDirs.push(dirname(tree));
+  run('git', ['worktree', 'add', '-q', tree, branch], { cwd: dir });
+  for (const [file, content] of Object.entries(files)) {
+    mkdirSync(dirname(join(tree, file)), { recursive: true });
+    writeFileSync(join(tree, file), content);
+  }
+  run('git', ['add', '-A'], { cwd: tree });
+  run('git', ['commit', '-q', '-m', message], { cwd: tree });
+  run('git', ['worktree', 'remove', tree], { cwd: dir });
+}
+
+/**
+ * A piece's worktree in project `p`: the branch cut from `origin/<base>`
+ * under `.claude/worktrees/`, one commit of `files` with `message`, its
+ * entry on the board with its issues and base.
+ * @returns {{ tree: string, git: (...args: string[]) => string }}
+ */
+export function piece(p, branch, { base = 'develop', files = { [`${branch.replace(/\//g, '-')}.txt`]: `${branch}\n` }, message, issues = [12] } = {}) {
+  const tree = join(p.dir, '.claude', 'worktrees', branch.replace(/\//g, '-'));
+  p.git('worktree', 'add', '-q', '--no-track', '-b', branch, tree, `origin/${base}`);
+  const git = (...args) => run('git', args, { cwd: tree });
+  for (const [file, content] of Object.entries(files)) {
+    mkdirSync(dirname(join(tree, file)), { recursive: true });
+    writeFileSync(join(tree, file), content);
+  }
+  git('add', '-A');
+  git('commit', '-q', '-m', message ?? `The work on ${branch}.\n\nReports: #${issues[0]}`);
+  claimPiece(p, branch, { issues, base, tree });
+  return { tree, git };
+}
+
+/** Put a piece on the board, building, as start-work does. */
+export function claimPiece(p, branch, { issues = [12], base = 'develop', tree }) {
+  claim(p.data, 'o/n', { branch, sessionId: 's1', title: `#${issues[0]} ${branch}`, issues, paths: [], clone: cloneOf(tree ?? p.dir), base });
+}
+
+/** Git to the real runner; gh to a fake table that answers '' to every gh call. Calls to gh in `.calls`. */
+export function ghFake(table = { gh: '' }) {
+  const gh = fakeExec(table);
+  const exec = (cmd, args, opts) => (cmd === 'gh' ? gh(cmd, args, opts) : run(cmd, args, opts));
+  exec.calls = gh.calls;
+  return exec;
 }

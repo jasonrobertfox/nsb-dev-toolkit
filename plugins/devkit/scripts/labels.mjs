@@ -9,10 +9,10 @@ import { run } from './lib/run.mjs';
 /** @typedef {import('./lib/run.mjs').Exec} Exec */
 
 const LABELS = [
-  { name: 'planned', color: 'c5def5', description: 'Planned: not started yet' },
-  { name: 'building', color: 'fbca04', description: 'Being built on a branch' },
-  { name: 'to-look', color: 'd93f0b', description: 'Built and waiting for a look' },
-  { name: 'finished', color: '0e8a16', description: 'On develop, in the next release; not shipped yet' },
+  { name: 'planned', color: 'c5def5', description: "Taken into a release's planning; not started yet" },
+  { name: 'building', color: 'fbca04', description: 'Being built on its branch' },
+  { name: 'to-look', color: 'd93f0b', description: 'Waiting on Jason to look: a plan, a prototype or a screen' },
+  { name: 'finished', color: '0e8a16', description: 'On develop and checked; ships with the next release' },
 ];
 
 /** The four status labels, in the order a feature moves through them. */
@@ -29,16 +29,15 @@ const othersThan = (status) => [...STATUS_LABELS, ...Object.keys(RETIRED_LABELS)
  * issues move to the status it became and the old label is deleted, except
  * that in-release is renamed to finished when finished does not exist yet, so
  * every issue carrying it keeps it. Then whichever of the four is missing is
- * created. Other labels are left alone. Safe to run again: it then changes nothing.
+ * created, and a status label whose description is out of date is brought up
+ * to date. Other labels are left alone. Safe to run again: it then changes nothing.
  * @param {string} repo  owner/name
  * @param {Exec} exec
  * @returns {{ created: string[], moved: number[], removed: string[] }}
  */
 export function ensureLabels(repo, exec) {
-  const existing = new Set(
-    JSON.parse(exec('gh', ['label', 'list', '--repo', repo, '--json', 'name', '--limit', '1000']))
-      .map((label) => label.name),
-  );
+  const listed = JSON.parse(exec('gh', ['label', 'list', '--repo', repo, '--json', 'name,description', '--limit', '1000']));
+  const existing = new Set(listed.map((label) => label.name));
   const moved = [];
   const removed = [];
   for (const [old, status] of Object.entries(RETIRED_LABELS)) {
@@ -59,6 +58,13 @@ export function ensureLabels(repo, exec) {
     }
     existing.delete(old);
     removed.push(old);
+  }
+  // A status label made by an older toolkit says what the standard says now.
+  for (const { name, description } of LABELS) {
+    const have = listed.find((label) => label.name === name);
+    if (have && typeof have.description === 'string' && have.description !== description) {
+      exec('gh', ['label', 'edit', name, '--repo', repo, '--description', description]);
+    }
   }
   const created = [];
   for (const { name, color, description } of LABELS) {

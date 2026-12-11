@@ -41,7 +41,7 @@ test('a valid file reads with defaults filled', () => {
     check: 'npm test', ship: null, patch: null, rollback: null, live: null,
   });
   assert.deepEqual(settings.guard.commands, []);
-  assert.deepEqual(settings.counters, {});
+  assert.equal('counters' in settings, false, 'counters are ignored');
   assert.equal(settings.devServer, null);
   assert.equal(settings.shipping, 'light');
 });
@@ -179,4 +179,11 @@ test('a settings file with no toolkit is valid, and one that still names it is t
     writeSettings(dir, JSON.stringify(settings));
     assert.equal('toolkit' in readSettings(dir), false);
   }
+});
+
+test('the template has no counters, and a project that still has them is valid', () => {
+  const template = JSON.parse(readFileSync(TEMPLATE, 'utf8'));
+  assert.equal('counters' in template, false);
+  assert.deepEqual(validateSettings({ ...template, counters: { migration: 'api/migrations' } }), []);
+  assert.deepEqual(validateSettings({ ...template, counters: 5 }), [], 'ignored, whatever it holds');
 });

@@ -14,7 +14,6 @@ export const SETTINGS_FILE = '.claude/dev-toolkit.json';
  *   branches: { main: string, develop: string | null, production: string | null },
  *   commands: { check: string, ship: string | null, patch: string | null, rollback: string | null, live: string | null },
  *   guard: { commands: string[] },
- *   counters: Record<string, string>,
  *   devServer: { command: string, oneAtATime: boolean } | null,
  *   preview: string | null,
  * }} Settings
@@ -109,13 +108,6 @@ export function validateSettings(obj) {
     }
   }
 
-  const { counters } = obj;
-  if (counters !== undefined) {
-    if (!isObject(counters) || !Object.values(counters).every(isText)) {
-      problems.push('counters must map each name to a folder');
-    }
-  }
-
   const { devServer } = obj;
   if (devServer != null) {
     if (!isObject(devServer)) problems.push('devServer must be an object or null');
@@ -186,7 +178,6 @@ export function settingsFrom(text) {
       live: obj.commands.live ?? null,
     },
     guard: { commands: obj.guard?.commands ?? [] },
-    counters: obj.counters ?? {},
     devServer: obj.devServer ?? null,
     preview: obj.preview ?? null,
   };

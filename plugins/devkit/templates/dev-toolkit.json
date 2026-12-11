@@ -13,7 +13,6 @@
     "live": null
   },
   "guard": { "commands": [] },
-  "counters": {},
   "devServer": { "command": "npm run dev -- --port {port}", "oneAtATime": false },
   "preview": null
 }

@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { check, codeId } from '../plugins/devkit/scripts/check.mjs';
+import { check, checkedBase, codeId, passedOn } from '../plugins/devkit/scripts/check.mjs';
 import { run } from '../plugins/devkit/scripts/lib/run.mjs';
 import { tempRepo } from './helpers.mjs';
 
@@ -421,4 +421,43 @@ test('command line: no settings file fails plainly', () => {
   const result = cli(repo.dir, tempDir('devkit data '));
   assert.equal(result.status, 1);
   assert.match(result.stderr, /dev-toolkit\.json is missing/);
+});
+
+test('a pass on a clean checkout counts for its commit', () => {
+  const repo = project();
+  const data = tempDir('devkit data ');
+  assert.equal(passedOn(repo.dir, data, 'HEAD'), false);
+  check(repo.dir, { dataDir: data, runCommand: runner(true) });
+  assert.equal(passedOn(repo.dir, data, 'HEAD'), true);
+  assert.equal(passedOn(repo.dir, data, 'HEAD~1'), false);
+  const failed = project();
+  write(failed.dir, 'app.js', 'other code\n');
+  failed.git('commit', '-q', '-am', 'Other code.');
+  check(failed.dir, { dataDir: data, runCommand: runner(false) });
+  assert.equal(passedOn(failed.dir, data, 'HEAD'), false, 'a failed run is no pass');
+});
+
+test('a version commit after a checked commit still finds the checked one', () => {
+  const repo = project();
+  const data = tempDir('devkit data ');
+  check(repo.dir, { dataDir: data, runCommand: runner(true) });
+  const checked = repo.git('rev-parse', 'HEAD');
+  write(repo.dir, 'package.json', '{ "version": "0.2.0" }\n');
+  write(repo.dir, 'CHANGELOG.md', '## 0.2.0\n');
+  write(repo.dir, 'plugins/x/.claude-plugin/plugin.json', '{ "version": "0.2.0" }\n');
+  repo.git('add', '-A');
+  repo.git('commit', '-q', '-m', 'The version is 0.2.0.');
+  assert.equal(checkedBase(repo.dir, data, 'HEAD'), checked);
+});
+
+test('a code commit after the check finds none', () => {
+  const repo = project();
+  const data = tempDir('devkit data ');
+  check(repo.dir, { dataDir: data, runCommand: runner(true) });
+  write(repo.dir, 'app.js', 'two\n');
+  repo.git('commit', '-q', '-am', 'A change to the code.');
+  write(repo.dir, 'CHANGELOG.md', '## 0.2.0\n');
+  repo.git('add', '-A');
+  repo.git('commit', '-q', '-m', 'The changelog.');
+  assert.equal(checkedBase(repo.dir, data, 'HEAD'), null);
 });

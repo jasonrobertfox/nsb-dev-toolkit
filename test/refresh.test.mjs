@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -46,7 +46,7 @@ function project({ settings = handSettings('0.5.0'), claudeMd = `# Portal\n\nOwn
 const read = (dir, file) => readFileSync(join(dir, file), 'utf8');
 
 /** The template filled for the project, missing one of its lines: a section that only lags the template. */
-const lagging = (fill) => filledSection(fill).split('\n').filter((l) => !l.startsWith('- Never write GitHub')).join('\n');
+const lagging = (fill) => filledSection(fill).split('\n').filter((l) => !l.startsWith('- Never set `remoteControlAtStartup`')).join('\n');
 /** The template filled for the project, holding a project's own line. */
 const OWN = '- Our own rule: deploy only on Fridays.';
 const withOwn = (fill) => filledSection(fill).replace('<!-- devkit:end -->', `${OWN}\n<!-- devkit:end -->`);
@@ -207,6 +207,24 @@ test('when origin/develop\'s section lags the template, the dry run says so and 
   assert.deepEqual(dry.changes, ["CLAUDE.md's section, from the toolkit's template"]);
   assert.equal(dry.ref, 'refs/remotes/origin/develop');
   assert.throws(() => refresh(dir, { apply: true }), /run the refresh in the develop checkout/);
+  assert.deepEqual(both(dir), before);
+});
+
+test('in a linked worktree cut from main that lags origin/develop, the refusal names the develop checkout', () => {
+  const dir = laggingDevelop(`# Portal\n\n${lagging(withDevelop)}`);
+  const tree = join(mkdtempSync(join(tmpdir(), 'devkit tree ')), 'w');
+  dirs.push(dirname(tree));
+  spawnSync('git', ['worktree', 'add', '-q', '-b', 'feat/3-x', tree, 'main'], { cwd: dir });
+  const developCheckout = join(realpathSync.native(dir), '.claude', 'worktrees', 'develop').toLowerCase();
+  assert.throws(() => refresh(tree, { apply: true }), (err) => err.message.toLowerCase().includes(developCheckout));
+});
+
+test('the command line refuses with exit 1 and names the develop checkout', () => {
+  const dir = laggingDevelop(`# Portal\n\n${lagging(withDevelop)}`);
+  const before = both(dir);
+  const real = cli(dir);
+  assert.equal(real.status, 1);
+  assert.ok(real.stderr.toLowerCase().includes(join(realpathSync.native(dir), '.claude', 'worktrees', 'develop').toLowerCase()), real.stderr);
   assert.deepEqual(both(dir), before);
 });
 

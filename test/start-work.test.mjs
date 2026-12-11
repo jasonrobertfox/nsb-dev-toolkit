@@ -83,13 +83,10 @@ test('planWork names the branch, the worktree, the title and the brief, and make
   assert.match(plan.brief, /#12, #13/);
   assert.match(plan.brief, /src\/bills/);
   assert.match(plan.brief, /feat\/12-bills-list/);
-  assert.doesNotMatch(plan.brief, /check\.mjs/, 'a work session never runs the whole check');
-  assert.match(plan.brief, /only the tests for what you touch, once/);
+  assert.ok(plan.brief.includes(fwd(join(ROOT, 'WORK.md'))), 'the brief points to the work page');
+  assert.doesNotMatch(plan.brief, /check\.mjs|only the tests|Reports: #|flaky|\bnever\b/i, 'the brief holds no rule: they are in WORK.md');
   assert.doesNotMatch(plan.brief, /\{\{/);
   assert.doesNotMatch(plan.brief, /builds on/, 'a piece cut from main builds on nothing');
-  const prototype = plan.brief.indexOf('prototype first');
-  assert.ok(prototype !== -1 && prototype < plan.brief.indexOf('superpowers:writing-plans'), 'a prototype the design asks for comes before the plan');
-  for (const word of [/no tests and no review/, /your worktree's own dev server/, /into the design doc/]) assert.match(plan.brief, word);
   assert.equal(existsSync(plan.worktree), false);
   assert.throws(() => p.git('rev-parse', '--verify', '--quiet', 'refs/heads/feat/12-bills-list'));
   assert.equal(p.git('status', '--porcelain'), before);
@@ -627,50 +624,14 @@ test('the command line refuses bad arguments plainly', () => {
   }
 });
 
-test('the brief template is under 30 lines and never pushes main', () => {
+test('the brief template is its piece and a pointer to the work page, with no rule of its own', () => {
   const text = readFileSync(join(ROOT, 'templates', 'work-brief.md'), 'utf8');
-  assert.ok(text.split('\n').length < 30, 'the brief is 30 lines or more');
-  for (const p of ['{{title}}', '{{branch}}', '{{issues}}', '{{paths}}', 'Reports: #', 'hand-over', 'release manager']) {
+  assert.ok(text.trimEnd().split('\n').length <= 15, 'the brief is over 15 lines');
+  for (const p of ['{{title}}', '{{branch}}', '{{issues}}', '{{base}}', '{{paths}}', '{{design}}', '{{work}}', '{{standard}}', '{{claim}}']) {
     assert.ok(text.includes(p), `the brief lacks ${p}`);
   }
-  assert.doesNotMatch(text, /git push origin main/);
-  assert.match(text, /never push `main`, the develop branch or the production branch/);
-  assert.doesNotMatch(text, /\{\{check\}\}|check\.mjs/, 'a work session never runs the whole check');
-  assert.match(text, /only the tests for what you touch, once/);
-  assert.match(text, /whole suite only if Jason asks/);
+  assert.doesNotMatch(text, /check\.mjs|Reports: #|flaky|\bnever\b|superpowers:/i, 'a rule lives in WORK.md or STANDARD.md, not in the brief');
   assert.doesNotMatch(text, /\$\{/, 'the brief is printed by a script: no variable is filled in it');
-  for (const p of ['{{work}}', '{{data}}', '{{labels}}', '{{standard}}', '{{repo}}', 'to-look']) {
-    assert.ok(text.includes(p), `the brief lacks ${p}`);
-  }
-  assert.match(text, /flaky: say so in your hand-over note, and do not rerun until it is green/);
-  assert.doesNotMatch(text, /only message you send/, 'one line per file outside the area, not one message in all');
-  assert.match(text, /never merge/i);
-  // The chain: design, plan and Jason's OK, test-first building, the toolkit's testing and hand-over.
-  for (const p of ['{{design}}', '{{base}}', 'superpowers:writing-plans', 'docs/superpowers/plans/', 'superpowers:executing-plans',
-    'superpowers:test-driven-development', 'using-git-worktrees', '/devkit:hand-over']) {
-    assert.ok(text.includes(p), `the brief lacks ${p}`);
-  }
-  for (const words of [/wait for his OK/, /inline/, /failing, then passing/, /no other worktree/, /start no other session/,
-    /never `superpowers:finishing-a-development-branch`/, /names the design and plan/, /really two pieces/, /one plain line/]) {
-    assert.match(text, words);
-  }
-  assert.doesNotMatch(text, /Do not ask leave to start/, 'a session waits for Jason\'s OK on its plan');
-  assert.match(text, /hand over by yourself/, 'a session hands over when its plan is done, with no "done" from Jason');
-  assert.doesNotMatch(text, /On his OK, hand over/);
-  assert.match(text, /say so to Jason/, 'a plan that is two pieces is said to Jason, not sent to the release manager');
-  assert.match(text, /no dev server by yourself and never ask to/);
-  assert.ok(text.includes('node "{{ports}}" take --cwd . --data "{{data}}"'), 'a dev server Jason asks for runs on its own port');
-  assert.match(text, /your plan, a prototype, a screen he asked to see/);
-  // The plan groups its tasks into lanes, and the building keeps what the panel reads its progress from.
-  const step = (n) => text.split('\n').find((line) => line.startsWith(`${n}. `)) ?? '';
-  assert.match(step(2), /lanes/);
-  assert.ok(step(2).includes('`**Lane:** <name>`'), 'step 2 shows the lane line');
-  assert.match(step(3), /keep the plan's `\.superpowers\/sdd` folder until you hand over/i);
-  assert.match(step(3), /keeps its tasks' numbers/);
-  assert.match(step(3), /new file name/);
-  assert.doesNotMatch(text, /^\d+\. Build\./m);
-  const chain = ['superpowers:writing-plans', 'superpowers:test-driven-development', '/devkit:hand-over'].map((w) => text.indexOf(w));
-  assert.ok(chain.every((at, i) => i === 0 || at > chain[i - 1]), `plan, then build test-first, then hand over: ${chain}`);
   // Only the branch (a slug) goes into a command line; the title, issues and paths stay in prose.
   for (const line of commandLines(text)) assert.doesNotMatch(line, /\{\{(title|issues|paths)\}\}/, line);
 });
@@ -683,8 +644,7 @@ test('the printed brief holds real paths, names the standard, and no variable a 
   assert.ok(r.stdout.includes(`node "${fwd(join(ROOT, 'scripts', 'work.mjs'))}" claim feat/12-bills-list`), r.stdout);
   assert.ok(r.stdout.includes(`--data "${fwd(p.data)}"`), r.stdout);
   assert.ok(r.stdout.includes(fwd(join(ROOT, 'STANDARD.md'))), 'the brief names the standard by its real path');
-  assert.ok(r.stdout.includes(`node "${fwd(join(ROOT, 'scripts', 'labels.mjs'))}" set <n> to-look --repo o/n`), r.stdout);
-  assert.ok(r.stdout.includes(`node "${fwd(join(ROOT, 'scripts', 'ports.mjs'))}" take --cwd . --data "${fwd(p.data)}"`), r.stdout);
+  assert.ok(r.stdout.includes(fwd(join(ROOT, 'WORK.md'))), 'the brief names the work page by its real path');
 });
 
 test('with no paths named, the brief says to claim the area on the board, not to message the release manager', () => {
@@ -693,25 +653,7 @@ test('with no paths named, the brief says to claim the area on the board, not to
   const area = plan.brief.split('\n').find((l) => l.startsWith('Your area is'));
   assert.ok(area.includes(`node "${fwd(join(ROOT, 'scripts', 'work.mjs'))}" claim feat/12-bills-list --session <your session id> --paths`), area);
   assert.doesNotMatch(area, /release manager/);
-  assert.match(plan.brief, /^Finish what you find\./m, 'finish what you find holds with no paths named too');
   assert.doesNotMatch(plan.brief, /\$\{/);
-});
-
-test('the brief says finish what you find: the area is where a session starts, not a fence', () => {
-  const p = project();
-  const brief = planWork(p.dir, p.data, { ...ask, exec: execWith() }).brief;
-  const finish = brief.split('\n').find((l) => l.startsWith('Finish what you find.'));
-  assert.ok(finish, 'the brief has a paragraph that starts "Finish what you find."');
-  assert.ok(brief.indexOf('Your area is src/bills.') < brief.indexOf(finish), 'it follows the area');
-  for (const words of [
-    /A fault or loose end you come across in what you're building is part of this piece: fix it here, even if it's outside your area\./,
-    /Your area is where you start, not a fence\./,
-    /A file outside it you just touch: the release manager resolves any clash when it merges\./,
-    /A GitHub issue is only for what Jason himself sets aside, or for a different feature that needs its own design\. Ask him before filing one\./,
-    /Never file an issue to avoid finishing\./,
-  ]) assert.match(finish, words);
-  assert.doesNotMatch(brief, /If you need a file outside it/, 'the old fence wording is gone');
-  assert.doesNotMatch(brief, /send the release manager one line/, 'the hand-over note is the only message');
 });
 
 test('the claim command in the brief runs as printed, from a plugin and a data folder with a space', async () => {
@@ -729,4 +671,19 @@ test('the claim command in the brief runs as printed, from a plugin and a data f
   const r = spawnSync(command.replace('<your session id>', 'session-7'), { cwd: done.worktree, shell: true, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr + r.stdout);
   assert.equal(readWork(p.data, 'o/n')[0].sessionId, 'session-7');
+});
+
+test('the board entry names the base the work was cut from', () => {
+  const p = withDevelop();
+  const exec = execWith();
+  const entryOf = (branch) => readWork(p.data, 'o/n').find((e) => e.branch === branch);
+  startWork(planWork(p.dir, p.data, { ...ask, exec }), { projectDir: p.dir, dataDir: p.data, exec });
+  assert.equal(entryOf('feat/12-bills-list').base, 'develop');
+  startWork(planWork(p.dir, p.data, { ...ask, issue: 14, issues: [], paths: ['src/due'], type: 'fix', title: 'Bill total', patch: true, exec }),
+    { projectDir: p.dir, dataDir: p.data, exec });
+  assert.equal(entryOf('fix/14-bill-total').base, 'main');
+  const q = project();
+  builtOn(q);
+  startWork(planWork(q.dir, q.data, { ...ask, from: 'feat/9-money', exec }), { projectDir: q.dir, dataDir: q.data, exec });
+  assert.equal(readWork(q.data, 'o/n').find((e) => e.branch === 'feat/12-bills-list').base, 'feat/9-money');
 });

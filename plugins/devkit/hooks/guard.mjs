@@ -2,7 +2,8 @@
 // The push guard: a PreToolUse hook on Bash and PowerShell. In a managed
 // project only the session holding the release manager role may push the live
 // and integration branches (main, develop and production), merge a pull
-// request, or run the project's guarded commands.
+// request, or run the project's guarded commands and the toolkit's
+// finish.mjs and ship.mjs.
 // Usage (as a hook, the hook's JSON on stdin): node guard.mjs --data <dir>
 // A deny writes the reason to stderr and exits 2. Any error exits 0: the
 // guard never stops work by breaking.
@@ -107,6 +108,8 @@ import { SettingsError, readSettings } from '../scripts/lib/settings.mjs';
 // - The guarded commands are `guard.commands` and the settings' ship, patch
 //   and rollback commands, when set; `npm.cmd`, `npx.cmd`, `pnpm.cmd` and
 //   `yarn.cmd` match as npm, npx, pnpm and yarn.
+// - The toolkit's finish.mjs and ship.mjs, run with node by any path, are
+//   guarded the same way: they push develop and main.
 // - A settings file that exists but cannot be used stops a push of main,
 //   master or production, or one with no refspec, for every session, saying
 //   what to fix. A missing settings file allows everything.
@@ -922,6 +925,23 @@ function guardedCommands(settings) {
     .filter((steps) => steps.length);
 }
 
+/** The toolkit's scripts only the release manager runs in a managed project: they push develop and main. */
+const RELEASE_SCRIPTS = new Set(['finish.mjs', 'ship.mjs']);
+
+/**
+ * Whether a command's words run `finish.mjs` or `ship.mjs` with node: the
+ * program is node (any path, `.exe` or not) and its first word that is not
+ * an option names one of them, by any path.
+ * @param {string[]} words
+ * @returns {boolean}
+ */
+export function runsReleaseScript(words) {
+  const name = (word) => word.split(/[\\/]/).pop().toLowerCase();
+  if (!words.length || !['node', 'node.exe'].includes(name(words[0]))) return false;
+  const script = words.slice(1).find((word) => !word.startsWith('-'));
+  return script !== undefined && RELEASE_SCRIPTS.has(name(script));
+}
+
 /**
  * Whether a command runs one of the place's guarded commands. A guarded
  * command of several steps (`npm run build && npm run deploy`) matches when
@@ -980,7 +1000,7 @@ export function decide({ command, sessionId, settings, role, currentBranch, shel
       const reason = pushRefusal(action.place, action.targets, sessionId);
       if (reason) return { allow: false, reason };
     } else if (guardedHere(action.place, sessionId)
-      && (mergesPullRequest(action.words) || runsGuarded(action.place.settings, action, structured))) {
+      && (mergesPullRequest(action.words) || runsReleaseScript(action.words) || runsGuarded(action.place.settings, action, structured))) {
       return { allow: false, reason: refusal(action.place) };
     }
   }

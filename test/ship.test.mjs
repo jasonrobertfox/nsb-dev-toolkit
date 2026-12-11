@@ -1,0 +1,160 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { check } from '../plugins/devkit/scripts/check.mjs';
+import { develop } from '../plugins/devkit/scripts/develop.mjs';
+import { ship } from '../plugins/devkit/scripts/ship.mjs';
+import { setState } from '../plugins/devkit/scripts/lib/work.mjs';
+import { run } from '../plugins/devkit/scripts/lib/run.mjs';
+import { commitOn, ghFake, piece, project } from './helpers.mjs';
+
+/** A stand-in for the check and the project's shell commands, answering per command; every call recorded. */
+function shell(answers = {}) {
+  const calls = [];
+  const runShell = (command, cwd) => {
+    calls.push(command);
+    return { ok: answers[command] ?? true };
+  };
+  runShell.calls = calls;
+  return runShell;
+}
+
+const originRef = (p, ref) => {
+  try {
+    return run('git', ['rev-parse', '--verify', '--quiet', ref], { cwd: p.bare });
+  } catch {
+    return null;
+  }
+};
+const originFile = (p, ref, file) => run('git', ['show', `${ref}:${file}`], { cwd: p.bare });
+
+/** Commit `files` on main in the main checkout, which has main checked out. */
+function onMain(p, files, message) {
+  for (const [file, text] of Object.entries(files)) writeFileSync(join(p.dir, file), text);
+  p.git('add', '-A');
+  p.git('commit', '-q', '-m', message);
+}
+
+/** Commit `files` in a checkout and push its branch. */
+function inTree(tree, files, message) {
+  for (const [file, text] of Object.entries(files)) writeFileSync(join(tree, file), text);
+  run('git', ['add', '-A'], { cwd: tree });
+  run('git', ['commit', '-q', '-m', message], { cwd: tree });
+  run('git', ['push', '-q', 'origin', 'HEAD'], { cwd: tree });
+}
+
+/** A managed project with a tag v0.1.0 on main, a package.json, and a finished piece on develop whose check passed. */
+function releaseReady({ extra = {} } = {}) {
+  const p = project({ extra: { commands: { check: 'npm test', ship: 'npm run ship', live: 'npm run live' }, ...extra } });
+  onMain(p, { 'package.json': '{\n  "name": "portal",\n  "version": "0.1.0"\n}\n' }, 'The package.');
+  p.git('push', '-q', 'origin', 'main');
+  p.git('tag', 'v0.1.0', 'main');
+  p.git('push', '-q', 'origin', 'v0.1.0');
+  p.git('checkout', '-q', 'develop');
+  p.git('merge', '-q', '--no-edit', 'main');
+  p.git('checkout', '-q', 'main');
+  commitOn(p.dir, 'develop', { 'bills.txt': 'bills\n' }, 'The bills list.\n\nReports: #12');
+  p.git('push', '-q', 'origin', 'develop');
+  const tree = develop(p.dir, {}).worktree;
+  run('git', ['merge', '-q', '--ff-only', 'origin/develop'], { cwd: tree });
+  check(tree, { dataDir: p.data, runCommand: () => ({ ok: true }) });
+  return { ...p, tree };
+}
+
+test('a release: version commit on develop, main fast-forwarded, both pushed, tagged, released and issues closed', () => {
+  const p = releaseReady();
+  const exec = ghFake();
+  const runShell = shell();
+  const done = ship(p.dir, p.data, { exec, runShell, runCheck: shell() });
+  assert.equal(done.version, 'v0.2.0');
+  assert.equal(originRef(p, 'refs/heads/main'), originRef(p, 'refs/heads/develop'), 'main is develop');
+  assert.match(originFile(p, 'refs/heads/main', 'package.json'), /"version": "0.2.0"/);
+  assert.equal(originRef(p, 'refs/tags/v0.2.0^{commit}'), originRef(p, 'refs/heads/main'));
+  assert.deepEqual(runShell.calls, ['npm run ship', 'npm run live']);
+  assert.ok(exec.calls.some((c) => c.startsWith('gh release create v0.2.0 --repo o/n')), exec.calls.join('\n'));
+  assert.ok(exec.calls.some((c) => c.startsWith('gh issue close 12 --repo o/n')), exec.calls.join('\n'));
+  assert.deepEqual(done.shipped, [1, 12]);
+});
+
+test('a code commit on develop since its last passing check earns the check, and a failure stops before anything moves', () => {
+  const p = releaseReady();
+  inTree(p.tree, { 'due.txt': 'due\n' }, 'The due date.\n\nReports: #13');
+  const main = originRef(p, 'refs/heads/main');
+  const developBefore = originRef(p, 'refs/heads/develop');
+  const runCheck = shell({ 'npm test': false });
+  assert.throws(() => ship(p.dir, p.data, { exec: ghFake(), runShell: shell(), runCheck }), /check failed/);
+  assert.deepEqual(runCheck.calls, ['npm test']);
+  assert.equal(originRef(p, 'refs/heads/main'), main);
+  assert.equal(originRef(p, 'refs/heads/develop'), developBefore);
+});
+
+test('a CHANGELOG commit since the check is allowed, with no second run', () => {
+  const p = releaseReady();
+  inTree(p.tree, { 'CHANGELOG.md': '## 0.2.0\n\nThe bills list.\n' }, 'The changelog for 0.2.0.');
+  const runCheck = shell();
+  const done = ship(p.dir, p.data, { exec: ghFake(), runShell: shell(), runCheck });
+  assert.deepEqual(runCheck.calls, []);
+  assert.equal(done.version, 'v0.2.0');
+});
+
+test('a patch ships from main and is merged back into develop and checked', () => {
+  const p = releaseReady();
+  const w = piece(p, 'fix/14-total', { base: 'main', issues: [14] });
+  w.git('push', '-q', '-u', 'origin', 'fix/14-total');
+  setState(p.data, 'o/n', 'fix/14-total', 'handed-over');
+  const runCheck = shell();
+  const done = ship(p.dir, p.data, { branch: 'fix/14-total', exec: ghFake(), runShell: shell(), runCheck });
+  assert.equal(done.version, 'v0.1.1');
+  assert.equal(originFile(p, 'refs/heads/main', 'fix-14-total.txt'), 'fix/14-total');
+  assert.throws(() => originFile(p, 'refs/heads/main', 'bills.txt'), 'no unreleased work in the patch');
+  assert.equal(originFile(p, 'refs/heads/develop', 'fix-14-total.txt'), 'fix/14-total', 'merged back into develop');
+  assert.equal(runCheck.calls.length, 2, 'once on the patch, once on develop after the merge back');
+  assert.equal(originRef(p, 'refs/heads/fix/14-total'), null, 'the patch is swept');
+});
+
+test('a patch runs commands.patch where the project names one, else commands.ship', () => {
+  const p = releaseReady({ extra: { commands: { check: 'npm test', ship: 'npm run ship', patch: 'npm run patch' } } });
+  const w = piece(p, 'fix/14-total', { base: 'main', issues: [14] });
+  w.git('push', '-q', '-u', 'origin', 'fix/14-total');
+  setState(p.data, 'o/n', 'fix/14-total', 'handed-over');
+  const runShell = shell();
+  ship(p.dir, p.data, { branch: 'fix/14-total', exec: ghFake(), runShell, runCheck: shell() });
+  assert.deepEqual(runShell.calls, ['npm run patch']);
+});
+
+test('a basics ship that needs a merge commit checks it before main is pushed', () => {
+  const p = project({ develop: false, level: 'basics' });
+  const w = piece(p, 'feat/12-bills', { base: 'main', issues: [12] });
+  w.git('push', '-q', '-u', 'origin', 'feat/12-bills');
+  onMain(p, { 'other.txt': 'other\n' }, 'Other work.\n\nReports: #2');
+  p.git('push', '-q', 'origin', 'main');
+  const main = originRef(p, 'refs/heads/main');
+  assert.throws(() => ship(p.dir, p.data, { branch: 'feat/12-bills', exec: ghFake(), runShell: shell(), runCheck: shell({ 'npm test': false }) }), /check failed/);
+  assert.equal(originRef(p, 'refs/heads/main'), main, 'nothing pushed');
+  inTree(w.tree, { 'fix.txt': 'fixed\n' }, 'The fix for the failing check.\n\nReports: #12');
+  w.git('push', '-q', 'origin', 'feat/12-bills');
+  const runCheck = shell();
+  const done = ship(p.dir, p.data, { branch: 'feat/12-bills', kind: 'release', exec: ghFake(), runShell: shell(), runCheck });
+  assert.deepEqual(runCheck.calls, ['npm test']);
+  assert.equal(done.version, 'v0.1.0');
+  assert.equal(run('git', ['rev-list', '--count', '--merges', 'refs/heads/main'], { cwd: p.bare }), '1');
+});
+
+test('a failing commands.live stops before the tag', () => {
+  const p = releaseReady();
+  assert.throws(() => ship(p.dir, p.data, { exec: ghFake(), runShell: shell({ 'npm run live': false }), runCheck: shell() }), /npm run live/);
+  assert.equal(originRef(p, 'refs/tags/v0.2.0'), null);
+});
+
+test('--dry-run changes nothing and lists the steps', () => {
+  const p = releaseReady();
+  const main = originRef(p, 'refs/heads/main');
+  const runShell = shell();
+  const done = ship(p.dir, p.data, { dryRun: true, exec: ghFake(), runShell, runCheck: shell() });
+  assert.equal(done.version, 'v0.2.0');
+  assert.ok(done.steps.length >= 5, done.steps.join('\n'));
+  assert.equal(originRef(p, 'refs/heads/main'), main);
+  assert.deepEqual(runShell.calls, []);
+  assert.match(readFileSync(join(p.tree, 'package.json'), 'utf8'), /"version": "0.1.0"/);
+});

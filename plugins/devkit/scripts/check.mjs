@@ -172,6 +172,54 @@ export function lookup(projectDir, { dataDir }) {
   return { top, command: commands.check, codeId: id ?? '', nested, file, receipt };
 }
 
+/** Files a version commit may change: they say which version ships, not what the code does. */
+const VERSION_FILE = /(^|\/)(package\.json|CHANGELOG\.md|\.claude-plugin\/plugin\.json)$/;
+
+/**
+ * Whether a passing receipt for the project's check command stands for
+ * exactly the code of `commit`: a clean checkout's code id is its commit's tree.
+ * @param {string} projectDir
+ * @param {string} dataDir
+ * @param {string} commit
+ * @param {import('./lib/run.mjs').Exec} [exec]
+ * @returns {boolean}
+ */
+export function passedOn(projectDir, dataDir, commit, exec = run) {
+  const top = topOf(projectDir);
+  const { repo, commands } = readSettings(top);
+  const tree = exec('git', ['rev-parse', `${commit}^{tree}`], { cwd: top });
+  return readReceipts(receiptFile(dataDir, repo)).some((r) => sameCheck(r, tree, commands.check) && r.ok === true);
+}
+
+/**
+ * The commit whose check passed that `head` stands on: `head` itself, or,
+ * walking back over commits that change only version files (`package.json`,
+ * `CHANGELOG.md`, a `.claude-plugin/plugin.json`), the first that passed.
+ * Null when none did.
+ * @param {string} projectDir
+ * @param {string} dataDir
+ * @param {string} head
+ * @param {import('./lib/run.mjs').Exec} [exec]
+ * @returns {string | null}
+ */
+export function checkedBase(projectDir, dataDir, head, exec = run) {
+  const top = topOf(projectDir);
+  let commit = exec('git', ['rev-parse', `${head}^{commit}`], { cwd: top });
+  for (;;) {
+    if (passedOn(top, dataDir, commit, exec)) return commit;
+    let parents;
+    try {
+      parents = exec('git', ['rev-list', '--parents', '-n', '1', commit], { cwd: top }).split(' ').slice(1);
+    } catch {
+      return null;
+    }
+    if (parents.length !== 1) return null;
+    const changed = exec('git', ['diff', '--name-only', parents[0], commit], { cwd: top }).split(/\r?\n/).filter(Boolean);
+    if (!changed.every((file) => VERSION_FILE.test(file))) return null;
+    commit = parents[0];
+  }
+}
+
 /**
  * Run the project's check command, at the top of the checkout, unless it
  * already ran on exactly this code; `again` runs it anyway. A run leaves a

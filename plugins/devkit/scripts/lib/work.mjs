@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { closeSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { branchNames, touches } from '../overlap.mjs';
-import { baseRef, landedRefs } from './base.mjs';
+import { baseRef, finishedRefs } from './base.mjs';
 import { roleFile } from './role.mjs';
 import { run } from './run.mjs';
 import { readSettings } from './settings.mjs';
@@ -14,11 +14,12 @@ import { readSettings } from './settings.mjs';
  *
  * `clone` is the git folder of the clone the work lives in; `seen` is set the
  * first time `board()` finds the branch there. Only an entry of this clone
- * that was seen can be found gone.
+ * that was seen can be found gone. `base` is the branch the work was cut
+ * from and rebases on, null on an entry made before it was kept.
  *
  * @typedef {'building' | 'handed-over'} WorkState
  * @typedef {{ branch: string, sessionId: string | null, title: string, issues: number[], paths: string[],
- *   state: WorkState, since: string, clone: string | null, seen: boolean }} Entry
+ *   state: WorkState, since: string, clone: string | null, seen: boolean, base: string | null }} Entry
  * @typedef {Entry & { files: string[], overlapsWith: string[] }} Row
  */
 
@@ -69,6 +70,7 @@ function cleanEntry(obj) {
     since: String(obj.since ?? ''),
     clone: isPlain(obj.clone) ? obj.clone : null,
     seen: obj.seen === true,
+    base: isPlain(obj.base) ? obj.base : null,
   };
 }
 
@@ -286,17 +288,17 @@ function branchIn(clone, branch) {
 
 /**
  * Put a branch on the board as `building`, replacing any entry for it. The
- * entry keeps its `since`, and its `title`, `issues`, `paths` and `clone`
- * when they are not passed. It is `seen` when its branch already exists in
+ * entry keeps its `since`, and its `title`, `issues`, `paths`, `clone` and
+ * `base` (the branch it was cut from and rebases on) when they are not passed. It is `seen` when its branch already exists in
  * the claiming clone, or was seen before in the same clone. A branch or path
  * with a line break or control character is refused.
  * @param {string} dataDir
  * @param {string} repo  owner/name
  * @param {{ branch: string, sessionId?: string | null, title?: string, issues?: number[], paths?: string[],
- *   clone?: string }} claimed
+ *   clone?: string, base?: string }} claimed
  * @returns {Entry}
  */
-export function claim(dataDir, repo, { branch, sessionId, title, issues, paths, clone }) {
+export function claim(dataDir, repo, { branch, sessionId, title, issues, paths, clone, base }) {
   if (!isPlain(branch)) throw new Error('a claim needs a branch name with no line breaks or control characters');
   const bad = (paths ?? []).find((p) => !isPlain(p));
   if (bad !== undefined) throw new Error(`a claimed path must be text, not empty, with no line breaks or control characters, not ${JSON.stringify(bad)}`);
@@ -315,6 +317,7 @@ export function claim(dataDir, repo, { branch, sessionId, title, issues, paths, 
       since: old?.since || new Date().toISOString(),
       clone: clone ?? old?.clone,
       seen: Boolean(existsNow || keepSeen),
+      base: base ?? old?.base,
     });
     return { entries: [...entries.filter((e) => e.branch !== branch), entry], result: entry };
   });
@@ -368,7 +371,7 @@ const areaPath = (p) => p.replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$
  *
  * Clean-up touches only entries of this clone: one leaves the file when it
  * is handed over and its branch is in origin's develop or main (lib/base.mjs's
- * `landedRefs`), so a piece on develop counts as finished, or when its branch was
+ * `finishedRefs`), so a piece on develop counts as finished, or when its branch was
  * seen here before and is gone now. An entry of another clone, or whose
  * branch was never seen, is listed as it is, with no files.
  *
@@ -395,7 +398,7 @@ export function board(projectDir, dataDir, { afterReading } = {}) {
   const names = branchNames(top);
   const mainRef = baseRef(exists, names);
   if (!mainRef) throw new Error(`there is no ${names.main} branch to compare with`);
-  const landed = landedRefs(exists, names);
+  const finished = finishedRefs(exists, names);
 
   const done = new Map(); // branch → the `since` of the entry decided done
   const nowSeen = new Set();
@@ -408,12 +411,12 @@ export function board(projectDir, dataDir, { afterReading } = {}) {
       else rows.push({ ...entry, files: [], overlapsWith: [] });
       continue;
     }
-    const merged = landed.some((into) => {
+    const merged = finished.some((into) => {
       try {
         git('merge-base', '--is-ancestor', ref, into);
         return true;
       } catch {
-        return false; // not landed there
+        return false; // not finished there
       }
     });
     if (merged && entry.state === 'handed-over') {

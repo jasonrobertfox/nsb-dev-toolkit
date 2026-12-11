@@ -36,14 +36,14 @@ export function baseRef(exists, branches) {
 }
 
 /**
- * Every ref finished work counts as landed in: origin's develop (where named)
+ * Every ref work counts as finished in: origin's develop (where named)
  * and origin's main, those that exist; with neither on origin, the local main
  * when it exists. A patch reaches main before it is merged back into develop.
  * @param {(ref: string) => boolean} exists
  * @param {Branches} branches
  * @returns {string[]}
  */
-export function landedRefs(exists, branches) {
+export function finishedRefs(exists, branches) {
   const remote = [
     ...(branches.develop ? [`refs/remotes/origin/${branches.develop}`] : []),
     `refs/remotes/origin/${branches.main}`,

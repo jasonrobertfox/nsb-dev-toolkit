@@ -10,9 +10,10 @@
 // Prints each change, or "nothing to change"; named lines or a refusal exit 1.
 
 import { readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { isMain } from './lib/main.mjs';
+import { run } from './lib/run.mjs';
 import { projectFile, projectSettings } from './lib/project.mjs';
 import { SECTION_END, SECTION_START, extraLines, filledSection, sectionOf } from './lib/section.mjs';
 import { SETTINGS_FILE, SettingsError } from './lib/settings.mjs';
@@ -29,8 +30,21 @@ function withSection(text, section) {
 /** The develop branch a managed project gets when its settings name none. */
 const DEVELOP = 'develop';
 
-/** Said when origin's develop holds the project's settings and its section lags the template. */
-const LAGS_DEVELOP = "this checkout lags origin/develop, which holds the project's settings: run the refresh in the develop checkout";
+/**
+ * Said when origin's develop holds the project's settings and its section
+ * lags the template: where the refresh runs instead, the release manager's
+ * develop checkout under the main checkout (develop.mjs makes it).
+ */
+function lagsDevelop(projectDir) {
+  let where = 'the develop checkout';
+  try {
+    const common = run('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: projectDir });
+    where = `the develop checkout, ${join(resolve(dirname(common)), '.claude', 'worktrees', 'develop')} (develop.mjs makes it)`;
+  } catch {
+    // no git to ask: named by its role only
+  }
+  return `this checkout lags origin/develop, which holds the project's settings: run the refresh in ${where}`;
+}
 
 /**
  * The settings file's text with `branches.develop` set to `develop`, keeping
@@ -92,7 +106,7 @@ export function refresh(projectDir, { apply, drop = false }) {
 
   if (ref !== null) {
     // This folder's files are not the project's: they lag develop, and are never written from here.
-    if (apply && changes.length) throw new Error(LAGS_DEVELOP);
+    if (apply && changes.length) throw new Error(lagsDevelop(projectDir));
     return { changes, extra, ref };
   }
   if (extra.length && !drop) return { changes, extra, ref };
@@ -118,7 +132,7 @@ function main(argv) {
     console.log("CLAUDE.md's section has lines the toolkit's template does not have; nothing written:");
     for (const { line, text } of extra) console.log(`  line ${line}: ${text}`);
     console.log(`Move the project's own lines to just below ${SECTION_END}, then run again with --drop to let the rest go.`);
-    if (ref !== null) console.log(LAGS_DEVELOP);
+    if (ref !== null) console.log(lagsDevelop(cwd));
     process.exitCode = 1;
     return;
   }
@@ -126,7 +140,7 @@ function main(argv) {
     console.log(ref === null ? "nothing to change: the section matches the toolkit's template" : 'nothing to change here: origin/develop holds the settings, and main gets them with the release');
   }
   for (const change of changes) console.log(`${dry ? 'would change' : 'changed'} ${change}`);
-  if (ref !== null && changes.length) console.log(LAGS_DEVELOP);
+  if (ref !== null && changes.length) console.log(lagsDevelop(cwd));
 }
 
 if (isMain(import.meta.url)) {
