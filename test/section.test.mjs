@@ -30,7 +30,27 @@ test('filledSection fills the template for the project, with \\n line endings an
   assert.match(text, /## How Portal is worked on/);
   assert.ok(text.includes('`npm test`'), 'the check is filled in');
   assert.doesNotMatch(text, /\{\{|\r/);
-  assert.equal(text, `${TEMPLATE.replace(/\r\n/g, '\n').replaceAll('{{project}}', 'Portal').replaceAll('{{check}}', 'npm test').trimEnd()}\n`);
+  assert.equal(text, `${TEMPLATE.replace(/\r\n/g, '\n').replaceAll('{{project}}', 'Portal').replaceAll('{{check}}', 'npm test')
+    .replaceAll('{{base}}', 'main').replaceAll('{{live}}', '`main` or `production`').trimEnd()}\n`);
+});
+
+test('a project with develop is told to cut from, rebase on and open its draft against develop', () => {
+  const text = filledSection({ ...settings, level: 'managed', branches: { main: 'main', develop: 'develop', production: 'production' } });
+  assert.equal(text.match(/`origin\/develop`/g)?.length, 2, text);
+  assert.match(text, /cut from `origin\/develop`/);
+  assert.match(text, /rebase on `origin\/develop`/);
+  assert.match(text, /draft pull request for it against `develop`/);
+  assert.match(text, /never push `main`, `develop` or `production`/);
+  assert.doesNotMatch(text, /cut from `origin\/main`|rebase on `origin\/main`/);
+});
+
+test('a project without develop is told main, as before', () => {
+  const text = filledSection({ ...settings, level: 'basics', branches: { main: 'main', develop: null, production: null } });
+  assert.match(text, /cut from `origin\/main`/);
+  assert.match(text, /rebase on `origin\/main`/);
+  assert.match(text, /draft pull request for it against `main`/);
+  assert.match(text, /never push `main` or `production`/);
+  assert.doesNotMatch(text, /develop/);
 });
 
 test('sectionOf finds the section in text with Windows line endings, and returns null without one', () => {

@@ -355,7 +355,7 @@ test('release-manager plans the work, starts the sessions, integrates and ships'
 
 test('the CLAUDE.md section stands alone for a session without the plugin', () => {
   const text = read('templates/claude-md-section.md');
-  for (const word of ['<!-- devkit:start -->', '<!-- devkit:end -->', 'never push `main`', 'Reports:', 'pull request', '{{check}}', '{{project}}', '/devkit:']) {
+  for (const word of ['<!-- devkit:start -->', '<!-- devkit:end -->', 'never push {{live}}', 'cut from `origin/{{base}}`', 'rebase on `origin/{{base}}`', 'against `{{base}}`', 'Reports:', 'pull request', '{{check}}', '{{project}}', '/devkit:']) {
     assert.ok(text.includes(word), `the section lacks ${word}`);
   }
   assert.ok(text.split('\n').length < 25, 'the section is 25 lines or more');

@@ -262,10 +262,28 @@ const CHECKS = [
       const odd = ctx.refs()
         .filter((ref) => ref.startsWith('refs/heads/'))
         .map((ref) => ref.slice('refs/heads/'.length))
-        .filter((name) => name !== 'main' && name !== 'production' && !name.startsWith('release/v'))
+        .filter((name) => !['main', 'develop', 'production'].includes(name) && !name.startsWith('release/v'))
         .filter((name) => !FITTING_BRANCH.test(name));
       if (odd.length === 0) return ok('every branch fits');
       return notOk(listSome(odd), 'finish, merge or delete them; new work starts on feat/<issue>-<few-words> (nothing is renamed here)');
+    },
+  },
+  {
+    id: 'develop-branch',
+    standard: 'a managed project names develop, and origin has it',
+    check(ctx) {
+      const settings = ctx.needSettings();
+      if (typeof settings === 'string') return notOk(settings, `write ${SETTINGS_FILE} first`);
+      if (settings.level !== 'managed') return ok('basics: no develop needed');
+      const name = settings.branches.develop;
+      if (!name) {
+        return notOk('managed, and its settings name no develop',
+          'make develop with develop.mjs, run the whole check on it, push it, and set branches.develop, as /devkit:refresh does');
+      }
+      if (!ctx.refs().includes(`refs/remotes/origin/${name}`)) {
+        return notOk(`origin has no ${name}`, `make it with develop.mjs if it is not here, run the whole check on it, then push it`);
+      }
+      return ok(`${name} is on origin`);
     },
   },
   {
@@ -397,7 +415,7 @@ class GitHubUnreachable extends Error {}
 
 /**
  * Where a project stands against the standard: one finding per check,
- * always all fourteen, in order. It only reads.
+ * always all fifteen, in order. It only reads.
  * @param {string} projectDir
  * @param {{ exec: Exec, userSettingsPath: string, desktopDataDir?: string | null, projectsNeed?: string,
  *   shared?: { package: string, repo: string }[] }} opts

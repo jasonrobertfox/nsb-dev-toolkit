@@ -97,7 +97,8 @@ test('planNewProject: the repo, the folder and the settings', () => {
 test('planNewProject: CLAUDE.md is the name, then the template filled in', () => {
   const plan = planNewProject({ name: 'Tank Level Alarm', config, toolkitVersion: '0.1.0' });
   const expected = '# Tank Level Alarm\n\n'
-    + TEMPLATE.replaceAll('{{project}}', 'Tank Level Alarm').replaceAll('{{check}}', 'echo no checks yet');
+    + TEMPLATE.replaceAll('{{project}}', 'Tank Level Alarm').replaceAll('{{check}}', 'echo no checks yet')
+      .replaceAll('{{base}}', 'main').replaceAll('{{live}}', '`main` or `production`');
   assert.equal(plan.files['CLAUDE.md'], expected);
   assert.doesNotMatch(plan.files['CLAUDE.md'], /\{\{/);
 });
