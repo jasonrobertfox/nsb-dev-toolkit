@@ -6,7 +6,6 @@ export const SETTINGS_FILE = '.claude/dev-toolkit.json';
 
 /**
  * @typedef {{
- *   toolkit: string,
  *   project: string,
  *   repo: string,
  *   level: 'basics' | 'managed',
@@ -54,9 +53,8 @@ export function validateSettings(obj) {
   if (!isObject(obj)) return ['the settings must be a JSON object'];
   const problems = [];
 
-  for (const field of ['toolkit', 'project']) {
-    if (!isText(obj[field])) problems.push(`${field} is required and must be text`);
-  }
+  // A `toolkit` left in a project's file from before 0.8.0 is read past, as is any setting the toolkit drops.
+  if (!isText(obj.project)) problems.push('project is required and must be text');
   if (!isText(obj.repo)) problems.push('repo is required and must be text: "owner/name"');
   else if (!REPO.test(obj.repo)) problems.push(`repo must be "owner/name", not "${obj.repo}"`);
   if (!LEVELS.includes(obj.level)) problems.push('level is required and must be "basics" or "managed"');
@@ -163,7 +161,6 @@ export function settingsFrom(text) {
   if (problems.length > 0) throw new SettingsError('invalid', problems);
 
   return {
-    toolkit: obj.toolkit,
     project: obj.project,
     repo: obj.repo,
     level: obj.level,

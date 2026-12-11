@@ -47,7 +47,7 @@ test('a valid file reads with defaults filled', () => {
 });
 
 test('every missing required field is named', () => {
-  assert.deepEqual(validateSettings({}).length, 5);
+  assert.deepEqual(validateSettings({}).length, 4);
   assert.ok(validateSettings({}).some((p) => p.includes('commands.check')));
 });
 
@@ -144,5 +144,16 @@ test('a project names its develop branch, or none', () => {
     const problems = validateSettings({ ...minimal(), branches: same });
     assert.equal(problems.length, 1, JSON.stringify(same));
     assert.match(problems[0], /branches.develop must differ from main and production/);
+  }
+});
+
+test('a settings file with no toolkit is valid, and one that still names it is too, and neither is read', () => {
+  const { toolkit, ...withoutToolkit } = minimal();
+  assert.deepEqual(validateSettings(withoutToolkit), []);
+  assert.deepEqual(validateSettings(minimal()), []);
+  for (const settings of [withoutToolkit, minimal()]) {
+    const { dir } = tempRepo();
+    writeSettings(dir, JSON.stringify(settings));
+    assert.equal('toolkit' in readSettings(dir), false);
   }
 });
