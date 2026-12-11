@@ -962,3 +962,27 @@ test('a project refreshed onto develop, no copy on disk naming it: no work sessi
   takeRole(p.data, 'o/n', { sessionId: 'mgr', title: 'Release manager (v0.2.0)' });
   assert.equal(hook(p.data, bash(p.dir, 'git push origin develop', 'mgr')).status, 0, 'the release manager pushes develop');
 });
+
+test('a work session in a managed project is stopped running finish.mjs or ship.mjs', () => {
+  const run = [
+    'node "C:/Users/Jason Fox/.claude/plugins/devkit/scripts/finish.mjs" feat/12-bills --cwd . --data x',
+    'node scripts/ship.mjs --cwd . --data x', 'node.exe ./ship.mjs --dry-run',
+    'cd x && node "C:\\Program Files\\devkit\\scripts\\finish.mjs" feat/1-x --data y',
+  ];
+  for (const command of run) {
+    assert.equal(decide({ command, sessionId: 'other', settings, role, currentBranch: 'feat/1-x' }).allow, false, command);
+  }
+  assert.equal(decide({ command: '& node "C:/devkit/scripts/ship.mjs" --data x', sessionId: 'other', settings, role, currentBranch: 'feat/1-x', shell: 'powershell' }).allow, false);
+});
+
+test('the release manager runs finish.mjs and ship.mjs, and a work session runs hand-over.mjs', () => {
+  assert.equal(decide({ command: 'node "C:/devkit/scripts/ship.mjs" --data x', sessionId: 'mgr', settings, role, currentBranch: 'main' }).allow, true);
+  assert.equal(decide({ command: 'node "C:/devkit/scripts/finish.mjs" feat/1-x --data x', sessionId: 'mgr', settings, role, currentBranch: 'main' }).allow, true);
+  assert.equal(decide({ command: 'node "C:/devkit/scripts/hand-over.mjs" --test none --data x', sessionId: 'other', settings, role, currentBranch: 'feat/1-x' }).allow, true);
+});
+
+test('in a basics project anyone runs ship.mjs, and printing the command is not stopped', () => {
+  assert.equal(decide({ command: 'node "C:/devkit/scripts/ship.mjs" --branch feat/1-x --data x', sessionId: 'other', settings: basics, role, currentBranch: 'feat/1-x' }).allow, true);
+  assert.equal(decide({ command: 'echo node scripts/ship.mjs', sessionId: 'other', settings, role, currentBranch: 'feat/1-x' }).allow, true);
+  assert.equal(decide({ command: 'cat scripts/finish.mjs', sessionId: 'other', settings, role, currentBranch: 'feat/1-x' }).allow, true);
+});
