@@ -17,4 +17,4 @@ Finish what you find. A fault or loose end you come across in what you're buildi
 7. When there is something for Jason to look at, label the issue `node "{{labels}}" set <n> to-look --repo {{repo}}` and show it to him.
 8. On his OK, hand over with the `hand-over` skill (`/devkit:hand-over`), never `superpowers:finishing-a-development-branch`; your note names the design and plan files.
 
-You never push `main` or the production branch, and you never merge a pull request: the release manager does that.
+You never push `main`, the develop branch or the production branch, and you never merge a pull request: the release manager does that.
