@@ -5,6 +5,15 @@ export type Progress = { total: number; back: number; waiting: number; building:
 /** A session on the toolkit's board working on more than one of a project's items, its lead issue first. */
 export type Batch = { title: string; issues: number[] }
 
+/** Where one task of a plan stands: its tests passed, it is begun, or not yet. */
+export type TaskState = 'done' | 'started' | 'todo'
+
+/** One stream of a plan's tasks, named by the plan (null for its unnamed lane), its tasks in plan order. */
+export type Lane = { name: string | null; tasks: TaskState[] }
+
+/** The plan a session building a project's pieces works from: its open issues and its lanes. */
+export type Plan = { issues: number[]; lanes: Lane[] }
+
 export type Project = {
   project: string
   /** The project's folder, to tell which project a session's folder is in; null when the reading has none. */
@@ -17,6 +26,8 @@ export type Project = {
   problems: string[]
   /** The sessions working on several of its items, each drawn as one bubble. */
   batches: Batch[]
+  /** The plans of its pieces being built, each drawn as a bar for each lane under its card. */
+  plans: Plan[]
 }
 
 export type Need = {

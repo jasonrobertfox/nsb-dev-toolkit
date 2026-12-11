@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { Elements, EngineInterface, Register, RenderChildren, RenderSurface } from 'claude-code'
 
-import type { Batch, Item, Need, Progress, Project, SavedLink, Standing, View, Waiting } from '../types'
+import type { Batch, Item, Lane, Need, Plan, Progress, Project, SavedLink, Standing, TaskState, View, Waiting } from '../types'
 
 const PANE = 'standing'
 const TITLE = 'Development standing'
@@ -12,9 +12,9 @@ const CHECK_MS = 30_000
 // When a turn of this session ends, a reading older than this is taken again.
 const AFTER_TURN_MS = 15_000
 // Change the name when the kept reading gains a field the panel needs (here,
-// each project's batches): a session still running an earlier version keeps
-// writing the old shape under the old name, and would overwrite this one.
-const STORE_KEY = 'standing-3'
+// each project's plans, for the lanes): a session still running an earlier
+// version keeps writing the old shape under the old name, and would overwrite this one.
+const STORE_KEY = 'standing-4'
 // Where the toolkit is cloned, for when this panel is not installed from it.
 const TOOLKIT = 'C:/Software Development/nsb-dev-toolkit'
 const SCRIPT = 'plugins/devkit/scripts/dashboard.mjs'
@@ -37,10 +37,10 @@ const HOST_ID = /^local_[0-9a-f-]+$/i
 const SESSION_LINK = /^claude:\/\/claude\.ai\/epitaxy\/local_[0-9a-f-]+$/i
 
 const EMPTY: View = { standing: null, isReading: false, problem: null, waiting: [], links: {} }
-// Change the tag when View's fields change: it declines what an earlier
-// version stored, which outlives a reload.
+// Change the tag when View's fields change (here, each project's plans): it
+// declines what an earlier version stored, which outlives a reload.
 const view = atom({ plugin: 'devkit-panel', key: 'view' } as const, EMPTY, {
-  shape: 'view-6',
+  shape: 'view-7',
 })
 
 const WAIT_WORDS: Record<string, string> = {
@@ -84,6 +84,14 @@ const STATUS_GLYPH: Record<string, string> = {
   'to-look': '▣',
   building: '□',
 }
+// A lane's bar, a picture too: a task done in the project bar's green, one
+// begun in a blue that reads on a light and a dark window, the rest in the building grey.
+const TASK_FILL: Record<TaskState, string> = {
+  done: STATUS_FILL['in-release'] as string,
+  started: '#378add',
+  todo: STATUS_FILL.building as string,
+}
+const TASK_STATES: readonly string[] = ['done', 'started', 'todo']
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const READY = /ready to ship/i
 
@@ -130,6 +138,21 @@ function pick(raw: unknown): Standing {
         issues: [...new Set((Array.isArray(b.issues) ? b.issues : []).map(count))].filter(n => open.has(n)),
       }))
       .filter(b => b.issues.length > 1)
+    // Each plan's open issues and its lanes, each lane's name a session's words; anything else is left out.
+    const plans: Plan[] = list(p.plans)
+      .filter(plan => plan !== null && typeof plan === 'object')
+      .map(plan => ({
+        issues: [...new Set((Array.isArray(plan.issues) ? plan.issues : []).map(count))].filter(n => open.has(n)),
+        lanes: list(plan.lanes)
+          .filter(one => one !== null && typeof one === 'object' && Array.isArray(one.tasks) && one.tasks.length > 0)
+          .map(one => ({
+            name: typeof one.name === 'string' && cut(one.name) !== '' ? cut(one.name) : null,
+            tasks: (one.tasks as unknown[]).map(state =>
+              typeof state === 'string' && TASK_STATES.includes(state) ? (state as TaskState) : 'todo',
+            ),
+          })),
+      }))
+      .filter(plan => plan.issues.length > 0 && plan.lanes.length > 0)
     const g = (p.progress ?? {}) as Record<string, unknown>
     const progress: Progress = {
       total: items.length,
@@ -148,6 +171,7 @@ function pick(raw: unknown): Standing {
       later: count(p.later),
       problems: (Array.isArray(p.problems) ? p.problems : []).map(one => text(one)).filter(Boolean),
       batches,
+      plans,
     }
   })
   const needsYou: Need[] = list(d.needsYou).map(n => ({
@@ -204,6 +228,36 @@ function barPicture(items: readonly Item[]) {
 /** The bar as characters, for a surface that draws no picture. */
 function barGlyphs(items: readonly Item[]) {
   return items.map(item => STATUS_GLYPH[item.status] ?? '□').join('')
+}
+
+/** How many of a lane's tasks are done. */
+const doneIn = (lane: Lane) => lane.tasks.filter(state => state === 'done').length
+
+/**
+ * A lane's name as shown: its own, else nothing when it is the plan's only
+ * lane, else "Other" beside named ones.
+ */
+const laneName = (lane: Lane, lanes: readonly Lane[]) => lane.name ?? (lanes.length === 1 ? null : 'Other')
+
+/** A lane in words, for a reader that cannot see its bar: "Panel card 1 of 4". */
+function laneWords(lane: Lane, lanes: readonly Lane[]) {
+  const name = laneName(lane, lanes)
+
+  return `${name === null ? '' : `${name} `}${doneIn(lane)} of ${lane.tasks.length}`
+}
+
+/** A lane's bar as a picture: one segment for each task, in plan order. */
+function lanePicture(tasks: readonly TaskState[]) {
+  const wide = 1200
+  const tall = 6
+  const gap = 12
+  const each = (wide - gap * (tasks.length - 1)) / tasks.length
+  const parts = tasks.map(
+    (state, at) =>
+      `<rect x="${(at * (each + gap)).toFixed(2)}" width="${each.toFixed(2)}" height="${tall}" rx="2" fill="${TASK_FILL[state]}"/>`,
+  )
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${wide} ${tall}" width="${wide}" height="${tall}" preserveAspectRatio="none">${parts.join('')}</svg>`
 }
 
 
@@ -517,6 +571,8 @@ type Piece = {
   status: string
   /** Where a click goes: the session's saved link, else the lead issue on GitHub; null for nowhere. */
   address: string | null
+  /** The lanes of the plan it is built from: the first plan naming its lead, else any of its issues; none for no plan. */
+  lanes: Lane[]
 }
 
 /**
@@ -555,10 +611,20 @@ function piecesOf(p: Project, links: Readonly<Record<string, SavedLink>>): Piece
   const groups = new Map<number, Item[]>()
   for (const item of p.items) groups.set(top(item.number), [...(groups.get(top(item.number)) ?? []), item])
   const place = new Map(p.items.map((item, at) => [item, at]))
+  const lanesFor = (lead: Item, items: readonly Item[]) =>
+    (p.plans.find(plan => plan.issues.includes(lead.number)) ??
+      p.plans.find(plan => items.some(i => plan.issues.includes(i.number))))?.lanes ?? []
   const pieces = [...groups.values()].map((items): Piece => {
     const only = items[0] as Item
     if (items.length === 1) {
-      return { items, name: null, lead: only, status: only.status, address: saved(only.number)?.link ?? only.url }
+      return {
+        items,
+        name: null,
+        lead: only,
+        status: only.status,
+        address: saved(only.number)?.link ?? only.url,
+        lanes: lanesFor(only, items),
+      }
     }
     const numbers = new Set(items.map(i => i.number))
     const batch = p.batches.find(b => b.issues.some(n => numbers.has(n)))
@@ -573,6 +639,7 @@ function piecesOf(p: Project, links: Readonly<Record<string, SavedLink>>): Piece
       lead,
       status: STAGES[least] ?? 'building',
       address: link?.link ?? lead.url,
+      lanes: lanesFor(lead, items),
     }
   })
   const first = (piece: Piece) => Math.min(...piece.items.map(i => place.get(i) ?? 0))
@@ -775,6 +842,41 @@ export const register: Register = on => {
         </Box>
       )
     }
+    // A lane's name takes the same width on every line, so each lane's bar starts at the same column.
+    const nameWidth = columns === null ? 16 : Math.min(16, Math.max(6, Math.floor(columns / 3)))
+    /** The lanes a card shows: only while it is being built or waits on him. */
+    const shownLanes = (lanes: readonly Lane[], status: string) =>
+      status === 'building' || status === 'to-look' ? lanes : []
+    /** A lane's one line: its name (none for a plan's only, unnamed lane), its bar, and its count or ✓ when done. */
+    const laneLine = (one: Lane, lanes: readonly Lane[]) => {
+      const name = laneName(one, lanes)
+      const done = doneIn(one)
+      const isDone = done === one.tasks.length
+      const { Svg } = ui
+
+      return (
+        <Box flexDirection="row" gap={1} minWidth={0} alignItems="center">
+          {name !== null && (
+            <Box width={nameWidth} flexShrink={0} overflow="hidden">
+              <Text dimColor size="footnote" wrap="truncate-end">
+                {fit(name, nameWidth)}
+              </Text>
+            </Box>
+          )}
+          <Box flexGrow={1} flexShrink={1} minWidth={0}>
+            {e.surface !== 'terminal' && (
+              <Svg source={lanePicture(one.tasks)} alt={`${name === null ? '' : `${name}: `}${done} of ${one.tasks.length} done`} height={6} />
+            )}
+          </Box>
+          <Text size="footnote" dimColor={!isDone} color={isDone ? TASK_FILL.done : undefined}>
+            {isDone ? '✓' : `${done}/${one.tasks.length}`}
+          </Text>
+        </Box>
+      )
+    }
+    /** A card's label for a screen reader, ending with its lanes in words. */
+    const withLanes = (label: string, lanes: readonly Lane[]) =>
+      [label, ...lanes.map(one => laneWords(one, lanes))].join(', ')
     const sessions = v.waiting.map(w => describe(w, standing?.projects ?? []))
     // By project: what a waiting session asks about each item, and the
     // sessions on no item. Sessions of no project are listed at the bottom.
@@ -912,6 +1014,9 @@ export const register: Register = on => {
                     // The whole card is the click: the session working on it, else the (lead) issue on GitHub.
                     const address = piece.address
                     const press = () => (address === null ? undefined : openAddress($, address))
+                    // Under its issue lines, a line for each lane of its plan while it is being built.
+                    const lanes = shownLanes(piece.lanes, status)
+                    const laneLines = lanes.map(one => laneLine(one, lanes))
 
                     if (piece.name === null) {
                       const item = piece.lead
@@ -921,19 +1026,20 @@ export const register: Register = on => {
                         <Button
                           key={`card-${at}-${item.number}`}
                           plain
-                          label={`#${item.number} ${cut(item.title)}, ${words(status)}`}
+                          label={withLanes(`#${item.number} ${cut(item.title)}, ${words(status)}`, lanes)}
                           onPress={press}
                         >
                           {card(
                             ui,
                             e.surface,
                             status,
-                            question === null ? (
+                            question === null && laneLines.length === 0 ? (
                               first
                             ) : (
                               <Box flexDirection="column" minWidth={0}>
                                 {first}
                                 {question}
+                                {laneLines}
                               </Box>
                             ),
                           )}
@@ -963,7 +1069,10 @@ export const register: Register = on => {
                       <Button
                         key={`bubble-${at}-${piece.lead.number}`}
                         plain
-                        label={`${piece.name}, ${piece.items.length} issues (${piece.items.map(i => `#${i.number}`).join(', ')}), ${words(status)}`}
+                        label={withLanes(
+                          `${piece.name}, ${piece.items.length} issues (${piece.items.map(i => `#${i.number}`).join(', ')}), ${words(status)}`,
+                          lanes,
+                        )}
                         onPress={press}
                       >
                         {card(
@@ -974,6 +1083,7 @@ export const register: Register = on => {
                             {header}
                             {question}
                             {piece.items.map(item => issueLine(item, item.status, ink))}
+                            {laneLines}
                           </Box>,
                         )}
                       </Button>
