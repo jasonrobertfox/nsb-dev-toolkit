@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -159,4 +159,38 @@ test('check says in one line when it cannot read the file, or is given none', ()
   const none = spawnSync(process.execPath, [SCRIPT, 'check'], { encoding: 'utf8' });
   assert.equal(none.status, 1);
   assert.match(none.stderr, /check <file>/);
+});
+
+// The template: a whole sample page, in the form the check holds.
+
+const TEMPLATE = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'devkit', 'templates', 'roadmap.html');
+const template = () => readFileSync(TEMPLATE, 'utf8');
+
+test("the template as shipped has one fault, its sample mark, and none once the mark is off", () => {
+  const faults = checkPage(template());
+  assert.equal(faults.length, 1, faults.join('\n'));
+  assert.match(faults[0], /sample mark/);
+  assert.deepEqual(checkPage(template().replace(' data-template="sample"', '')), []);
+});
+
+test('the template has both color schemes and the whole drawing kit', () => {
+  const text = template();
+  assert.match(text, /prefers-color-scheme: dark/);
+  for (const name of ['f', 'f2', 'h', 'k', 'a', 'c', 'd', 'e', 'x', 'xs', 'xh']) {
+    assert.match(text, new RegExp(`^\\.${name} \\{`, 'm'), `the drawing kit lacks .${name}`);
+  }
+  for (const [, svg] of text.matchAll(/(<svg\b[^>]*>)/g)) assert.match(svg, /viewBox="0 0 120 80" role="img" aria-label="[^"]+"/);
+});
+
+test('the template shows one of each part: an item waiting on Jason with its first question, a hand task with no issue, the proposal', () => {
+  const text = template();
+  assert.match(text, /<span class="tag you">/);
+  assert.match(text, /<p class="q">First question:/);
+  assert.match(text, /<span class="t">The mail key<\/span> <span class="tag you">first<\/span>\s*<ol class="steps">/);
+  assert.match(text, /<h2 id="next">A proposal for /);
+  assert.match(text, /<title>[^<]+<\/title>\s*<meta name="claude:search" content="[^"]+">/);
+});
+
+test('the template names no project', () => {
+  assert.doesNotMatch(template(), /japanese|carpentry|timber|joinery|nsb|jasonrobertfox/i);
 });
