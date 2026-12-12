@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.0
+
+Every project's roadmap takes one form, the "Outstanding work" page Jason approved, made by a skill. Projects have nothing to do.
+
+- New skill: `/devkit:roadmap`, for "make a roadmap", "outstanding work", "what's left" or "plan the next release". It gathers a project's open issues, milestones, standing and latest release, and publishes one private page: status tiles, the release just shipped, every open item numbered so Jason can answer by its number, each with a small drawing, and a proposal for the next release. A project keeps one page: making it again publishes a new version of the same one.
+- New template: `templates/roadmap.html`, a whole sample page with its styles, both color schemes and its drawing kit.
+- `roadmap.mjs check <file>` names every way a page has left the form, before it is published. It changes nothing.
+- The release manager makes and updates a project's roadmap with the skill.
+
 ## 0.8.0
 
 A finished piece is closed as it comes in, each session reads only its own rules, and handing over, finishing a piece and shipping are one command each. Projects have nothing to do: a project's settings no longer name a toolkit version, no session is told a project is behind, and each project's `CLAUDE.md` section and status labels are brought up by its release manager at the start of its next release, on `develop`.
