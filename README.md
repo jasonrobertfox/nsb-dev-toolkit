@@ -39,7 +39,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       scripts/ports.mjs                 a dev server port of its own for each folder, unique across every project
       scripts/refresh.mjs               brings a project's CLAUDE.md section up to the template, naming any line it would drop
       scripts/release-notes.mjs         what shipped since the last version, from the commits, as notes or data
-      scripts/roadmap.mjs               where a project's roadmap page is, kept in the data folder
+      scripts/roadmap.mjs               where a project's roadmap page is, kept in the data folder, and whether a page keeps the form
       scripts/role.mjs                  who holds the release manager role
       scripts/ship.mjs                  the ship after Jason's yes: a release, a patch or a basics branch into main, checked, tagged, released
       scripts/standing.mjs              where one project stands: live, next, work in progress, what waits on Jason
@@ -64,11 +64,13 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       skills/improve-toolkit/           changes the toolkit from any project, on a branch, on Jason's yes
       skills/cleanup/                   sweeps up finished worktrees and branches after a dry run and Jason's yes
       skills/dashboard/                 shows where every project stands and publishes the private page
+      skills/roadmap/                   makes a project's one private roadmap page, in the form Jason approved, from its open issues
       skills/ask/                       how every session asks Jason: one decision card, drawn when visual
       skills/refresh/                   a running session re-reads the rules when Jason asks; it changes nothing
       templates/dev-toolkit.json        a project's settings file
       templates/claude-md-section.md    the rules written into a project's CLAUDE.md, for cloud sessions
       templates/work-brief.md           the brief a work session starts from
+      templates/roadmap.html            the roadmap page's form: a whole sample page with its styles and drawing kit
     plugins/devkit-panel/               the development standing as a panel beside the chat (its own README says how it works)
     test/                               one test file per module, run with npm test
 

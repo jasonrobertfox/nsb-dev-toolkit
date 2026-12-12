@@ -32,7 +32,7 @@ Read the board (`node "${CLAUDE_PLUGIN_ROOT}/scripts/work.mjs" list`) and the ro
 2. When it stops on a conflict, resolve it in the develop checkout and commit; on a failed check, fix it there and commit; then run it again with the same branches.
 3. Archive each finished piece's session with the app's session tool (only on that yes), and name any worktree it kept to Jason in one line.
 4. Restart the preview: where the settings name `preview`, nothing starts; else stop yours and start it again with the port and command `node "${CLAUDE_PLUGIN_ROOT}/scripts/ports.mjs" take --cwd "<develop checkout>" --data "${CLAUDE_PLUGIN_DATA}"` prints, `PORT` set to that port. Give Jason the address once per release.
-5. Update the roadmap page, tell Jason "#<n> finished.", and when every planned piece is on `develop`, propose the release.
+5. Update the roadmap page where there is one, as `/devkit:roadmap` says, tell Jason "#<n> finished.", and when every planned piece is on `develop`, propose the release.
 
 ## The release
 
@@ -46,6 +46,6 @@ Read the board (`node "${CLAUDE_PLUGIN_ROOT}/scripts/work.mjs" list`) and the ro
 
 1. List this app's sessions: the release's work sessions are those this session started and has not closed; every other open session's folder goes in `--keep`. Show the sweep's dry run: `node "${CLAUDE_PLUGIN_ROOT}/scripts/cleanup.mjs" --cwd . --data "${CLAUDE_PLUGIN_DATA}" --keep "<folder>"`. If you cannot tell which sessions are open, say so: the answer then sweeps nothing.
 2. Ask as `/devkit:ask` says: "<version> is live: how do we close it?", with the sessions it would archive, the dry run's lines and the issues closed. **A. Close and clean up**; **B. Close and start the next release** (A, then a fresh release manager, detached). Recommend B when open issues wait.
-3. On his one yes: archive those sessions; the same cleanup command with `--apply`, then `--apply --remote`; refresh the dashboard as `/devkit:dashboard` says, and the roadmap; one line to each `keepEfforts` effort with the Keep connector's `leave_off`.
+3. On his one yes: archive those sessions; the same cleanup command with `--apply`, then `--apply --remote`; refresh the dashboard as `/devkit:dashboard` says, and the roadmap as `/devkit:roadmap` says; one line to each `keepEfforts` effort with the Keep connector's `leave_off`.
 4. On B: start a fresh session in the main checkout (`use_worktree: false`) on Fable with `/devkit:release-manager`, detach it, stop shipping here, and archive this session last.
 5. After a resume, retake the role with the same `role.mjs take`, this session's new id and its title.
