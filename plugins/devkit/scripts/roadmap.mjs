@@ -53,14 +53,15 @@ export function checkPage(source) {
   }
   if (!/<div class="card">/.test(html)) faults.push('there is no card for the release just shipped');
   if (/<pre\b/i.test(html)) faults.push('a <pre> block: draw it as an inline SVG, never ASCII art');
-  if (/<img\b/i.test(html)) faults.push('a picture file (<img>): a drawing is an inline SVG');
+  if (/<(?:img|image)\b/i.test(html)) faults.push('a picture file (<img> or <image>): a drawing is an inline SVG of shapes');
 
   const items = itemsOf(html);
-  if (!items.length) faults.push('the page has no numbered items');
+  // With nothing open a page has no item lists at all; a list without numbers has lost the form.
+  if (!items.length && /<ol class="n">|<li\b/.test(html)) faults.push('the page has no numbered items');
   for (const { n, text } of items) {
     const svg = /<svg\b[^>]*>/.exec(text);
     if (!svg) faults.push(`item ${n} has no drawing`);
-    else if (!/\baria-label="[^"]*\S[^"]*"/.test(svg[0])) faults.push(`item ${n}'s drawing has no aria-label saying what it shows`);
+    else if (!/\baria-label="[^"]*[^"\s][^"]*"/.test(svg[0])) faults.push(`item ${n}'s drawing has no aria-label saying what it shows`);
     if (!/<span class="t">\s*[^<\s]/.test(text)) faults.push(`item ${n} has no title`);
   }
   const numbers = items.map((i) => i.n);
@@ -90,7 +91,7 @@ function checkCli(file) {
   const faults = checkPage(html);
   if (faults.length) throw new Error(faults.join('\n'));
   const count = itemsOf(html.replace(/<!--[\s\S]*?-->/g, '')).length;
-  console.log(`The page keeps the form: ${count} items, numbered 1 to ${count}.`);
+  console.log(count ? `The page keeps the form: ${count} items, numbered 1 to ${count}.` : 'The page keeps the form: nothing is open.');
 }
 
 if (isMain(import.meta.url)) {

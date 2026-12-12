@@ -120,9 +120,24 @@ test('a pre block and a picture file are faults; the same words in a comment are
   assert.deepEqual(checkPage(page({ extra: '<!-- never a <pre> block or an <img>, and <html data-template> goes -->' })), []);
 });
 
-test('a page with no numbered items says so once and does not throw', () => {
+test('a page with item lists but no numbered items says so once and does not throw', () => {
   const faults = checkPage(page({ items: [], next: [] }));
   assert.equal(faults.filter((f) => /no numbered items/.test(f)).length, 1);
+});
+
+test('a page for a project with nothing open keeps the form: no item lists, the proposal still last', () => {
+  const empty = page({ items: [], next: [] }).replace(/<ol class="n">[\s\S]*?<\/ol>/g, '<p>Nothing is open.</p>');
+  assert.deepEqual(checkPage(empty), []);
+  assert.match(checkPage(empty.replace('id="next"', 'id="later"')).join('\n'), /last group is not the proposal/);
+});
+
+test('an empty label is a fault wherever it stands in the tag, and so is a picture file inside a drawing', () => {
+  const empty = item(2).replace('role="img" aria-label="A box"', 'aria-label=" " role="img"');
+  assert.match(checkPage(page({ items: [item(1), empty] })).join('\n'), /item 2's drawing has no aria-label/);
+  const blank = item(2).replace('role="img" aria-label="A box"', 'aria-label="" role="img"');
+  assert.match(checkPage(page({ items: [item(1), blank] })).join('\n'), /item 2's drawing has no aria-label/);
+  const picture = item(2).replace('<rect class="f"', '<image href="a.png"/><rect class="f"');
+  assert.match(checkPage(page({ items: [item(1), picture] })).join('\n'), /picture file/);
 });
 
 test('a hand task with no issue link is allowed', () => {

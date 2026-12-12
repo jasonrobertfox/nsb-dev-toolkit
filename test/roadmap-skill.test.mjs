@@ -72,6 +72,12 @@ test('every item is numbered through the whole page and has a drawing that is ne
   assert.match(text, /tag you/);
 });
 
+test('the skill says what to do in a project not on the standard, and when nothing is open', () => {
+  assert.match(text, /not on the standard[^\n]*look among Jason's own artifacts/);
+  assert.match(text, /not on the standard[^\n]*record no address/);
+  assert.match(text, /nothing open/i);
+});
+
 test('the page ends with a proposal for the next release', () => {
   assert.match(text, /\*\*The proposal:\*\* last/);
 });
