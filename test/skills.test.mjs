@@ -22,7 +22,7 @@ export function read(relPath, root = PLUGIN) {
 }
 
 const FIRST_SKILLS = ['start-feature', 'hand-over', 'release-manager', 'adopt', 'improve-toolkit', 'cleanup', 'dashboard'];
-const SKILLS = [...FIRST_SKILLS, 'ask', 'refresh'];
+const SKILLS = [...FIRST_SKILLS, 'ask', 'refresh', 'roadmap'];
 const PAGES = ['STANDARD.md', 'WORK.md', 'RELEASE.md'];
 const SECTION = 'templates/claude-md-section.md';
 const BRIEF = 'templates/work-brief.md';
@@ -145,6 +145,7 @@ test('every skill has its frontmatter, its name and the words a person would say
     'improve-toolkit': ['improve the toolkit', 'change the toolkit', 'fix the toolkit'],
     cleanup: ['clean up', 'sweep', 'stale worktrees', 'old branches'],
     dashboard: ['dashboard', 'where does everything stand'],
+    roadmap: ['make a roadmap', 'outstanding work', 'plan the next release'],
   };
   for (const name of SKILLS) {
     const fields = frontmatter(read(`skills/${name}/SKILL.md`));

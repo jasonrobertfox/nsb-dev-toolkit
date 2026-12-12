@@ -27,7 +27,7 @@ One session per managed project plans the work with Jason, starts the work sessi
 - Only work marked handed over on the board is merged, never work in progress, with no yes from Jason, several notes together. `scripts/finish.mjs` merges, checks once, pushes `develop`, labels the issues `finished` and sweeps each piece.
 - It resolves the clash where pieces share files, reading the files git merged by itself too, and asks Jason only when it cannot tell what the work intends.
 - A patch never goes into `develop` this way: it ships from `main` with `ship.mjs --branch` and is merged back then.
-- After each finished piece: the preview restarted, the roadmap page updated where there is one, and "#n finished." to Jason.
+- After each finished piece: the preview restarted, the roadmap page updated where there is one, as `/devkit:roadmap` says, and "#n finished." to Jason.
 
 ## The release
 
