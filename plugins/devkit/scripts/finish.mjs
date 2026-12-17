@@ -6,7 +6,10 @@
 // (its worktree, port, local branch, board entry and branch on GitHub). It
 // stops for a conflict or a failed check, and run again after the fix, it
 // skips what is merged. A patch is refused: it ships from main (ship.mjs).
-// Usage: node finish.mjs <branch> [<branch> …] [--no-sweep] --cwd <dir> --data <dir>
+// With --as <id> (the release role holder's id) its push of develop carries
+// DEVKIT_ROLE=<id>, which the push guard's git hook asks for; in a moved
+// project (`roles: "split"`) it refuses to run for anyone but that holder.
+// Usage: node finish.mjs <branch> [<branch> …] [--no-sweep] [--as <id>] --cwd <dir> --data <dir>
 
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -17,6 +20,7 @@ import { develop } from './develop.mjs';
 import { setStatus } from './labels.mjs';
 import { isMain } from './lib/main.mjs';
 import { projectSettings } from './lib/project.mjs';
+import { asRoleHolder, requireReleaseRole } from './lib/release-role.mjs';
 import { run } from './lib/run.mjs';
 import { drop, readWork } from './lib/work.mjs';
 import { reportedIssues } from './release-notes.mjs';
@@ -79,15 +83,17 @@ function ordered(branches, entries) {
  * is pushed then.
  * @param {string} projectDir any folder of the project
  * @param {string} dataDir
- * @param {{ branches: string[], sweep?: boolean, exec?: Exec,
+ * @param {{ branches: string[], sweep?: boolean, as?: string, exec?: Exec,
  *   runCheck?: (command: string, cwd: string) => { ok: boolean, error?: string } }} opts
  * @returns {{ merged: string[], skipped: string[], pushed: boolean, finished: number[],
  *   swept: { branch: string, kept: string | null }[], problems: string[] }}
  */
-export function finish(projectDir, dataDir, { branches, sweep = true, exec = run, runCheck = shellCheck }) {
+export function finish(projectDir, dataDir, { branches, sweep = true, as, exec = run, runCheck = shellCheck }) {
   if (!branches?.length) throw new Error('name the handed-over branches to finish');
   const top = mainTop(projectDir, exec);
-  const { repo, branches: names } = projectSettings(top, exec).settings;
+  const { settings } = projectSettings(top, exec);
+  const { repo, branches: names } = settings;
+  requireReleaseRole(settings, dataDir, as);
   if (!names.develop) throw new Error('this project has no develop branch: a basics project ships its branch with ship.mjs --branch');
   const entries = new Map(readWork(dataDir, repo).map((e) => [e.branch, e]));
   for (const b of branches) {
@@ -96,7 +102,7 @@ export function finish(projectDir, dataDir, { branches, sweep = true, exec = run
     if (entry.base === names.main) throw new Error(`${b} is a patch: it ships from main with ship.mjs --branch ${b}, and is merged back into develop then`);
   }
 
-  const tree = develop(top, {}, exec).worktree;
+  const tree = develop(top, { as, dataDir }, exec).worktree;
   const git = (...args) => exec('git', args, { cwd: tree });
   if (existsSync(join(git('rev-parse', '--absolute-git-dir'), 'MERGE_HEAD'))) {
     throw new Error(`a merge is in progress in ${tree}: resolve it and commit, then run finish.mjs again`);
@@ -142,7 +148,7 @@ export function finish(projectDir, dataDir, { branches, sweep = true, exec = run
     throw new Error(`the whole check failed on ${names.develop}${result.note ? ` (${result.note})` : ''}: nothing was pushed. `
       + `Fix it in ${tree}, commit, and run finish.mjs again; the fix earns the next run`);
   }
-  git('push', '-q', 'origin', names.develop);
+  exec('git', ['push', '-q', 'origin', names.develop], { cwd: tree, ...asRoleHolder(as) });
 
   const problems = [];
   const finished = reportedIssues(git('log', '--format=%B', `${before}..HEAD`));
@@ -180,7 +186,7 @@ function main(argv) {
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--no-sweep') flags.noSweep = true;
-    else if (arg === '--cwd' || arg === '--data') {
+    else if (arg === '--cwd' || arg === '--data' || arg === '--as') {
       const v = argv[i + 1];
       if (v === undefined || v.startsWith('--')) throw new Error(`${arg} needs a value`);
       flags[arg.slice(2)] = v;
@@ -189,7 +195,7 @@ function main(argv) {
     else branches.push(arg);
   }
   if (!flags.data) throw new Error("--data needs the plugin's data folder");
-  const done = finish(flags.cwd ?? process.cwd(), flags.data, { branches, sweep: !flags.noSweep });
+  const done = finish(flags.cwd ?? process.cwd(), flags.data, { branches, sweep: !flags.noSweep, as: flags.as });
   if (done.merged.length) console.log(`Merged into develop: ${done.merged.join(', ')}.`);
   if (done.skipped.length) console.log(`Already on develop: ${done.skipped.join(', ')}.`);
   console.log(`The whole check passed and develop is pushed. Finished: ${done.finished.map((n) => `#${n}`).join(', ') || 'no issue named'}.`);

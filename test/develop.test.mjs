@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { develop } from '../plugins/devkit/scripts/develop.mjs';
 import { run } from '../plugins/devkit/scripts/lib/run.mjs';
-import { tempRepo } from './helpers.mjs';
+import { moveOver, project as managedProject, tempRepo } from './helpers.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'devkit', 'scripts', 'develop.mjs');
 
@@ -185,4 +185,25 @@ test('the command line says where the checkout is and that develop is not pushed
   const bad = spawnSync(process.execPath, [SCRIPT, '--nope'], { encoding: 'utf8' });
   assert.equal(bad.status, 1);
   assert.match(bad.stderr, /Usage/);
+});
+
+test('in a moved project only the release role holder, named with --as, makes the checkout', () => {
+  const p = managedProject();
+  moveOver(p);
+  const tree = join(p.dir, '.claude', 'worktrees', 'develop');
+  assert.throws(() => develop(p.dir, { dataDir: p.data }), /run this with --as <id>/);
+  assert.throws(() => develop(p.dir, { as: 'architect-1', dataDir: p.data }), /architect-1 does not hold the release role/);
+  assert.equal(existsSync(tree), false, 'nothing made');
+  assert.equal(develop(p.dir, { as: 'integrator-1', dataDir: p.data }).made, true);
+});
+
+test('the command line takes --as', () => {
+  const p = managedProject();
+  moveOver(p);
+  const script = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'devkit', 'scripts', 'develop.mjs');
+  const refused = spawnSync(process.execPath, [script, '--cwd', p.dir, '--data', p.data], { encoding: 'utf8', windowsHide: true });
+  assert.equal(refused.status, 1);
+  assert.match(refused.stderr, /--as/);
+  const made = spawnSync(process.execPath, [script, '--cwd', p.dir, '--data', p.data, '--as', 'integrator-1'], { encoding: 'utf8', windowsHide: true });
+  assert.equal(made.status, 0, made.stderr);
 });

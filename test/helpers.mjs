@@ -1,6 +1,8 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { install } from '../plugins/devkit/scripts/git-hook.mjs';
+import { takeRole } from '../plugins/devkit/scripts/lib/role.mjs';
 import { run } from '../plugins/devkit/scripts/lib/run.mjs';
 import { claim, cloneOf } from '../plugins/devkit/scripts/lib/work.mjs';
 
@@ -159,4 +161,31 @@ export function ghFake(table = { gh: '' }) {
   const exec = (cmd, args, opts) => (cmd === 'gh' ? gh(cmd, args, opts) : run(cmd, args, opts));
   exec.calls = gh.calls;
   return exec;
+}
+
+/**
+ * Move project `p` over as the move will: `roles: "split"` in its settings,
+ * committed on develop (in the worktree that has it checked out, if one does)
+ * and pushed to origin's develop; the push guard's git hook installed; the
+ * release role held by `holder`. Main is left as it was, as a moved
+ * project's main lags until its next release.
+ */
+export function moveOver(p, { holder = 'integrator-1', title = 'Portal Integrator · v0.2.0' } = {}) {
+  const settings = { ...JSON.parse(readFileSync(join(p.dir, '.claude', 'dev-toolkit.json'), 'utf8')), roles: 'split' };
+  const files = { '.claude/dev-toolkit.json': `${JSON.stringify(settings, null, 2)}\n` };
+  const message = 'The project moves to Architect, builders and Integrator.';
+  const block = p.git('worktree', 'list', '--porcelain').split(/\r?\n\r?\n/)
+    .find((lines) => lines.split(/\r?\n/).includes('branch refs/heads/develop'));
+  const tree = block ? block.split(/\r?\n/)[0].slice('worktree '.length).trim() : null;
+  if (tree) {
+    for (const [file, text] of Object.entries(files)) writeFileSync(join(tree, file), text);
+    run('git', ['add', '--', ...Object.keys(files)], { cwd: tree });
+    run('git', ['commit', '-q', '-m', message], { cwd: tree });
+  } else {
+    commitOn(p.dir, 'develop', files, message);
+  }
+  p.git('push', '-q', 'origin', 'develop');
+  p.git('fetch', '-q', 'origin');
+  install(p.dir, p.data);
+  takeRole(p.data, 'o/n', { sessionId: holder, title });
 }

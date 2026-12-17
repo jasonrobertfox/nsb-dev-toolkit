@@ -3,7 +3,10 @@
 // project only the session holding the release manager role may push the live
 // and integration branches (main, develop and production), merge a pull
 // request, or run the project's guarded commands and the toolkit's
-// finish.mjs and ship.mjs.
+// finish.mjs and ship.mjs. In a project that works as Architect, builders and
+// Integrator (`roles: "split"`, read as managed) the same holds for the
+// session holding the release role; every other session is stopped. Any
+// agent meets the git pre-push hook (pre-push.mjs) as well.
 // Usage (as a hook, the hook's JSON on stdin): node guard.mjs --data <dir>
 // A deny writes the reason to stderr and exits 2. Any error exits 0: the
 // guard never stops work by breaking.
@@ -898,6 +901,15 @@ const guardedHere = (place, sessionId) => place.settings?.level === 'managed' &&
 /** The reason a session without the role is stopped in a place. */
 function refusal(place) {
   const { settings, role } = place;
+  // A project that works as Architect, builders and Integrator: whoever does not hold the release role is stopped,
+  // whatever else it is (one session may hold every role).
+  if (settings?.roles === 'split') {
+    return role
+      ? `Only the session holding the release role ships here: "${role.title}" holds it since ${role.since}. `
+        + 'Hand your branch over with /devkit:hand-over. The holder runs the toolkit\'s scripts with --as <its id>.'
+      : `No session holds the release role for ${settings.project}. The session that merges and ships takes it first `
+        + 'with role.mjs take <id> "<title>"; any other hands its branch over with /devkit:hand-over.';
+  }
   return role
     ? `Only the release manager ships here: "${role.title}" has held the role since ${role.since}. `
       + 'Hand your branch over with /devkit:hand-over. If this session is the release manager, retake the role with /devkit:release-manager.'
@@ -1089,10 +1101,13 @@ function placeAt(folder, data) {
     settings = { ...main.settings, guard: { commands: [...new Set(guarded)] } };
   }
   const problem = own.problem ?? main.problem;
-  // A managed project whose refresh onto develop has not reached main yet: no copy on disk names develop, but
-  // origin's develop's does (lib/project.mjs). Read only then, so no other project pays a git call for it.
+  // Origin's develop's settings (lib/project.mjs), read for a project on the toolkit that is not split on disk:
+  // a managed project whose refresh onto develop has not reached main yet (no copy on disk names develop, but
+  // origin's develop's does), or a project moved over to split roles on develop, whose main lags until its next
+  // release. A moved project is judged by that copy.
+  const split = (s) => s?.roles === 'split';
   let ahead = null;
-  if (managed(settings) && !own.settings?.branches.develop && !main.settings?.branches.develop) {
+  if ((own.settings || main.settings) && !split(settings)) {
     try {
       const project = projectSettings(root);
       if (project.ref !== null) ahead = project.settings;
@@ -1100,6 +1115,7 @@ function placeAt(folder, data) {
       // the folder's own settings cannot be read: judged by what is above
     }
   }
+  if (split(ahead)) settings = ahead;
   // A worktree cut before its project named develop, or the other way round, stops every name any copy gives.
   const live = [...new Set([...liveIn(settings), ...liveIn(own.settings), ...liveIn(main.settings), ...liveIn(ahead)])];
   let role = null;
