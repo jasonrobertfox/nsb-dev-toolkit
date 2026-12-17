@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.1
+
+The side panel leaves no notes in a session. Projects have nothing to do.
+
+- It opens itself only in a session with a surface, so a session started in the background no longer gets a `no-surface` note; a desktop that joins later still gets it.
+- Every string it draws from outside (the dashboard's reading, an error from a failed reading, other sessions' words) loses its control characters in one place, so an escape sequence can no longer make Claude Code refuse the panel.
+
 ## 0.10.0
 
 Every project works with a standing Architect, a builder session per piece and a short-lived Integrator, and any agent can hold any role: Claude or Codex. A project changes only when it moves over: its release manager is promoted to Architect, which moves it with one command. Until then a project works as it did.
