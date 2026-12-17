@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { board, claim, cloneOf, drop, lockFs, readWork, setState, workFile } from '../plugins/devkit/scripts/lib/work.mjs';
+import { board, claim, cloneOf, drop, endJob, lockFs, readWork, runningJobs, setState, startJob, workFile } from '../plugins/devkit/scripts/lib/work.mjs';
 import { developAhead, tempRepo } from './helpers.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'devkit', 'scripts', 'work.mjs');
@@ -90,6 +90,95 @@ test('drop removes the entry', () => {
   claim(data, 'o/n', entry('fix/14-login'));
   drop(data, 'o/n', 'feat/12-bills');
   assert.deepEqual(readWork(data, 'o/n').map((e) => e.branch), ['fix/14-login']);
+});
+
+// Jobs: work a session hands to another agent, such as Codex
+
+test('a board file from before jobs reads with jobs [], and bad jobs in a file are dropped, not thrown', () => {
+  const data = tempDir();
+  mkdirSync(dirname(workFile(data, 'o/n')), { recursive: true });
+  const good = { ref: 'r1', agent: 'codex', task: 'task 1', log: null, since: '2026-12-17T10:00:00.000Z', ended: null, result: null };
+  writeFileSync(workFile(data, 'o/n'), JSON.stringify([
+    entry('feat/1-old'),
+    entry('feat/2-odd', { jobs: 'not a list' }),
+    entry('feat/3-mixed', { jobs: [good, { agent: 'codex' }, { task: 'no agent' }, { agent: 'co dex', task: 't' }, 7] }),
+  ]));
+  const read = readWork(data, 'o/n');
+  assert.deepEqual(read.map((e) => e.jobs), [[], [], [good]]);
+});
+
+test('startJob adds a running job, and runningJobs finds it', () => {
+  const data = tempDir();
+  claim(data, 'o/n', entry('feat/12-bills'));
+  const job = startJob(data, 'o/n', 'feat/12-bills', { agent: 'codex', task: 'task 3 of the plan', log: 'C:/logs/run 3.log', ref: 'thread-9' });
+  assert.equal(job.agent, 'codex');
+  assert.equal(job.task, 'task 3 of the plan');
+  assert.equal(job.log, 'C:/logs/run 3.log');
+  assert.equal(job.ref, 'thread-9');
+  assert.equal(job.ended, null);
+  assert.equal(job.result, null);
+  assert.ok(!Number.isNaN(Date.parse(job.since)));
+  const [stored] = readWork(data, 'o/n');
+  assert.deepEqual(stored.jobs, [job]);
+  assert.deepEqual(runningJobs(stored), [job]);
+  assert.deepEqual(runningJobs({ branch: 'x' }), [], 'an entry with no jobs has none running');
+});
+
+test('startJob refuses a branch not on the board, a ref already running, and bad text', () => {
+  const data = tempDir();
+  assert.throws(() => startJob(data, 'o/n', 'feat/9-none', { agent: 'codex', task: 't' }), /no work on the board for feat\/9-none/);
+  claim(data, 'o/n', entry('feat/12-bills'));
+  startJob(data, 'o/n', 'feat/12-bills', { agent: 'codex', task: 't', ref: 'r1' });
+  assert.throws(() => startJob(data, 'o/n', 'feat/12-bills', { agent: 'codex', task: 't2', ref: 'r1' }), /r1 is already running/);
+  assert.throws(() => startJob(data, 'o/n', 'feat/12-bills', { agent: 'codex', task: '' }), /task/);
+  assert.throws(() => startJob(data, 'o/n', 'feat/12-bills', { agent: 'codex', task: 'a\nb' }), /line breaks or control characters/);
+  assert.throws(() => startJob(data, 'o/n', 'feat/12-bills', { agent: 'codex', task: 't', log: 'x\u0007' }), /line breaks or control characters/);
+  assert.throws(() => startJob(data, 'o/n', 'feat/12-bills', { agent: 'codex', task: 't', ref: 'r\r2' }), /line breaks or control characters/);
+  for (const agent of ['', 'co dex', 'codex!', undefined]) {
+    assert.throws(() => startJob(data, 'o/n', 'feat/12-bills', { agent, task: 't' }), /agent/);
+  }
+  startJob(data, 'o/n', 'feat/12-bills', { agent: 'Codex-2', task: 't3' });
+  assert.equal(readWork(data, 'o/n')[0].jobs.length, 2, 'refused jobs write nothing');
+});
+
+test('endJob ends the job named by its ref, or the one running, with a result', () => {
+  const data = tempDir();
+  claim(data, 'o/n', entry('feat/12-bills'));
+  startJob(data, 'o/n', 'feat/12-bills', { agent: 'codex', task: 'one', ref: 'r1' });
+  startJob(data, 'o/n', 'feat/12-bills', { agent: 'codex', task: 'two', ref: 'r2' });
+  assert.throws(() => endJob(data, 'o/n', 'feat/12-bills', {}), /2 jobs are running.*r1.*r2.*--ref/);
+  assert.throws(() => endJob(data, 'o/n', 'feat/12-bills', { ref: 'r9' }), /no job r9 running/);
+  assert.throws(() => endJob(data, 'o/n', 'feat/12-bills', { ref: 'r1', result: 'maybe' }), /ok or failed/);
+  const first = endJob(data, 'o/n', 'feat/12-bills', { ref: 'r1', result: 'failed' });
+  assert.equal(first.task, 'one');
+  assert.equal(first.result, 'failed');
+  assert.ok(!Number.isNaN(Date.parse(first.ended)));
+  const second = endJob(data, 'o/n', 'feat/12-bills', {});
+  assert.equal(second.task, 'two');
+  assert.equal(second.result, 'ok');
+  assert.throws(() => endJob(data, 'o/n', 'feat/12-bills', {}), /no job running/);
+  assert.throws(() => endJob(data, 'o/n', 'feat/9-none', {}), /no work on the board for feat\/9-none/);
+  const [stored] = readWork(data, 'o/n');
+  assert.deepEqual(stored.jobs.map((j) => [j.task, j.result]), [['one', 'failed'], ['two', 'ok']]);
+  assert.deepEqual(runningJobs(stored), []);
+});
+
+test('a job with no ref is ended with no --ref, and two with no ref ask for one', () => {
+  const data = tempDir();
+  claim(data, 'o/n', entry('feat/12-bills'));
+  startJob(data, 'o/n', 'feat/12-bills', { agent: 'codex', task: 'one' });
+  startJob(data, 'o/n', 'feat/12-bills', { agent: 'codex', task: 'two' });
+  assert.throws(() => endJob(data, 'o/n', 'feat/12-bills', {}), /2 jobs are running \(one, two\)/);
+});
+
+test('claim and setState keep an entry\'s jobs', () => {
+  const data = tempDir();
+  claim(data, 'o/n', entry('feat/12-bills', { sessionId: null }));
+  const job = startJob(data, 'o/n', 'feat/12-bills', { agent: 'codex', task: 'one' });
+  claim(data, 'o/n', { branch: 'feat/12-bills', sessionId: 'abc' });
+  assert.deepEqual(readWork(data, 'o/n')[0].jobs, [job]);
+  setState(data, 'o/n', 'feat/12-bills', 'handed-over');
+  assert.deepEqual(readWork(data, 'o/n')[0].jobs, [job]);
 });
 
 test('a corrupt file reads as empty and the next claim rewrites it', () => {
