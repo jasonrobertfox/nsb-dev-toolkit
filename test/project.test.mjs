@@ -145,3 +145,45 @@ test("git failing gives the folder's own", () => {
   assert.equal(settings.project, 'Portal on main');
   assert.equal(projectFile(repo.dir, DEVELOP_REF, 'CLAUDE.md', never), null);
 });
+
+/** The same project after it moved over on develop: split, with its acronym. */
+const MOVED = { ...NEW, project: 'Portal moved', roles: 'split', acronym: 'Devkit' };
+
+test("origin/develop's split settings are read where the folder's are not split, though they name develop", () => {
+  const repo = repoWith({ ...NEW, project: 'Portal, its own file' });
+  developAhead(repo, { [FILE]: MOVED });
+  const { settings, ref } = projectSettings(repo.dir);
+  assert.equal(ref, DEVELOP_REF);
+  assert.equal(settings.roles, 'split');
+  assert.equal(settings.acronym, 'Devkit');
+});
+
+test("origin/develop's split settings are read where the folder's name no develop, or are missing, though the copy names none", () => {
+  const { branches, ...namingNone } = MOVED;
+  for (const own of [OLD, null]) {
+    const repo = repoWith(own);
+    developAhead(repo, { [FILE]: namingNone });
+    const { settings, ref } = projectSettings(repo.dir);
+    assert.equal(ref, DEVELOP_REF, JSON.stringify(own));
+    assert.equal(settings.acronym, 'Devkit');
+  }
+});
+
+test("the folder's own split settings win, and a broken split copy is passed over", () => {
+  let repo = repoWith({ ...MOVED, acronym: 'Own' });
+  developAhead(repo, { [FILE]: { ...MOVED, acronym: 'There' } });
+  assert.equal(projectSettings(repo.dir).ref, null);
+  assert.equal(projectSettings(repo.dir).settings.acronym, 'Own');
+
+  repo = repoWith({ ...NEW, project: 'Portal, its own file' });
+  developAhead(repo, { [FILE]: { ...MOVED, builders: 0 } });
+  assert.equal(projectSettings(repo.dir).ref, null);
+  assert.equal(projectSettings(repo.dir).settings.roles, 'release-manager');
+});
+
+test('a plain folder with release-manager settings naming develop still never asks git', () => {
+  const plain = mkdtempSync(join(tmpdir(), 'devkit plain '));
+  dirs.push(plain);
+  write(plain, FILE, NEW);
+  assert.equal(projectSettings(plain, never).ref, null);
+});

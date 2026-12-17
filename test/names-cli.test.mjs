@@ -1,8 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { tempRepo } from './helpers.mjs';
 
 const SCRIPT = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -10,6 +13,19 @@ const SCRIPT = join(
 );
 
 const cli = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8' });
+const cliIn = (cwd, ...args) => spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8', cwd });
+
+/** A repo with its settings committed: `extra` goes into them. */
+function projectWith(extra = {}) {
+  const repo = tempRepo();
+  mkdirSync(join(repo.dir, '.claude'), { recursive: true });
+  writeFileSync(join(repo.dir, '.claude', 'dev-toolkit.json'), JSON.stringify({
+    project: 'Example Project', repo: 'o/n', roles: 'split', commands: { check: 'npm test' }, ...extra,
+  }));
+  repo.git('add', '-A');
+  repo.git('commit', '-q', '-m', 'Settings');
+  return repo;
+}
 
 test('the command line prints the one name asked for', () => {
   for (const [args, name] of [
@@ -45,5 +61,58 @@ test('the command line refuses bad arguments with a plain message', () => {
     assert.match(result.stderr, message, args.join(' '));
     assert.doesNotMatch(result.stderr, /\n\s+at /, 'a plain message, not a stack trace');
     assert.equal(result.stdout, '');
+  }
+});
+
+test('the role titles read the acronym from the settings at --cwd', () => {
+  const { dir } = projectWith({ acronym: 'Devkit' });
+  for (const [args, name] of [
+    [['architect', 'v0.10.0'], 'Devkit Architect · RC v0.10.0'],
+    [['builder', '30', 'settings, names, role record'], 'Devkit Builder #30 · settings, names, role record'],
+    [['integrator', 'v0.10.0'], 'Devkit Integrator · v0.10.0'],
+  ]) {
+    let result = cli(...args, '--cwd', dir);
+    assert.equal(result.status, 0, `${args.join(' ')}: ${result.stderr}`);
+    assert.equal(result.stdout, `${name}\n`, args.join(' '));
+    result = cliIn(join(dir, '.claude'), ...args);
+    assert.equal(result.status, 0, `${args.join(' ')} from .claude: ${result.stderr}`);
+    assert.equal(result.stdout, `${name}\n`, `${args.join(' ')} from .claude`);
+  }
+});
+
+test('with no acronym the project\'s initials are used', () => {
+  const { dir } = projectWith();
+  const result = cli('architect', 'v1.0.0', '--cwd', dir);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, 'EP Architect · RC v1.0.0\n');
+});
+
+test('the old commands take --cwd and ignore it', () => {
+  const result = cli('title', '143', 'Work in hand', '--cwd', tmpdir());
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, '#143 Work in hand\n');
+});
+
+test('the role titles refuse bad arguments with a plain message', () => {
+  const { dir } = projectWith();
+  const empty = mkdtempSync(join(tmpdir(), 'devkit empty '));
+  try {
+    for (const [args, message] of [
+      [['architect', '--cwd', dir], /vX\.Y\.Z/],
+      [['integrator', '1.0', '--cwd', dir], /vX\.Y\.Z/],
+      [['builder', 'abc', 'topic', '--cwd', dir], /issue number/],
+      [['builder', '3', '--cwd', dir], /topic/],
+      [['builder', '3', '  ', '--cwd', dir], /topic/],
+      [['architect', 'v1.0.0', '--cwd', empty], /dev-toolkit\.json/],
+      [['architect', 'v1.0.0', '--cwd'], /--cwd/],
+    ]) {
+      const result = cli(...args);
+      assert.notEqual(result.status, 0, args.join(' '));
+      assert.match(result.stderr, message, args.join(' '));
+      assert.doesNotMatch(result.stderr, /\n\s+at /, 'a plain message, not a stack trace');
+      assert.equal(result.stdout, '');
+    }
+  } finally {
+    rmSync(empty, { recursive: true, force: true });
   }
 });

@@ -3,7 +3,10 @@
 // develop and reach main only with the next release; until then main's
 // settings name no develop, though the project has one. So where a folder's
 // own settings name no develop and origin's develop holds a settings file
-// that does, that copy is the project's. One answer for start-work, overlap,
+// that does, that copy is the project's. Likewise a project moves over to
+// split roles on develop, and main's settings lag until the next release:
+// where origin's develop holds split settings and the folder's own are not
+// split, that copy is the project's. One answer for start-work, overlap,
 // the board, cleanup, the audit, refresh, the session-start line and the
 // guard. Local refs only: nothing here fetches.
 
@@ -22,9 +25,9 @@ const DEVELOP = 'develop';
 export const DEVELOP_REF = `refs/remotes/origin/${DEVELOP}`;
 
 /**
- * The settings origin's develop holds, when they read cleanly and name
- * develop; else null. Git is asked only in a checkout's top folder, so a
- * plain folder never reads the settings of a repo above it.
+ * The settings origin's develop holds, when they read cleanly; else null.
+ * Git is asked only in a checkout's top folder, so a plain folder never
+ * reads the settings of a repo above it.
  * @param {string} dir
  * @param {Exec} exec
  * @returns {Settings | null}
@@ -32,17 +35,18 @@ export const DEVELOP_REF = `refs/remotes/origin/${DEVELOP}`;
 function onDevelop(dir, exec) {
   if (!existsSync(join(dir, '.git'))) return null;
   try {
-    const settings = settingsFrom(exec('git', ['show', `${DEVELOP_REF}:${SETTINGS_FILE}`], { cwd: dir }));
-    return settings.branches.develop === DEVELOP ? settings : null;
+    return settingsFrom(exec('git', ['show', `${DEVELOP_REF}:${SETTINGS_FILE}`], { cwd: dir }));
   } catch {
     return null; // no such ref, no file there, a file with problems, or git cannot answer
   }
 }
 
 /**
- * A project's settings and where they were read: the folder's own file, with
- * `ref` null, when it names a develop branch; else origin's develop's copy,
- * with `ref` its ref, when that names develop; else the folder's own.
+ * A project's settings and where they were read: origin's develop's copy,
+ * with `ref` its ref, when it reads cleanly and either says `roles: "split"`
+ * while the folder's own do not (or are missing), or names develop while the
+ * folder's own name none (or are missing); else the folder's own, with `ref`
+ * null. Git is not asked when the folder's own are split and name develop.
  * @param {string} dir a checkout's top folder
  * @param {Exec} [exec]
  * @returns {{ settings: Settings, ref: string | null }}
@@ -57,9 +61,13 @@ export function projectSettings(dir, exec = run) {
     if (!(err instanceof SettingsError && err.code === 'missing')) throw err;
     missing = err;
   }
-  if (own?.branches.develop) return { settings: own, ref: null };
+  const ownSplit = own?.roles === 'split';
+  const ownDevelop = Boolean(own?.branches.develop);
+  if (ownSplit && ownDevelop) return { settings: own, ref: null };
   const there = onDevelop(dir, exec);
-  if (there) return { settings: there, ref: DEVELOP_REF };
+  const movedThere = there?.roles === 'split' && !ownSplit;
+  const developThere = there?.branches.develop === DEVELOP && !ownDevelop;
+  if (movedThere || developThere) return { settings: there, ref: DEVELOP_REF };
   if (own) return { settings: own, ref: null };
   throw missing;
 }

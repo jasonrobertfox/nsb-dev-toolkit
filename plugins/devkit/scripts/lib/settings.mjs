@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { acronymOf } from './names.mjs';
 
 /** Where a project keeps its toolkit settings, relative to the project folder. */
 export const SETTINGS_FILE = '.claude/dev-toolkit.json';
@@ -16,6 +17,10 @@ export const SETTINGS_FILE = '.claude/dev-toolkit.json';
  *   guard: { commands: string[] },
  *   devServer: { command: string, oneAtATime: boolean } | null,
  *   preview: string | null,
+ *   roles: 'release-manager' | 'split',
+ *   acronym: string,
+ *   builders: number,
+ *   liveFolder: { path: string } | null,
  * }} Settings
  */
 
@@ -34,6 +39,9 @@ export class SettingsError extends Error {
 }
 
 const LEVELS = ['basics', 'managed'];
+/** How a project's sessions are organised: one release manager (today), or an Architect, builders and an Integrator. */
+const ROLES = ['release-manager', 'split'];
+const DEFAULT_BUILDERS = 3;
 const WEIGHTS = ['light', 'full'];
 /** The commands a project that ships `full` must name. */
 const FULL_COMMANDS = ['ship', 'rollback'];
@@ -59,9 +67,19 @@ export function validateSettings(obj) {
   if (!isText(obj.project)) problems.push('project is required and must be text');
   if (!isText(obj.repo)) problems.push('repo is required and must be text: "owner/name"');
   else if (!REPO.test(obj.repo)) problems.push(`repo must be "owner/name", not "${obj.repo}"`);
-  if (!LEVELS.includes(obj.level)) problems.push('level is required and must be "basics" or "managed"');
-  if (obj.shipping !== undefined && !WEIGHTS.includes(obj.shipping)) {
+  if (obj.roles !== undefined && !ROLES.includes(obj.roles)) problems.push('roles must be "release-manager" or "split"');
+  // A split project reads as managed and ships with its milestone: level and shipping are read past.
+  const split = obj.roles === 'split';
+  if (!split && !LEVELS.includes(obj.level)) problems.push('level is required and must be "basics" or "managed"');
+  if (!split && obj.shipping !== undefined && !WEIGHTS.includes(obj.shipping)) {
     problems.push('shipping must be "light" or "full"');
+  }
+  if (obj.acronym !== undefined && !isText(obj.acronym)) problems.push('acronym must be text');
+  if (obj.builders !== undefined && !(Number.isInteger(obj.builders) && obj.builders >= 1)) {
+    problems.push('builders must be a whole number, 1 or more');
+  }
+  if (obj.liveFolder != null && !(isObject(obj.liveFolder) && isText(obj.liveFolder.path))) {
+    problems.push('liveFolder must be null or { "path": "<folder>" }');
   }
 
   const { commands } = obj;
@@ -73,7 +91,7 @@ export function validateSettings(obj) {
       const v = commands?.[name];
       if (v != null && !isText(v)) problems.push(`commands.${name} must be text or null`);
     }
-    if (obj.shipping === 'full') {
+    if (!split && obj.shipping === 'full') {
       for (const name of FULL_COMMANDS) {
         if (commands?.[name] == null) problems.push(`commands.${name} is required when shipping is "full"`);
       }
@@ -159,11 +177,12 @@ export function settingsFrom(text) {
   const problems = validateSettings(obj);
   if (problems.length > 0) throw new SettingsError('invalid', problems);
 
+  const split = obj.roles === 'split';
   return {
     project: obj.project,
     repo: obj.repo,
-    level: obj.level,
-    shipping: obj.shipping ?? 'light',
+    level: split ? 'managed' : obj.level,
+    shipping: split ? 'full' : (obj.shipping ?? 'light'),
     keepEfforts: obj.keepEfforts ?? [],
     branches: {
       main: obj.branches?.main ?? 'main',
@@ -180,5 +199,9 @@ export function settingsFrom(text) {
     guard: { commands: obj.guard?.commands ?? [] },
     devServer: obj.devServer ?? null,
     preview: obj.preview ?? null,
+    roles: obj.roles ?? 'release-manager',
+    acronym: obj.acronym?.trim() ?? acronymOf(obj.project),
+    builders: obj.builders ?? DEFAULT_BUILDERS,
+    liveFolder: obj.liveFolder != null ? { path: obj.liveFolder.path } : null,
   };
 }
