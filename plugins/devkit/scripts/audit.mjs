@@ -13,7 +13,7 @@ import { RETIRED_LABELS, STATUS_LABELS } from './labels.mjs';
 import { isMain } from './lib/main.mjs';
 import { projectFile, projectSettings } from './lib/project.mjs';
 import { run } from './lib/run.mjs';
-import { filledSection, sectionOf } from './lib/section.mjs';
+import { filledAgentsSection, filledSection, sectionOf } from './lib/section.mjs';
 import { SETTINGS_FILE, SettingsError } from './lib/settings.mjs';
 import { nextVersion } from './next-version.mjs';
 
@@ -282,6 +282,8 @@ const CHECKS = [
       if (typeof settings === 'string') return notOk(settings, `write ${SETTINGS_FILE} first`);
       if (settings.level !== 'managed') return ok('basics: no develop needed');
       const name = settings.branches.develop;
+      // A split project reads as managed but works on what it has: with no develop, work is cut from main.
+      if (!name && settings.roles === 'split') return ok(`split, with no develop: work is cut from ${settings.branches.main}`);
       if (!name) {
         return notOk('managed, and its settings name no develop',
           'make develop with develop.mjs, run the whole check on it, push it, and set branches.develop, as /devkit:release-manager does at the start of a release');
@@ -294,7 +296,7 @@ const CHECKS = [
   },
   {
     id: 'claude-md',
-    standard: "CLAUDE.md holds the toolkit's section",
+    standard: "CLAUDE.md holds the toolkit's section, and AGENTS.md too in a split project",
     check(ctx) {
       // Read where the settings were: a section filled for a project with develop differs from the one main still holds.
       const text = projectFile(ctx.projectDir, ctx.settings().ref, 'CLAUDE.md');
@@ -305,8 +307,19 @@ const CHECKS = [
       // a local session reads the rules from the plugin and the release manager brings the section up with each release.
       const settings = ctx.needSettings();
       if (typeof settings === 'string') return ok("the toolkit's section is there; with no settings to fill it, it could not be compared");
-      if (have === filledSection(settings).trim()) return ok("the toolkit's section is there and current");
-      return ok("the toolkit's section is there; it differs from the toolkit's template, and the release manager brings it up with the next release");
+      const current = have === filledSection(settings).trim();
+      if (settings.roles !== 'split') {
+        if (current) return ok("the toolkit's section is there and current");
+        return ok("the toolkit's section is there; it differs from the toolkit's template, and the release manager brings it up with the next release");
+      }
+      // A split project's other agents (Codex) read the rules in AGENTS.md; refresh.mjs writes both sections.
+      const fix = "run refresh.mjs --cwd ., which writes both sections";
+      const agents = projectFile(ctx.projectDir, ctx.settings().ref, 'AGENTS.md');
+      if (agents === null) return notOk("no AGENTS.md: a split project's other agents read the toolkit's rules there", fix);
+      const theirs = sectionOf(agents);
+      if (theirs === null) return notOk("AGENTS.md without the toolkit's section", fix);
+      if (current && theirs === filledAgentsSection(settings).trim()) return ok("the toolkit's sections are there and current, in CLAUDE.md and AGENTS.md");
+      return ok("the toolkit's sections are there, in CLAUDE.md and AGENTS.md; they differ from the toolkit's templates, and the Integrator brings them up with the next release");
     },
   },
   {

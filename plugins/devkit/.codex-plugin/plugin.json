@@ -1,0 +1,21 @@
+{
+  "name": "devkit",
+  "version": "0.9.0",
+  "description": "Never Stop Building's development toolkit",
+  "author": {
+    "name": "Never Stop Building"
+  },
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "NSB devkit",
+    "shortDescription": "Never Stop Building's way of working",
+    "longDescription": "The rules, skills and scripts every Never Stop Building project is worked with: the Architect, builders and the Integrator, branches, issues, the whole check and shipping, the same under Codex and Claude Code.",
+    "developerName": "Never Stop Building",
+    "category": "Developer Tools",
+    "capabilities": [
+      "Interactive",
+      "Read",
+      "Write"
+    ]
+  }
+}

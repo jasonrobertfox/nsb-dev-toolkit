@@ -13,9 +13,11 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
 ## Layout
 
     .claude-plugin/marketplace.json     the local marketplace "nsb", one plugin
+    .agents/plugins/marketplace.json    the same marketplace for Codex, offering devkit
     .claude/dev-toolkit.json            the toolkit's own settings: managed, light, checked with npm test
     plugins/devkit/
       .claude-plugin/plugin.json        the plugin's name and version
+      .codex-plugin/plugin.json         the same plugin for Codex: its skills folder, and the version ship.mjs keeps with Claude's
       STANDARD.md                       the rules every session follows
       BUILDER.md                        a builder's rules, from the first design question to the hand-back, and what it changes in superpowers
       ARCHITECT.md                      the Architect's rules: plans with Jason, places issues, starts and checks the builders
@@ -30,6 +32,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       scripts/check.mjs                 runs the project's check once per state of the code and keeps a receipt
       scripts/cleanup.mjs               sweeps up worktrees and branches already on main or develop, or one finished piece; a dry run unless --apply
       scripts/dashboard.mjs             every project's standing as text and as one private page
+      scripts/drill.mjs                 a throwaway moved project with a patch to ship, and a check of the end state: proves any agent can ship alone
       scripts/develop.mjs               makes the develop branch and the Integrator's checkout of it
       scripts/git-hook.mjs              puts the push guard's git hook into a clone, says whether it is current, or takes it out
       scripts/finish.mjs                the Integrator takes handed-over pieces into develop: merge, check, push, label, sweep
@@ -41,7 +44,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       scripts/next-version.mjs          the next version from the repo's tags
       scripts/overlap.mjs               which other unfinished branches touch the same files; only reports
       scripts/ports.mjs                 a dev server port of its own for each folder, unique across every project
-      scripts/refresh.mjs               brings a project's CLAUDE.md section up to the template, naming any line it would drop
+      scripts/refresh.mjs               brings a project's CLAUDE.md section, and a split project's AGENTS.md section, up to the templates, naming any line it would drop; --move moves a project to Architect, builders and Integrator
       scripts/release-notes.mjs         what shipped since the last version, from the commits, as notes or data
       scripts/roadmap.mjs               where a project's roadmap page is, kept in the data folder, and whether a page keeps the form
       scripts/role.mjs                  who holds the release role, and who is the Architect, for any agent
@@ -59,7 +62,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       scripts/lib/release-role.mjs      in a moved project, only the release role's holder (--as) merges and ships; DEVKIT_ROLE for its pushes
       scripts/lib/role.mjs              reading and writing the release role and the Architect
       scripts/lib/run.mjs               runs a command and returns its output
-      scripts/lib/section.mjs           the toolkit's CLAUDE.md section, and the lines a project's lacks of it
+      scripts/lib/section.mjs           the toolkit's CLAUDE.md and AGENTS.md sections, and the lines a project's lack of them
       scripts/lib/settings.mjs          reads and checks a project's .claude/dev-toolkit.json
       scripts/lib/work.mjs              reading and writing the board
       skills/start-feature/             a builder's start from its brief; other work goes to the Architect
@@ -76,7 +79,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       skills/refresh/                   a running session re-reads the rules when Jason asks; it changes nothing
       templates/dev-toolkit.json        a project's settings file
       templates/claude-md-section.md    the rules written into a project's CLAUDE.md, for cloud sessions
-      templates/agents-md-section.md    the rules written into a project's AGENTS.md, for Codex
+      templates/agents-md-section.md    the rules written into a split project's AGENTS.md, for Codex and any other agent
       templates/work-brief.md           the brief a work session starts from
       templates/roadmap.html            the roadmap page's form: a whole sample page with its styles and drawing kit
     plugins/devkit-panel/               the development standing as a panel beside the chat (its own README says how it works)
@@ -99,3 +102,10 @@ Checked with Claude Code 2.1.92: validation passed with no warnings.
     claude plugin install devkit-panel@nsb
 
 Then `claude plugin list` should show `devkit@nsb` and `devkit-panel@nsb`. The panel needs a Claude Code new enough to load a hooks module, so check it with that one: `claude plugin validate plugins/devkit-panel` and `claude plugin test plugins/devkit-panel`.
+
+## For Codex
+
+The same skills, for Codex: the marketplace `nsb` in `.agents/plugins/marketplace.json` offers `devkit`, whose `.codex-plugin/plugin.json` points at its skills. A project's rules reach Codex through the toolkit's section of its `AGENTS.md`, which `refresh.mjs` writes in a project whose roles are split. To turn it on, on Jason's yes:
+
+    codex plugin marketplace add "<the toolkit's clone>"
+    codex plugin add devkit@nsb

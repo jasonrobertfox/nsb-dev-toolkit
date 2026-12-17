@@ -1,0 +1,19 @@
+{
+  "name": "nsb",
+  "interface": {
+    "displayName": "Never Stop Building"
+  },
+  "plugins": [
+    {
+      "name": "devkit",
+      "source": {
+        "source": "local",
+        "path": "./plugins/devkit"
+      },
+      "policy": {
+        "installation": "AVAILABLE"
+      },
+      "category": "Developer Tools"
+    }
+  ]
+}
