@@ -22,6 +22,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       hooks/hooks.json                  which hook runs when
       hooks/session-start.mjs           the line every session starts with: level, shipping, release manager, work in flight, session id
       hooks/guard.mjs                   stops a push to main, develop or production, a merge or a ship command from any session but the release manager
+      hooks/pre-push.mjs                the git hook any agent meets: in a moved project only the release role's holder pushes main, develop or production
       hooks/toolkit-update.mjs          empty: kept for sessions started before 0.8.0, whose hooks still run it
       scripts/audit.mjs                 where a project stands against the standard; only reads
       scripts/check.mjs                 runs the project's check once per state of the code and keeps a receipt
@@ -29,6 +30,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       scripts/dashboard.mjs             every project's standing as text and as one private page
       scripts/develop.mjs               makes the develop branch and the release manager's checkout of it; never pushes
       scripts/finish.mjs                the release manager takes handed-over pieces into develop: merge, check, push, label, sweep
+      scripts/git-hook.mjs              puts the push guard's git hook into a clone, says whether it is current, or takes it out
       scripts/hand-over.mjs             a work session's hand-over: rebase, commits checked, its tests, push, board, labels, the note's facts
       scripts/labels.mjs                makes the four status labels, and gives an issue one of them
       scripts/look.mjs                  where a project's look is written down (its design system page), kept in the data folder
@@ -52,6 +54,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       scripts/lib/names.mjs             the naming rules the scripts share
       scripts/lib/ports.mjs             the book of dev server ports, under a lock
       scripts/lib/project.mjs           a project's settings wherever a script runs: origin's develop's copy while main's name no develop
+      scripts/lib/release-role.mjs      in a moved project, only the release role's holder (--as) merges and ships; DEVKIT_ROLE for its pushes
       scripts/lib/role.mjs              reading and writing the release manager role
       scripts/lib/run.mjs               runs a command and returns its output
       scripts/lib/section.mjs           the toolkit's CLAUDE.md section, and the lines a project's lacks of it
