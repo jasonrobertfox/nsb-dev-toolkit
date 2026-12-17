@@ -579,6 +579,15 @@ test('the develop checkout is never removed, even detached', () => {
     JSON.stringify(plan, null, 2));
 });
 
+test('the Integrator\'s checkout, detached at develop, is never removed', () => {
+  const repo = projectWithDevelop();
+  const integrate = join(repo.dir, '.claude', 'worktrees', 'integrate');
+  repo.git('worktree', 'add', '-q', '--detach', integrate, 'origin/develop');
+  const plan = planCleanup(repo.dir, { dataDir: repo.data }, recording());
+  assert.ok(![...plan.remove, ...plan.kept].some((e) => e.worktree && realpathSync.native(e.worktree).toLowerCase() === realpathSync.native(integrate).toLowerCase()),
+    JSON.stringify(plan, null, 2));
+});
+
 test('a project refreshed onto develop, its main naming none: develop is kept, and a piece on origin/develop is swept', () => {
   const repo = project();
   repo.developTree = join(repo.dir, '.claude', 'worktrees', 'develop');
