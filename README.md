@@ -109,3 +109,5 @@ The same skills, for Codex: the marketplace `nsb` in `.agents/plugins/marketplac
 
     codex plugin marketplace add "<the toolkit's clone>"
     codex plugin add devkit@nsb
+
+Codex keeps a copy of the plugin by version (`plugins/cache/nsb/devkit/<version>` in its home), which does not follow the clone. After each toolkit release, `codex plugin add devkit@nsb` again brings it up; `codex plugin marketplace upgrade` is only for marketplaces in git.
