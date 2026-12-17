@@ -315,7 +315,7 @@ export function planWork(projectDir, dataDir, {
     paths: area.length
       ? area.join(', ')
       : `not named yet: before your first edit, claim it on the board instead of step 1's command: \`${claimCommand(dataDir, branch, ' --paths <folder> <folder>')}\``,
-    work: printed(join(PLUGIN, split ? 'BUILDER.md' : 'WORK.md')),
+    rules: printed(join(PLUGIN, 'BUILDER.md')),
     standard: printed(join(PLUGIN, 'STANDARD.md')),
     claim: claimCommand(dataDir, branch),
     design: designLine(files),

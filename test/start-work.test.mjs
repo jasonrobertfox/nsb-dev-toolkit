@@ -84,8 +84,9 @@ test('planWork names the branch, the worktree, the title and the brief, and make
   assert.match(plan.brief, /#12, #13/);
   assert.match(plan.brief, /src\/bills/);
   assert.match(plan.brief, /feat\/12-bills-list/);
-  assert.ok(plan.brief.includes(fwd(join(ROOT, 'WORK.md'))), 'the brief points to the work page');
-  assert.doesNotMatch(plan.brief, /check\.mjs|only the tests|Reports: #|flaky|\bnever\b/i, 'the brief holds no rule: they are in WORK.md');
+  assert.ok(plan.brief.includes(fwd(join(ROOT, 'BUILDER.md'))), 'the brief points to the builder page');
+  assert.ok(!plan.brief.includes('WORK.md'), 'the old work page is gone');
+  assert.doesNotMatch(plan.brief, /check\.mjs|only the tests|Reports: #|flaky|\bnever\b/i, 'the brief holds no rule: they are in BUILDER.md');
   assert.doesNotMatch(plan.brief, /\{\{/);
   assert.doesNotMatch(plan.brief, /builds on/, 'a piece cut from main builds on nothing');
   assert.equal(existsSync(plan.worktree), false);
@@ -625,13 +626,14 @@ test('the command line refuses bad arguments plainly', () => {
   }
 });
 
-test('the brief template is its piece and a pointer to the work page, with no rule of its own', () => {
+test('the brief template is its piece and a pointer to the builder page, with no rule of its own', () => {
   const text = readFileSync(join(ROOT, 'templates', 'work-brief.md'), 'utf8');
   assert.ok(text.trimEnd().split('\n').length <= 15, 'the brief is over 15 lines');
-  for (const p of ['{{title}}', '{{branch}}', '{{issues}}', '{{base}}', '{{paths}}', '{{design}}', '{{work}}', '{{standard}}', '{{claim}}']) {
+  for (const p of ['{{title}}', '{{branch}}', '{{issues}}', '{{base}}', '{{paths}}', '{{design}}', '{{rules}}', '{{standard}}', '{{claim}}']) {
     assert.ok(text.includes(p), `the brief lacks ${p}`);
   }
-  assert.doesNotMatch(text, /check\.mjs|Reports: #|flaky|\bnever\b|superpowers:/i, 'a rule lives in WORK.md or STANDARD.md, not in the brief');
+  assert.doesNotMatch(text, /check\.mjs|Reports: #|flaky|\bnever\b|superpowers:/i, 'a rule lives in BUILDER.md or STANDARD.md, not in the brief');
+  assert.ok(!text.includes('WORK.md'), 'the template names no old work page');
   assert.doesNotMatch(text, /\$\{/, 'the brief is printed by a script: no variable is filled in it');
   // Only the branch (a slug) goes into a command line; the title, issues and paths stay in prose.
   for (const line of commandLines(text)) assert.doesNotMatch(line, /\{\{(title|issues|paths)\}\}/, line);
@@ -645,7 +647,7 @@ test('the printed brief holds real paths, names the standard, and no variable a 
   assert.ok(r.stdout.includes(`node "${fwd(join(ROOT, 'scripts', 'work.mjs'))}" claim feat/12-bills-list`), r.stdout);
   assert.ok(r.stdout.includes(`--data "${fwd(p.data)}"`), r.stdout);
   assert.ok(r.stdout.includes(fwd(join(ROOT, 'STANDARD.md'))), 'the brief names the standard by its real path');
-  assert.ok(r.stdout.includes(fwd(join(ROOT, 'WORK.md'))), 'the brief names the work page by its real path');
+  assert.ok(r.stdout.includes(fwd(join(ROOT, 'BUILDER.md'))), 'the brief names the builder page by its real path');
 });
 
 test('with no paths named, the brief says to claim the area on the board, not to message the release manager', () => {
