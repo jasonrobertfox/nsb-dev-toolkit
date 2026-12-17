@@ -1,6 +1,7 @@
 {
   "toolkit": "0.7.1",
   "project": "NSB dev toolkit",
+  "acronym": "Devkit",
   "repo": "jasonrobertfox/nsb-dev-toolkit",
   "level": "managed",
   "shipping": "light",
