@@ -8,11 +8,14 @@
 // skips what is merged. A patch is refused: it ships from main (ship.mjs).
 // With --as <id> (the release role holder's id) its push of develop carries
 // DEVKIT_ROLE=<id>, which the push guard's git hook asks for; in a moved
-// project (`roles: "split"`) it refuses to run for anyone but that holder.
+// project (`roles: "split"`) it refuses to run for anyone but that holder, and
+// merges in the Integrator's own checkout (see develop.mjs), pushing its HEAD to
+// develop; then, where the settings name a live folder, it brings that folder
+// to develop, only ever by fast-forward.
 // Usage: node finish.mjs <branch> [<branch> …] [--no-sweep] [--as <id>] --cwd <dir> --data <dir>
 
 import { existsSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { check } from './check.mjs';
 import { cleanup, planCleanup } from './cleanup.mjs';
@@ -63,6 +66,54 @@ export function sweepPiece(projectDir, dataDir, branch, { keep = [], exec = run 
   return { kept, problems };
 }
 
+/**
+ * Bring the live folder to origin's develop, only ever by fast-forward, after
+ * develop is pushed. A relative path is the main checkout's. It is left as it
+ * is, with the reason, when it is not there, not a checkout of this project,
+ * not on develop, holds uncommitted changes, or cannot fast-forward; never an error.
+ * @param {string} top the main checkout
+ * @param {string} path the settings' liveFolder.path, as written
+ * @param {string} developName
+ * @param {Exec} exec
+ * @returns {{ folder: string, moved: boolean, why: string | null }}
+ */
+export function fastForwardLive(top, path, developName, exec = run) {
+  const folder = isAbsolute(path) ? resolve(path) : resolve(top, path);
+  const left = (why) => ({ folder, moved: false, why });
+  if (!existsSync(folder)) return left('it is not there');
+  const live = (...args) => exec('git', args, { cwd: folder });
+  const here = (...args) => exec('git', args, { cwd: top });
+  const key = (p) => (process.platform === 'win32' ? resolve(p).toLowerCase() : resolve(p));
+  let same = false;
+  try {
+    const common = (git) => git('rev-parse', '--path-format=absolute', '--git-common-dir');
+    same = key(common(live)) === key(common(here));
+    if (!same) same = live('remote', 'get-url', 'origin') === here('remote', 'get-url', 'origin');
+  } catch {
+    same = false;
+  }
+  if (!same) return left('it is not a checkout of this project');
+  let branch;
+  try {
+    branch = live('symbolic-ref', '--quiet', '--short', 'HEAD');
+  } catch {
+    return left(`it is on no branch, not ${developName}`);
+  }
+  if (branch !== developName) return left(`it is on ${branch}, not ${developName}`);
+  if (live('status', '--porcelain')) return left('it has uncommitted changes');
+  try {
+    live('fetch', '-q', 'origin');
+  } catch {
+    // what this clone last fetched is used
+  }
+  try {
+    live('merge', '-q', '--ff-only', `origin/${developName}`);
+  } catch {
+    return left(`it cannot fast-forward to origin/${developName}: it holds commits ${developName} lacks`);
+  }
+  return { folder, moved: true, why: null };
+}
+
 /** `branches` in an order where a piece built on another listed one comes after it. */
 function ordered(branches, entries) {
   const out = [];
@@ -86,13 +137,14 @@ function ordered(branches, entries) {
  * @param {{ branches: string[], sweep?: boolean, as?: string, exec?: Exec,
  *   runCheck?: (command: string, cwd: string) => { ok: boolean, error?: string } }} opts
  * @returns {{ merged: string[], skipped: string[], pushed: boolean, finished: number[],
- *   swept: { branch: string, kept: string | null }[], problems: string[] }}
+ *   swept: { branch: string, kept: string | null }[], live: { folder: string, moved: boolean, why: string | null } | null,
+ *   problems: string[] }}
  */
 export function finish(projectDir, dataDir, { branches, sweep = true, as, exec = run, runCheck = shellCheck }) {
   if (!branches?.length) throw new Error('name the handed-over branches to finish');
   const top = mainTop(projectDir, exec);
   const { settings } = projectSettings(top, exec);
-  const { repo, branches: names } = settings;
+  const { repo, branches: names, liveFolder } = settings;
   requireReleaseRole(settings, dataDir, as);
   if (!names.develop) throw new Error('this project has no develop branch: a basics project ships its branch with ship.mjs --branch');
   const entries = new Map(readWork(dataDir, repo).map((e) => [e.branch, e]));
@@ -148,7 +200,8 @@ export function finish(projectDir, dataDir, { branches, sweep = true, as, exec =
     throw new Error(`the whole check failed on ${names.develop}${result.note ? ` (${result.note})` : ''}: nothing was pushed. `
       + `Fix it in ${tree}, commit, and run finish.mjs again; the fix earns the next run`);
   }
-  exec('git', ['push', '-q', 'origin', names.develop], { cwd: tree, ...asRoleHolder(as) });
+  exec('git', ['push', '-q', 'origin', `HEAD:refs/heads/${names.develop}`], { cwd: tree, ...asRoleHolder(as) });
+  const live = liveFolder ? fastForwardLive(top, liveFolder.path, names.develop, exec) : null;
 
   const problems = [];
   const finished = reportedIssues(git('log', '--format=%B', `${before}..HEAD`));
@@ -169,7 +222,7 @@ export function finish(projectDir, dataDir, { branches, sweep = true, as, exec =
       problems.push(...more);
     }
   }
-  return { merged, skipped, pushed: true, finished, swept, problems };
+  return { merged, skipped, pushed: true, finished, swept, live, problems };
 }
 
 /** Run the check command in `cwd` through the shell, its output shown. */
@@ -199,6 +252,8 @@ function main(argv) {
   if (done.merged.length) console.log(`Merged into develop: ${done.merged.join(', ')}.`);
   if (done.skipped.length) console.log(`Already on develop: ${done.skipped.join(', ')}.`);
   console.log(`The whole check passed and develop is pushed. Finished: ${done.finished.map((n) => `#${n}`).join(', ') || 'no issue named'}.`);
+  if (done.live?.moved) console.log(`The live folder ${done.live.folder} is fast-forwarded to develop.`);
+  else if (done.live) console.log(`The live folder ${done.live.folder} is left as it is: ${done.live.why}.`);
   for (const s of done.swept) console.log(s.kept ? `${s.branch}: its worktree is kept (${s.kept})` : `${s.branch}: swept here and on GitHub.`);
   for (const problem of done.problems) console.error(problem);
 }

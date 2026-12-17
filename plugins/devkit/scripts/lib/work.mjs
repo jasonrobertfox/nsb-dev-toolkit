@@ -3,7 +3,7 @@ import { closeSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statS
 import { basename, dirname, join, resolve } from 'node:path';
 import { branchNames, touches } from '../overlap.mjs';
 import { baseRef, finishedRefs } from './base.mjs';
-import { roleFile } from './role.mjs';
+import { isAgentName, roleFile } from './role.mjs';
 import { run } from './run.mjs';
 import { readSettings } from './settings.mjs';
 
@@ -15,15 +15,22 @@ import { readSettings } from './settings.mjs';
  * `clone` is the git folder of the clone the work lives in; `seen` is set the
  * first time `board()` finds the branch there. Only an entry of this clone
  * that was seen can be found gone. `base` is the branch the work was cut
- * from and rebases on, null on an entry made before it was kept.
+ * from and rebases on, null on an entry made before it was kept. `jobs` is
+ * the work its session handed to another agent, such as Codex: each one
+ * running until it is ended, and kept, ended, until the entry leaves the board.
  *
  * @typedef {'building' | 'handed-over'} WorkState
+ * @typedef {{ ref: string | null, agent: string, task: string, log: string | null, since: string,
+ *   ended: string | null, result: 'ok' | 'failed' | null }} Job
  * @typedef {{ branch: string, sessionId: string | null, title: string, issues: number[], paths: string[],
- *   state: WorkState, since: string, clone: string | null, seen: boolean, base: string | null }} Entry
+ *   state: WorkState, since: string, clone: string | null, seen: boolean, base: string | null, jobs: Job[],
+ *   looks: 'before-merge' | 'on-develop' | null }} Entry
+ * `looks`, where the roles are split, is when Jason looks at the piece: before it is merged, or on develop.
  * @typedef {Entry & { files: string[], overlapsWith: string[] }} Row
  */
 
 export const WORK_STATES = Object.freeze(['building', 'handed-over']);
+export const JOB_RESULTS = Object.freeze(['ok', 'failed']);
 
 const LOCK_WAIT_MS = 2000;
 const LOCK_STALE_MS = 30_000;
@@ -56,6 +63,45 @@ const isText = (v) => typeof v === 'string' && v !== '';
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u001f\u007f]/;
 const isPlain = (v) => isText(v) && !CONTROL.test(v);
+/** An agent's name, by the role record's rule: letters, digits and hyphens, any case. */
+const isAgent = (v) => typeof v === 'string' && isAgentName(v);
+
+/** A job as stored, or null when it is not one. */
+function cleanJob(obj) {
+  if (!isAgent(obj?.agent) || !isPlain(obj?.task)) return null;
+  return {
+    ref: isPlain(obj.ref) ? obj.ref : null,
+    agent: obj.agent,
+    task: obj.task,
+    log: isPlain(obj.log) ? obj.log : null,
+    since: String(obj.since ?? ''),
+    ended: isText(obj.ended) ? obj.ended : null,
+    result: JOB_RESULTS.includes(obj.result) ? obj.result : null,
+  };
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const p2 = (n) => String(n).padStart(2, '0');
+
+/**
+ * An ISO time in local time as "17 Dec 14:02", or as it is when it is not a time.
+ * @param {string} iso
+ * @returns {string}
+ */
+export function shortTime(iso) {
+  const t = new Date(iso);
+  if (Number.isNaN(t.getTime())) return String(iso);
+  return `${t.getDate()} ${MONTHS[t.getMonth()]} ${p2(t.getHours())}:${p2(t.getMinutes())}`;
+}
+
+/**
+ * The jobs of an entry still running, oldest first.
+ * @param {{ jobs?: Job[] }} entry
+ * @returns {Job[]}
+ */
+export function runningJobs(entry) {
+  return (entry?.jobs ?? []).filter((job) => job.ended === null);
+}
 
 /** An entry as stored, or null when it is not one. */
 function cleanEntry(obj) {
@@ -71,6 +117,8 @@ function cleanEntry(obj) {
     clone: isPlain(obj.clone) ? obj.clone : null,
     seen: obj.seen === true,
     base: isPlain(obj.base) ? obj.base : null,
+    jobs: Array.isArray(obj.jobs) ? obj.jobs.map(cleanJob).filter(Boolean) : [],
+    looks: ['before-merge', 'on-develop'].includes(obj.looks) ? obj.looks : null,
   };
 }
 
@@ -298,7 +346,7 @@ function branchIn(clone, branch) {
  *   clone?: string, base?: string }} claimed
  * @returns {Entry}
  */
-export function claim(dataDir, repo, { branch, sessionId, title, issues, paths, clone, base }) {
+export function claim(dataDir, repo, { branch, sessionId, title, issues, paths, clone, base, looks }) {
   if (!isPlain(branch)) throw new Error('a claim needs a branch name with no line breaks or control characters');
   const bad = (paths ?? []).find((p) => !isPlain(p));
   if (bad !== undefined) throw new Error(`a claimed path must be text, not empty, with no line breaks or control characters, not ${JSON.stringify(bad)}`);
@@ -318,6 +366,8 @@ export function claim(dataDir, repo, { branch, sessionId, title, issues, paths, 
       clone: clone ?? old?.clone,
       seen: Boolean(existsNow || keepSeen),
       base: base ?? old?.base,
+      jobs: old?.jobs,
+      looks: looks ?? old?.looks,
     });
     return { entries: [...entries.filter((e) => e.branch !== branch), entry], result: entry };
   });
@@ -338,6 +388,79 @@ export function setState(dataDir, repo, branch, state) {
     if (!entry) throw new Error(`there is no work on the board for ${branch}`);
     entry.state = state;
     return { entries, result: entry };
+  });
+}
+
+/** Refuse a job's text that is given but is not plain, one line. */
+function plainOrNone(value, what) {
+  if (value === undefined || value === null) return null;
+  if (!isPlain(value)) throw new Error(`a job's ${what} must be text, not empty, with no line breaks or control characters`);
+  return value;
+}
+
+/**
+ * Start a job on a branch's entry: work its session handed to another agent.
+ * Refused when the branch is not on the board, when a running job already has
+ * the same `ref`, and for an agent that is not letters, digits and hyphens.
+ * @param {string} dataDir
+ * @param {string} repo  owner/name
+ * @param {string} branch
+ * @param {{ agent: string, task: string, log?: string | null, ref?: string | null }} job
+ * @returns {Job}
+ */
+export function startJob(dataDir, repo, branch, { agent, task, log, ref }) {
+  if (!isAgent(agent)) throw new Error(`a job's agent must be a name of letters, digits and hyphens, not ${JSON.stringify(agent ?? '')}`);
+  if (!isText(task)) throw new Error('a job needs its task: what the agent is doing');
+  const job = {
+    ref: plainOrNone(ref, 'ref'),
+    agent,
+    task: plainOrNone(task, 'task'),
+    log: plainOrNone(log, 'log'),
+    since: new Date().toISOString(),
+    ended: null,
+    result: null,
+  };
+  return changeWork(dataDir, repo, (entries) => {
+    const entry = entries.find((e) => e.branch === branch);
+    if (!entry) throw new Error(`there is no work on the board for ${branch}`);
+    if (job.ref !== null && runningJobs(entry).some((j) => j.ref === job.ref)) {
+      throw new Error(`the job ${job.ref} is already running on ${branch}`);
+    }
+    entry.jobs = [...entry.jobs, job];
+    return { entries, result: job };
+  });
+}
+
+/**
+ * End a running job on a branch's entry: the one `ref` names or, with no
+ * `ref`, the only one running. Its result is `ok` unless given as `failed`.
+ * @param {string} dataDir
+ * @param {string} repo  owner/name
+ * @param {string} branch
+ * @param {{ ref?: string | null, result?: 'ok' | 'failed' }} which
+ * @returns {Job}
+ */
+export function endJob(dataDir, repo, branch, { ref, result = 'ok' } = {}) {
+  if (!JOB_RESULTS.includes(result)) throw new Error(`a job's result must be ok or failed, not "${result}"`);
+  return changeWork(dataDir, repo, (entries) => {
+    const entry = entries.find((e) => e.branch === branch);
+    if (!entry) throw new Error(`there is no work on the board for ${branch}`);
+    const running = runningJobs(entry);
+    let job;
+    if (ref !== undefined && ref !== null) {
+      job = running.find((j) => j.ref === ref);
+      if (!job) throw new Error(`there is no job ${ref} running on ${branch}`);
+    } else if (running.length === 1) {
+      [job] = running;
+    } else if (running.length === 0) {
+      throw new Error(`there is no job running on ${branch}`);
+    } else {
+      const named = running.map((j) => j.ref ?? j.task).join(', ');
+      throw new Error(`${running.length} jobs are running (${named}) on ${branch}: name the one that ended with --ref`);
+    }
+    job.ended = new Date().toISOString();
+    job.result = result;
+    return { entries, result: job };
   });
 }
 

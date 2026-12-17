@@ -19,7 +19,7 @@ import { baseRef } from '../scripts/lib/base.mjs';
 import { isMain } from '../scripts/lib/main.mjs';
 import { projectSettings } from '../scripts/lib/project.mjs';
 import { readArchitect, readRole } from '../scripts/lib/role.mjs';
-import { readWork } from '../scripts/lib/work.mjs';
+import { readWork, runningJobs } from '../scripts/lib/work.mjs';
 import { run } from '../scripts/lib/run.mjs';
 import { SETTINGS_FILE, SettingsError } from '../scripts/lib/settings.mjs';
 
@@ -45,15 +45,18 @@ function compareParts(a, b) {
 
 /**
  * The work in flight, other than this session's own branch, as one line; '' when there is none.
- * @param {{ branch: string, paths: string[], state: string }[]} work
+ * @param {{ branch: string, paths: string[], state: string, jobs?: import('../scripts/lib/work.mjs').Job[] }[]} work
  * @param {string | null | undefined} branch  this session's branch
  */
 function inFlightLine(work, branch) {
   const others = work.filter((w) => w.branch !== branch);
   if (others.length === 0) return '';
   const named = others.slice(0, IN_FLIGHT_SHOWN).map((w) => {
-    if (w.state === 'handed-over') return `${w.branch} (handed over)`;
-    return w.paths?.length ? `${w.branch} (${w.paths.join(', ')})` : w.branch;
+    const what = w.state === 'handed-over' ? ['handed over'] : w.paths?.length ? [w.paths.join(', ')] : [];
+    const jobs = runningJobs(w);
+    if (jobs.length === 1) what.push(`${jobs[0].agent} job running`);
+    else if (jobs.length > 1) what.push(`${jobs.length} jobs running`);
+    return what.length ? `${w.branch} (${what.join('; ')})` : w.branch;
   });
   if (others.length > IN_FLIGHT_SHOWN) named.push(`+${others.length - IN_FLIGHT_SHOWN} more`);
   return `In flight: ${named.join(', ')}`;

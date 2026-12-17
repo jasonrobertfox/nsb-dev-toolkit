@@ -250,6 +250,26 @@ test('with the data folder, a project carries its batches from the board; withou
   assert.deepEqual([bare.batches, bare.problems], [[], []]);
 });
 
+test('with the data folder, a project carries the jobs running on its board, oldest first; ended ones and no data folder, none', () => {
+  const r = project(['v0.46.0']);
+  const exec = ghIssues([issue(12, ['building']), issue(9, ['building'])]);
+  const job = (task, since, more = {}) => ({ ref: null, agent: 'codex', task, log: null, since, ended: null, result: null, ...more });
+  const data = dataFolder([
+    { ...entry('feat/12-jobs', [12, 13]), jobs: [
+      job('task 4', '2026-12-17T11:00:00.000Z', { log: 'C:/logs/run 4.log', ref: 'thread-4' }),
+      job('task 3', '2026-12-17T10:00:00.000Z', { ended: '2026-12-17T10:30:00.000Z', result: 'ok' }),
+    ] },
+    { ...entry('fix/9-one', [9]), jobs: [job('task 1', '2026-12-17T09:00:00.000Z')] },
+    entry('feat/5-none', [5]),
+  ]);
+  const s = standing(r.dir, exec, new Date(), { dataDir: data });
+  assert.deepEqual(s.jobs, [
+    { branch: 'fix/9-one', issues: [9], agent: 'codex', task: 'task 1', since: '2026-12-17T09:00:00.000Z', log: null, ref: null },
+    { branch: 'feat/12-jobs', issues: [12, 13], agent: 'codex', task: 'task 4', since: '2026-12-17T11:00:00.000Z', log: 'C:/logs/run 4.log', ref: 'thread-4' },
+  ]);
+  assert.deepEqual(standing(r.dir, exec).jobs, []);
+});
+
 test('a board that cannot be read: no batches, and one plain problem', () => {
   const r = project(['v0.46.0']);
   const data = dataFolder();

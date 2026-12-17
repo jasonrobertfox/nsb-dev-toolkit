@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { board, claim, cloneOf, drop, lockFs, readWork, setState, workFile } from '../plugins/devkit/scripts/lib/work.mjs';
+import { board, claim, cloneOf, drop, endJob, lockFs, readWork, runningJobs, setState, startJob, workFile } from '../plugins/devkit/scripts/lib/work.mjs';
 import { developAhead, tempRepo } from './helpers.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'devkit', 'scripts', 'work.mjs');
@@ -90,6 +90,104 @@ test('drop removes the entry', () => {
   claim(data, 'o/n', entry('fix/14-login'));
   drop(data, 'o/n', 'feat/12-bills');
   assert.deepEqual(readWork(data, 'o/n').map((e) => e.branch), ['fix/14-login']);
+});
+
+// Jobs: work a session hands to another agent, such as Codex
+
+test('a board file from before jobs reads with jobs [], and bad jobs in a file are dropped, not thrown', () => {
+  const data = tempDir();
+  mkdirSync(dirname(workFile(data, 'o/n')), { recursive: true });
+  const good = { ref: 'r1', agent: 'codex', task: 'task 1', log: null, since: '2026-12-17T10:00:00.000Z', ended: null, result: null };
+  writeFileSync(workFile(data, 'o/n'), JSON.stringify([
+    entry('feat/1-old'),
+    entry('feat/2-odd', { jobs: 'not a list' }),
+    entry('feat/3-mixed', { jobs: [good, { agent: 'codex' }, { task: 'no agent' }, { agent: 'co dex', task: 't' }, 7] }),
+  ]));
+  const read = readWork(data, 'o/n');
+  assert.deepEqual(read.map((e) => e.jobs), [[], [], [good]]);
+});
+
+test('startJob adds a running job, and runningJobs finds it', () => {
+  const data = tempDir();
+  claim(data, 'o/n', entry('feat/12-bills'));
+  const job = startJob(data, 'o/n', 'feat/12-bills', { agent: 'codex', task: 'task 3 of the plan', log: 'C:/logs/run 3.log', ref: 'thread-9' });
+  assert.equal(job.agent, 'codex');
+  assert.equal(job.task, 'task 3 of the plan');
+  assert.equal(job.log, 'C:/logs/run 3.log');
+  assert.equal(job.ref, 'thread-9');
+  assert.equal(job.ended, null);
+  assert.equal(job.result, null);
+  assert.ok(!Number.isNaN(Date.parse(job.since)));
+  const [stored] = readWork(data, 'o/n');
+  assert.deepEqual(stored.jobs, [job]);
+  assert.deepEqual(runningJobs(stored), [job]);
+  assert.deepEqual(runningJobs({ branch: 'x' }), [], 'an entry with no jobs has none running');
+});
+
+test('startJob refuses a branch not on the board, a ref already running, and bad text', () => {
+  const data = tempDir();
+  assert.throws(() => startJob(data, 'o/n', 'feat/9-none', { agent: 'codex', task: 't' }), /no work on the board for feat\/9-none/);
+  claim(data, 'o/n', entry('feat/12-bills'));
+  startJob(data, 'o/n', 'feat/12-bills', { agent: 'codex', task: 't', ref: 'r1' });
+  assert.throws(() => startJob(data, 'o/n', 'feat/12-bills', { agent: 'codex', task: 't2', ref: 'r1' }), /r1 is already running/);
+  assert.throws(() => startJob(data, 'o/n', 'feat/12-bills', { agent: 'codex', task: '' }), /task/);
+  assert.throws(() => startJob(data, 'o/n', 'feat/12-bills', { agent: 'codex', task: 'a\nb' }), /line breaks or control characters/);
+  assert.throws(() => startJob(data, 'o/n', 'feat/12-bills', { agent: 'codex', task: 't', log: 'x\u0007' }), /line breaks or control characters/);
+  assert.throws(() => startJob(data, 'o/n', 'feat/12-bills', { agent: 'codex', task: 't', ref: 'r\r2' }), /line breaks or control characters/);
+  for (const agent of ['', 'co dex', 'codex!', '-codex', undefined]) {
+    assert.throws(() => startJob(data, 'o/n', 'feat/12-bills', { agent, task: 't' }), /agent/);
+  }
+  startJob(data, 'o/n', 'feat/12-bills', { agent: 'Codex-2', task: 't3' });
+  assert.equal(readWork(data, 'o/n')[0].jobs.length, 2, 'refused jobs write nothing');
+});
+
+test('endJob ends the job named by its ref, or the one running, with a result', () => {
+  const data = tempDir();
+  claim(data, 'o/n', entry('feat/12-bills'));
+  startJob(data, 'o/n', 'feat/12-bills', { agent: 'codex', task: 'one', ref: 'r1' });
+  startJob(data, 'o/n', 'feat/12-bills', { agent: 'codex', task: 'two', ref: 'r2' });
+  assert.throws(() => endJob(data, 'o/n', 'feat/12-bills', {}), /2 jobs are running.*r1.*r2.*--ref/);
+  assert.throws(() => endJob(data, 'o/n', 'feat/12-bills', { ref: 'r9' }), /no job r9 running/);
+  assert.throws(() => endJob(data, 'o/n', 'feat/12-bills', { ref: 'r1', result: 'maybe' }), /ok or failed/);
+  const first = endJob(data, 'o/n', 'feat/12-bills', { ref: 'r1', result: 'failed' });
+  assert.equal(first.task, 'one');
+  assert.equal(first.result, 'failed');
+  assert.ok(!Number.isNaN(Date.parse(first.ended)));
+  const second = endJob(data, 'o/n', 'feat/12-bills', {});
+  assert.equal(second.task, 'two');
+  assert.equal(second.result, 'ok');
+  assert.throws(() => endJob(data, 'o/n', 'feat/12-bills', {}), /no job running/);
+  assert.throws(() => endJob(data, 'o/n', 'feat/9-none', {}), /no work on the board for feat\/9-none/);
+  const [stored] = readWork(data, 'o/n');
+  assert.deepEqual(stored.jobs.map((j) => [j.task, j.result]), [['one', 'failed'], ['two', 'ok']]);
+  assert.deepEqual(runningJobs(stored), []);
+});
+
+test('a job with no ref is ended with no --ref, and two with no ref ask for one', () => {
+  const data = tempDir();
+  claim(data, 'o/n', entry('feat/12-bills'));
+  startJob(data, 'o/n', 'feat/12-bills', { agent: 'codex', task: 'one' });
+  startJob(data, 'o/n', 'feat/12-bills', { agent: 'codex', task: 'two' });
+  assert.throws(() => endJob(data, 'o/n', 'feat/12-bills', {}), /2 jobs are running \(one, two\)/);
+});
+
+test('claim and setState keep an entry\'s jobs', () => {
+  const data = tempDir();
+  claim(data, 'o/n', entry('feat/12-bills', { sessionId: null }));
+  const job = startJob(data, 'o/n', 'feat/12-bills', { agent: 'codex', task: 'one' });
+  claim(data, 'o/n', { branch: 'feat/12-bills', sessionId: 'abc' });
+  assert.deepEqual(readWork(data, 'o/n')[0].jobs, [job]);
+  setState(data, 'o/n', 'feat/12-bills', 'handed-over');
+  assert.deepEqual(readWork(data, 'o/n')[0].jobs, [job]);
+});
+
+test('an entry keeps when Jason looks at it, kept by a later claim; an old entry or another word reads as null', () => {
+  const data = tempDir();
+  claim(data, 'o/n', entry('feat/12-bills', { looks: 'before-merge' }));
+  claim(data, 'o/n', { branch: 'feat/12-bills', sessionId: 'abc' });
+  claim(data, 'o/n', entry('feat/13-due', { looks: 'later' }));
+  claim(data, 'o/n', entry('feat/14-old'));
+  assert.deepEqual(readWork(data, 'o/n').map((e) => e.looks), ['before-merge', null, null]);
 });
 
 test('a corrupt file reads as empty and the next claim rewrites it', () => {
@@ -464,6 +562,63 @@ test('the command line names overlaps in list', () => {
   cli(p.dir, p.data, 'claim', 'feat/1-a', '--session', 'a', '--title', '#1 A', '--paths', 'src');
   cli(p.dir, p.data, 'claim', 'feat/2-b', '--session', 'b', '--title', '#2 B', '--paths', 'src/x.js');
   assert.match(cli(p.dir, p.data, 'list').stdout, /feat\/1-a .*overlaps with feat\/2-b/);
+});
+
+test('the command line starts and ends a job, and list shows it running, then done', () => {
+  const p = project();
+  p.git('branch', 'feat/12-bills', 'main');
+  cli(p.dir, p.data, 'claim', 'feat/12-bills', '--session', 'abc', '--title', '#12 Bills');
+  let r = cli(p.dir, p.data, 'job', 'feat/12-bills', 'start', '--agent', 'codex', '--task', 'task 3 of the plan', '--log', 'logs/run 3.log', '--ref', 'thread-9');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /codex job started on feat\/12-bills: task 3 of the plan\./);
+  const [stored] = readWork(p.data, 'o/n');
+  assert.equal(stored.jobs[0].log, join(p.dir, 'logs', 'run 3.log'), 'the log is made absolute against --cwd');
+
+  r = cli(p.dir, p.data, 'list');
+  assert.match(r.stdout, /codex job running: task 3 of the plan \(since \d{1,2} [A-Z][a-z]{2} \d\d:\d\d, log .*run 3\.log\)/);
+  assert.equal(JSON.parse(cli(p.dir, p.data, 'list', '--json').stdout)[0].jobs[0].ref, 'thread-9');
+
+  r = cli(p.dir, p.data, 'job', 'feat/12-bills', 'end', '--ref', 'thread-9', '--result', 'failed');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /codex job on feat\/12-bills ended \(failed\): task 3 of the plan\./);
+  r = cli(p.dir, p.data, 'list');
+  assert.doesNotMatch(r.stdout, /running/);
+  assert.match(r.stdout, /1 job done/);
+
+  cli(p.dir, p.data, 'job', 'feat/12-bills', 'start', '--agent', 'codex', '--task', 'task 4');
+  cli(p.dir, p.data, 'job', 'feat/12-bills', 'end');
+  assert.match(cli(p.dir, p.data, 'list').stdout, /2 jobs done/);
+});
+
+test('the list says when Jason looks before the piece is merged', () => {
+  const p = project();
+  p.git('branch', 'feat/12-bills', 'main');
+  p.git('branch', 'feat/13-due', 'main');
+  claim(p.data, 'o/n', ours(p, 'feat/12-bills', { looks: 'before-merge' }));
+  claim(p.data, 'o/n', ours(p, 'feat/13-due', { looks: 'on-develop' }));
+  const out = cli(p.dir, p.data, 'list').stdout.split('\n');
+  assert.match(out.find((l) => l.startsWith('feat/12-bills')), /Jason looks before merge/);
+  assert.doesNotMatch(out.find((l) => l.startsWith('feat/13-due')), /looks/);
+});
+
+test('bad job arguments exit non-zero with the reason and no stack trace', () => {
+  const p = project();
+  p.git('branch', 'feat/12-bills', 'main');
+  cli(p.dir, p.data, 'claim', 'feat/12-bills', '--session', 'abc');
+  for (const [args, why] of [
+    [['job', 'feat/12-bills', 'pause'], /usage: .*job <branch> start\|end/],
+    [['job', 'feat/12-bills'], /usage: .*job <branch> start\|end/],
+    [['job', 'feat/12-bills', 'start', '--agent', 'codex'], /--task needs a value/],
+    [['job', 'feat/12-bills', 'start', '--task', 'x'], /--agent needs a value/],
+    [['job', 'feat/12-bills', 'end'], /no job running/],
+    [['job', 'feat/12-bills', 'end', '--result', 'maybe'], /ok or failed/],
+    [['job', 'feat/9-none', 'start', '--agent', 'codex', '--task', 'x'], /no work on the board/],
+  ]) {
+    const r = cli(p.dir, p.data, ...args);
+    assert.notEqual(r.status, 0, args.join(' '));
+    assert.match(r.stderr, why, args.join(' '));
+    assert.doesNotMatch(r.stderr, /\n\s+at /, args.join(' '));
+  }
 });
 
 test('bad arguments exit non-zero with a plain message and no stack trace', () => {

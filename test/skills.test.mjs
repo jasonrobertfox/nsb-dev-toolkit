@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { planWork } from '../plugins/devkit/scripts/start-work.mjs';
+import { recordArchitect } from '../plugins/devkit/scripts/lib/role.mjs';
 import { validateSettings } from '../plugins/devkit/scripts/lib/settings.mjs';
 import { ghFake, project } from './helpers.mjs';
 
@@ -66,22 +67,28 @@ function frontmatter(text) {
 }
 
 /** A brief as start-work prints it for a managed piece, in a temp project. */
-function renderedBrief() {
-  const p = project();
+function renderedBrief({ split = false } = {}) {
+  const p = project(split ? { extra: { roles: 'split' } } : {});
   const folder = mkdtempSync(join(tmpdir(), 'devkit design '));
   const design = join(folder, '2026-12-11-bills-list-design.md');
   writeFileSync(design, '# Bills list\n');
   try {
-    return planWork(p.dir, p.data, { type: 'feat', issue: 12, title: 'Bills list', paths: ['src/bills'], design, exec: ghFake() }).brief;
+    const ask = { type: 'feat', issue: 12, title: 'Bills list', paths: ['src/bills'], design, exec: ghFake() };
+    if (!split) return planWork(p.dir, p.data, ask).brief;
+    // Where the roles are split: the intent, when Jason looks, and the Architect by title and id.
+    recordArchitect(p.data, 'o/n', { sessionId: '0b1c295c-9cdb-4885-92ea-1da297d6fe1b', title: 'Portal Architect · RC v0.2.0' });
+    return planWork(p.dir, p.data, { ...ask, design: undefined, intent: design, looks: 'before-merge' }).brief;
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
 }
 
 test('a builder reads at most 3,150 words of the toolkit, half of the 6,303 a work session read before', () => {
-  const reading = [renderedBrief(), read('STANDARD.md'), read('BUILDER.md'), read(SECTION), read('skills/hand-over/SKILL.md')];
-  const total = reading.reduce((sum, text) => sum + words(text), 0);
-  assert.ok(total <= 3150, `a builder reads ${total} words`);
+  for (const split of [false, true]) {
+    const reading = [renderedBrief({ split }), read('STANDARD.md'), read('BUILDER.md'), read(SECTION), read('skills/hand-over/SKILL.md')];
+    const total = reading.reduce((sum, text) => sum + words(text), 0);
+    assert.ok(total <= 3150, `a builder reads ${total} words${split ? ' where the roles are split' : ''}`);
+  }
 });
 
 test('each page and skill stays under its cap', () => {

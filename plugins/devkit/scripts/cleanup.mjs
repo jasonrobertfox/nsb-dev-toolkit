@@ -133,8 +133,10 @@ function lookAround(projectDir, dataDir, exec) {
   const cwd = process.cwd();
   // The release manager's develop checkout, kept whatever it holds and even before the settings name develop.
   const developTree = join(root, '.claude', 'worktrees', 'develop');
-  // The main checkout, the develop checkout, the worktree named by --cwd, and any worktree this process stands in.
-  const protectedTree = (path) => [root, here, developTree].some((p) => folderKey(p) === folderKey(path)) || within(cwd, path);
+  // The Integrator's checkout, on no branch at develop, where the roles are split: kept the same way.
+  const integrateTree = join(root, '.claude', 'worktrees', 'integrate');
+  // The main checkout, the develop and Integrator's checkouts, the worktree named by --cwd, and any worktree this process stands in.
+  const protectedTree = (path) => [root, here, developTree, integrateTree].some((p) => folderKey(p) === folderKey(path)) || within(cwd, path);
   return { here, trees, root, git, exists, names, repo, board, problems, protectedBranches, protectedTree };
 }
 

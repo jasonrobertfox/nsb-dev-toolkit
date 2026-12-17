@@ -11,7 +11,7 @@ import { readLanes, worktreesOf } from './lib/lanes.mjs';
 import { isMain } from './lib/main.mjs';
 import { run } from './lib/run.mjs';
 import { readSettings } from './lib/settings.mjs';
-import { readWork } from './lib/work.mjs';
+import { readWork, runningJobs } from './lib/work.mjs';
 import { nextVersion } from './next-version.mjs';
 
 /** @typedef {import('./lib/run.mjs').Exec} Exec */
@@ -26,12 +26,15 @@ import { nextVersion } from './next-version.mjs';
  *   needsYou: { number: number | null, title: string, why: string, url: string | null }[],
  *   batches: Batch[],
  *   plans: Plan[],
+ *   jobs: RunningJob[],
  *   lastWork: string | null,
  *   readAt: string,
  *   problems: string[],
  * }} Standing
  * @typedef {{ branch: string, title: string, state: string, issues: number[] }} Batch
  * @typedef {{ branch: string, issues: number[], lanes: import('./lib/lanes.mjs').Lane[] }} Plan
+ * @typedef {{ branch: string, issues: number[], agent: string, task: string, since: string, log: string | null,
+ *   ref: string | null }} RunningJob  a job another agent, such as Codex, is running for a piece
  */
 
 const VERSION_TAG = /^v?(\d+)\.(\d+)\.(\d+)$/;
@@ -46,6 +49,23 @@ const DETAIL_WIDTH = 120;
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
+ * Text with the user's home folder shown as ~.
+ * @param {string} text
+ * @returns {string}
+ */
+export function homeAsTilde(text) {
+  let out = String(text);
+  const home = homedir();
+  if (home) {
+    const flags = process.platform === 'win32' ? 'gi' : 'g';
+    for (const form of new Set([home, home.replace(/\\/g, '/')])) {
+      out = out.replace(new RegExp(escapeRegExp(form), flags), '~');
+    }
+  }
+  return out;
+}
+
+/**
  * One problem line: a plain reason, then the error's first line cut to 120
  * characters, with the user's home folder shown as ~.
  * @param {string} reason
@@ -53,14 +73,7 @@ const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
  * @returns {string}
  */
 export function problemLine(reason, err) {
-  let detail = String(err?.message ?? err).split('\n')[0].trim();
-  const home = homedir();
-  if (home) {
-    const flags = process.platform === 'win32' ? 'gi' : 'g';
-    for (const form of new Set([home, home.replace(/\\/g, '/')])) {
-      detail = detail.replace(new RegExp(escapeRegExp(form), flags), '~');
-    }
-  }
+  let detail = homeAsTilde(String(err?.message ?? err).split('\n')[0].trim());
   if (detail.length > DETAIL_WIDTH) detail = `${detail.slice(0, DETAIL_WIDTH - 1)}…`;
   return `${reason}: ${detail}`;
 }
@@ -127,6 +140,19 @@ export function plansOf(entries, projectDir, exec) {
     if (lanes !== null) plans.push({ branch, issues: [...issues], lanes });
   }
   return plans;
+}
+
+/**
+ * The jobs running on the board's entries, oldest first.
+ * @param {import('./lib/work.mjs').Entry[]} entries
+ * @returns {RunningJob[]}
+ */
+export function jobsOf(entries) {
+  return entries
+    .flatMap((entry) => runningJobs(entry).map(({ agent, task, since, log, ref }) => ({
+      branch: entry.branch, issues: [...entry.issues], agent, task, since, log, ref,
+    })))
+    .sort((a, b) => String(a.since).localeCompare(String(b.since)));
 }
 
 /**
@@ -217,6 +243,7 @@ export function standing(projectDir, exec, now = new Date(), { dataDir, settings
   // as one, and how far along each piece being built is, by its plan's lanes.
   let batches = [];
   let plans = [];
+  let jobs = [];
   if (dataDir) {
     let entries = null;
     try {
@@ -228,6 +255,7 @@ export function standing(projectDir, exec, now = new Date(), { dataDir, settings
       // A finished issue is no session's work any more: only those still out make a batch.
       batches = batchesOf(entries, items.filter((item) => item.status !== FINISHED));
       plans = plansOf(entries, projectDir, exec);
+      jobs = jobsOf(entries);
     }
   }
 
@@ -246,6 +274,7 @@ export function standing(projectDir, exec, now = new Date(), { dataDir, settings
     needsYou,
     batches,
     plans,
+    jobs,
     lastWork,
     readAt: now.toISOString(),
     problems,

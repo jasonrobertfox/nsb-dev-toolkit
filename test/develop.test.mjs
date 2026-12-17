@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { develop } from '../plugins/devkit/scripts/develop.mjs';
 import { run } from '../plugins/devkit/scripts/lib/run.mjs';
+import { takeRole } from '../plugins/devkit/scripts/lib/role.mjs';
 import { moveOver, project as managedProject, tempRepo } from './helpers.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'devkit', 'scripts', 'develop.mjs');
@@ -32,12 +33,13 @@ function recording() {
   return exec;
 }
 
-/** A managed project naming `develop`, with a bare origin holding main. */
-function project({ developName = 'develop' } = {}) {
+/** A managed project naming `develop`, with a bare origin holding main; with `split`, a project whose roles are split. */
+function project({ developName = 'develop', split = false } = {}) {
   const repo = tempRepo();
   write(repo.dir, '.claude/dev-toolkit.json', JSON.stringify({
     toolkit: '0.1.0', project: 'demo', repo: 'nsb/demo', level: 'managed', commands: { check: 'npm test' },
     branches: { main: 'main', develop: developName, production: null },
+    ...(split ? { roles: 'split' } : {}),
   }));
   repo.git('add', '-A');
   repo.git('commit', '-q', '-m', 'Settings');
@@ -206,4 +208,90 @@ test('the command line takes --as', () => {
   assert.match(refused.stderr, /--as/);
   const made = spawnSync(process.execPath, [script, '--cwd', p.dir, '--data', p.data, '--as', 'integrator-1'], { encoding: 'utf8', windowsHide: true });
   assert.equal(made.status, 0, made.stderr);
+});
+
+// A project whose roles are split: the Integrator's own checkout
+
+const INTEGRATE = ['.claude', 'worktrees', 'integrate'];
+/** The release role's holder, as moveOver records it. */
+const AS = (p) => ({ as: 'integrator-1', dataDir: p.data });
+/** Whether a folder's checkout is on no branch. */
+const detached = (dir) => {
+  try {
+    run('git', ['symbolic-ref', '-q', 'HEAD'], { cwd: dir });
+    return false;
+  } catch {
+    return true;
+  }
+};
+
+/** A moved project with develop on origin, ahead of main, and the release role taken. */
+function splitWithDevelop() {
+  const p = managedProject();
+  moveOver(p);
+  p.origin = p.bare;
+  return p;
+}
+
+test('split: makes the Integrator\'s checkout in .claude/worktrees/integrate, detached at origin/develop, and pushes nothing', () => {
+  const repo = splitWithDevelop();
+  const exec = recording();
+  const done = develop(repo.dir, AS(repo), exec);
+  assert.deepEqual(done.problems, []);
+  assert.equal(done.integrate, true);
+  assert.equal(done.made, true);
+  assert.ok(same(done.worktree, join(repo.dir, ...INTEGRATE)));
+  assert.ok(detached(done.worktree), 'the checkout holds no branch');
+  assert.equal(run('git', ['rev-parse', 'HEAD'], { cwd: done.worktree }), sha(repo, 'origin/develop'));
+  assert.equal(done.oldDevelop, null);
+  noPush(exec);
+  assert.equal(repo.git('status', '--porcelain'), '');
+
+  const again = develop(repo.dir, AS(repo), recording());
+  assert.equal(again.made, false);
+  assert.ok(same(again.worktree, done.worktree));
+});
+
+test('split: an old develop checkout keeps develop and its files, and the Integrator\'s is made beside it', () => {
+  const repo = splitWithDevelop();
+  const old = join(repo.dir, '.claude', 'worktrees', 'develop');
+  repo.git('worktree', 'add', '-q', old, 'develop');
+  write(old, 'running.txt', 'a live app\n');
+  const done = develop(repo.dir, AS(repo), recording());
+  assert.ok(same(done.worktree, join(repo.dir, ...INTEGRATE)));
+  assert.ok(same(done.oldDevelop, old));
+  assert.equal(run('git', ['branch', '--show-current'], { cwd: old }), 'develop');
+  assert.equal(readFileSync(join(old, 'running.txt'), 'utf8'), 'a live app\n');
+  assert.ok(detached(done.worktree));
+});
+
+test('split: with no develop on origin, the checkout is detached at a develop made from origin main', () => {
+  const repo = project({ split: true });
+  const data = mkdtempSync(join(tmpdir(), 'devkit data '));
+  madeDirs.push(data);
+  takeRole(data, 'nsb/demo', { sessionId: 'integrator-1', title: 'DEMO Integrator · v0.2.0' });
+  const done = develop(repo.dir, { as: 'integrator-1', dataDir: data }, recording());
+  assert.equal(done.onOrigin, false);
+  assert.ok(detached(done.worktree));
+  assert.equal(run('git', ['rev-parse', 'HEAD'], { cwd: done.worktree }), sha(repo, 'origin/main'));
+  assert.equal(sha(repo, 'refs/heads/develop'), sha(repo, 'origin/main'));
+});
+
+test('split: a folder at integrate that is not a checkout of the repo is refused, making nothing', () => {
+  const repo = splitWithDevelop();
+  const folder = join(repo.dir, ...INTEGRATE);
+  mkdirSync(folder, { recursive: true });
+  assert.throws(() => develop(repo.dir, AS(repo), recording()), /already a folder at .*integrate/);
+  assert.equal(existsSync(join(folder, '.git')), false);
+});
+
+test('split: the command line names the Integrator\'s checkout and the old develop checkout left as it is', () => {
+  const repo = splitWithDevelop();
+  const old = join(repo.dir, '.claude', 'worktrees', 'develop');
+  repo.git('worktree', 'add', '-q', old, 'develop');
+  const out = spawnSync(process.execPath, [SCRIPT, '--cwd', repo.dir, '--data', repo.data, '--as', 'integrator-1'], { encoding: 'utf8' });
+  assert.equal(out.status, 0, out.stderr);
+  assert.match(out.stdout, /^The Integrator's checkout is .*integrate, at develop \(made now\)\.$/m);
+  assert.match(out.stdout, /^The old develop checkout .*develop is left as it is\.$/m);
+  assert.match(out.stdout, /^origin has develop\.$/m);
 });

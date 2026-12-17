@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -273,6 +273,30 @@ test('dashboard: each project carries the plans of its building pieces, and --js
   for (const shown of [renderText(d), renderHtml(d)]) assert.doesNotMatch(shown, /Dashboard script|Panel card/);
 });
 
+test('dashboard --json: each project carries its running jobs, for the side panel: branch, issues, agent, task, since, log and ref', async () => {
+  const root = projectsFolder();
+  const data = tempDir('devkit data ');
+  const job = (task, since, more = {}) => ({ ref: null, agent: 'codex', task, log: null, since, ended: null, result: null, ...more });
+  write(data, 'work/o__portal.json', [
+    { branch: 'feat/146-log', sessionId: 's', title: '#146', issues: [146], paths: [], state: 'building', jobs: [
+      job('task 3', '2026-12-17T10:00:00.000Z', { log: 'C:/logs/run 3.log', ref: 'thread-3' }),
+      job('task 2', '2026-12-17T09:00:00.000Z', { ended: '2026-12-17T09:30:00.000Z', result: 'ok' }),
+    ] },
+  ]);
+  const exec = execWith({
+    'gh issue list --repo o/portal': JSON.stringify(portalIssues),
+    'gh issue list --repo o/timber': JSON.stringify(timberIssues),
+  });
+  const printed = [];
+  await main(['--data', data, '--root', root, '--json'], { exec, out: (t) => printed.push(t) });
+  const projects = Object.fromEntries(JSON.parse(printed.join('\n')).projects.map((p) => [p.project, p.jobs]));
+  assert.deepEqual(projects, {
+    'NSB portal': [{ branch: 'feat/146-log', issues: [146], agent: 'codex', task: 'task 3', since: '2026-12-17T10:00:00.000Z', log: 'C:/logs/run 3.log', ref: 'thread-3' }],
+    'Timber Frame Analyzer': [],
+    broken: undefined,
+  });
+});
+
 test('dashboard: the active projects first, waiting on him, then the newest commit', () => {
   const root = tempDir();
   const on = (date, make) => {
@@ -402,6 +426,40 @@ test('renderText: what needs him, then each project led by its next release, wha
     'Timber Frame Analyzer  next v0.53.0                1 building                    live v0.52.0 (2026-12-05)',
     '  #12  App rename          building',
   ].join('\n'));
+});
+
+/** The portal with a Codex job running on #146, its log under the home folder, and one on an issue it does not list. */
+const jobsStanding = {
+  ...portalStanding,
+  jobs: [
+    { branch: 'feat/146-log', issues: [146], agent: 'codex', task: 'task 3 <of> the plan', since: AT, log: join(homedir(), 'logs', 'run 3.log'), ref: 't-3' },
+    { branch: 'feat/150-x', issues: [150], agent: 'codex', task: 'task 1', since: AT, log: null, ref: null },
+  ],
+};
+
+test('renderText: each running job under its project: agent, issue, task, since and log, the home folder as ~', () => {
+  const text = renderText({ ...sample, projects: [jobsStanding, timberStanding] });
+  const lines = text.split('\n');
+  const at = lines.findIndex((l) => l.includes('codex on #146'));
+  assert.ok(at > lines.indexOf('  #146 Log time from chat  building'), 'after the item rows');
+  assert.match(lines[at], /^ {2}▸ codex on #146: task 3 <of> the plan, since \d{1,2} Dec \d\d:\d\d, log ~[\\/]logs[\\/]run 3\.log$/);
+  assert.match(lines[at + 1], /^ {2}▸ codex on #150: task 1, since \d{1,2} Dec \d\d:\d\d$/);
+  assert.doesNotMatch(renderText(sample), /▸/, 'a standing with no jobs shows none');
+});
+
+test('the page: each running job under its project, the agent as a chip, the issue linked, the task escaped, the log in muted text', () => {
+  const page = renderHtml({ ...sample, projects: [jobsStanding, timberStanding] });
+  const portal = sectionOf(page, 'NSB portal');
+  assert.match(portal, /<ul class="jobs">/);
+  assert.ok(portal.indexOf('<ul class="jobs">') > portal.indexOf('<ul class="rows">'), 'under the rows');
+  assert.ok(portal.includes('<span class="chip st-building">codex</span>'));
+  assert.ok(portal.includes('<a href="https://github.com/o/portal/issues/146">#146</a>'));
+  assert.ok(portal.includes('#150'), 'an issue it does not list is shown, unlinked');
+  assert.ok(portal.includes('task 3 &lt;of&gt; the plan'));
+  assert.match(portal, /since <time datetime="2026-12-09T15:04:00.000Z">/);
+  assert.match(portal, /<span class="log">~[\\/]logs[\\/]run 3\.log<\/span>/);
+  assert.doesNotMatch(sectionOf(page, 'Timber Frame Analyzer'), /class="jobs"/);
+  assert.doesNotMatch(renderHtml(sample), /class="jobs"/, 'a standing with no jobs shows none');
 });
 
 test('renderText: no word of the old labels, no bar', () => {
