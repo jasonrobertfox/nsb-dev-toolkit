@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.10.0
+
+Every project works with a standing Architect, a builder session per piece and a short-lived Integrator, and any agent can hold any role: Claude or Codex. A project changes only when it moves over: its release manager is promoted to Architect, which moves it with one command. Until then a project works as it did.
+
+- Three role pages in place of `WORK.md` and `RELEASE.md`, which are gone: `ARCHITECT.md` (plans with Jason, places every issue in a release or the backlog, writes each piece's short intent, starts the builders and the Integrator, checks each plan and hand-back against its design with a subagent; never merges or ships), `BUILDER.md` (one session per piece, from designing it with Jason to the hand-back, starting its own dev servers; it may hand tasks to Codex) and `INTEGRATOR.md` (holds the release role while it runs, merges in its own checkout, runs the whole check, ships, closes). With one piece at a time and nothing live, the Architect holds all three. New skills `/devkit:architect` and `/devkit:integrator`; `/devkit:release-manager` now promotes a release manager to Architect.
+- Jason is asked only about a feature's design, a look at a screen, and one line to ship a minor release. A patch ships when it is green. No plan yes (the Architect's check stands in), no closing question, no process question. No role requires a model. How to ask Jason is his own instructions' to say (#27): `/devkit:ask` keeps the how-to and gains a page of decisions.
+- Names come from a project's acronym: "ABC Architect · RC v1.2.0", "ABC Builder #12 · topic", "ABC Integrator · v1.2.0", with no status in a title. `names.mjs architect|builder|integrator`.
+- New settings, each optional: `roles` (`split` once a project has moved), `acronym`, `builders` (the cap on open pieces, 3 by default) and `liveFolder`, which only ever fast-forwards to checked `develop`. A moved project's settings are read from `origin/develop` until its next release reaches `main`.
+- The release role is guarded for any agent: a git pre-push hook (`git-hook.mjs install|status|remove`) refuses a push to `main`, `develop` or `production` unless it comes from the role's holder through the toolkit's scripts, run with `--as <id>` (`develop.mjs`, `finish.mjs`, `ship.mjs`, `refresh.mjs --move`). The role record takes any agent's id and records the Architect too (`role.mjs take|architect|show|drop`).
+- Works without Claude: `refresh.mjs` writes a toolkit section into a moved project's `AGENTS.md`, `refresh.mjs --move` moves a project over in one command, and the skills are packaged for Codex (`.codex-plugin/plugin.json` and the `nsb` marketplace in `.agents/plugins/marketplace.json`). `drill.mjs setup|check` sets up a throwaway project in which an agent alone takes the release role and ships a patch; Codex alone passed it.
+- Work handed to Codex or another agent is tracked (#28): `work.mjs job <branch> start|end` records it on the piece's board entry, and the start line, the standing, the dashboard, the hand-over note and the side panel show it.
+- `start-work.mjs` starts a piece from the Architect's intent (`--intent`), says when Jason looks (`--looks`), names the Architect, and keeps to the cap (`--over-cap`). The Integrator merges in its own checkout, `.claude/worktrees/integrate`, so a live app folder is never a merge bench.
+- The side panel leads each card with its builder's title, shows the Architect and the Integrator, and shows Codex jobs under the builder that started them.
+- Dependency work goes to that project's Architect as an issue; `/devkit:improve-toolkit` files it with the toolkit's Architect. A change to the toolkit works the same under Claude Code and Codex.
+
 ## 0.9.0
 
 Every project's roadmap takes one form, the "Outstanding work" page Jason approved, made by a skill. Projects have nothing to do.
