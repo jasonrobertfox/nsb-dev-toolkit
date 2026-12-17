@@ -31,6 +31,12 @@
 8. **`names.mjs` reads settings** only for the three new commands, from the git top of `--cwd` (default `.`, the folder itself outside git) through `projectSettings`, so a checkout whose own file names no develop reads `origin/develop`'s as the other scripts do. `--cwd` is accepted, and ignored, by the four old commands too. The builder title is cut at a word to at most 60 characters, the `<acronym> Builder #<n> · ` part always kept.
 9. **`liveFolder.path` is kept as written**, relative or absolute; resolving it against the project is for the script that uses it (piece D). Any other key inside `liveFolder` is read past.
 
+## Changes from the Architect's check
+
+- Choice 4: `--agent` is any non-empty name of letters, digits and hyphens, any case, checked by `isAgentName(name)` exported from `lib/role.mjs` (piece D's `work.mjs job --agent` uses it too).
+- Choice 7: one wording, "the release role", in every project; the existing CLI test's "release manager role" lines change to it. `show` prints the Architect's line only when one is recorded, so a project with none prints what 0.9.0 printed (in the new wording).
+- New Task 9, built before Task 5: `lib/project.mjs`'s `projectSettings` also takes `origin/develop`'s settings when they say `roles: "split"` and the folder's do not, since a project moves over on `develop` and its `main` lags until the next release.
+
 ## Review focus
 
 1. A 0.9.0 settings file (no new keys, `level` basics or managed, `shipping` light or full) reads exactly as before, plus `roles: "release-manager"`, the default acronym, `builders: 3`, `liveFolder: null`. Test in Task 2.
@@ -158,6 +164,21 @@
 - [ ] **Step 3: Implement**: options `--data`, `--cwd`, `--agent` (value), `--json` (flag); settings through `projectSettings` from the checkout's top; the wording by `roles`.
 - [ ] **Step 4: Run** `node --test test/role.test.mjs`. Expected: all pass.
 - [ ] **Step 5: Commit**: "role.mjs records the Architect, takes any agent's id and shows both, as text or JSON."
+
+### Task 9: A project that moved over on develop reads as split everywhere
+
+**Files:**
+- Modify: `plugins/devkit/scripts/lib/project.mjs`
+- Modify: `test/project.test.mjs`
+
+**Interfaces:**
+- `projectSettings(dir, exec)` returns `origin/develop`'s settings, with `ref: DEVELOP_REF`, when the copy reads cleanly and either (as before) the folder's own name no develop and the copy names `develop`, or (new) the copy says `roles: "split"` and the folder's own do not, or are missing. Otherwise as before.
+
+- [ ] **Step 1: Write the failing tests:** a folder whose own settings name develop but are not split, with `origin/develop`'s split: `ref === DEVELOP_REF`, `settings.roles === 'split'`, the acronym the copy's. Both split: `ref === null`. The folder's own missing and the copy split but naming no develop: the copy. The copy split but broken: the folder's own. A plain folder still never asks git.
+- [ ] **Step 2: Run** `node --test test/project.test.mjs`. Expected: the new tests fail.
+- [ ] **Step 3: Implement** in `projectSettings`, reading the copy once.
+- [ ] **Step 4: Run** `node --test test/project.test.mjs test/settings.test.mjs`. Expected: all pass.
+- [ ] **Step 5: Commit**: "A project that moved over on develop reads as split from any checkout, main's included."
 
 ### Task 8: The whole suite, then the hand-over
 
