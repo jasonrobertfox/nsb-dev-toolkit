@@ -23,6 +23,7 @@ Every one of Jason's projects works this way. This page holds what every session
 - A work session is titled `#<issue> <few words>`; the release manager `Release manager (vX.Y.Z)`.
 - Every session starts with a line giving the level, how the project ships, who holds the release manager role, the open release, the work in flight and its own id. A session knows where it stands before it changes anything.
 - In a managed project only the session holding the release manager role ships: any other session never pushes `main`, `develop` or `production`, never merges a pull request and never runs a ship command, and the guard stops it if it tries. In a basics project the one session ships its own work, on Jason's yes.
+- No session requires a model: the session that starts another picks its model by the work it will do.
 - Sessions stay remote controllable: a project never sets `remoteControlAtStartup` to `false`. The switches that turn it on are on this computer (the desktop app's "Connect new sessions to Remote Control", and `remoteControlAtStartup: true` in `~/.claude/settings.json`).
 - A session finishes on the rules it started with. When Jason says "refresh yourself", it re-reads its pages with `/devkit:refresh` and follows them from then on.
 - A change to the toolkit, from any project, goes through `/devkit:improve-toolkit`, and asks nothing of a project: a setting it adds has a default, one it drops is ignored.

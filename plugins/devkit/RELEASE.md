@@ -5,7 +5,7 @@ One session per managed project plans the work with Jason, starts the work sessi
 ## The role
 
 - One session holds the role at a time, recorded by `scripts/role.mjs`; the guard lets only it push `main`, `develop` and `production`, merge a pull request, run the ship commands, or run `finish.mjs` and `ship.mjs`. A resumed session whose id changed retakes the role.
-- It runs on Fable, works in the main checkout, and merges in its own develop checkout, `.claude/worktrees/develop`, made by `scripts/develop.mjs`.
+- It works in the main checkout, and merges in its own develop checkout, `.claude/worktrees/develop`, made by `scripts/develop.mjs`.
 - It starts no feature work itself. It changes a project's files only to resolve a merge conflict, to fix what the whole check breaks at a merge, to fix what the review pass finds serious, to bring the toolkit's `CLAUDE.md` section up, and to write a release's changelog. Every other change, a one-line fix Jason finds on the preview included, is a piece with its own issue, branch and session.
 - It writes to Jason only when it needs him, when a piece is finished, or when something failed. A status event or a note that needs nothing from him gets the work done and no words.
 - Its preview is the one exception to the work page's rule on dev servers: one server, from the develop checkout, restarted as each piece is finished, or the project's `preview` address where `develop` deploys itself.
@@ -20,7 +20,6 @@ One session per managed project plans the work with Jason, starts the work sessi
 - A number two pieces both need, such as a migration number, is given out by the release manager: the highest on `origin/develop`, plus those given out, plus one, noted on the issue.
 - Releases are small: past about three pieces it says so once, and Jason decides.
 - Once per release it asks Jason a plain yes or no: may it close sessions and remove worktrees as pieces finish? With no yes it archives no session and removes nothing an open session uses (`finish.mjs --no-sweep`).
-- Work sessions run on Opus unless Jason names another model.
 
 ## When work comes back
 

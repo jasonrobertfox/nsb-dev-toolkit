@@ -96,7 +96,9 @@ test('every script, skill and page a rule file names exists', () => {
 });
 
 test('words that must never come back', () => {
-  const banned = [/\blanded\b/i, /`handed-over`/, /`in-release`/, /release\/vX\.Y/, /Keep sweep/i, /--force\b/, /oneAtATime[^\n]*says in one line/];
+  // No role requires a model: the session that starts another picks it by the work.
+  const banned = [/\blanded\b/i, /`handed-over`/, /`in-release`/, /release\/vX\.Y/, /Keep sweep/i, /--force\b/, /oneAtATime[^\n]*says in one line/,
+    /\bFable\b/, /\bOpus\b/, /\bSonnet\b/, /\bruns on (the )?(strongest|newest|latest)/i];
   for (const file of RULE_FILES) {
     const text = read(file);
     for (const word of banned) assert.doesNotMatch(text, word, `${file} says ${word}`);
@@ -149,6 +151,17 @@ test('the ask skill has a fourth size, a page of decisions', () => {
   const text = read('skills/ask/SKILL.md');
   for (const word of [/\*\*Page of decisions\*\*/, /templates\/roadmap\.html/, /numbered/, /lettered/, /answered in one line/]) {
     assert.match(text, word);
+  }
+});
+
+test('the old way is headed as the way of a project that has not moved', { todo: 'the new pages and skills land first' }, () => {
+  const heads = { 'RELEASE.md': /ARCHITECT\.md[^\n]*INTEGRATOR\.md/, 'WORK.md': /BUILDER\.md/, 'skills/release-manager/SKILL.md': /\/devkit:architect/ };
+  for (const [file, next] of Object.entries(heads)) {
+    const body = read(file).replace(/^---[\s\S]*?\n---\r?\n/, '');
+    const first = body.split(/\r?\n/).find((l) => l.trim() && !l.startsWith('#'));
+    assert.match(first, /`roles`/, `${file} does not say which projects it is for`);
+    assert.match(first, /not moved/, `${file} is not headed as the old way`);
+    assert.match(first, next, `${file} does not name the new way`);
   }
 });
 
