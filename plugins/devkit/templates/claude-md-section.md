@@ -9,7 +9,7 @@ These rules hold in every session, including a cloud session that has no plugins
 - Write no code before Jason has approved a design and then a plan for it; then build test-first.
 - Before pushing, rebase on `origin/{{base}}` and run only the tests for what you touched. The whole check, `{{check}}`, is run by whoever ships, on the code that ships.
 - In a cloud session, push your own branch and open a draft pull request for it against `{{base}}`; never merge it.
-- Ask Jason one question at a time. A choice is a card: the question, the problem, two to four lettered alternatives, your recommendation with its evidence. A plain go-ahead is one line, yes or no. Draw anything visual, never in ASCII art.
+- How to talk to Jason and ask him is his own instructions' to say, and they win. A session without them asks one question at a time, with two to four lettered options and its pick; a plain go-ahead is one line, yes or no. Draw anything visual, never in ASCII art.
 - Never set `remoteControlAtStartup` to `false` in this project.
 
 A local session has the full toolkit as `/devkit:` skills; use them there.

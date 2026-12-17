@@ -30,4 +30,4 @@ Tell Jason that work in this project starts at the release manager, which design
        node "${CLAUDE_PLUGIN_ROOT}/scripts/start-work.mjs" --type <kind> --issue <n> --title "<few words>" --paths <folders> --dry-run --cwd . --data "${CLAUDE_PLUGIN_DATA}"
 
    It names any files shared with other work and goes on. It prints the worktree, the branch, the title and a brief. Claim the entry from the worktree with the brief's claim command, set the title, and work there.
-7. Design it with Jason by `superpowers:brainstorming`, one question at a time: short for small work (a line or two for a one-line fix), never skipped. Commit the approved design under `docs/superpowers/specs/` on the branch. Then follow `WORK.md` from its step 3.
+7. Design it with Jason by `superpowers:brainstorming`: short for small work (a line or two for a one-line fix), never skipped. Commit the approved design under `docs/superpowers/specs/` on the branch. Then follow `WORK.md` from its step 3.

@@ -65,7 +65,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       skills/cleanup/                   sweeps up finished worktrees and branches after a dry run and Jason's yes
       skills/dashboard/                 shows where every project stands and publishes the private page
       skills/roadmap/                   makes a project's one private roadmap page, in the form Jason approved, from its open issues
-      skills/ask/                       how every session asks Jason: one decision card, drawn when visual
+      skills/ask/                       how a question to Jason is made: a card, a mockup or a page of decisions
       skills/refresh/                   a running session re-reads the rules when Jason asks; it changes nothing
       templates/dev-toolkit.json        a project's settings file
       templates/claude-md-section.md    the rules written into a project's CLAUDE.md, for cloud sessions

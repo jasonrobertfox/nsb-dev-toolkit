@@ -31,6 +31,16 @@ These are calls this plan makes where the design leaves room. Each changes what 
 5. **The dev-server rule lives in `BUILDER.md`**, as inventory row 34 says. It is not in `STANDARD.md`, although the Pages list mentions it there: only builders run dev servers. The old release manager's preview exception in `RELEASE.md` still reads true.
 6. **In passing:** the roadmap skill's dated quote from Jason, and `improve-toolkit`'s personal paths, are taken out. They are in my area, and the repo is public. The toolkit is then "the `nsb-dev-toolkit` folder beside this project", as in the design's `AGENTS.md` wording.
 
+### The Architect's answer: go, with these changes
+
+1. In a `split` project `develop.mjs`, `finish.mjs` and `ship.mjs` all take `--as <id>` and refuse without it: the integrator skill passes it to all three; `COMING` gains `develop.mjs: ['as']`.
+2. Moving over is `refresh.mjs --move --as <id> --cwd . --data <dir>`: it writes the settings and both sections, installs the hook, commits and pushes as the role holder. The architect skill wraps it in `role.mjs take` and `role.mjs drop`; no `git push` in a page. `COMING` gains `refresh.mjs: ['move','as','data']`.
+3. `/devkit:cleanup` stays the old way's closing where a project has not moved: "closes with no question" is gated on `roles: "split"`.
+4. `STANDARD.md`, at the guard: never `git push --no-verify`.
+5. The hand-over skill: the note covers any Codex jobs the builder ran (`hand-over.mjs` prints them, piece D).
+6. No page tells a session to read its own folder's settings file to learn which way it works: the start line says it (a moved project's `main` lags `develop`).
+7. Call 5 accepted with at most a pointer in `STANDARD.md`.
+
 ## Review Focus
 
 - A session in a project that has not moved reads a new page and acts `split`. Every new rule in `STANDARD.md` must name its scope. Test: the old-way heading test (Task 2) and the `roles` gate test (Task 6).

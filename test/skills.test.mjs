@@ -113,7 +113,7 @@ test('each rule lives in one place', () => {
     "waiting for Jason's OK on the plan (D6)": /wait(s)? for (Jason's|his) OK/i,
     'the one note (D7)': /only message/i,
     'the Reports line (D8)': /`Reports: #n`/,
-    'the decision card (D10)': /two to four lettered alternatives/i,
+    'the decision card (D10)': /two to four, lettered/i,
     'no "done" from Jason (D11)': /no "done" from Jason/i,
     'a flaky test (D15)': /\bflaky\b/i,
     'finish what you find (D16)': /not a fence/i,
@@ -122,6 +122,33 @@ test('each rule lives in one place', () => {
   for (const [rule, pattern] of Object.entries(rules)) {
     const where = RULE_FILES.filter((file) => file !== SECTION && pattern.test(read(file)));
     assert.ok(where.length <= 1, `${rule} is written in ${where.join(', ')}`);
+  }
+});
+
+test('"one question at a time" is only in the two section templates', () => {
+  // How to ask Jason is his own instructions' to say (#27); the sections carry it for a session without them.
+  const sections = [SECTION, 'templates/agents-md-section.md'];
+  for (const file of RULE_FILES.filter((f) => !sections.includes(f))) {
+    assert.doesNotMatch(read(file), /one question at a time/i, `${file} says how many questions to ask`);
+  }
+  assert.doesNotMatch(read('README.md', REPO), /one question at a time/i, 'the README says how many questions to ask');
+});
+
+test("how to ask Jason is his own instructions' to say", () => {
+  const standard = read('STANDARD.md');
+  assert.doesNotMatch(standard, /^## Asking Jason/m);
+  assert.equal(standard.split('\n').filter((l) => /own instructions[^\n]*\/devkit:ask/.test(l)).length, 1, 'one pointer line');
+  const ask = read('skills/ask/SKILL.md').replace(/^---[\s\S]*?\n---\r?\n/, '').trim();
+  assert.match(ask.split('\n').find((l) => l && !l.startsWith('#')), /own instructions/);
+  const section = read(SECTION);
+  assert.match(section, /own instructions[^\n]*win/);
+  assert.match(section, /one question at a time[^\n]*two to four lettered options/);
+});
+
+test('the ask skill has a fourth size, a page of decisions', () => {
+  const text = read('skills/ask/SKILL.md');
+  for (const word of [/\*\*Page of decisions\*\*/, /templates\/roadmap\.html/, /numbered/, /lettered/, /answered in one line/]) {
+    assert.match(text, word);
   }
 });
 

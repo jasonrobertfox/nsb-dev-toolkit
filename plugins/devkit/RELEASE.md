@@ -47,7 +47,7 @@ One session per managed project plans the work with Jason, starts the work sessi
 
 | Superpowers step | Here | Why |
 |---|---|---|
-| brainstorming | kept, one question at a time; it ends at the approved design: no writing-plans here, no browser tab, no text sketches, no builder check, no spike offer, no opt-out offer | the work session writes the plan; Jason approves the design; visuals follow `/devkit:ask` |
+| brainstorming | kept; it ends at the approved design: no writing-plans here, no browser tab, no text sketches, no builder check, no spike offer, no opt-out offer | the work session writes the plan; Jason approves the design; visuals follow `/devkit:ask` |
 | systematic-debugging | for a failed check at a merge; a reported bug becomes a piece and is debugged in its session | the release manager starts no feature work |
 | requesting-code-review | the release's one review pass | one pass, with the designs in hand |
 | receiving-code-review | kept for that pass's findings | |

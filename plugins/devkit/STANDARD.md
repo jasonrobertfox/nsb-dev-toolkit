@@ -26,12 +26,7 @@ Every one of Jason's projects works this way. This page holds what every session
 - Sessions stay remote controllable: a project never sets `remoteControlAtStartup` to `false`. The switches that turn it on are on this computer (the desktop app's "Connect new sessions to Remote Control", and `remoteControlAtStartup: true` in `~/.claude/settings.json`).
 - A session finishes on the rules it started with. When Jason says "refresh yourself", it re-reads its pages with `/devkit:refresh` and follows them from then on.
 - A change to the toolkit, from any project, goes through `/devkit:improve-toolkit`, and asks nothing of a project: a setting it adds has a default, one it drops is ignored.
-
-## Asking Jason
-
-- One question at a time, the one whose answer changes the most first; what the project, the design or a sensible default settles is not asked.
-- A choice, or a request for his feedback, is one decision card made as `/devkit:ask` says. A plain go-ahead (ship, push, delete, a plan's OK) is one line and a yes or no. A question asking him to describe something in his own words is one plain line with no options.
-- Anything visual is drawn, never in ASCII art: a screen's mockup is made from the project's own look, its alternatives side by side, as `/devkit:ask` says.
+- How to talk to Jason and ask him is his own instructions' to say; how a card, a mockup or a page of decisions is made is `/devkit:ask`. What the project, the design or a sensible default settles is not asked.
 
 ## Levels and weight
 
