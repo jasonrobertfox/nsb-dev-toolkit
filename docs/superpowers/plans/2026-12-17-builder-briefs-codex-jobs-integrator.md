@@ -36,6 +36,7 @@
 - The hand-back covers the jobs: `hand-over.mjs` prints the branch's jobs among its facts (Task 11).
 - `--agent` follows #30's rule, exported from its lib (letters, digits and hyphens, any case); until #30 lands, the same rule is kept locally in Task 1 and swapped for B's export at Task 4.
 - Settings are read through `lib/project.mjs`'s `projectSettings`, which #30 extends so `origin/develop`'s settings win when they say `split`.
+- `start-work.mjs` works when the Architect starts a piece for itself (`--session`, Task 8). `audit.mjs` is left to piece E.
 
 ---
 
@@ -180,7 +181,8 @@
 - The cap: every open entry of the repo on the board is counted, `building` and `handed-over` (a builder stays open until its piece is merged); at the `builders` setting (default 3) the piece is refused, naming them, unless `--over-cap`.
 - The session title is the builder title from B's names (`<acronym> Builder #<issue> · <title>`); the branch is named as now.
 - In a project that has not moved, `--intent`, `--looks`, `--architect` and `--over-cap` are refused (`… is for a project with split roles`), and everything else is as in 0.9.0.
-- `Plan` gains `intent`, `looks`, `architect`; `--json` and `--dry-run` show them.
+- `--session <id>` (added 2026-12-17, the Architect's word: a project with nothing to coordinate runs in one session holding every role): the piece is claimed with that id at once; when it is the Architect's own id, the brief says the piece is the Architect's own in place of naming whom notes go to. The cap still counts it.
+- `Plan` gains `intent`, `looks`, `architect`, `session`; `--json` and `--dry-run` show them.
 
 - [ ] **Step 1: Write the failing tests:** split project with an Architect recorded: `--intent` commits the intent, links it, and the brief names it; `--design` still works; both together, or neither, refused; `--looks` default and `before-merge` reach the brief and the entry; a wrong `--looks` refused; no `--architect` and none recorded refused; `--architect` given wins over the record; three open entries (two building, one handed over) refuse a fourth piece naming them, `--over-cap` makes it; the title is the builder title; each new flag in an old project refused; an old project's brief is unchanged (the existing tests).
 - [ ] **Step 2: Run** `node --test test/start-work.test.mjs test/work.test.mjs`: the new tests fail.
