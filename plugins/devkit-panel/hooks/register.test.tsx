@@ -1400,3 +1400,19 @@ test("a waiting session whose id is a builder's marks that builder's card, where
   expect(await ui.find({ type: 'Text', text: 'Other sessions' })).toBeUndefined()
   await ui.unmount()
 })
+
+test('a release called ready whose next version is a patch does not say ready to ship on your yes: a patch ships when green', async ($, on) => {
+  const ready = finishedTimber(true)
+  const patch = {
+    ...ready,
+    projects: ready.projects.map(p => (p.project === 'Timber Frame Analyzer' ? { ...p, next: 'v0.53.1' } : p)),
+    needsYou: ready.needsYou.map(n => (n.project === 'Timber Frame Analyzer' && n.number === null ? { ...n, title: 'v0.53.1' } : n)),
+  }
+  const { time } = sessions(on, READ_AT + 5_000, { 'standing-6': { at: READING.at, standing: patch } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: /ready to ship/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: 'v0.53.1 next ·' })).toBeDefined()
+  await ui.unmount()
+})

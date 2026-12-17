@@ -92,6 +92,8 @@ const TASK_GLYPH: Record<TaskState, string> = { done: '■', started: '▣', tod
 const LANE_SEGMENTS = 12
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const READY = /ready to ship/i
+// A minor release, the one kind that waits on his yes to ship.
+const MINOR = /^v\d+\.\d+\.0$/
 
 const words = (status: string) => STATUS_WORDS[status] ?? status
 const text = (value: unknown, fallback = '') => (typeof value === 'string' ? value : fallback)
@@ -1089,9 +1091,14 @@ export const register: Register = on => {
 
     // In progress: a piece still out or finished, or a session of its own waiting on him. The rest are quiet.
     const inProgress = (p: Project) => p.items.length > 0 || p.progress.finished > 0 || hasSession(p)
-    /** Whether standing called this project's release ready to ship, with nothing still out. */
+    /**
+     * Whether standing called this project's release ready to ship, with nothing
+     * still out. Only a minor release waits on his yes: a patch ships when it is green.
+     */
     const isReady = (p: Project) =>
-      p.items.length === 0 && needs.some(n => n.project === p.project && n.number === null && READY.test(n.why))
+      p.items.length === 0 &&
+      MINOR.test(p.next ?? '') &&
+      needs.some(n => n.project === p.project && n.number === null && READY.test(n.why))
     /**
      * The dim line under a project's name: its next release and what is live,
      * as today; with some finished, the ◆ count between them, which opens its
