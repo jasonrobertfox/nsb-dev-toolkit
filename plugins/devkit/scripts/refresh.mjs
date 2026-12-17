@@ -1,11 +1,15 @@
 #!/usr/bin/env node
 // Bring a project's CLAUDE.md section up to the toolkit's template, and, in a
-// managed project naming none, name its develop branch in the settings (the
-// release manager makes the branch with develop.mjs). It never drops a line
-// unnamed: while the section holds lines the template lacks (a project's own,
-// or a rule the toolkit has since changed or let go), it names them and writes
-// nothing, until --drop lets them go. The release manager runs it on develop
-// at the start of a release, and the section rides with that release.
+// project whose roles are split, its AGENTS.md section too (each file made
+// where there is none), the section any agent other than Claude reads; and,
+// in a managed project naming none, name its develop branch in the settings
+// (the release manager makes the branch with develop.mjs). A split project
+// works on what it has: it is never given a develop. It never drops a line
+// unnamed: while a section holds lines its template lacks (a project's own,
+// or a rule the toolkit has since changed or let go), it names them and
+// writes nothing, until --drop lets them go. The session holding the release
+// role runs it on develop at the start of a release, and the sections ride
+// with that release.
 // Usage: node refresh.mjs --cwd <dir> [--dry-run] [--drop]
 // Prints each change, or "nothing to change"; named lines or a refusal exit 1.
 
@@ -15,7 +19,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { isMain } from './lib/main.mjs';
 import { run } from './lib/run.mjs';
 import { projectFile, projectSettings } from './lib/project.mjs';
-import { SECTION_END, SECTION_START, extraLines, filledSection, sectionOf } from './lib/section.mjs';
+import { SECTION_END, SECTION_START, extraLines, sectionFor, sectionOf } from './lib/section.mjs';
 import { SETTINGS_FILE, SettingsError } from './lib/settings.mjs';
 
 /** `text` with its toolkit section replaced by `section`, in the file's own line endings. */
@@ -25,6 +29,33 @@ function withSection(text, section) {
   const endAt = text.indexOf(SECTION_END, start);
   const end = endAt === -1 ? text.length : endAt + SECTION_END.length;
   return text.slice(0, start) + section.trimEnd().replace(/\n/g, eol) + text.slice(end);
+}
+
+/** `text` with `section` after its own text, a blank line between, in the file's own line endings. */
+function withSectionAdded(text, section) {
+  const eol = text.includes('\r\n') ? '\r\n' : '\n';
+  return `${text.trimEnd()}${eol}${eol}${section.trimEnd().replace(/\n/g, eol)}${eol}`;
+}
+
+/** The files that carry a toolkit section, with their template's name: CLAUDE.md always, AGENTS.md in a split project. */
+const SECTIONS = [['CLAUDE.md', 'claude'], ['AGENTS.md', 'agents']];
+
+/**
+ * What bringing one file's section up would do: the change to name, the
+ * file's next text, and the section's lines its template lacks. Null when
+ * there is nothing to do. With `make` (a split project), a file with no
+ * section, or none at all, gets one; without it, that is adopt's to write.
+ * @param {string | null} text  the file as it stands, null when there is none
+ */
+function sectionChange(file, which, text, settings, { make, drop }) {
+  const want = sectionFor(which, settings);
+  if (text === null) return make ? { change: `${file}, made with the toolkit's section`, next: want, extra: [] } : null;
+  const have = sectionOf(text);
+  if (have === null) return make ? { change: `${file}'s section, added after the file's own text`, next: withSectionAdded(text, want), extra: [] } : null;
+  if (have === want.trim()) return null;
+  const extra = extraLines(text, settings, which).map((e) => ({ file, ...e }));
+  const letGo = drop && extra.length ? `, letting go ${extra.length} line${extra.length === 1 ? '' : 's'}` : '';
+  return { change: `${file}'s section, from the toolkit's template${letGo}`, next: withSection(text, want), extra };
 }
 
 /** The develop branch a managed project gets when its settings name none. */
@@ -68,18 +99,21 @@ function withDevelop(text) {
 }
 
 /**
- * What a refresh changes, and the lines of the section the template lacks
- * (`extra`, lib/section.mjs's `extraLines`). While there are such lines and
- * `drop` is not set, nothing is written; with `drop`, they go. Every write is
- * worked out before any is made, so a refusal writes nothing.
+ * What a refresh changes, and the lines of a section its template lacks
+ * (`extra`, each with its `file`; lib/section.mjs's `extraLines`). While there
+ * are such lines and `drop` is not set, nothing is written; with `drop`, they
+ * go. Every write is worked out before any is made, so a refusal writes
+ * nothing. In a split project AGENTS.md gets its section too, and either file
+ * is made, or given its section, where it lacks one; elsewhere a missing
+ * CLAUDE.md or section is adopt's to write, and AGENTS.md is left alone.
  *
  * Where the project's settings are origin's develop's (lib/project.mjs: this
- * folder's own name no develop and that copy does), the section is read from
- * there and `ref` names it; nothing is written here, since the refresh then
- * belongs in the develop checkout.
+ * folder's own name no develop, or do not say split, and that copy does),
+ * the sections are read from there and `ref` names it; nothing is written
+ * here, since the refresh then belongs in the develop checkout.
  * @param {string} projectDir
  * @param {{ apply: boolean, drop?: boolean }} opts
- * @returns {{ changes: string[], extra: { line: number, text: string }[], ref: string | null }}
+ * @returns {{ changes: string[], extra: { file: string, line: number, text: string }[], ref: string | null }}
  */
 export function refresh(projectDir, { apply, drop = false }) {
   let settings;
@@ -90,18 +124,16 @@ export function refresh(projectDir, { apply, drop = false }) {
     if (err instanceof SettingsError && err.code === 'missing') throw new Error(`${projectDir} is not on the toolkit: /devkit:adopt brings it on`);
     throw err;
   }
-  const needsDevelop = settings.level === 'managed' && !settings.branches.develop;
+  const split = settings.roles === 'split';
+  // A split project reads `level` as managed whatever it has, and works on what it has: develop is never named for it.
+  const needsDevelop = !split && settings.level === 'managed' && !settings.branches.develop;
   const after = needsDevelop ? { ...settings, branches: { ...settings.branches, develop: DEVELOP } } : settings;
-  // The CLAUDE.md compared is the one where the settings were read; none, or one with no section, is adopt's to write.
-  const claudeMd = projectFile(projectDir, ref, 'CLAUDE.md');
-  const have = claudeMd === null ? null : sectionOf(claudeMd);
-  const section = have !== null && have !== filledSection(after).trim();
-  const extra = section ? extraLines(claudeMd, after) : [];
-  const changes = [];
-  if (section) {
-    const letGo = drop && extra.length ? `, letting go ${extra.length} line${extra.length === 1 ? '' : 's'}` : '';
-    changes.push(`CLAUDE.md's section, from the toolkit's template${letGo}`);
-  }
+  // Each file compared is the one where the settings were read.
+  const sections = SECTIONS.filter(([, which]) => split || which === 'claude')
+    .map(([file, which]) => [file, sectionChange(file, which, projectFile(projectDir, ref, file), after, { make: split, drop })])
+    .filter(([, change]) => change !== null);
+  const extra = sections.flatMap(([, change]) => change.extra);
+  const changes = sections.map(([, change]) => change.change);
   if (needsDevelop) changes.push(`${SETTINGS_FILE}'s branches.develop, set to ${DEVELOP}`);
 
   if (ref !== null) {
@@ -111,8 +143,7 @@ export function refresh(projectDir, { apply, drop = false }) {
   }
   if (extra.length && !drop) return { changes, extra, ref };
 
-  const writes = [];
-  if (section) writes.push([join(projectDir, 'CLAUDE.md'), withSection(claudeMd, filledSection(after))]);
+  const writes = sections.map(([file, change]) => [join(projectDir, file), change.next]);
   if (needsDevelop) {
     const file = join(projectDir, SETTINGS_FILE);
     writes.push([file, withDevelop(readFileSync(file, 'utf8'))]);
@@ -129,8 +160,10 @@ function main(argv) {
   const drop = argv.includes('--drop');
   const { changes, extra, ref } = refresh(cwd, { apply: !dry, drop });
   if (extra.length && !drop) {
-    console.log("CLAUDE.md's section has lines the toolkit's template does not have; nothing written:");
-    for (const { line, text } of extra) console.log(`  line ${line}: ${text}`);
+    for (const file of new Set(extra.map((e) => e.file))) {
+      console.log(`${file}'s section has lines the toolkit's template does not have; nothing written:`);
+      for (const { line, text } of extra.filter((e) => e.file === file)) console.log(`  line ${line}: ${text}`);
+    }
     console.log(`Move the project's own lines to just below ${SECTION_END}, then run again with --drop to let the rest go.`);
     if (ref !== null) console.log(lagsDevelop(cwd));
     process.exitCode = 1;

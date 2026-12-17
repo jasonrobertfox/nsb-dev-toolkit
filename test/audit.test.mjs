@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { audit, main } from '../plugins/devkit/scripts/audit.mjs';
+import { filledAgentsSection } from '../plugins/devkit/scripts/lib/section.mjs';
 import { STATUS_LABELS } from '../plugins/devkit/scripts/labels.mjs';
 import { developAhead, fakeExec, tempRepo } from './helpers.mjs';
 
@@ -587,4 +588,45 @@ test('a project refreshed onto develop, its main still on the older settings, is
     assert.equal(byId(findings, id).ok, true, `${id}: ${byId(findings, id).found}`);
   }
   assert.equal(byId(findings, 'settings').found, "the settings file reads cleanly; origin/develop's copy is the one in use until main has it");
+});
+
+// A project whose roles are split: it works on what it has, and AGENTS.md carries the section for any other agent
+
+const splitSettings = { toolkit: '0.10.0', project: 'Portal', repo: 'o/n', roles: 'split', acronym: 'P', keepEfforts: ['Portal'],
+  branches: { main: 'main', production: 'production' }, commands: { check: 'npm test' } };
+
+test('a split project with no develop passes develop-branch; one naming a develop origin lacks still fails', () => {
+  const repo = tempRepo();
+  write(repo.dir, '.claude/dev-toolkit.json', splitSettings);
+  const none = byId(auditReadOnly(repo), 'develop-branch');
+  assert.deepEqual([none.ok, none.found], [true, 'split, with no develop: work is cut from main']);
+  write(repo.dir, '.claude/dev-toolkit.json', { ...splitSettings, branches: { main: 'main', develop: 'develop' } });
+  const missing = byId(auditReadOnly(repo), 'develop-branch');
+  assert.equal(missing.ok, false);
+  assert.match(missing.found, /origin has no develop/);
+});
+
+test("a split project needs the AGENTS.md section beside CLAUDE.md's, and refresh.mjs writes it", () => {
+  const repo = tempRepo();
+  write(repo.dir, '.claude/dev-toolkit.json', splitSettings);
+  write(repo.dir, 'CLAUDE.md', `# N\n\n${section('Portal', 'npm test', 'main')}`);
+  const none = byId(auditReadOnly(repo), 'claude-md');
+  assert.equal(none.ok, false);
+  assert.equal(none.found, "no AGENTS.md: a split project's other agents read the toolkit's rules there");
+  assert.match(none.change, /refresh\.mjs/);
+  write(repo.dir, 'AGENTS.md', '# Agents\n');
+  const bare = byId(auditReadOnly(repo), 'claude-md');
+  assert.deepEqual([bare.ok, bare.found], [false, "AGENTS.md without the toolkit's section"]);
+  write(repo.dir, 'AGENTS.md', `# Agents\n\n${filledAgentsSection({ ...splitSettings, level: 'managed' })}`);
+  const both = byId(auditReadOnly(repo), 'claude-md');
+  assert.equal(both.ok, true, both.found);
+  assert.match(both.found, /AGENTS\.md/);
+});
+
+test('a project that has not moved is not asked for AGENTS.md', () => {
+  const repo = tempRepo();
+  write(repo.dir, '.claude/dev-toolkit.json', settings);
+  write(repo.dir, 'CLAUDE.md', `# N\n\n${section()}`);
+  const f = byId(auditReadOnly(repo), 'claude-md');
+  assert.deepEqual([f.ok, f.found], [true, "the toolkit's section is there and current"]);
 });
