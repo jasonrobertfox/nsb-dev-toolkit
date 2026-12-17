@@ -1405,7 +1405,7 @@ test('a release called ready whose next version is a patch does not say ready to
   const ready = finishedTimber(true)
   const patch = {
     ...ready,
-    projects: ready.projects.map(p => (p.project === 'Timber Frame Analyzer' ? { ...p, next: 'v0.53.1' } : p)),
+    projects: [ready.projects[0], { ...ready.projects[1], next: 'v0.53.1' }],
     needsYou: ready.needsYou.map(n => (n.project === 'Timber Frame Analyzer' && n.number === null ? { ...n, title: 'v0.53.1' } : n)),
   }
   const { time } = sessions(on, READ_AT + 5_000, { 'standing-6': { at: READING.at, standing: patch } })
