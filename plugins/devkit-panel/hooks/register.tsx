@@ -818,20 +818,35 @@ async function revealLog($: EngineInterface, file: string) {
   }
 }
 
+/**
+ * Opens the panel by itself where the session draws beside the chat, where it
+ * is a sidebar. A terminal's main screen would put it in the conversation:
+ * there it waits for /standing. A session with no surface (one started in the
+ * background) has nothing to draw it in, so it is not opened there at all.
+ */
+async function openBeside($: EngineInterface, surfaces: readonly string[]) {
+  if (surfaces.some(surface => surface !== 'terminal')) await $.ui.open({ id: PANE, title: TITLE })
+}
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'standing',
       description: 'Show where every project stands, in a panel beside the chat',
     })
-    // Beside the chat it is a sidebar, so it opens by itself. A terminal's
-    // main screen would put it in the conversation: there it waits for /standing.
-    if (e.surface !== 'terminal') void $.ui.open({ id: PANE, title: TITLE })
+    void openBeside($, await $.session.surfaces())
     void saveLink($).then(() => readWaiting($))
     $.clock.after(100, () => (void refresh($), void readWaiting($)))
     // While this session waits, each check also writes its record again, so
     // that one left by a crashed session goes stale.
     $.clock.every(CHECK_MS, () => (void refresh($), void saveLink($), void (current() === null ? readWaiting($) : noteSelf($))))
+
+    return next(e)
+  })
+
+  // The desktop app may join after the start: the panel opens once it does.
+  on('session.attach', ($, e, next) => {
+    void openBeside($, [e.surface])
 
     return next(e)
   })

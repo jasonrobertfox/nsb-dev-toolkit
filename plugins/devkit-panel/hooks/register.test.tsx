@@ -58,6 +58,7 @@ test('the panel shows each next release, its progress and what needs you', async
   on('command.register', () => ({ value: { command: 'standing' } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.surfaces', () => ({ value: ['desktop'] }))
   const time = mock.clock(on)
   mock.store(on)
   on('fs.stat', () => ({ value: { kind: 'file', size: 1, mtimeMs: 0, isLink: false } }))
@@ -265,6 +266,7 @@ function engine(on: On, now: number) {
   on('command.register', () => ({ value: { command: 'standing' } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.surfaces', () => ({ value: ['desktop'] }))
   on('turn.complete', (_, e) => ({ text: e.answer }))
   const time = mock.clock(on, { now })
   mock.store(on, { 'standing-6': { at: READING.at, standing: READING } })
@@ -353,9 +355,14 @@ function sessions(
 
     return { value: e.ifVersion === undefined ? undefined : { isDeleted, version: version(e.key) } }
   })
+  const opens: string[] = []
+  // Where the session draws; a test may change it before the session starts.
+  const where: { surfaces: readonly string[] } = { surfaces: ['desktop'] }
   on('command.register', () => ({ value: { command: 'standing' } }))
-  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('ui.open', (_, e) => (opens.push(e.id), { value: { isPlaced: true } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.surfaces', () => ({ value: where.surfaces }))
+  on('session.attach', (_, e) => ({ clientId: e.clientId }))
   on('session.state', (_, e) => ({ status: e.status }))
   on('classic.UserPromptSubmit', () => ({}))
   on('turn.complete', (_, e) => ({ text: e.answer }))
@@ -379,7 +386,7 @@ function sessions(
     }
   })
 
-  return { time, opened, kept: (key: string) => store.get(key)?.value as Record<string, unknown> | undefined }
+  return { time, opened, opens, where, kept: (key: string) => store.get(key)?.value as Record<string, unknown> | undefined }
 }
 
 test('a session records itself while it waits and removes itself when busy or idle', async ($, on) => {
@@ -861,6 +868,7 @@ test("the dashboard reads the board from the devkit plugin's data folder", async
   on('command.register', () => ({ value: { command: 'standing' } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.surfaces', () => ({ value: ['desktop'] }))
   const time = mock.clock(on)
   mock.store(on)
   on('fs.stat', () => ({ value: { kind: 'dir', size: 0, mtimeMs: 0, isLink: false } }))
@@ -1416,3 +1424,22 @@ test('a release called ready whose next version is a patch does not say ready to
   expect(await ui.find({ type: 'Text', text: 'v0.53.1 next ·' })).toBeDefined()
   await ui.unmount()
 })
+
+// A background session has no surface: opening a pane there only leaves the engine's no-surface note.
+for (const [says, surfaces, joins, opened] of [
+  ['a background session, with no surface, does not open it', [], null, 0],
+  ['a terminal does not open it: it waits for /standing', ['terminal'], null, 0],
+  ['the desktop app opens it at the start', ['desktop'], null, 1],
+  ['the desktop app joining later opens it then', [], 'desktop', 1],
+  ['a terminal joining does not open it', ['terminal'], 'terminal', 0],
+] as const) {
+  test(`the panel opens itself only where the session has a surface: ${says}`, async ($, on) => {
+    const { time, opens, where } = sessions(on, READ_AT + 5_000)
+    where.surfaces = surfaces
+    await $.session.start({ cwd: '/', surface: surfaces[0] ?? null, isInteractive: surfaces.length > 0 })
+    await time.advance(200)
+    if (joins !== null) await $.session.attach({ surface: joins, clientId: `${joins}:default` })
+    await time.advance(0)
+    expect(opens.filter(id => id === 'standing')).toHaveLength(opened)
+  })
+}
