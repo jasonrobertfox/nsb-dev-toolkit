@@ -231,3 +231,23 @@ test('a patch runs commands.patch, and its merge back into develop, as the relea
   assert.equal(originRef(p, 'refs/heads/main'), p.git('rev-parse', 'main'));
   assert.ok(run('git', ['merge-base', '--is-ancestor', 'refs/heads/main', 'refs/heads/develop'], { cwd: p.bare }) === '', 'main is merged back into develop');
 });
+
+test('split: a release ships from the Integrator\'s checkout, on no branch, and a patch merges back into develop there', () => {
+  const p = releaseReady();
+  moveOver(p);
+  check(p.tree, { dataDir: p.data, runCommand: () => ({ ok: true }) });
+  const done = ship(p.dir, p.data, { as: 'integrator-1', exec: ghFake(), runShell: shell(), runCheck: shell() });
+  const integrate = join(p.dir, '.claude', 'worktrees', 'integrate');
+  assert.throws(() => run('git', ['symbolic-ref', '-q', 'HEAD'], { cwd: integrate }), 'the Integrator\'s checkout holds no branch');
+  assert.equal(done.version, 'v0.2.0');
+  assert.equal(originRef(p, 'refs/heads/main'), originRef(p, 'refs/heads/develop'), 'main is develop');
+  assert.match(originFile(p, 'refs/heads/develop', 'package.json'), /"version": "0.2.0"/);
+
+  const w = piece(p, 'fix/14-total', { base: 'main', issues: [14] });
+  w.git('push', '-q', '-u', 'origin', 'fix/14-total');
+  setState(p.data, 'o/n', 'fix/14-total', 'handed-over');
+  const patch = ship(p.dir, p.data, { branch: 'fix/14-total', as: 'integrator-1', exec: ghFake(), runShell: shell(), runCheck: shell() });
+  assert.equal(patch.version, 'v0.2.1');
+  assert.deepEqual(patch.problems, []);
+  assert.equal(originFile(p, 'refs/heads/develop', 'fix-14-total.txt'), 'fix/14-total', 'merged back into develop');
+});

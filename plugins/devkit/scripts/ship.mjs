@@ -155,7 +155,7 @@ export function ship(projectDir, dataDir, { branch, kind, dryRun = false, as, ex
     }
     checked(tree, names.develop);
     versionCommit(tree, version, exec);
-    exec('git', ['push', '-q', 'origin', names.develop], { cwd: tree, ...asHolder });
+    exec('git', ['push', '-q', 'origin', `HEAD:refs/heads/${names.develop}`], { cwd: tree, ...asHolder });
     try {
       git('merge', '-q', '--ff-only', `origin/${names.develop}`);
     } catch (err) {
@@ -215,7 +215,7 @@ export function ship(projectDir, dataDir, { branch, kind, dryRun = false, as, ex
       dev('merge', '-q', '--ff-only', `origin/${names.develop}`);
       dev('merge', '-q', '--no-edit', '-m', `${names.main} is merged back into ${names.develop} after ${version}.`, `origin/${names.main}`);
       const result = check(tree, { dataDir, runCommand: runCheck });
-      if (result.ok) exec('git', ['push', '-q', 'origin', names.develop], { cwd: tree, ...asHolder });
+      if (result.ok) exec('git', ['push', '-q', 'origin', `HEAD:refs/heads/${names.develop}`], { cwd: tree, ...asHolder });
       else problems.push(`the whole check failed on ${names.develop} after the merge back: fix it there, commit, check and push ${names.develop}`);
     } catch (err) {
       problems.push(`could not merge ${names.main} back into ${names.develop}: ${err.message.split('\n')[0]}`);
