@@ -1209,3 +1209,102 @@ test('with no project quiet there is no Nothing in progress line, and a rule bet
   expect((await ui.findAll({ type: 'Svg' })).filter(svg => svg.props.alt === '')).toHaveLength(1)
   await ui.unmount()
 })
+
+const ARCHITECT = { sessionId: 'a1', title: 'NP Architect · RC v0.48.0', since: '2026-12-16T09:00:00.000Z', agent: 'claude' }
+const INTEGRATOR = { sessionId: 'r1', title: 'NP Integrator · v0.48.0', since: '2026-12-17T09:00:00.000Z', agent: 'claude' }
+
+/** READING with the portal's roles, builders and jobs as given. */
+function portalWith(more: Record<string, unknown>) {
+  const reading = { ...READING, projects: READING.projects.map((p, at) => (at === 0 ? { ...p, ...more } : p)) }
+
+  return { 'standing-6': { at: reading.at, standing: reading } }
+}
+
+test("a project shows its Architect's row under the release line, its acronym taken off", async ($, on) => {
+  const { time } = sessions(on, READ_AT + 5_000, portalWith({ roles: { architect: ARCHITECT, release: null } }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
+    const where = (text: string | RegExp) => texts.findIndex(t => (typeof text === 'string' ? t === text : text.test(t)))
+    expect(where('Architect · RC v0.48.0')).toBeGreaterThan(where(/^v0\.48\.0 next/))
+    expect(where('Architect · RC v0.48.0')).toBeLessThan(where('1 building · 1 waiting on you'))
+    expect(await ui.find({ type: 'Text', text: /Integrator/ })).toBeUndefined()
+    await ui.unmount()
+  }
+})
+
+test('an Integrator row shows only while the release role is held by a session other than the Architect', async ($, on) => {
+  const { time } = sessions(on, READ_AT + 5_000, portalWith({ roles: { architect: ARCHITECT, release: INTEGRATOR } }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: 'Architect · RC v0.48.0' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'Integrator · v0.48.0' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('the Architect holding the release role itself has one row, and no Integrator row', async ($, on) => {
+  const { time } = sessions(on, READ_AT + 5_000, portalWith({ roles: { architect: ARCHITECT, release: { ...ARCHITECT } } }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.findAll({ type: 'Text', text: 'Architect · RC v0.48.0' })).toHaveLength(1)
+  expect(await ui.find({ type: 'Text', text: /Integrator/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+test("with no Architect recorded the release role's holder fills the row, under its own title", async ($, on) => {
+  const holder = { ...INTEGRATOR, title: 'NSB portal release v0.48.0' }
+  const { time } = sessions(on, READ_AT + 5_000, portalWith({ roles: { architect: null, release: holder } }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: 'NSB portal release v0.48.0' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Integrator/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+test("a role's row opens its session when its link is saved, and is words only when not", async ($, on) => {
+  const now = READ_AT + 5_000
+  mock.env(on, { OS: 'Windows_NT' })
+  const { time, opened } = sessions(on, now, {
+    ...portalWith({ roles: { architect: ARCHITECT, release: INTEGRATOR } }),
+    'session:a1': { link: `claude://claude.ai/epitaxy/${HOST}`, title: null, seenAt: now - 1_000 },
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'role-0-architect' })
+  expect(opened).toEqual([['explorer.exe', `claude://claude.ai/epitaxy/${HOST}`]])
+  // The Integrator saved no link: its row is no button.
+  expect((await ui.findAll({ type: 'Button' })).some(b => b.props.key === 'role-0-integrator')).toBe(false)
+  await ui.unmount()
+})
+
+test('a session saves its link under its own id as well as under its issue, and under its id alone outside an issue worktree', async ($, on) => {
+  const now = READ_AT + 5_000
+  mock.env(on, { CLAUDE_CODE_HOST_SESSION_ID: HOST })
+  const { time, kept } = sessions(on, now, {}, 'C:/Software Development/nsb-portal')
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+  expect(kept(`session:${SELF}`)?.link).toBe(`claude://claude.ai/epitaxy/${HOST}`)
+})
+
+test("a role's session waiting on him puts the ● and its question under its row", async ($, on) => {
+  const now = READ_AT + 5_000
+  const { time } = sessions(on, now, {
+    ...portalWith({ roles: { architect: ARCHITECT, release: null } }),
+    'waiting:a1': { id: 'a1', cwd: 'C:/Software Development/nsb-portal', title: null, waitingFor: 'answer', ask: 'Take #160 into v0.48.0?', seenAt: now - 1_000 },
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
+  const at = texts.indexOf('Architect · RC v0.48.0')
+  expect(texts[at - 1]).toBe('●')
+  expect(texts[at + 1]).toBe('Take #160 into v0.48.0?')
+  expect(await ui.find({ type: 'Text', text: 'Main session' })).toBeUndefined()
+  await ui.unmount()
+})

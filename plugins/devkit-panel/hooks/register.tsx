@@ -33,6 +33,8 @@ const CUT = 80
 // prefix, so the issue's card can open it. Kept until a later session of the
 // same issue replaces it.
 const LINK_PREFIX = 'issue:'
+// ...and under its own session id, so a role's row or a builder's card opens it wherever its folder is.
+const SESSION_PREFIX = 'session:'
 const HOST_ID = /^local_[0-9a-f-]+$/i
 const SESSION_LINK = /^claude:\/\/claude\.ai\/epitaxy\/local_[0-9a-f-]+$/i
 
@@ -108,6 +110,18 @@ function shortTitle(title: string) {
   const found = /^\S+ ((?:Architect|Builder|Integrator)\b.*)$/.exec(title)
 
   return found?.[1] ?? title
+}
+
+/**
+ * The roles a project's rows show: the Architect, else the release role's
+ * holder (a project not moved yet has only its release manager); and the
+ * Integrator, while a session other than the Architect holds the release role.
+ */
+function rolesShown(roles: Roles): { architect: Holder | null; integrator: Holder | null } {
+  const { architect, release } = roles
+  const integrator = architect !== null && release !== null && release.sessionId !== architect.sessionId ? release : null
+
+  return { architect: architect ?? release, integrator }
 }
 
 // A log path the panel may show in its folder: absolute, with no quote and no line break.
@@ -457,6 +471,13 @@ const WORKTREE = /^[a-z]+-(\d+)(?:-(.+))?$/i
  */
 function describe(w: Waiting, projects: readonly Project[]) {
   const where = place(w.folder)
+  const says = w.ask ?? WAIT_WORDS[w.waitingFor] ?? 'Waiting on you'
+  // A session a project's role record names is that role's row, wherever its folder is.
+  for (const p of projects) {
+    const shown = rolesShown(p.roles)
+    const role = shown.architect?.sessionId === w.id ? 'architect' : shown.integrator?.sessionId === w.id ? 'integrator' : null
+    if (role !== null) return { project: p, role, number: null, name: '', otherName: '', says } as const
+  }
   const project = projectOf(w.folder, projects)
   const found = where.worktree === null ? null : WORKTREE.exec(where.worktree)
   const number = found ? Number(found[1]) : null
@@ -468,10 +489,11 @@ function describe(w: Waiting, projects: readonly Project[]) {
 
   return {
     project,
+    role: null,
     number: item === undefined ? null : item.number,
     name: cut(name),
     otherName: cut(where.worktree ?? where.project),
-    says: w.ask ?? WAIT_WORDS[w.waitingFor] ?? 'Waiting on you',
+    says,
   }
 }
 
@@ -543,11 +565,12 @@ async function readWaiting($: EngineInterface) {
     const found: Waiting[] = []
     const links: Record<string, SavedLink> = {}
     for (const key of await $.store.keys()) {
-      if (key.startsWith(LINK_PREFIX)) {
+      if (key.startsWith(LINK_PREFIX) || key.startsWith(SESSION_PREFIX)) {
         const saved = ((await $.store.get(key)) ?? {}) as Record<string, unknown>
         // Only a link to a session in the app is kept: anything else is not opened.
         if (typeof saved.link === 'string' && SESSION_LINK.test(saved.link)) {
-          links[key.slice(LINK_PREFIX.length)] = { link: saved.link, title: cut(saved.title) || null }
+          // An issue's link by its key alone; a session's by its whole key.
+          links[key.startsWith(LINK_PREFIX) ? key.slice(LINK_PREFIX.length) : key] = { link: saved.link, title: cut(saved.title) || null }
         }
         continue
       }
@@ -727,6 +750,8 @@ function issueKeyOf(folder: string) {
 // it, so each check writes it only when the session moves or is named.
 let savedKey: string | null = null
 let savedTitle: string | null = null
+// Whether this session's link is saved under its own id, and with which title.
+let savedSelf: string | null | undefined
 
 /**
  * Saves this session's link in the app under the issue its worktree works on,
@@ -738,6 +763,11 @@ async function saveLink($: EngineInterface) {
   try {
     const id = await $.env.get('CLAUDE_CODE_HOST_SESSION_ID')
     if (id === undefined || !HOST_ID.test(id)) return
+    if (savedSelf !== title) {
+      const named = title
+      await $.store.set(SESSION_PREFIX + (await $.session.id()), { link: `claude://claude.ai/epitaxy/${id}`, title: named, seenAt: await $.clock.now() })
+      savedSelf = named
+    }
     const key = issueKeyOf(await $.session.cwd()) ?? issueKeyOf(await $.session.root())
     if (key === null || (key === savedKey && title === savedTitle)) return
     const named = title
@@ -940,10 +970,16 @@ export const register: Register = on => {
     // sessions on no item. Sessions of no project are listed at the bottom.
     const onItem = new Map<Project, Map<number, string>>()
     const onProject = new Map<Project, typeof sessions>()
+    // What a role's session waiting on him says, by project and role.
+    const onRole = new Map<Project, Map<string, string>>()
     const elsewhere = sessions.filter(one => one.project === null)
     for (const one of sessions) {
       if (one.project === null) continue
-      if (one.number === null) {
+      if (one.role !== null) {
+        const asked = onRole.get(one.project) ?? new Map<string, string>()
+        if (!asked.has(one.role)) asked.set(one.role, one.says)
+        onRole.set(one.project, asked)
+      } else if (one.number === null) {
         onProject.set(one.project, [...(onProject.get(one.project) ?? []), one])
       } else {
         const asked = onItem.get(one.project) ?? new Map<number, string>()
@@ -986,7 +1022,7 @@ export const register: Register = on => {
     const needs = standing.needsYou
     const waits = needs.length + sessions.length
     // The reading puts the active projects first; one with a session waiting on him moves above the rest.
-    const hasSession = (p: Project) => onItem.has(p) || onProject.has(p)
+    const hasSession = (p: Project) => onItem.has(p) || onProject.has(p) || onRole.has(p)
     const projects = [...standing.projects].sort((a, b) => Number(hasSession(b)) - Number(hasSession(a)))
     if (e.props.placement === 'widget') {
       return (
@@ -1064,6 +1100,56 @@ export const register: Register = on => {
         </Box>
       )
     }
+    /**
+     * The Architect's row and, while one runs, the Integrator's: a mark, the
+     * title without the acronym, and the question when its session waits on
+     * him. A row opens its session when its link is saved.
+     */
+    const roleRows = (p: Project, at: number) => {
+      const shown = rolesShown(p.roles)
+      const rows = [
+        { kind: 'architect', holder: shown.architect, glyph: '◇', color: undefined },
+        { kind: 'integrator', holder: shown.integrator, glyph: '⇄', color: TASK_FILL.started },
+      ] as const
+
+      return rows.map(({ kind, holder, glyph, color }) => {
+        if (holder === null) return null
+        const says = onRole.get(p)?.get(kind)
+        const name = shortTitle(holder.title)
+        const line = (
+          <Box flexDirection="column" minWidth={0}>
+            <Box flexDirection="row" gap={1} minWidth={0}>
+              {says === undefined ? (
+                <Text color={color} dimColor={color === undefined}>
+                  {glyph}
+                </Text>
+              ) : (
+                <Text color="warning">●</Text>
+              )}
+              <Box flexShrink={1} minWidth={0} overflow="hidden">
+                <Text wrap="truncate-end">{fit(name, room(2 + 2))}</Text>
+              </Box>
+            </Box>
+            {says !== undefined && (
+              <Box paddingLeft={2} minWidth={0} overflow="hidden">
+                <Text dimColor size="footnote" wrap="truncate-end">
+                  {fit(says, room(2 + 2))}
+                </Text>
+              </Box>
+            )}
+          </Box>
+        )
+        const link = v.links[SESSION_PREFIX + holder.sessionId]?.link
+
+        return link === undefined ? (
+          line
+        ) : (
+          <Button key={`role-${at}-${kind}`} plain label={`${name}, open its session`} onPress={() => openAddress($, link)}>
+            {line}
+          </Button>
+        )
+      })
+    }
     const busy = projects.filter(inProgress)
     const still = projects.filter(p => !inProgress(p))
     /** The rule between projects: a thin line, or a line of ─ in a terminal. */
@@ -1109,6 +1195,7 @@ export const register: Register = on => {
                 {fit(p.project, columns === null ? null : Math.max(8, Math.floor(columns / 1.5)))}
               </Text>
               {releaseLine(p, at)}
+              {roleRows(p, at)}
               {(onProject.get(p) ?? []).map(one => (
                 <Box marginTop={1}>{markedRow(ui, <Text wrap="truncate-end">{one.name}</Text>, one.says)}</Box>
               ))}
