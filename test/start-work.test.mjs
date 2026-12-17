@@ -718,8 +718,7 @@ test('split: a piece starts from its intent, committed and linked as the design 
   assert.equal(plan.looks, 'on-develop');
   assert.deepEqual(plan.architect, ARCHITECT);
   assert.ok(plan.brief.includes(`\`${INTENT_AT}\``), plan.brief);
-  assert.match(plan.brief, /superpowers:brainstorming/);
-  assert.match(plan.brief, /Jason looks at it on develop, after it is merged\./);
+  assert.match(plan.brief, /Jason looks at the finished piece on `develop`\./);
   assert.ok(plan.brief.includes('Your Architect is "PO Architect · RC v0.3.0" (arch-1)'), plan.brief);
   assert.ok(plan.brief.includes(fwd(join(ROOT, 'BUILDER.md'))), 'a builder\'s rules are BUILDER.md');
   assert.ok(!plan.brief.includes('WORK.md'));
@@ -751,7 +750,7 @@ test('split: --looks before-merge reaches the brief and the board; another word 
   const p = splitProject();
   const exec = execWith();
   const plan = planWork(p.dir, p.data, { ...intentAsk, looks: 'before-merge', exec });
-  assert.match(plan.brief, /Jason looks at it before it is merged\./);
+  assert.match(plan.brief, /Jason looks at the finished piece before it is merged\./);
   startWork(plan, { projectDir: p.dir, dataDir: p.data, exec });
   assert.equal(readWork(p.data, 'o/n')[0].looks, 'before-merge');
   assert.throws(() => planWork(p.dir, p.data, { ...intentAsk, issue: 14, looks: 'later', exec }), /--looks must be before-merge or on-develop/);
@@ -773,7 +772,7 @@ test('split: a piece the Architect starts for itself is claimed with its id, and
   const exec = execWith();
   const plan = planWork(p.dir, p.data, { ...intentAsk, session: 'arch-1', exec });
   assert.ok(plan.brief.includes('This piece is the Architect\'s own'), plan.brief);
-  assert.doesNotMatch(plan.brief, /go to it/);
+  assert.doesNotMatch(plan.brief, /Your Architect is/);
   startWork(plan, { projectDir: p.dir, dataDir: p.data, exec });
   assert.equal(readWork(p.data, 'o/n')[0].sessionId, 'arch-1');
 });

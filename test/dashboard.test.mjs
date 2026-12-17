@@ -273,6 +273,30 @@ test('dashboard: each project carries the plans of its building pieces, and --js
   for (const shown of [renderText(d), renderHtml(d)]) assert.doesNotMatch(shown, /Dashboard script|Panel card/);
 });
 
+test('dashboard --json: each project carries its running jobs, for the side panel: branch, issues, agent, task, since, log and ref', async () => {
+  const root = projectsFolder();
+  const data = tempDir('devkit data ');
+  const job = (task, since, more = {}) => ({ ref: null, agent: 'codex', task, log: null, since, ended: null, result: null, ...more });
+  write(data, 'work/o__portal.json', [
+    { branch: 'feat/146-log', sessionId: 's', title: '#146', issues: [146], paths: [], state: 'building', jobs: [
+      job('task 3', '2026-12-17T10:00:00.000Z', { log: 'C:/logs/run 3.log', ref: 'thread-3' }),
+      job('task 2', '2026-12-17T09:00:00.000Z', { ended: '2026-12-17T09:30:00.000Z', result: 'ok' }),
+    ] },
+  ]);
+  const exec = execWith({
+    'gh issue list --repo o/portal': JSON.stringify(portalIssues),
+    'gh issue list --repo o/timber': JSON.stringify(timberIssues),
+  });
+  const printed = [];
+  await main(['--data', data, '--root', root, '--json'], { exec, out: (t) => printed.push(t) });
+  const projects = Object.fromEntries(JSON.parse(printed.join('\n')).projects.map((p) => [p.project, p.jobs]));
+  assert.deepEqual(projects, {
+    'NSB portal': [{ branch: 'feat/146-log', issues: [146], agent: 'codex', task: 'task 3', since: '2026-12-17T10:00:00.000Z', log: 'C:/logs/run 3.log', ref: 'thread-3' }],
+    'Timber Frame Analyzer': [],
+    broken: undefined,
+  });
+});
+
 test('dashboard: the active projects first, waiting on him, then the newest commit', () => {
   const root = tempDir();
   const on = (date, make) => {

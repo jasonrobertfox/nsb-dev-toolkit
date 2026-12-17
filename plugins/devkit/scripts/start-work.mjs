@@ -99,8 +99,7 @@ function designFiles(level, design, mockups, { split = false, intent, what = 'de
 /** The brief's first sentence about the design. */
 function designLine({ design, mockups, intent }) {
   if (intent) {
-    return `Your piece's intent is \`${intent.target}\`, committed on this branch; read it first, whole. `
-      + 'Work the design out from it with Jason by `superpowers:brainstorming`, commit it on this branch, then write the plan.';
+    return `Your intent is \`${intent.target}\`, committed on this branch.`;
   }
   if (!design) return 'Your design is not written yet: write it with Jason by `superpowers:brainstorming`, and commit it under `docs/superpowers/specs/` once he approves it.';
   const beside = mockups.length ? `, with its mockup beside it (${mockups.map((m) => `\`${basename(m.target)}\``).join(', ')})` : '';
@@ -333,17 +332,16 @@ export function planWork(projectDir, dataDir, {
 
 /** The brief's sentence on when Jason looks at the piece; '' where the roles are not split. */
 function looksLine(looks) {
-  if (looks === 'before-merge') return ' Jason looks at it before it is merged.';
-  if (looks === 'on-develop') return ' Jason looks at it on develop, after it is merged.';
+  if (looks === 'before-merge') return ' Jason looks at the finished piece before it is merged.';
+  if (looks === 'on-develop') return ' Jason looks at the finished piece on `develop`.';
   return '';
 }
 
 /** The brief's sentence on the Architect; '' where the roles are not split. */
 function architectLine(lead, own) {
   if (!lead) return '';
-  if (own !== null && own === lead.sessionId) return ` This piece is the Architect's own: it is on the board under its id, ${own}.`;
-  const who = lead.title ? `"${lead.title}" (${lead.sessionId})` : `session ${lead.sessionId}`;
-  return ` Your Architect is ${who}: your plan-ready note and your hand-back go to it.`;
+  if (own !== null && own === lead.sessionId) return ` This piece is the Architect's own, on the board under ${own}.`;
+  return ` Your Architect is ${lead.title ? `"${lead.title}" (${lead.sessionId})` : `session ${lead.sessionId}`}.`;
 }
 
 /** The brief's sentence on where the branch starts and what it rebases on; '' for work cut from main in a project with no develop. */
