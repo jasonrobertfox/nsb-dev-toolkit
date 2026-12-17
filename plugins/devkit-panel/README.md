@@ -1,6 +1,6 @@
 # devkit-panel
 
-A panel beside the chat in Claude Code, titled "Development standing". It shows what `/devkit:dashboard` shows, without asking for it. It opens by itself in the desktop app; in a terminal, type `/standing`. Minimized, it is one line for what waits on you and one for each release: `v0.48.0 1 building · 1 on you · ◆ 2 finished`.
+A panel beside the chat in Claude Code, titled "Development standing". It shows what `/devkit:dashboard` shows, without asking for it. It opens by itself in the desktop app, once the app is attached to the session; in a terminal, type `/standing`. A session started in the background, with nothing to draw in, does not open it. Minimized, it is one line for what waits on you and one for each release: `v0.48.0 1 building · 1 on you · ◆ 2 finished`.
 
 ## A project
 
@@ -35,7 +35,7 @@ A waiting session is drawn:
 3. on an issue's card, when its worktree is named for that issue (`feat-7-look`);
 4. otherwise as a row under its project, named `Integrator` for `.claude/worktrees/integrate`, else by its own title, its worktree's name, or the project folder's name.
 
-Titles, questions, tasks and log paths are other sessions' words. They are shown as text, cut to 80 characters, and never become links.
+Titles, questions, tasks and log paths are other sessions' words. They are shown as text with their control characters taken out, cut to 80 characters, and never become links.
 
 ## Where the figures come from
 
@@ -45,6 +45,8 @@ Everything comes from the toolkit's `dashboard.mjs --json`, which only reads and
 - `builders`: the board's entries;
 - `jobs`: the jobs running for its pieces;
 - `plans`: each building piece's lanes, read from its plan and superpowers' progress files.
+
+Every string read from outside the panel (the reading, an error from a reading that failed, another session's words) loses its escape sequences and other control characters in one place before it is drawn.
 
 Every open session shares one reading. A session reads the projects again when that reading is more than a minute old, and after one of its turns ends unless the reading is only a few seconds old. Refresh reads them at once.
 

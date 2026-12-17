@@ -39,10 +39,10 @@ const HOST_ID = /^local_[0-9a-f-]+$/i
 const SESSION_LINK = /^claude:\/\/claude\.ai\/epitaxy\/local_[0-9a-f-]+$/i
 
 const EMPTY: View = { standing: null, isReading: false, problem: null, waiting: [], links: {} }
-// Change the tag when View's fields change (here, each project's roles, builders and jobs): it
-// declines what an earlier version stored, which outlives a reload.
+// Change the tag when View's fields change, or what they may hold (here, outside words
+// cleaned of control characters): it declines what an earlier version stored, which outlives a reload.
 const view = atom({ plugin: 'devkit-panel', key: 'view' } as const, EMPTY, {
-  shape: 'view-9',
+  shape: 'view-10',
 })
 
 const WAIT_WORDS: Record<string, string> = {
@@ -96,7 +96,27 @@ const READY = /ready to ship/i
 const MINOR = /^v\d+\.\d+\.0$/
 
 const words = (status: string) => STATUS_WORDS[status] ?? status
-const text = (value: unknown, fallback = '') => (typeof value === 'string' ? value : fallback)
+
+// A terminal's escape sequence, taken out whole: CSI (`ESC [` … a final
+// letter), OSC (`ESC ]` … BEL or `ESC \`), or any other `ESC` and the one character after it.
+const ESCAPE = /\x1b\[[0-?]*[ -\/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b[\s\S]?|\x9b[0-?]*[ -\/]*[@-~]/g
+const BREAK = /[\t\n\v\f\r]/g
+const CONTROL = /[\u0000-\u001f\u007f-\u009f]/g
+
+/**
+ * Words from outside the panel as it may draw them: its escape sequences taken
+ * out, a tab or line break as a space, and any other control character gone.
+ * A Pane refuses a Text holding one, so outside words never reach a Text without this.
+ */
+function clean(words: string) {
+  return words.replace(ESCAPE, '').replace(BREAK, ' ').replace(CONTROL, '')
+}
+
+/**
+ * The one way the panel reads a string from outside it (the dashboard's
+ * reading, an error, another session's record): cleaned, or `fallback` when it is not a string.
+ */
+const text = (value: unknown, fallback = '') => (typeof value === 'string' ? clean(value) : fallback)
 const count = (value: unknown) =>
   typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0
 // Only a GitHub address becomes a link; anything else is shown as words.
@@ -126,8 +146,8 @@ function rolesShown(roles: Roles): { architect: Holder | null; integrator: Holde
   return { architect: architect ?? release, integrator }
 }
 
-// A log path the panel may show in its folder: absolute, with no quote and no line break.
-const LOG_PATH = /^(?:[a-z]:[\\/]|\/)[^"\r\n]*$/i
+// A log path the panel may show in its folder: absolute, with no quote and no control character.
+const LOG_PATH = /^(?:[a-z]:[\\/]|\/)[^"\u0000-\u001f\u007f-\u009f]*$/i
 
 /** "2026-12-09" as "9 Dec", read as written, not moved by a time zone. */
 function shortDay(date: string) {
@@ -181,9 +201,8 @@ function pick(raw: unknown): Standing {
       .filter(plan => plan.issues.length > 0 && plan.lanes.length > 0)
     const holder = (value: unknown): Holder | null => {
       const h = (value ?? null) as Record<string, unknown> | null
-      return h !== null && typeof h === 'object' && typeof h.sessionId === 'string' && h.sessionId !== ''
-        ? { sessionId: h.sessionId, title: cut(h.title) || h.sessionId.slice(0, 8) }
-        : null
+      const sessionId = h !== null && typeof h === 'object' ? text(h.sessionId) : ''
+      return sessionId !== '' ? { sessionId, title: cut(h?.title) || sessionId.slice(0, 8) } : null
     }
     const rolesRead = (p.roles ?? {}) as Record<string, unknown>
     const roles: Roles = { architect: holder(rolesRead.architect), release: holder(rolesRead.release) }
@@ -191,9 +210,9 @@ function pick(raw: unknown): Standing {
     const builders: Builder[] = list(p.builders)
       .filter(b => b !== null && typeof b === 'object' && typeof b.branch === 'string')
       .map(b => ({
-        branch: b.branch as string,
+        branch: text(b.branch),
         title: cut(b.title),
-        sessionId: typeof b.sessionId === 'string' && b.sessionId !== '' ? b.sessionId : null,
+        sessionId: text(b.sessionId) || null,
         issues: [...new Set((Array.isArray(b.issues) ? b.issues : []).map(count))].filter(n => open.has(n)),
       }))
       .filter(b => b.issues.length > 0)
@@ -216,8 +235,8 @@ function pick(raw: unknown): Standing {
 
     return {
       project: text(p.project, 'A project'),
-      folder: typeof p.folder === 'string' && p.folder !== '' ? p.folder : null,
-      next: typeof p.next === 'string' && p.next !== 'unknown' ? p.next : null,
+      folder: text(p.folder) || null,
+      next: text(p.next) !== '' && text(p.next) !== 'unknown' ? text(p.next) : null,
       live: live ? { version: text(live.version), date: text(live.date) } : null,
       items,
       progress,
@@ -407,7 +426,7 @@ async function refresh($: EngineInterface, maxAgeMs = FRESH_MS) {
     await $.store.set(STORE_KEY, { at: standing.at, standing })
     await update($, view, v => ({ ...v, standing, isReading: false, problem: null }))
   } catch (err) {
-    const problem = (err instanceof Error ? err.message : String(err)).slice(0, 200)
+    const problem = text(err instanceof Error ? err.message : String(err)).slice(0, 200)
     await update($, view, v => ({ ...v, isReading: false, problem }))
   } finally {
     isBusy = false

@@ -1,4 +1,4 @@
-import type { On } from 'claude-code'
+import type { On, RenderSurface } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 
 const PANE = {
@@ -356,12 +356,17 @@ function sessions(
     return { value: e.ifVersion === undefined ? undefined : { isDeleted, version: version(e.key) } }
   })
   const opens: string[] = []
-  // Where the session draws; a test may change it before the session starts.
-  const where: { surfaces: readonly string[] } = { surfaces: ['desktop'] }
+  // What the engine answers; a test may change it before the session starts:
+  // where the session draws, the reading the script prints, and its stderr when it fails.
+  const given: { surfaces: readonly RenderSurface[]; reading: unknown; failure: string | null } = {
+    surfaces: ['desktop'],
+    reading: READING,
+    failure: null,
+  }
   on('command.register', () => ({ value: { command: 'standing' } }))
   on('ui.open', (_, e) => (opens.push(e.id), { value: { isPlaced: true } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
-  on('session.surfaces', () => ({ value: where.surfaces }))
+  on('session.surfaces', () => ({ value: given.surfaces }))
   on('session.attach', (_, e) => ({ clientId: e.clientId }))
   on('session.state', (_, e) => ({ status: e.status }))
   on('classic.UserPromptSubmit', () => ({}))
@@ -381,12 +386,19 @@ function sessions(
       return { value: { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
     }
 
+    const failed = given.failure !== null
     return {
-      value: { exitCode: 0, stdout: JSON.stringify(READING), stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
+      value: {
+        exitCode: failed ? 1 : 0,
+        stdout: failed ? '' : JSON.stringify(given.reading),
+        stderr: given.failure ?? '',
+        isStdoutTruncated: false,
+        isStderrTruncated: false,
+      },
     }
   })
 
-  return { time, opened, opens, where, kept: (key: string) => store.get(key)?.value as Record<string, unknown> | undefined }
+  return { time, opened, opens, given, kept: (key: string) => store.get(key)?.value as Record<string, unknown> | undefined }
 }
 
 test('a session records itself while it waits and removes itself when busy or idle', async ($, on) => {
@@ -1434,8 +1446,8 @@ for (const [says, surfaces, joins, opened] of [
   ['a terminal joining does not open it', ['terminal'], 'terminal', 0],
 ] as const) {
   test(`the panel opens itself only where the session has a surface: ${says}`, async ($, on) => {
-    const { time, opens, where } = sessions(on, READ_AT + 5_000)
-    where.surfaces = surfaces
+    const { time, opens, given } = sessions(on, READ_AT + 5_000)
+    given.surfaces = surfaces
     await $.session.start({ cwd: '/', surface: surfaces[0] ?? null, isInteractive: surfaces.length > 0 })
     await time.advance(200)
     if (joins !== null) await $.session.attach({ surface: joins, clientId: `${joins}:default` })
@@ -1443,3 +1455,78 @@ for (const [says, surfaces, joins, opened] of [
     expect(opens.filter(id => id === 'standing')).toHaveLength(opened)
   })
 }
+
+// Text from outside the panel with an escape sequence in it: the terminal's red, then its reset.
+const dirty = (words: string) => `\x1b[31m${words}\x1b[0m`
+const CONTROL = /[\u0000-\u001f\u007f-\u009f]/
+const LANED_ONE = LANED.projects[0] as (typeof LANED.projects)[number]
+
+/** LANED's project with an escape sequence in every kind of string the reading carries. */
+const DIRTY = {
+  ...LANED,
+  projects: [
+    {
+      ...LANED_ONE,
+      project: dirty('NSB dev toolkit'),
+      next: dirty('v0.7.0'),
+      live: { version: dirty('v0.6.0'), date: '2026-12-10' },
+      items: LANED_ONE.items.map(i => (i.number === 15 ? { ...i, title: dirty('Progress lanes in the panel') } : i)),
+      problems: [dirty('could not read GitHub issues')],
+      // The Integrator has no title: its session id is drawn in its place.
+      roles: { architect: { sessionId: 'arch', title: dirty('Devkit Architect · RC v0.7.0') }, release: { sessionId: 'int\x07egrator', title: '' } },
+      builders: LANED_ONE.builders.map(b => ({ ...b, title: dirty(b.title) })),
+      jobs: [{ branch: 'fix/14-refresh', issues: [14], agent: dirty('codex'), task: dirty('Write the drill test'), since: READING.at, log: null }],
+      plans: LANED_ONE.plans.map((plan, at) =>
+        at === 0 ? { ...plan, lanes: plan.lanes.map((one, n) => (n === 0 ? { ...one, name: dirty(String(one.name)) } : one)) } : plan,
+      ),
+    },
+  ],
+  needsYou: [{ project: dirty('NSB dev toolkit'), number: 20, title: dirty('Looked at'), why: dirty('waiting on you'), url: tk(20) }],
+}
+
+/** Every string the mounted panel draws: each Text's words, each Button's label and each picture's alt. */
+async function drawn(ui: Awaited<ReturnType<any>>) {
+  return [
+    ...(await ui.findAll({ type: 'Text' })).map((t: any) => String(t.text)),
+    ...(await ui.findAll({ type: 'Button' })).map((b: any) => String(b.props.label ?? '')),
+    ...(await ui.findAll({ type: 'Svg' })).map((svg: any) => String(svg.props.alt)),
+  ]
+}
+
+test('no outside text reaches the panel with a control character in it', async ($, on) => {
+  const now = READ_AT + 5_000
+  // Kept by another session as the reading, as a waiting record and as a saved link; and printed by the script.
+  const { time, given } = laned(on, DIRTY, {
+    'waiting:other': { id: 'other', cwd: dirty('C:/elsewhere/odd'), title: dirty('Odd session'), waitingFor: 'answer', ask: dirty('Keep it?'), seenAt: now - 1_000 },
+    'session:s14': { link: 'claude://claude.ai/epitaxy/local_0123abcd', title: dirty('Refresh fixes') },
+  })
+  given.reading = DIRTY
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+
+  const check = async (surface: 'terminal' | 'desktop' | 'vscode' | 'mobile') => {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect((await drawn(ui)).filter(words => CONTROL.test(words))).toEqual([])
+    // The words themselves are kept.
+    expect(await ui.find({ type: 'Text', text: 'NSB dev toolkit' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^Problem: could not read GitHub issues$/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /Keep it\?/ })).toBeDefined()
+    await ui.unmount()
+  }
+  for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) await check(surface)
+  // A reading the script printed just now is cleaned the same way.
+  await time.advance(60_000)
+  await check('desktop')
+})
+
+test('an error message from a failed reading is drawn without its escape sequences', async ($, on) => {
+  const { time, given } = sessions(on, READ_AT + 5_000, { 'standing-6': undefined })
+  given.failure = `node:internal\n${dirty('Error: boom')}\n`
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: 'The projects could not be read.' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'Error: boom' })).toBeDefined()
+  expect((await drawn(ui)).filter(words => CONTROL.test(words))).toEqual([])
+  await ui.unmount()
+})
