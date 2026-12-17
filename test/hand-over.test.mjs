@@ -4,8 +4,8 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { closingWords, handOver } from '../plugins/devkit/scripts/hand-over.mjs';
-import { readWork } from '../plugins/devkit/scripts/lib/work.mjs';
+import { closingWords, handOver, noteLines } from '../plugins/devkit/scripts/hand-over.mjs';
+import { endJob, readWork, startJob } from '../plugins/devkit/scripts/lib/work.mjs';
 import { run } from '../plugins/devkit/scripts/lib/run.mjs';
 import { takeRole } from '../plugins/devkit/scripts/lib/role.mjs';
 import { claimPiece, commitOn, ghFake, piece, project } from './helpers.mjs';
@@ -51,6 +51,32 @@ test('hands over: rebases on origin/develop, runs the tests once, pushes, marks 
   assert.equal(done.manager, 'Release manager (v0.2.0)');
   assert.deepEqual(done.issues, [12]);
   assert.equal(done.commits.length, 1);
+});
+
+test('the hand-back names every job on the branch, ended or running, and the note lists them', () => {
+  const p = project();
+  const w = piece(p, 'feat/12-bills', { issues: [12] });
+  startJob(p.data, 'o/n', 'feat/12-bills', { agent: 'codex', task: 'task 3', log: 'C:/logs/run 3.log', ref: 'thread-3' });
+  endJob(p.data, 'o/n', 'feat/12-bills', { ref: 'thread-3', result: 'ok' });
+  startJob(p.data, 'o/n', 'feat/12-bills', { agent: 'codex', task: 'task 4' });
+  const done = handOver(w.tree, p.data, { tests: ['none'], exec: ghFake(), runTest: tests() });
+  assert.deepEqual(done.jobs, [
+    { agent: 'codex', task: 'task 3', result: 'ok', log: 'C:/logs/run 3.log', ref: 'thread-3' },
+    { agent: 'codex', task: 'task 4', result: null, log: null, ref: null },
+  ]);
+  const lines = noteLines(done);
+  const at = lines.indexOf('Jobs:');
+  assert.ok(at > 0, lines.join('\n'));
+  assert.equal(lines[at + 1], '  codex: task 3, ok, log C:/logs/run 3.log, ref thread-3');
+  assert.equal(lines[at + 2], '  codex: task 4, running');
+});
+
+test('a hand-back with no jobs says so in the note', () => {
+  const p = project();
+  const w = piece(p, 'feat/12-bills', { issues: [12] });
+  const done = handOver(w.tree, p.data, { tests: ['none'], exec: ghFake(), runTest: tests() });
+  assert.deepEqual(done.jobs, []);
+  assert.ok(noteLines(done).includes('Jobs: none'));
 });
 
 test('a patch rebases on origin/main and says it is a patch', () => {

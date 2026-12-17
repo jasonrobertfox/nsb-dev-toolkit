@@ -48,7 +48,9 @@ function shellTest(command, cwd) {
  *   `tests` are the commands for the tests of what the session touched, each run once; `['none']` runs none.
  * @returns {{ branch: string, base: string, patch: boolean, kind: string, issues: number[],
  *   commits: { sha: string, subject: string }[], design: string[], plan: string[], tests: string[],
- *   level: string, manager: string | null, problems: string[] }}
+ *   level: string, manager: string | null, jobs: { agent: string, task: string, result: string | null, log: string | null,
+ *   ref: string | null }[], problems: string[] }}
+ *   `jobs` are every job the board has for the branch, ended or running: work handed to another agent, such as Codex.
  */
 export function handOver(projectDir, dataDir, { tests = [], base, dryRun = false, exec = run, runTest = shellTest }) {
   const git = (...args) => exec('git', args, { cwd: projectDir });
@@ -74,9 +76,10 @@ export function handOver(projectDir, dataDir, { tests = [], base, dryRun = false
   const kind = branch.split('/')[0];
   const facts = { branch, base: onto, patch, kind, level, tests: toRun, problems: [] };
   const manager = level === 'managed' ? (readRole(dataDir, repo)?.title ?? null) : null;
+  const jobs = (entry?.jobs ?? []).map(({ agent, task, result, log, ref }) => ({ agent, task, result, log, ref }));
 
   if (dryRun) {
-    return { ...facts, issues: entry?.issues ?? [], commits: [], design: [], plan: [], manager };
+    return { ...facts, issues: entry?.issues ?? [], commits: [], design: [], plan: [], manager, jobs };
   }
 
   git('fetch', '-q', 'origin');
@@ -160,11 +163,20 @@ export function handOver(projectDir, dataDir, { tests = [], base, dryRun = false
     design: added('docs/superpowers/specs'),
     plan: added('docs/superpowers/plans'),
     manager,
+    jobs,
   };
 }
 
-/** The note's facts, as lines. */
-function noteLines(done) {
+/** One job as the note's line: `codex: task 3, ok, log <file>, ref <id>`. */
+const jobLine = (job) => [`${job.agent}: ${job.task}`, job.result ?? 'running', job.log && `log ${job.log}`, job.ref && `ref ${job.ref}`]
+  .filter(Boolean).join(', ');
+
+/**
+ * The note's facts, as lines.
+ * @param {ReturnType<typeof handOver>} done
+ * @returns {string[]}
+ */
+export function noteLines(done) {
   const kind = done.patch ? 'a patch' : { feat: 'a feature', fix: 'a fix', chore: 'a chore' }[done.kind] ?? done.kind;
   const lines = [
     `Branch: ${done.branch}, rebased on origin/${done.base}${done.patch ? ' (a patch: it ships from main)' : ''}`,
@@ -174,6 +186,7 @@ function noteLines(done) {
     `Design: ${done.design.join(', ') || 'none on the branch'}`,
     `Plan: ${done.plan.join(', ') || 'none on the branch'}`,
     `Tests run: ${done.tests.join('; ') || 'none'}`,
+    ...(done.jobs?.length ? ['Jobs:', ...done.jobs.map((job) => `  ${jobLine(job)}`)] : ['Jobs: none']),
   ];
   return lines;
 }
