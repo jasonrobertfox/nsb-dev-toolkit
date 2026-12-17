@@ -1,9 +1,11 @@
 {
-  "project": "Timber Frame Analyzer",
-  "repo": "jasonrobertfox/japanese-carpentry-learn-build",
-  "level": "basics",
-  "shipping": "light",
-  "keepEfforts": ["Joinery Library"],
+  "project": "Example Project",
+  "repo": "owner/example-project",
+  "roles": "split",
+  "acronym": "EP",
+  "builders": 3,
+  "liveFolder": null,
+  "keepEfforts": [],
   "branches": { "main": "main", "develop": null, "production": "production" },
   "commands": {
     "check": "npm run typecheck && npm run lint && npm test",

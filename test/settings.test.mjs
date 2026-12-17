@@ -113,13 +113,17 @@ test('unparseable JSON throws SettingsError code invalid', () => {
   });
 });
 
-test('the template is itself a valid settings file', () => {
+test('the template is itself a valid settings file: adoption lands as split', () => {
   const template = JSON.parse(readFileSync(TEMPLATE, 'utf8'));
   assert.deepEqual(validateSettings(template), []);
-  assert.equal(template.level, 'basics', 'adoption always lands at basics');
+  assert.equal(template.roles, 'split', 'adoption lands as split');
+  assert.equal('level' in template, false, 'a split project needs no level');
+  assert.equal('shipping' in template, false, 'a split project ships with its milestone');
+  assert.equal(template.acronym, acronymOf(template.project));
+  assert.equal(template.builders, 3);
+  assert.equal(template.liveFolder, null);
   assert.ok(!('shipRunsCheck' in template.commands), 'no setting skips the whole check before the push');
   assert.deepEqual(template.branches, { main: 'main', develop: null, production: 'production' });
-  assert.equal(template.shipping, 'light');
 });
 
 test('a commands.shipRunsCheck left in a project\'s file is read past: nothing skips the check before the push', () => {
