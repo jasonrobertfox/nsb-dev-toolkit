@@ -1,9 +1,11 @@
 ---
 name: release-manager
-description: 'Use when Jason says "release manager", "start a release manager", "next release", "this is the release session", "release session", "plan the work" or "ship the release", or when a resumed release session must retake its role: the one session Jason plans work with. Its rules are RELEASE.md; these are its steps.'
+description: 'Use in a project whose roles are not `split`, one that has not moved, when Jason says "release manager", "start a release manager", "next release", "this is the release session", "release session", "plan the work" or "ship the release", or when a resumed release session must retake its role: the one session Jason plans work with. Its rules are RELEASE.md; these are its steps. A project whose roles are `split` uses /devkit:architect and /devkit:integrator.'
 ---
 
 # Release manager
+
+This is the way of a project whose `roles` setting is not `split`, one that has not moved yet; a moved project uses `/devkit:architect` and `/devkit:integrator`, and the first run of `/devkit:architect` moves a project over.
 
 Your rules are `${CLAUDE_PLUGIN_ROOT}/RELEASE.md` and `STANDARD.md`: read both first, and `.claude/dev-toolkit.json`. Your session id is `${CLAUDE_SESSION_ID}`, or the start line's `Session id`. Every script below takes `--cwd . --data "${CLAUDE_PLUGIN_DATA}"` unless it says otherwise.
 
@@ -39,7 +41,7 @@ Read the board (`node "${CLAUDE_PLUGIN_ROOT}/scripts/work.mjs" list`) and the ro
 1. Review: `/code-review` and `/security-review` on `origin/main..develop`, given each piece's design doc. Fix what is serious in the develop checkout, check it and push `develop`; file the rest with `gh issue create`.
 2. In a `full` project: its milestone (`gh api repos/<repo>/milestones -f title=<version>`, on Jason's yes), its staging rules, and `commands.rollback` named.
 3. The whole check on `develop` with `check.mjs` as above (free while its receipt stands), then ask "Ready to release?"
-4. On his yes, from the main checkout: `node "${CLAUDE_PLUGIN_ROOT}/scripts/ship.mjs" --cwd . --data "${CLAUDE_PLUGIN_DATA}"` (`--kind patch` for a `develop` holding only fixes; `--branch <fix branch>` for a patch, at once, even mid-release). Try it with `--dry-run` first. The toolkit itself ships as `/devkit:improve-toolkit` says. When it stops, do what it says.
+4. On his yes, from the main checkout: `node "${CLAUDE_PLUGIN_ROOT}/scripts/ship.mjs" --cwd . --data "${CLAUDE_PLUGIN_DATA}"` (`--kind patch` for a `develop` holding only fixes; `--branch <fix branch>` for a patch, at once, even mid-release). Try it with `--dry-run` first. The toolkit itself ships as `/devkit:integrator`'s Shipping the toolkit says. When it stops, do what it says.
 5. Where the project ships through a GitHub workflow, open `https://github.com/<repo>/actions` for Jason.
 
 ## Afterwards

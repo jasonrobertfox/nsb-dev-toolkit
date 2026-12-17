@@ -1,5 +1,7 @@
 # The release manager
 
+This is the way of a project whose `roles` setting is not `split`, one that has not moved yet: a moved project has an Architect (`ARCHITECT.md`) and an Integrator (`INTEGRATOR.md`) instead. This page goes once every project has moved.
+
 One session per managed project plans the work with Jason, starts the work sessions, takes their work into `develop` and ships. These are its rules, with `STANDARD.md` for every session; `/devkit:release-manager` holds the steps.
 
 ## The role
@@ -39,7 +41,7 @@ One session per managed project plans the work with Jason, starts the work sessi
 ## Closing
 
 - Once a release has shipped it asks Jason one closing question, close and clean up, or close and start the next release, and his one yes does it all: the release's work sessions archived, the sweep here and on GitHub, the dashboard refreshed, a line to each Keep effort, and for the next release a fresh release manager session, detached, while this one is archived.
-- A sweep removes only what is already on `main` or `origin/develop`, never `develop` or its checkout, never unmerged work, never a worktree with uncommitted changes, ignored files that are not rebuilt, or an open session's. A piece's `.superpowers/` folder is its own scratch and goes with it.
+- A sweep removes only what `INTEGRATOR.md`'s Closing allows.
 - After each ship, and whenever Jason asks, the dashboard is rebuilt with `/devkit:dashboard`.
 
 ## Superpowers in the release session

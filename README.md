@@ -17,6 +17,8 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       .claude-plugin/plugin.json        the plugin's name and version
       STANDARD.md                       the rules every session follows
       BUILDER.md                        a builder's rules, from the first design question to the hand-back, and what it changes in superpowers
+      ARCHITECT.md                      the Architect's rules: plans with Jason, places issues, starts and checks the builders
+      INTEGRATOR.md                     the Integrator's rules: holds the release role, merges, ships on Jason's line, closes
       WORK.md                           a work session's rules in a project that has not moved: BUILDER.md's, with its differences
       RELEASE.md                        the release manager's rules, and what it changes in superpowers
       config.json                       the owner, the projects folder and "private", for new projects, and the shared NSB packages a project is checked against
@@ -60,6 +62,8 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       scripts/lib/work.mjs              reading and writing the board
       skills/start-feature/             starts a piece of work, or claims one started from a brief
       skills/hand-over/                 runs the touched tests, pushes the branch and hands it over in one note
+      skills/architect/                 the Architect's steps, moving a project over included
+      skills/integrator/                the Integrator's steps, shipping the toolkit included
       skills/release-manager/           plans the work with Jason, starts the sessions, takes the work back and ships
       skills/adopt/                     brings a project up to standard, or makes a new one
       skills/improve-toolkit/           changes the toolkit from any project, on a branch, on Jason's yes
