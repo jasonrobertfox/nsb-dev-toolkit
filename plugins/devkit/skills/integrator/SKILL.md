@@ -1,6 +1,6 @@
 ---
 name: integrator
-description: 'Use when Jason or the Architect says "integrator", "merge the finished work", "take the release role" or "ship the release", in a project whose roles are `split`, or when a resumed Integrator must retake its role: the short-lived session that holds the release role, merges what the Architect checked, ships on Jason''s line and closes. Its rules are INTEGRATOR.md; these are its steps. A project that has not moved uses /devkit:release-manager.'
+description: 'Use when Jason or the Architect says "integrator", "merge the finished work", "take the release role" or "ship the release", or when a resumed Integrator must retake its role: the short-lived session that holds the release role, merges what the Architect checked, ships on Jason''s line and closes. Its rules are INTEGRATOR.md; these are its steps. The Architect runs them itself when the roles collapse.'
 ---
 
 # Integrator

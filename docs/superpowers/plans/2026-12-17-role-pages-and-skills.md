@@ -41,6 +41,12 @@ These are calls this plan makes where the design leaves room. Each changes what 
 6. No page tells a session to read its own folder's settings file to learn which way it works: the start line says it (a moved project's `main` lags `develop`).
 7. Call 5 accepted with at most a pointer in `STANDARD.md`.
 
+### Second round: Jason's two decisions (2026-12-17), sent back by the Architect
+
+Task 11. **The old way is not preserved.** `RELEASE.md` and `WORK.md` are deleted. `STANDARD.md` is one way, plus one line: a project the start line says has not moved works under its old release manager until that session is promoted. `/devkit:release-manager` becomes the promotion (`role.mjs take`, `refresh.mjs --move --as`, `role.mjs drop`, `names.mjs architect`, `role.mjs architect`) and keeps its trigger words. `BUILDER.md` gains one line: in a project that has not moved, its release manager is the Architect. The sweep and closing rules live only in `INTEGRATOR.md`. Every skill points at the new pages only: the basics paths in hand-over and start-feature are gone, and work not started from a brief goes to the Architect. Tests: the old pages do not exist; the promotion's commands; no old-way heading; the one-place test without the old pages counted apart; the roadmap test reads the Architect's and the Integrator's files; the builder's word cap is back to 3,150.
+
+Task 12. **Roles collapse when there is nothing to coordinate.** `ARCHITECT.md` and the architect skill gain "When the roles collapse": with one piece at a time and nothing live to protect, the Architect builds the piece in its own worktree (`start-work.mjs`, the brief claimed with its own id) and integrates it (`role.mjs take`, `/devkit:integrator`, `role.mjs drop`). The rules stay; only the hand-offs go. The "never builds" line carries the exception, and `STANDARD.md`'s Roles points to it. Test: the section in both, the exception, and the take, integrator, drop order.
+
 ## Review Focus
 
 - A session in a project that has not moved reads a new page and acts `split`. Every new rule in `STANDARD.md` must name its scope. Test: the old-way heading test (Task 2) and the `roles` gate test (Task 6).
@@ -264,7 +270,7 @@ These are calls this plan makes where the design leaves room. Each changes what 
 | 28 | `STANDARD.md` Branches; `BUILDER.md` | 6, 3 | ✓ |
 | 29 | scripts push only as the role holder (`STANDARD.md` guard) | 6 | ✓ |
 | 30 | `STANDARD.md` Issues and commits | 6 | ✓ |
-| 34 | `BUILDER.md`; `WORK.md` | 3 | ✓ |
+| 34 | `BUILDER.md` (`WORK.md` is gone) | 3, 11 | ✓ |
 | 37 | `/devkit:hand-over` | 8 | ✓ |
 | 38 | `/devkit:hand-over` | 8 | ✓ |
 | 39 | `/devkit:hand-over`; `BUILDER.md` | 8, 3 | ✓ |

@@ -23,9 +23,7 @@ export function read(relPath, root = PLUGIN) {
 
 const FIRST_SKILLS = ['start-feature', 'hand-over', 'release-manager', 'adopt', 'improve-toolkit', 'cleanup', 'dashboard'];
 const SKILLS = [...FIRST_SKILLS, 'ask', 'refresh', 'roadmap', 'architect', 'integrator'];
-const PAGES = ['STANDARD.md', 'WORK.md', 'RELEASE.md', 'BUILDER.md', 'ARCHITECT.md', 'INTEGRATOR.md'];
-/** The old release manager's own files, kept whole until every project has moved: counted apart in the one-place test. */
-const OLD_RELEASE = ['RELEASE.md', 'skills/release-manager/SKILL.md'];
+const PAGES = ['STANDARD.md', 'BUILDER.md', 'ARCHITECT.md', 'INTEGRATOR.md'];
 const SECTION = 'templates/claude-md-section.md';
 const BRIEF = 'templates/work-brief.md';
 /** Every file a session reads as rules. */
@@ -80,20 +78,14 @@ function renderedBrief() {
   }
 }
 
-test('a builder reads at most 3,300 words of the toolkit, about half of the 6,303 a work session read before', () => {
+test('a builder reads at most 3,150 words of the toolkit, half of the 6,303 a work session read before', () => {
   const reading = [renderedBrief(), read('STANDARD.md'), read('BUILDER.md'), read(SECTION), read('skills/hand-over/SKILL.md')];
   const total = reading.reduce((sum, text) => sum + words(text), 0);
-  assert.ok(total <= 3300, `a builder reads ${total} words`); // 3,150 until the standard served both ways
-});
-
-test('a work session in a project that has not moved reads at most 3,600 words: the builder\'s and its differences', () => {
-  const reading = [renderedBrief(), read('STANDARD.md'), read('BUILDER.md'), read('WORK.md'), read(SECTION), read('skills/hand-over/SKILL.md')];
-  const total = reading.reduce((sum, text) => sum + words(text), 0);
-  assert.ok(total <= 3600, `a work session reads ${total} words`);
+  assert.ok(total <= 3150, `a builder reads ${total} words`);
 });
 
 test('each page and skill stays under its cap', () => {
-  const caps = { 'STANDARD.md': 70, 'WORK.md': 30, 'RELEASE.md': 100, 'BUILDER.md': 60, 'ARCHITECT.md': 70, 'INTEGRATOR.md': 70, [SECTION]: 20, [BRIEF]: 15 };
+  const caps = { 'STANDARD.md': 70, 'BUILDER.md': 60, 'ARCHITECT.md': 70, 'INTEGRATOR.md': 70, [SECTION]: 20, [BRIEF]: 15 };
   for (const [file, cap] of Object.entries(caps)) assert.ok(lines(read(file)) <= cap, `${file} is over ${cap} lines`);
   for (const name of SKILLS) {
     const cap = { 'release-manager': 60, adopt: 55, architect: 60, integrator: 60 }[name] ?? 45; // adopt is many one-off steps, read once per project
@@ -148,12 +140,9 @@ test('each rule lives in one place', () => {
     'stage files by their paths': /by (its|their) paths?/i,
     'dependency work': /files an issue in that (repo|project)/i,
   };
-  // The old release manager's files are kept whole until every project has moved, so they are counted apart.
   for (const [rule, pattern] of Object.entries(rules)) {
-    for (const files of [RULE_FILES.filter((f) => !OLD_RELEASE.includes(f)), OLD_RELEASE]) {
-      const where = files.filter((file) => file !== SECTION && pattern.test(read(file)));
-      assert.ok(where.length <= 1, `${rule} is written in ${where.join(', ')}`);
-    }
+    const where = RULE_FILES.filter((file) => file !== SECTION && pattern.test(read(file)));
+    assert.ok(where.length <= 1, `${rule} is written in ${where.join(', ')}`);
   }
 });
 
@@ -184,23 +173,35 @@ test('the ask skill has a fourth size, a page of decisions', () => {
   }
 });
 
-test('the old way is headed as the way of a project that has not moved', () => {
-  const heads = { 'RELEASE.md': /ARCHITECT\.md[^\n]*INTEGRATOR\.md/, 'WORK.md': /BUILDER\.md/, 'skills/release-manager/SKILL.md': /\/devkit:architect/ };
-  for (const [file, next] of Object.entries(heads)) {
-    const body = read(file).replace(/^---[\s\S]*?\n---\r?\n/, '');
-    const first = body.split(/\r?\n/).find((l) => l.trim() && !l.startsWith('#'));
-    assert.match(first, /`roles`/, `${file} does not say which projects it is for`);
-    assert.match(first, /not moved/, `${file} is not headed as the old way`);
-    assert.match(first, next, `${file} does not name the new way`);
+test('the old way is gone: no old page, and the release manager is promoted to Architect', () => {
+  // Decided 2026-12-17: the old way is not preserved.
+  for (const page of ['RELEASE.md', 'WORK.md']) assert.ok(!existsSync(join(PLUGIN, page)), `${page} is still there`);
+  const text = read('skills/release-manager/SKILL.md');
+  for (const word of [/promoted/, /role\.mjs" take/, /refresh\.mjs" --move --as/, /role\.mjs" drop/, /names\.mjs" architect/, /ARCHITECT\.md/, /\/devkit:architect/]) {
+    assert.match(text, word);
   }
+  assert.doesNotMatch(text, /level|basics|managed/, 'the promotion asks no level');
+  assert.match(read('STANDARD.md'), /has not moved[^\n]*release manager[^\n]*promoted/);
+  assert.match(read('BUILDER.md'), /has not moved[^\n]*release manager is the Architect/);
 });
 
-test('the standard serves both ways', () => {
+test('roles collapse when there is nothing to coordinate', () => {
+  const page = read('ARCHITECT.md');
+  assert.match(page, /^## When the roles collapse/m);
+  assert.match(page, /one piece at a time[^\n]*nothing live/i);
+  assert.match(page, /never merges, ships or builds a piece, unless the roles collapse/);
+  const skill = read('skills/architect/SKILL.md');
+  assert.match(skill, /^## When the roles collapse/m);
+  assert.match(skill, /claim[^\n]*your own id/);
+  assert.match(skill, /role\.mjs" take[\s\S]*\/devkit:integrator[\s\S]*role\.mjs" drop/);
+});
+
+test('the standard is one way, with the roles, the guard and the settings', () => {
   const text = read('STANDARD.md');
   assert.match(text, /^## Roles/m);
   assert.match(text, /^## What a project has/m);
   assert.doesNotMatch(text, /^## Levels and weight/m);
-  for (const word of ['`roles`', '"split"', 'ARCHITECT.md', 'BUILDER.md', 'INTEGRATOR.md', 'WORK.md', 'RELEASE.md', 'DEVKIT_ROLE',
+  for (const word of ['`roles`', '"split"', 'ARCHITECT.md', 'BUILDER.md', 'INTEGRATOR.md', 'DEVKIT_ROLE',
     'git-hook.mjs', '--no-verify', '`acronym`', '`builders`', '`liveFolder`']) {
     assert.ok(text.includes(word), `the standard lacks ${word}`);
   }
@@ -227,7 +228,7 @@ test('a change to the toolkit is filed with its Architect, from no personal path
 
 test('refresh reads the page for its role, and adopt brings a project in split', () => {
   const refresh = read('skills/refresh/SKILL.md');
-  for (const page of ['ARCHITECT.md', 'BUILDER.md', 'INTEGRATOR.md', 'WORK.md', 'RELEASE.md']) assert.ok(refresh.includes(page), `refresh lacks ${page}`);
+  for (const page of ['ARCHITECT.md', 'BUILDER.md', 'INTEGRATOR.md', '/devkit:release-manager']) assert.ok(refresh.includes(page), `refresh lacks ${page}`);
   const adopt = read('skills/adopt/SKILL.md');
   assert.doesNotMatch(adopt, /row for `level`/);
   assert.match(adopt, /"split"/);
@@ -238,7 +239,6 @@ test('refresh reads the page for its role, and adopt brings a project in split',
 
 test('the CLAUDE.md section serves both ways: the roles, and a plan approved by the Architect where there is one', () => {
   const text = read(SECTION);
-  assert.match(text, /`split`/);
   assert.match(text, /Architect/);
   assert.match(text, /Integrator/);
   assert.doesNotMatch(text, /and then a plan for it/);
@@ -270,7 +270,7 @@ test('the integrator page merges what was checked, ships on one line and closes 
 });
 
 test('the work and release pages each say what they change in superpowers, in one table', () => {
-  for (const page of ['WORK.md', 'RELEASE.md', 'BUILDER.md', 'ARCHITECT.md', 'INTEGRATOR.md']) {
+  for (const page of ['BUILDER.md', 'ARCHITECT.md', 'INTEGRATOR.md']) {
     const text = read(page);
     assert.match(text, /^## Superpowers/m, `${page} has no superpowers section`);
     assert.match(text, /^\| .*\| .*\|$/m, `${page} has no table`);
@@ -282,9 +282,9 @@ test('every skill has its frontmatter, its name and the words a person would say
   const triggers = {
     'start-feature': ['start a feature', 'new feature', 'fix #'],
     'hand-over': ['hand over', 'ready to ship'],
-    architect: ['architect', 'start an architect', 'plan the work', 'move this project over', '`split`'],
-    integrator: ['integrator', 'merge the finished work', 'ship the release', '`split`'],
-    'release-manager': ['`split`', 'release manager', 'start a release manager', 'ship the release', 'plan the work', 'next release', 'this is the release session', 'release session'],
+    architect: ['architect', 'start an architect', 'plan the work', 'move this project over'],
+    integrator: ['integrator', 'merge the finished work', 'ship the release'],
+    'release-manager': ['has been promoted', 'the toolkit has changed', 'release manager', 'start a release manager', 'ship the release', 'plan the work', 'next release', 'this is the release session', 'release session'],
     ask: ['AskUserQuestion', 'next-step box', 'screen', 'layout', 'where something sits', 'never ASCII art'],
     refresh: ['the toolkit has been updated', 'refresh yourself', 'use the latest rules', 'refresh to the latest toolkit'],
     adopt: ['bring this project up to standard', 'integrate our best practices toolkit', 'adopt the toolkit', 'new project'],
@@ -355,7 +355,7 @@ test("the toolkit's own settings file is managed, light, and valid", () => {
 
 test('the README says what the toolkit is, how it is installed, and names every script, skill and page', () => {
   const text = read('README.md', REPO);
-  for (const word of ['light', 'full', 'once', 'board', 'release manager', 'npm test',
+  for (const word of ['never heavier', 'once', 'board', 'promoted', 'npm test',
     'claude plugin marketplace add "C:/Software Development/nsb-dev-toolkit"', 'claude plugin install devkit@nsb', 'not yet run']) {
     assert.ok(text.includes(word), `the README lacks ${word}`);
   }

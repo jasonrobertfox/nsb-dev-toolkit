@@ -3,13 +3,12 @@
 Never Stop Building's development toolkit: a local Claude Code marketplace `nsb` holding one plugin, `devkit` (Node scripts, hooks and skills), in `plugins/devkit`.
 
 - Every one of Jason's projects works the same way: the same branch, version, label and session names, an issue per piece of work, and the rules in pages, one per reader: `plugins/devkit/STANDARD.md` for every session, then one page per role.
-- A project whose `roles` setting is `split` has three roles: a standing Architect (`ARCHITECT.md`) that plans with Jason and starts the work, one builder per piece (`BUILDER.md`) that designs it with him and builds it, and a short-lived Integrator (`INTEGRATOR.md`) that holds the release role, merges and ships. Any agent can hold a role: a git hook guards the live branches for Claude and Codex alike, and the rules reach Codex through the project's `AGENTS.md`.
-- A project that has not moved keeps the release manager (`RELEASE.md`) and its work sessions (`WORK.md`) until it moves; a later release removes them.
-- A project ships `light` (check, Jason's yes, its own ship command, see it live, tag, close the issues) or `full` (adds a milestone, one review pass and the project's staging rules); the toolkit never makes a project heavier.
-- The whole check runs once, on the code that will ship, through `check.mjs`, which keeps a receipt so nobody runs it again on the same code; a work session runs only the tests for what it touched.
-- In a managed project each finished piece lands on `develop` as it is handed over, merged and checked by the release manager, so new work is cut from a known good `origin/develop` at once and a release is `develop` going into `main`.
+- Three roles: a standing Architect (`ARCHITECT.md`) that plans with Jason and starts the work, one builder per piece (`BUILDER.md`) that designs it with him and builds it, and a short-lived Integrator (`INTEGRATOR.md`) that holds the release role, merges and ships. With one piece at a time and nothing live, the Architect holds all three. Any agent can hold a role: a git hook guards the live branches for Claude and Codex alike, and the rules reach Codex through the project's `AGENTS.md`.
+- A project moves over once, and its `roles` setting then says `split`; until then it works under its old release manager, which is promoted to Architect (`/devkit:release-manager`) and moves it.
+- A project ships as it does today, never heavier: its own ship command, a milestone per release, one review pass, and its staging rules and rollback where it has them.
+- The whole check runs once, on the code that will ship, through `check.mjs`, which keeps a receipt so nobody runs it again on the same code; a builder runs only the tests for what it touched.
+- Each finished piece goes into `develop` as it is handed back, merged and checked by the Integrator, so new work is cut from a known good `origin/develop` at once and a release is `develop` going into `main`.
 - A board of work in flight (`work.mjs`) shows every session who is working on what, before their first commit.
-- Work starts at the Architect (the release manager where a project has not moved): Jason plans with it, it starts a session per piece of work, each piece is merged into `develop` as it comes back, checked, and `develop` ships on his yes, with release notes, then everything is swept up and the dashboard refreshed.
 
 ## Layout
 
@@ -21,24 +20,22 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       BUILDER.md                        a builder's rules, from the first design question to the hand-back, and what it changes in superpowers
       ARCHITECT.md                      the Architect's rules: plans with Jason, places issues, starts and checks the builders
       INTEGRATOR.md                     the Integrator's rules: holds the release role, merges, ships on Jason's line, closes
-      WORK.md                           a work session's rules in a project that has not moved: BUILDER.md's, with its differences
-      RELEASE.md                        the release manager's rules in a project that has not moved, and what it changes in superpowers
       config.json                       the owner, the projects folder and "private", for new projects, and the shared NSB packages a project is checked against
       hooks/hooks.json                  which hook runs when
-      hooks/session-start.mjs           the line every session starts with: level, shipping, release manager, work in flight, session id
-      hooks/guard.mjs                   stops a push to main, develop or production, a merge or a ship command from any session but the release manager
+      hooks/session-start.mjs           the line every session starts with: whether the project has moved, the Architect, the release role, work in flight, session id
+      hooks/guard.mjs                   stops a push to main, develop or production, a merge or a ship command from any session but the release role's holder
       hooks/toolkit-update.mjs          empty: kept for sessions started before 0.8.0, whose hooks still run it
       scripts/audit.mjs                 where a project stands against the standard; only reads
       scripts/check.mjs                 runs the project's check once per state of the code and keeps a receipt
       scripts/cleanup.mjs               sweeps up worktrees and branches already on main or develop, or one finished piece; a dry run unless --apply
       scripts/dashboard.mjs             every project's standing as text and as one private page
-      scripts/develop.mjs               makes the develop branch and the release manager's checkout of it; never pushes
+      scripts/develop.mjs               makes the develop branch and the Integrator's checkout of it
       scripts/git-hook.mjs              the git pre-push hook that lets only the release role's holder push main, develop or production, for any agent
-      scripts/finish.mjs                the Integrator (or the release manager) takes handed-over pieces into develop: merge, check, push, label, sweep
+      scripts/finish.mjs                the Integrator takes handed-over pieces into develop: merge, check, push, label, sweep
       scripts/hand-over.mjs             a work session's hand-over: rebase, commits checked, its tests, push, board, labels, the note's facts
       scripts/labels.mjs                makes the four status labels, and gives an issue one of them
       scripts/look.mjs                  where a project's look is written down (its design system page), kept in the data folder
-      scripts/names.mjs                 branch, session, release and release manager names
+      scripts/names.mjs                 branch, release and session names: the Architect's, a builder's and the Integrator's
       scripts/new-project.mjs           a new project in one step: folder, settings, first commit, GitHub repo, labels
       scripts/next-version.mjs          the next version from the repo's tags
       scripts/overlap.mjs               which other unfinished branches touch the same files; only reports
@@ -46,7 +43,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       scripts/refresh.mjs               brings a project's CLAUDE.md section up to the template, naming any line it would drop
       scripts/release-notes.mjs         what shipped since the last version, from the commits, as notes or data
       scripts/roadmap.mjs               where a project's roadmap page is, kept in the data folder, and whether a page keeps the form
-      scripts/role.mjs                  who holds the release manager role
+      scripts/role.mjs                  who holds the release role, and who is the Architect, for any agent
       scripts/ship.mjs                  the ship after Jason's yes: a release, a patch or a basics branch into main, checked, tagged, released
       scripts/standing.mjs              where one project stands: live, next, work in progress, what waits on Jason
       scripts/start-work.mjs            sets up a piece of work: branch, worktree, approved design, board entry, labels, brief
@@ -58,16 +55,16 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       scripts/lib/names.mjs             the naming rules the scripts share
       scripts/lib/ports.mjs             the book of dev server ports, under a lock
       scripts/lib/project.mjs           a project's settings wherever a script runs: origin's develop's copy while main's name no develop
-      scripts/lib/role.mjs              reading and writing the release manager role
+      scripts/lib/role.mjs              reading and writing the release role and the Architect
       scripts/lib/run.mjs               runs a command and returns its output
       scripts/lib/section.mjs           the toolkit's CLAUDE.md section, and the lines a project's lacks of it
       scripts/lib/settings.mjs          reads and checks a project's .claude/dev-toolkit.json
       scripts/lib/work.mjs              reading and writing the board
-      skills/start-feature/             a builder's start from its brief, or a piece in a basics project
+      skills/start-feature/             a builder's start from its brief; other work goes to the Architect
       skills/hand-over/                 runs the touched tests, pushes the branch and hands it back with a walkthrough and one note
       skills/architect/                 the Architect's steps, moving a project over included
       skills/integrator/                the Integrator's steps, shipping the toolkit included
-      skills/release-manager/           in a project that has not moved: plans the work with Jason, starts the sessions, takes the work back and ships
+      skills/release-manager/           promotes a release manager session to its project's Architect, moving the project over
       skills/adopt/                     brings a project up to standard, or makes a new one
       skills/improve-toolkit/           files a change to the toolkit with the toolkit's Architect, from any project
       skills/cleanup/                   sweeps up finished worktrees and branches after a dry run and Jason's yes

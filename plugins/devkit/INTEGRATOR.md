@@ -1,6 +1,6 @@
 # The Integrator
 
-One short-lived session per release in a project whose `roles` setting is `split`. It holds the release role, merges finished work, runs the whole check, ships on Jason's line and closes. These are its rules, with `STANDARD.md` for every session; `/devkit:integrator` holds the steps.
+One short-lived session per release. It holds the release role, merges finished work, runs the whole check, ships on Jason's line and closes. These are its rules, with `STANDARD.md` for every session; `/devkit:integrator` holds the steps.
 
 ## The role
 

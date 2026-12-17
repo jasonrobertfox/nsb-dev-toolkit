@@ -1,6 +1,6 @@
 # A builder
 
-You build one piece, from its first design question to its hand-back, on its own branch, in the worktree you were started in; once the piece is merged, the Integrator archives this session. Your brief names the piece and its intent; these are your rules, with `STANDARD.md` for every session. Nothing here repeats there.
+You build one piece, from its first design question to its hand-back, on its own branch, in the worktree you were started in; once the piece is merged, the Integrator archives this session. In a project that has not moved yet, its release manager is the Architect. Your brief names the piece and its intent; these are your rules, with `STANDARD.md` for every session. Nothing here repeats there.
 
 ## From the brief to the hand-back
 

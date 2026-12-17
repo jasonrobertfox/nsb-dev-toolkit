@@ -1,6 +1,6 @@
 ---
 name: architect
-description: 'Use when Jason says "architect", "start an architect", "plan the work", "next release" or "move this project over", in a project whose roles are `split` or one moving to them, or when a resumed Architect must record itself again: the standing session that plans with Jason, places issues, starts builders and the Integrator, and checks plans and hand-backs. Its rules are ARCHITECT.md; these are its steps. A project that has not moved, and is not moving now, uses /devkit:release-manager.'
+description: 'Use when Jason says "architect", "start an architect", "plan the work", "next release" or "move this project over", or when a resumed Architect must record itself again: the standing session that plans with Jason, places issues, starts builders and the Integrator, or builds and ships a piece itself when the roles collapse, and checks plans and hand-backs. It moves a project that has not moved to `split`. Its rules are ARCHITECT.md; these are its steps. A release manager session being promoted uses /devkit:release-manager.'
 ---
 
 # Architect
@@ -10,11 +10,11 @@ Your rules are `${CLAUDE_PLUGIN_ROOT}/ARCHITECT.md` and `STANDARD.md`: read both
 ## Starting
 
 1. Work in the main checkout, the first line of `git worktree list`. `git fetch` and `git status -sb`; bring `main` up with `git merge --ff-only origin/main`, or stop and tell Jason where it stands.
-2. Your title: `node "${CLAUDE_PLUGIN_ROOT}/scripts/names.mjs" architect <version>`, the version from `node "${CLAUDE_PLUGIN_ROOT}/scripts/next-version.mjs" release --cwd .`, or the one after it while a release manager still has that one under way. Set the session's title to it.
-3. Where the start line does not say `split`, move the project over first:
-   - If `node "${CLAUDE_PLUGIN_ROOT}/scripts/role.mjs" show` names a release manager with a release under way, send it one note: the project moves once its release ships, and it hands over then. Until then place issues and plan the next release (steps 5 on), starting no builder; move when it says it has shipped.
+2. Your title: `node "${CLAUDE_PLUGIN_ROOT}/scripts/names.mjs" architect <version>`, the version from `node "${CLAUDE_PLUGIN_ROOT}/scripts/next-version.mjs" release --cwd .`. Set the session's title to it.
+3. Where the start line says the project has not moved, move it over first:
+   - If `node "${CLAUDE_PLUGIN_ROOT}/scripts/role.mjs" show` names a release manager whose session is still open, it is the one promoted: send it one note, "you've been promoted: run /devkit:release-manager", tell Jason in one line, and stop here.
    - `node "${CLAUDE_PLUGIN_ROOT}/scripts/role.mjs" take <id> "<title>"`, then `node "${CLAUDE_PLUGIN_ROOT}/scripts/refresh.mjs" --move --as <id> --cwd . --data "${CLAUDE_PLUGIN_DATA}"` (it writes the settings and both sections, installs the git hook, and commits and pushes on `develop`, or `main` where there is none), then `node "${CLAUDE_PLUGIN_ROOT}/scripts/role.mjs" drop`. When it stops, do what it says.
-   - Tell Jason in one line that the project has moved, and that the old release manager session can be archived once it has handed over.
+   - Tell Jason in one line that the project has moved.
 4. Record yourself: `node "${CLAUDE_PLUGIN_ROOT}/scripts/role.mjs" architect <id> "<title>" [--agent <name>]`.
 5. Read the board (`node "${CLAUDE_PLUGIN_ROOT}/scripts/work.mjs" list`), the open issues and milestones (`gh issue list --repo <repo> --state open`, `gh api repos/<repo>/milestones`), the roadmap page (`node "${CLAUDE_PLUGIN_ROOT}/scripts/roadmap.mjs" show`) and `docs/product-decisions.md`.
 
@@ -40,6 +40,11 @@ Your rules are `${CLAUDE_PLUGIN_ROOT}/ARCHITECT.md` and `STANDARD.md`: read both
 1. Give a fresh subagent the design and the plan (for a hand-back, the branch's diff against `origin/develop` and its walkthrough) and nothing of the builder's view. Ask: does it build what the design says, no more and no less? Answer go, or a list of changes, each naming the line of the design it answers; for a hand-back, also anything unfinished with no issue of its own.
 2. Send the builder the answer in one note. A hand-back that passes: start the Integrator, or tell the running one the branches that wait.
 
+## When the roles collapse
+
+1. One piece at a time and nothing live to protect (no `liveFolder`, and nobody relying yet on what it ships): say so in a line, and build it yourself. Write its intent and run `start-work.mjs` as in Starting a builder, run the claim command its brief prints with your own id, and work in the printed worktree as `BUILDER.md` says. Its plan, and then its hand-back, are checked by a fresh subagent as in Checking a plan or a hand-back.
+2. Then integrate it, keeping your title: `node "${CLAUDE_PLUGIN_ROOT}/scripts/role.mjs" take <id> "<title>"`, `/devkit:integrator` from its Starting step 3 to its Closing, then `node "${CLAUDE_PLUGIN_ROOT}/scripts/role.mjs" drop`. Skip its notes to the Architect and to the builder; its other steps stand.
+
 ## Starting the Integrator
 
 1. Its title: `node "${CLAUDE_PLUGIN_ROOT}/scripts/names.mjs" integrator <version>`.
@@ -47,6 +52,6 @@ Your rules are `${CLAUDE_PLUGIN_ROOT}/ARCHITECT.md` and `STANDARD.md`: read both
 
 ## Closing
 
-1. When the Integrator says the release is closed, archive its session.
+1. When the Integrator says the release is closed, archive its session (none where the roles collapsed).
 2. Rename yourself to the next release as in Starting step 2, record yourself again as in step 4, and check that the roadmap page shows the next release.
 3. After a resume, record yourself again with your new id, as in step 4.
