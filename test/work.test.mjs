@@ -134,7 +134,7 @@ test('startJob refuses a branch not on the board, a ref already running, and bad
   assert.throws(() => startJob(data, 'o/n', 'feat/12-bills', { agent: 'codex', task: 'a\nb' }), /line breaks or control characters/);
   assert.throws(() => startJob(data, 'o/n', 'feat/12-bills', { agent: 'codex', task: 't', log: 'x\u0007' }), /line breaks or control characters/);
   assert.throws(() => startJob(data, 'o/n', 'feat/12-bills', { agent: 'codex', task: 't', ref: 'r\r2' }), /line breaks or control characters/);
-  for (const agent of ['', 'co dex', 'codex!', undefined]) {
+  for (const agent of ['', 'co dex', 'codex!', '-codex', undefined]) {
     assert.throws(() => startJob(data, 'o/n', 'feat/12-bills', { agent, task: 't' }), /agent/);
   }
   startJob(data, 'o/n', 'feat/12-bills', { agent: 'Codex-2', task: 't3' });

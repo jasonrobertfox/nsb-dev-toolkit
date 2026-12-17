@@ -3,7 +3,7 @@ import { closeSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statS
 import { basename, dirname, join, resolve } from 'node:path';
 import { branchNames, touches } from '../overlap.mjs';
 import { baseRef, finishedRefs } from './base.mjs';
-import { roleFile } from './role.mjs';
+import { isAgentName, roleFile } from './role.mjs';
 import { run } from './run.mjs';
 import { readSettings } from './settings.mjs';
 
@@ -61,9 +61,8 @@ const isText = (v) => typeof v === 'string' && v !== '';
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u001f\u007f]/;
 const isPlain = (v) => isText(v) && !CONTROL.test(v);
-/** An agent's name: letters, digits and hyphens, any case. */
-const AGENT = /^[A-Za-z0-9-]+$/;
-const isAgent = (v) => typeof v === 'string' && AGENT.test(v);
+/** An agent's name, by the role record's rule: letters, digits and hyphens, any case. */
+const isAgent = (v) => typeof v === 'string' && isAgentName(v);
 
 /** A job as stored, or null when it is not one. */
 function cleanJob(obj) {
