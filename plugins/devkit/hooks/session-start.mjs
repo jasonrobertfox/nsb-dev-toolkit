@@ -2,7 +2,9 @@
 // The session-start line: a SessionStart hook that tells a new session where
 // its project stands: not adopted, basics, or managed and
 // who holds the release manager role; whether it ships light or full; and the
-// work in flight on the board.
+// work in flight on the board. In a project that works as Architect, builders
+// and Integrator (`roles: "split"`): its acronym, the Architect, who holds the
+// release role, and whether the push guard's git hook is in this clone.
 // Usage (as a hook, the hook's JSON on stdin): node session-start.mjs --data <dir>
 // What it prints goes into the session's context. It reads local git only,
 // writes nothing, and never calls the network. It never says a project is
@@ -11,10 +13,12 @@
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { hookStatus } from '../scripts/git-hook.mjs';
 import { baseRef } from '../scripts/lib/base.mjs';
 import { isMain } from '../scripts/lib/main.mjs';
 import { projectSettings } from '../scripts/lib/project.mjs';
-import { readRole } from '../scripts/lib/role.mjs';
+import { readArchitect, readRole } from '../scripts/lib/role.mjs';
 import { readWork } from '../scripts/lib/work.mjs';
 import { run } from '../scripts/lib/run.mjs';
 import { SETTINGS_FILE, SettingsError } from '../scripts/lib/settings.mjs';
@@ -56,17 +60,51 @@ function inFlightLine(work, branch) {
 }
 
 /**
+ * The lines for a project that works as Architect, builders and Integrator.
+ * @param {{ settings: Settings, role: Role | null, architect?: Role | null, sessionId: string,
+ *   hook?: { state: string, inWorkTree: boolean } | null, installCommand?: string }} input
+ * @returns {string[]}
+ */
+function splitLines({ settings, role, architect, sessionId, hook, installCommand }) {
+  const { main, develop } = settings.branches;
+  const pushes = develop ? `${main} and ${develop}` : main;
+  const who = !architect
+    ? 'No Architect is recorded.'
+    : architect.sessionId === sessionId ? 'This session is the Architect.' : `The Architect is "${architect.title}".`;
+  const lines = [`devkit: ${settings.project} (${settings.acronym}) works as Architect, builders and Integrator. ${who}`];
+  if (role && role.sessionId === sessionId) {
+    lines.push(`This session holds the release role ("${role.title}"): only it pushes ${pushes}, through the toolkit's scripts run with --as ${sessionId}.`);
+  } else if (role) {
+    lines.push(`"${role.title}" holds the release role. This session never pushes ${pushes}; hand work over with /devkit:hand-over.`);
+  } else {
+    lines.push(`No session holds the release role: this session never pushes ${pushes} unless it takes it.`);
+  }
+  if (hook?.inWorkTree && hook.state !== 'installed') {
+    lines.push('The push guard\'s git hook cannot go in this clone: git\'s hooks folder is inside the project.');
+  } else if (hook?.state === 'out of date') {
+    lines.push(`The push guard's git hook in this clone is out of date: ${installCommand}`);
+  } else if (hook && hook.state !== 'installed') {
+    lines.push(`The push guard's git hook is not in this clone: ${installCommand}`);
+  }
+  return lines;
+}
+
+/**
  * What a new session is told about its project; '' means print nothing.
  * `settingsProblems` is set when the settings file exists but is invalid.
  * `openRelease` is what the next release holds, named only in a managed project: `develop, 3 commits
  * not on main yet` where it has develop on origin, else a branch such as `release/v0.47.0`.
  * `work` is the board of work in flight; `branch` is this session's own, which it leaves out.
+ * In a split project, `architect` is the Architect's record, `hook` the git hook's state in this
+ * clone (null: say nothing of it) and `installCommand` the command that installs it.
  * @param {{ settings: Settings | null, role: Role | null, sessionId: string,
  *   unmerged: number, isGitHubRepo: boolean, openRelease?: string | null, settingsProblems?: string[],
- *   work?: { branch: string, paths: string[], state: string }[], branch?: string | null }} input
+ *   work?: { branch: string, paths: string[], state: string }[], branch?: string | null,
+ *   architect?: Role | null, hook?: { state: string, inWorkTree: boolean } | null, installCommand?: string }} input
  * @returns {string}
  */
-export function startLine({ settings, role, sessionId, unmerged, isGitHubRepo, openRelease, settingsProblems, work, branch }) {
+export function startLine({ settings, role, sessionId, unmerged, isGitHubRepo, openRelease, settingsProblems, work, branch,
+  architect, hook, installCommand }) {
   if (!isGitHubRepo) return '';
   const lines = [];
 
@@ -74,6 +112,9 @@ export function startLine({ settings, role, sessionId, unmerged, isGitHubRepo, o
     lines.push(`devkit: ${SETTINGS_FILE} has problems: ${settingsProblems[0]}. Say ${ADOPT} to fix it.`);
   } else if (!settings) {
     lines.push(`devkit: this project is not on the toolkit. To adopt it, say ${ADOPT}.`);
+  } else if (settings.roles === 'split') {
+    lines.push(...splitLines({ settings, role, architect, sessionId, hook, installCommand }));
+    if (openRelease) lines.push(`Open release: ${openRelease}`);
   } else if (settings.level === 'basics') {
     lines.push(`devkit: ${settings.project} is at the basics level, ships ${settings.shipping}.`);
     if (unmerged >= 2) {
@@ -208,6 +249,25 @@ function roleOrNull(data, repo) {
   }
 }
 
+/** The Architect's record, or null when there is none or its file cannot be read. */
+function architectOrNull(data, repo) {
+  try {
+    return readArchitect(data, repo);
+  } catch {
+    return null;
+  }
+}
+
+/** The git hook's state in this clone, or null when it cannot be read. Local files and git only. */
+function hookOrNull(project, data) {
+  try {
+    const { state, inWorkTree } = hookStatus(project, data);
+    return { state, inWorkTree };
+  } catch {
+    return null;
+  }
+}
+
 async function readStdin() {
   let text = '';
   process.stdin.setEncoding('utf8');
@@ -239,6 +299,8 @@ async function main(argv) {
   }
 
   const managed = settings?.level === 'managed';
+  const split = settings?.roles === 'split';
+  const gitHook = fileURLToPath(new URL('../scripts/git-hook.mjs', import.meta.url));
   const text = startLine({
     settings,
     role: managed ? roleOrNull(data, settings.repo) : null,
@@ -249,6 +311,9 @@ async function main(argv) {
     settingsProblems,
     work: settings ? workOrNone(data, settings.repo) : [],
     branch: headBranch(gitDir),
+    architect: split ? architectOrNull(data, settings.repo) : null,
+    hook: split ? hookOrNull(project, data) : null,
+    installCommand: `node "${gitHook}" install --cwd . --data "${data}"`,
   });
   process.stdout.write(text);
 }

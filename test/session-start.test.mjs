@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startLine } from '../plugins/devkit/hooks/session-start.mjs';
-import { takeRole } from '../plugins/devkit/scripts/lib/role.mjs';
+import { install } from '../plugins/devkit/scripts/git-hook.mjs';
+import { recordArchitect, takeRole } from '../plugins/devkit/scripts/lib/role.mjs';
 import { claim, workFile } from '../plugins/devkit/scripts/lib/work.mjs';
 import { filledSection } from '../plugins/devkit/scripts/lib/section.mjs';
 import { developAhead, tempRepo } from './helpers.mjs';
@@ -472,4 +473,68 @@ test('a project refreshed onto develop, its main still on the older settings, sa
   assert.match(text, /ask Jason which session ships before pushing main or develop\./);
   assert.doesNotMatch(text, /behind/);
   assert.doesNotMatch(text, /release\/v0\.2\.0/);
+});
+
+// A project that works as Architect, builders and Integrator
+
+const split = { ...settings, roles: 'split', acronym: 'PT', shipping: 'full', branches: { main: 'main', develop: 'develop', production: null } };
+const integrator = { sessionId: 'int', title: 'PT Integrator · v0.2.0', since: '2026-12-17T10:00:00.000Z', agent: 'claude' };
+const architect = { sessionId: 'arch', title: 'PT Architect · RC v0.2.0', since: '2026-12-17T09:00:00.000Z', agent: 'claude' };
+const installed = { state: 'installed', inWorkTree: false };
+const splitBase = { ...base, settings: split, architect, hook: installed, installCommand: 'node git-hook.mjs install' };
+
+test('split: the acronym, the Architect, the release role\'s holder, and that this session never pushes the live branches', () => {
+  const text = startLine({ ...splitBase, role: integrator });
+  assert.match(text, /^devkit: Portal \(PT\) works as Architect, builders and Integrator\. The Architect is "PT Architect · RC v0\.2\.0"\.\n/);
+  assert.match(text, /"PT Integrator · v0\.2\.0" holds the release role\. This session never pushes main and develop; hand work over with \/devkit:hand-over\./);
+  assert.match(text, /Session id: abc/);
+  assert.doesNotMatch(text, /release manager|managed|ships full|git hook/);
+});
+
+test('split: this session holds the release role, so only it pushes, with --as its own id', () => {
+  const text = startLine({ ...splitBase, role: integrator, sessionId: 'int' });
+  assert.match(text, /This session holds the release role \("PT Integrator · v0\.2\.0"\): only it pushes main and develop, through the toolkit's scripts run with --as int\./);
+  assert.doesNotMatch(text, /never pushes/);
+});
+
+test('split: no holder, no Architect recorded, and a session that is the Architect', () => {
+  const none = startLine({ ...splitBase, architect: null });
+  assert.match(none, /No Architect is recorded\./);
+  assert.match(none, /No session holds the release role: this session never pushes main and develop unless it takes it\./);
+  assert.match(startLine({ ...splitBase, sessionId: 'arch' }), /This session is the Architect\./);
+  const all = startLine({ ...splitBase, role: { ...integrator, sessionId: 'arch' }, sessionId: 'arch' });
+  assert.match(all, /This session is the Architect\./);
+  assert.match(all, /This session holds the release role/, 'one session may hold every role');
+});
+
+test('split: a git hook missing or out of date gets one line with the install command; installed says nothing of it', () => {
+  const missing = startLine({ ...splitBase, hook: { state: 'not installed', inWorkTree: false } });
+  assert.match(missing, /The push guard's git hook is not in this clone: node git-hook\.mjs install\n/);
+  assert.match(startLine({ ...splitBase, hook: { state: 'another pre-push', inWorkTree: false } }), /is not in this clone: node git-hook\.mjs install/);
+  assert.match(startLine({ ...splitBase, hook: { state: 'out of date', inWorkTree: false } }), /The push guard's git hook in this clone is out of date: node git-hook\.mjs install\n/);
+  assert.match(startLine({ ...splitBase, hook: { state: 'not installed', inWorkTree: true } }), /cannot go in this clone: git's hooks folder is inside the project/);
+  assert.doesNotMatch(startLine({ ...splitBase, hook: null }), /git hook/);
+});
+
+test('the hook in a split project: the holder and Architect from the role record, and the install line until the git hook is in', () => {
+  const repo = gitHubRepo(null);
+  writeSettings(repo.dir, { project: 'Portal Tools', repo: 'o/n', roles: 'split', commands: { check: 'npm test' }, branches: { develop: 'develop' } });
+  takeRole(repo.data, 'o/n', { sessionId: 'int', title: 'PT Integrator · v0.2.0' });
+  recordArchitect(repo.data, 'o/n', { sessionId: 'arch', title: 'PT Architect · RC v0.2.0' });
+  const before = says(hook(repo.data, start(repo.dir)));
+  assert.match(before, /^devkit: Portal Tools \(PT\) works as Architect, builders and Integrator\. The Architect is "PT Architect · RC v0\.2\.0"\./);
+  assert.match(before, /"PT Integrator · v0\.2\.0" holds the release role/);
+  assert.match(before, /The push guard's git hook is not in this clone: node ".+git-hook\.mjs" install --cwd \. --data ".+"\n/);
+  install(repo.dir, repo.data);
+  assert.doesNotMatch(says(hook(repo.data, start(repo.dir))), /git hook/);
+});
+
+test('the hook in a project moved on develop, its main still on the older settings, speaks of the split roles', () => {
+  const repo = gitHubRepo('managed');
+  developAhead(repo, { '.claude/dev-toolkit.json': {
+    project: 'Portal', repo: 'o/n', roles: 'split', commands: { check: 'npm test' }, branches: { develop: 'develop' },
+  } });
+  const text = says(hook(repo.data, start(repo.dir)));
+  assert.match(text, /^devkit: Portal \(P\) works as Architect, builders and Integrator\./);
+  assert.match(text, /No session holds the release role/);
 });
