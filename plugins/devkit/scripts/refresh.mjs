@@ -274,7 +274,7 @@ function checkoutFor(top, branch, exec) {
  * the Architect. The role stays with `as`, to drop. No checkout is switched.
  * @param {string} projectDir
  * @param {{ as?: string, data?: string, apply: boolean, drop?: boolean, exec?: import('./lib/run.mjs').Exec }} opts
- * @returns {{ steps: { would: string, did: string }[], extra: { file: string, line: number, text: string }[], branch: string, project: string }}
+ * @returns {{ steps: { would: string, did: string }[], extra: { file: string, line: number, text: string }[], branch: string, main: string, project: string }}
  */
 export function move(projectDir, { as, data, apply, drop = false, exec = run }) {
   const top = exec('git', ['rev-parse', '--show-toplevel'], { cwd: projectDir });
@@ -327,7 +327,7 @@ export function move(projectDir, { as, data, apply, drop = false, exec = run }) 
   if (seen.writes.length) {
     steps.push({ would: `would commit on ${branch} and push it to origin as ${as}`, did: `committed on ${branch} and pushed it to origin as ${as}` });
   }
-  const result = { steps, extra: seen.extra, branch, project: settings.project };
+  const result = { steps, extra: seen.extra, branch, main: settings.branches.main, project: settings.project };
   if (!apply || (seen.extra.length && !drop)) return result;
 
   if (seen.writes.length) {
@@ -364,7 +364,7 @@ function mainMove(cwd, argv) {
   };
   const dry = argv.includes('--dry-run');
   const drop = argv.includes('--drop');
-  const { steps, extra, project } = move(cwd, { as: value('--as'), data: value('--data'), apply: !dry, drop });
+  const { steps, extra, project, branch, main } = move(cwd, { as: value('--as'), data: value('--data'), apply: !dry, drop });
   if (extra.length && !drop) {
     printExtra(extra);
     process.exitCode = 1;
@@ -372,6 +372,10 @@ function mainMove(cwd, argv) {
   }
   if (steps.length === 0) console.log(`nothing to move: ${project} has moved`);
   for (const step of steps) console.log(dry ? step.would : step.did);
+  // A move on develop reaches main with the release; a checkout of main reads the rules on origin's develop till then.
+  if (steps.length && branch !== main) {
+    console.log(`The sections reach ${main} with the next release: until then, in a checkout whose AGENTS.md lacks the section, the rules are on origin/${branch}.`);
+  }
 }
 
 /** The lines each section holds that its template lacks, and what to do. */

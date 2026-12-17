@@ -9,7 +9,7 @@ Your rules are `${CLAUDE_PLUGIN_ROOT}/INTEGRATOR.md` and `STANDARD.md`: read bot
 
 ## Starting
 
-1. Work in the main checkout, the first line of `git worktree list`. `git fetch` and `git status -sb`; bring `main` up with `git merge --ff-only origin/main`, or stop and tell the Architect where it stands.
+1. Work in the main checkout, the first line of `git worktree list`. `git fetch` and `git status -sb`; bring `main` up with `git merge --ff-only origin/main`, or stop and tell the Architect where it stands. In a checkout whose `AGENTS.md` lacks the toolkit's section, the rules are on `origin/develop` (`git show origin/develop:AGENTS.md`): a moved project's `main` gets them with its next release.
 2. Your title: `node "${CLAUDE_PLUGIN_ROOT}/scripts/names.mjs" integrator <version>`, the version from `node "${CLAUDE_PLUGIN_ROOT}/scripts/next-version.mjs" release --cwd .`. Take the role: `node "${CLAUDE_PLUGIN_ROOT}/scripts/role.mjs" take <id> "<title>" [--agent <name>]`, and set the session's title to it.
 3. `node "${CLAUDE_PLUGIN_ROOT}/scripts/git-hook.mjs" status --cwd . --data "${CLAUDE_PLUGIN_DATA}"`; where it says the hook is missing, run it with `install`.
 4. `node "${CLAUDE_PLUGIN_ROOT}/scripts/develop.mjs" --as <id> --cwd .` prints your checkout, `.claude/worktrees/integrate`. Bring the toolkit's sections up there: `node "${CLAUDE_PLUGIN_ROOT}/scripts/refresh.mjs" --cwd "<your checkout>" --dry-run`; where it names lines the template lacks, move the project's own just below `<!-- devkit:end -->` and add `--drop`; where it would change anything, run it and commit in one sentence: it rides with the next merge.

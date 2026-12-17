@@ -66,6 +66,8 @@ test('a dry run lists every step of the move and changes nothing', () => {
     /would commit on develop and push it to origin as arch-1/]) {
     assert.match(out, step);
   }
+  assert.equal(out.trim().split('\n').at(-1),
+    'The sections reach main with the next release: until then, in a checkout whose AGENTS.md lacks the section, the rules are on origin/develop.');
   assert.deepEqual(state(p), before);
 });
 
@@ -121,8 +123,9 @@ test("where develop is checked out, the move commits there; a checkout with chan
 test('a project with only main moves on main, in the checkout it runs in, and gets no develop', () => {
   const p = held({ develop: false, level: 'basics' });
   const before = state(p);
-  const done = move(p.dir, { as: HOLDER, data: p.data, apply: true });
-  assert.equal(done.branch, 'main');
+  const run = cli(p, '--as', HOLDER, '--data', p.data);
+  assert.equal(run.status, 0, run.stderr);
+  assert.doesNotMatch(run.stdout, /reach main with the next release/, 'moved on main, it is there already');
   assert.equal(p.git('rev-list', '--count', `${before.main}..origin/main`), '1');
   assert.equal(p.git('rev-parse', 'HEAD'), originSha(p, 'main'), 'the checkout on main has the commit');
   assert.equal(originSha(p, 'develop'), '', 'no develop is made');

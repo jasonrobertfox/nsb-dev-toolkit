@@ -14,6 +14,7 @@ Your rules are `${CLAUDE_PLUGIN_ROOT}/ARCHITECT.md` and `STANDARD.md`: read both
 3. Where the start line says the project has not moved, move it over first:
    - If `node "${CLAUDE_PLUGIN_ROOT}/scripts/role.mjs" show` names a release manager whose session is still open, it is the one promoted: send it one note, "you've been promoted: run /devkit:release-manager", tell Jason in one line, and stop here.
    - `node "${CLAUDE_PLUGIN_ROOT}/scripts/role.mjs" take <id> "<title>"`, then `node "${CLAUDE_PLUGIN_ROOT}/scripts/refresh.mjs" --move --as <id> --cwd . --data "${CLAUDE_PLUGIN_DATA}"` (it writes the settings and both sections, installs the git hook, and commits and pushes on `develop`, or `main` where there is none), then `node "${CLAUDE_PLUGIN_ROOT}/scripts/role.mjs" drop`. When it stops, do what it says.
+   - Until the next release ships, `main` lacks what the move wrote: in a checkout whose `AGENTS.md` lacks the toolkit's section, the rules are on `origin/develop` (`git show origin/develop:AGENTS.md`).
    - Tell Jason in one line that the project has moved.
 4. Record yourself: `node "${CLAUDE_PLUGIN_ROOT}/scripts/role.mjs" architect <id> "<title>" [--agent <name>]`.
 5. Read the board (`node "${CLAUDE_PLUGIN_ROOT}/scripts/work.mjs" list`), the open issues and milestones (`gh issue list --repo <repo> --state open`, `gh api repos/<repo>/milestones`), the roadmap page (`node "${CLAUDE_PLUGIN_ROOT}/scripts/roadmap.mjs" show`) and `docs/product-decisions.md`.
