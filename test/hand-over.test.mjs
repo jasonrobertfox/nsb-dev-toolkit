@@ -4,11 +4,11 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { closingWords, handOver, noteLines } from '../plugins/devkit/scripts/hand-over.mjs';
+import { closingWords, handOver, noteLines, sendTo } from '../plugins/devkit/scripts/hand-over.mjs';
 import { endJob, readWork, startJob } from '../plugins/devkit/scripts/lib/work.mjs';
 import { run } from '../plugins/devkit/scripts/lib/run.mjs';
-import { takeRole } from '../plugins/devkit/scripts/lib/role.mjs';
-import { claimPiece, commitOn, ghFake, piece, project } from './helpers.mjs';
+import { dropRole, recordArchitect, takeRole } from '../plugins/devkit/scripts/lib/role.mjs';
+import { claimPiece, commitOn, ghFake, moveOver, piece, project } from './helpers.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'devkit', 'scripts', 'hand-over.mjs');
 
@@ -193,4 +193,22 @@ test('a piece built on a finished piece whose branch is gone from origin rebases
   assert.equal(done.base, 'develop');
   assert.equal(done.patch, false);
   assert.equal(onOrigin(p, 'feat/15-on-top'), w.git('rev-parse', 'HEAD'));
+});
+
+test('in a moved project the hand-back goes to the Architect, whoever holds the release role', () => {
+  const p = project();
+  moveOver(p);
+  recordArchitect(p.data, 'o/n', { sessionId: 'arch-1', title: 'EP Architect · RC v0.2.0' });
+  dropRole(p.data, 'o/n');
+  const w = piece(p, 'feat/12-bills', { issues: [12] });
+  const done = handOver(w.tree, p.data, { tests: ['none'], dryRun: true, exec: ghFake() });
+  assert.equal(done.architect, 'EP Architect · RC v0.2.0');
+  const cli = spawnSync(process.execPath, [SCRIPT, '--test', 'none', '--dry-run', '--cwd', w.tree, '--data', p.data], { encoding: 'utf8' });
+  assert.equal(cli.status, 0, cli.stderr);
+});
+
+test('a hand-over line names the Architect in a moved project, and says so when none is recorded', () => {
+  assert.match(sendTo({ split: true, architect: 'EP Architect · RC v0.2.0', manager: 'X' }), /^Send this note to the Architect, "EP Architect · RC v0\.2\.0"/);
+  assert.match(sendTo({ split: true, architect: null, manager: 'X' }), /^Send this note to the Architect \(none is recorded/);
+  assert.match(sendTo({ split: false, manager: 'Release manager (v0.2.0)' }), /^Send this note to Release manager \(v0\.2\.0\)/);
 });
