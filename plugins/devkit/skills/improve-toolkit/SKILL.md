@@ -1,32 +1,15 @@
 ---
 name: improve-toolkit
-description: 'Use when Jason says "improve the toolkit", "change the toolkit" or "fix the toolkit", from any project, or asks to change a devkit skill, script, hook, template or page: makes the change as a piece of the toolkit''s own repo, in a worktree cut from its develop, and hands it over to the toolkit''s release manager. Also how that release manager ships the toolkit.'
+description: 'Use when Jason says "improve the toolkit", "change the toolkit" or "fix the toolkit", from any project, or asks to change a devkit skill, script, hook, template or page: files the change with the toolkit''s Architect, as an issue in the toolkit''s repo, and never edits the toolkit from here.'
 ---
 
 # Improve the toolkit
 
-The toolkit is `C:\Software Development\nsb-dev-toolkit`, a managed project under its own rules. Its main checkout is what every session runs, so nothing is ever changed there. This session's folder is often another project: every git command here runs as `git -C "C:/Software Development/nsb-dev-toolkit" …`, and every script with `--cwd` set to the toolkit or to the piece's worktree.
+The toolkit is a project of its own, the `nsb-dev-toolkit` folder beside this project (this folder, when this session is in the toolkit), with its own Architect. Its main checkout is what every session runs, and this session never edits it: a change goes there as work on a dependency, as `STANDARD.md` says.
 
-1. Find where the toolkit stands: `git -C "C:/Software Development/nsb-dev-toolkit" fetch` and `git -C "C:/Software Development/nsb-dev-toolkit" status -sb`.
-2. Its issue in `jasonrobertfox/nsb-dev-toolkit`, made with Jason's words in `--body-file` where there is none.
-3. Design it with Jason by `superpowers:brainstorming`, the doc under the toolkit's `docs/superpowers/specs/`, not committed. Wait for his approval.
-4. Set it up as a piece, cut from `origin/develop`, first with `--dry-run`:
-
-       node "${CLAUDE_PLUGIN_ROOT}/scripts/start-work.mjs" --type <feat|fix|chore> --issue <n> --title "<few words>" --paths <folders> --design <doc> --dry-run --cwd "C:/Software Development/nsb-dev-toolkit" --data "${CLAUDE_PLUGIN_DATA}"
-
-   Then without `--dry-run`. From here this session is the piece's work session: run the brief's claim command, and follow `WORK.md` in the printed worktree. A change to a skill has its test first, like a change to a script.
-5. Before the hand-over, show Jason what the change would newly flag in each project: for every folder under `C:\Software Development` with `.claude/dev-toolkit.json`, compare `node "${CLAUDE_PLUGIN_ROOT}/scripts/audit.mjs" --cwd "<project>"` with `node "<worktree>/plugins/devkit/scripts/audit.mjs" --cwd "<project>"`.
-6. Hand over with `/devkit:hand-over` from the worktree, to the toolkit's release manager.
-
-## Shipping the toolkit
-
-For the toolkit's release manager, after Jason's yes to "Ready to release?", in place of a ship command:
-
-1. In the develop checkout, add an entry under the next version to `CHANGELOG.md`: what changed, never what a project must do (a release asks nothing of projects). Commit it in one sentence and push `develop`.
-2. From the toolkit's main checkout: `node "${CLAUDE_PLUGIN_ROOT}/scripts/ship.mjs" --cwd "C:/Software Development/nsb-dev-toolkit" --data "${CLAUDE_PLUGIN_DATA}"`. It sets the plugin's version, fast-forwards the main checkout, pushes, tags, publishes the release and closes the issues.
-3. Tell Jason it is live: a new session has it at once; a running one finishes on its rules unless he says to refresh (`/devkit:refresh`); hooks and skills reload with `/reload-plugins` or a new session. No project has anything to do.
-4. Close the release as `/devkit:release-manager`'s Afterwards says.
-
-## Putting the last good version back
-
-The release manager's too. Every version is a tag. On Jason's yes, check out its tag in the clone (`git -C "C:/Software Development/nsb-dev-toolkit" checkout vX.Y.Z`) and run `/reload-plugins`. Fix forward as a piece, then switch the clone back with `git -C "C:/Software Development/nsb-dev-toolkit" switch main`.
+1. Find the toolkit's repo, `git -C "<toolkit folder>" remote get-url origin`, and its Architect, `node "${CLAUDE_PLUGIN_ROOT}/scripts/role.mjs" show --cwd "<toolkit folder>" --data "${CLAUDE_PLUGIN_DATA}"`.
+2. Look for an open issue that already covers it: `gh issue list --repo <toolkit repo> --state open --search "<words>"`. Where there is one, comment on it what this adds.
+3. Else file an issue in that repo: `gh issue create --repo <toolkit repo> --title "<few words>" --body-file <file>`, saying what is needed, why, and where it bit, with a link back to this project's issue. The toolkit's repo is public: plain words of your own, no project names, private paths or quotes.
+4. Link it from this project's issue, or from your hand-over note when there is no issue.
+5. Send the toolkit's Architect the issue's link in one line with your message tool if its chat is open; else tell Jason in one line that it is filed.
+6. Carry on with this project's work. The change comes back as a toolkit release; picking it up here is a piece of its own.

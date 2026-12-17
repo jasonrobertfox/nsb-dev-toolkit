@@ -14,9 +14,10 @@ One release manager session per project did three jobs: planning with Jason, sta
 | Title | `<acronym> Architect · RC vX.Y.Z`, renamed when that release ships | `<acronym> Builder #<issue> · <topic>` | `<acronym> Integrator · vX.Y.Z` |
 | Model | picked for the work, not for the role (below) | picked for the work | picked for the work |
 | Does | plans with Jason, places every new issue (a release milestone or the backlog), writes each piece's short intent, starts builders and the Integrator, checks each plan and each hand-back against its design with a subagent, keeps the roadmap page | from the first design question to the hand-back: runs brainstorming with Jason, writes the plan, builds test-first, may run subagents, parallel lanes or Codex jobs, starts its own dev servers, hands back a branch and a walkthrough | takes the release role, merges finished work in its own checkout, runs the whole check, fast-forwards the live folder, runs the release's review pass, ships on Jason's line, closes |
-| Never | merges, ships, builds a piece | starts a session, merges, ships, edits another project | starts feature work |
+| Never | merges, ships, builds a piece (unless the roles collapse, below) | starts a session, merges, ships, edits another project | starts feature work |
 
 - No role requires a model (decided, 2026-12-17, replacing a fixed model per role). The session that starts another picks its model by the work it will do: hard judgement, design talk with Jason or a tangled merge on the strongest; building on the usual building model; running the toolkit's scripts on a lighter one. The pages name no model.
+- **Roles collapse when there is nothing to coordinate** (decided, 2026-12-17). With one piece at a time and nothing live to protect, one session holds all three roles: the Architect builds the piece itself, in its own worktree, and integrates it, taking the release role to merge and ship and dropping it after. The rules stay (issues, branches, tests, commits, the design yes); only the hand-offs between sessions go. Once two pieces run at once, or the project has something live, the Architect starts builders and an Integrator. No setting: the Architect judges it from what the project has, and says so in a line.
 - No status in any title: the issue's label is the one status (decided).
 - One level of sessions: only the Architect starts sessions. Builders use subagents and Codex jobs (decided).
 - The Architect's knowledge lives in issues, the roadmap page and the project's `docs/product-decisions.md`, so a restart loses nothing (decided).
@@ -40,7 +41,7 @@ Only three kinds of thing: a feature's design, a look at a screen, and the one-l
 ## One way for every project (decided)
 
 - No `basics`/`managed` or `light`/`full` choice is put to Jason. The toolkit sees what a project has (a `develop` branch, a ship command, a rollback, staging rules, a live folder) and does what fits.
-- **Breaks nothing:** the new roles come in as a setting, `roles`, defaulting to today's release manager. A project changes only when it moves over. `RELEASE.md`, `WORK.md` and `/devkit:release-manager` stay, headed as the way of a project that has not moved yet, until every project has; a later release removes them.
+- **Breaks nothing, keeps nothing retired** (decided, 2026-12-17: the old way is not preserved). The scripts keep a `roles` setting only as the migration state: a project whose settings do not say `split` reads exactly as in 0.9.0, so nothing breaks before it moves. The old pages do not stay: `RELEASE.md` and `WORK.md` go in this release. `/devkit:release-manager` becomes the promotion: a release manager session told the toolkit has changed ("you've been promoted"), or started anew, moves its project over and carries on as its Architect, renamed. A work session started under the old pages finishes its piece on the rules it read and hands back to the promoted Architect.
 
 ## Settings
 
@@ -75,7 +76,8 @@ With `roles: "split"`, `level` is not required and is read as `managed`; `shippi
 ## The guard, for any agent (decided)
 
 - A git `pre-push` hook, installed into a clone by `git-hook.mjs install --cwd . --data <dir>` (also `status`, `remove`), refuses a push to `main`, `develop` or `production` unless the environment variable `DEVKIT_ROLE` names the session holding the release role. The data folder is written into the hook when it is installed. It respects `core.hooksPath`, and where a `pre-push` the toolkit did not write is already there, it runs that one after its own instead of replacing it.
-- The scripts that push the live branches (`finish.mjs`, `ship.mjs`, `develop.mjs`) take `--as <id>` and, in a `split` project, refuse unless `<id>` holds the role; they set `DEVKIT_ROLE` for their own pushes.
+- The scripts the Integrator runs (`develop.mjs`, `finish.mjs`, `ship.mjs`, and `refresh.mjs --move`) take `--as <id>` and, in a `split` project, refuse unless `<id>` holds the role; they set `DEVKIT_ROLE` for their own pushes and for the project's `commands.ship` and `commands.patch`.
+- Never `git push --no-verify`: it skips the hook, the only thing that stops an agent other than Claude.
 - This is a guard against mistakes, not a lock: anyone can set the variable by hand, and the rules say never to.
 - The Claude `PreToolUse` guard stays, for both ways of working; in a `split` project it lets the Integrator through and stops the Architect and every builder.
 - The hook is installed only when a project moves over, so a project that has not moved is untouched.
@@ -108,7 +110,9 @@ Work on a dependency (the toolkit, a shared package, another of Jason's projects
 
 ## Moving a project over
 
-The Architect's first run in a project whose `roles` is not `split` moves it: `refresh.mjs --move --cwd . --data <dir>` writes `roles: "split"` and the `acronym` into the settings, brings the `CLAUDE.md` section up and writes the `AGENTS.md` section, installs the git hook, and records the Architect; it is committed on `develop` (or `main` where there is no `develop`) in one sentence by the Integrator's scripts or, before any Integrator exists, by the Architect with the role briefly taken and dropped. The old release manager session hands over and is archived by Jason. A fresh Architect starts from a short written brief: its issues, roadmap page, product decisions and open questions (decided).
+The Architect's first run in a project whose `roles` is not `split` moves it. It takes the release role (`role.mjs take`), runs `refresh.mjs --move --as <id> --cwd . --data <dir>`, and drops the role (`role.mjs drop`). `--move` writes `roles: "split"` and the `acronym` into the settings, brings the `CLAUDE.md` section up and writes the `AGENTS.md` section, installs the git hook, records the Architect, commits on `develop` (or `main` where there is no `develop`) in one sentence, and pushes that commit itself as the role holder.
+
+A moved project's `main` lags its `develop` until its next release ships. So the scripts read `origin/develop`'s settings when they say `roles: "split"` and the folder's own do not (`lib/project.mjs`'s `projectSettings`), and a page never tells a session to read its own folder's settings to decide which way it works: the start line says it. The old release manager session hands over and is archived by Jason. A fresh Architect starts from a short written brief: its issues, roadmap page, product decisions and open questions (decided).
 
 ## #27: asking rules out of the toolkit (picks 1A 2A 3A 4A)
 

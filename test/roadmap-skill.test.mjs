@@ -82,11 +82,11 @@ test('the page ends with a proposal for the next release', () => {
   assert.match(text, /\*\*The proposal:\*\* last/);
 });
 
-test('the release rules and the release manager send a roadmap to the skill, and the README lists it and its template', () => {
-  assert.match(readFileSync(join(PLUGIN, 'RELEASE.md'), 'utf8'), /roadmap page[^\n]*`\/devkit:roadmap`/);
-  const manager = readFileSync(join(PLUGIN, 'skills', 'release-manager', 'SKILL.md'), 'utf8').split('\n');
-  for (const step of [/^5\. Update the roadmap/, /^3\. On his one yes: archive/]) {
-    assert.match(manager.find((l) => step.test(l)) ?? '', /`\/devkit:roadmap`/);
+test('the Architect and the Integrator send a roadmap to the skill, and the README lists it and its template', () => {
+  assert.match(readFileSync(join(PLUGIN, 'ARCHITECT.md'), 'utf8'), /roadmap page[^\n]*`\/devkit:roadmap`/);
+  const integrator = readFileSync(join(PLUGIN, 'skills', 'integrator', 'SKILL.md'), 'utf8').split('\n');
+  for (const step of [/^4\. Archive each merged piece/, /^3\. Refresh the dashboard/]) {
+    assert.match(integrator.find((l) => step.test(l)) ?? '', /`\/devkit:roadmap`/);
   }
   const readme = readFileSync(join(REPO, 'README.md'), 'utf8');
   assert.match(readme, /^ +skills\/roadmap\/ /m);
