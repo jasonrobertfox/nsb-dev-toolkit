@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { planWork, startWork } from '../plugins/devkit/scripts/start-work.mjs';
 import { claim, cloneOf, readWork, setState, workFile } from '../plugins/devkit/scripts/lib/work.mjs';
+import { recordArchitect } from '../plugins/devkit/scripts/lib/role.mjs';
 import { run } from '../plugins/devkit/scripts/lib/run.mjs';
 import { developAhead, fakeExec, tempRepo } from './helpers.mjs';
 
@@ -35,11 +36,11 @@ function write(dir, file, content) {
   writeFileSync(join(dir, file), content);
 }
 
-/** A project for `o/n` at `level` with its settings committed, and, unless `remote` is false, a bare origin holding main. */
-function project({ remote = true, level = 'managed' } = {}) {
+/** A project for `o/n` at `level` with its settings committed, and, unless `remote` is false, a bare origin holding main; `extra` settings beside. */
+function project({ remote = true, level = 'managed', extra = {} } = {}) {
   const repo = tempRepo();
   write(repo.dir, '.claude/dev-toolkit.json', JSON.stringify({
-    toolkit: '0.1.0', project: 'Portal', repo: 'o/n', level, commands: { check: 'npm test' },
+    toolkit: '0.1.0', project: 'Portal', repo: 'o/n', level, commands: { check: 'npm test' }, ...extra,
   }));
   repo.git('add', '-A');
   repo.git('commit', '-q', '-m', 'Settings');
@@ -686,4 +687,143 @@ test('the board entry names the base the work was cut from', () => {
   builtOn(q);
   startWork(planWork(q.dir, q.data, { ...ask, from: 'feat/9-money', exec }), { projectDir: q.dir, dataDir: q.data, exec });
   assert.equal(readWork(q.data, 'o/n').find((e) => e.branch === 'feat/12-bills-list').base, 'feat/9-money');
+});
+
+// A project whose roles are split: a builder starts from the Architect's intent
+
+const INTENT_NAME = '2026-12-17-bills-intent.md';
+const INTENT = join(DESIGN_DIR, INTENT_NAME);
+writeFileSync(INTENT, '# Bills: the intent\n');
+const INTENT_AT = `docs/superpowers/specs/${INTENT_NAME}`;
+const ARCHITECT = { sessionId: 'arch-1', title: 'PO Architect · RC v0.3.0' };
+const intentAsk = { type: 'feat', issue: 12, title: 'Bills list', paths: ['src/bills'], intent: INTENT };
+
+/** A split project, Portal (PO), with the Architect recorded unless `architect` is false. */
+function splitProject({ architect = true, builders } = {}) {
+  const p = project({ extra: { roles: 'split', acronym: 'PO', ...(builders ? { builders } : {}) } });
+  if (architect) recordArchitect(p.data, 'o/n', ARCHITECT);
+  return p;
+}
+
+test('split: a piece starts from its intent, committed and linked as the design is, and the brief says so', () => {
+  const p = splitProject();
+  const exec = execWith();
+  const plan = planWork(p.dir, p.data, { ...intentAsk, exec });
+  assert.equal(plan.sessionTitle, 'PO Builder #12 · Bills list');
+  assert.equal(plan.branch, 'feat/12-bills-list');
+  assert.equal(plan.intent.target, INTENT_AT);
+  assert.equal(plan.design, null);
+  assert.equal(plan.looks, 'on-develop');
+  assert.deepEqual(plan.architect, ARCHITECT);
+  assert.ok(plan.brief.includes(`\`${INTENT_AT}\``), plan.brief);
+  assert.match(plan.brief, /superpowers:brainstorming/);
+  assert.match(plan.brief, /Jason looks at it on develop, after it is merged\./);
+  assert.ok(plan.brief.includes('Your Architect is "PO Architect · RC v0.3.0" (arch-1)'), plan.brief);
+  assert.ok(plan.brief.includes(fwd(join(ROOT, 'BUILDER.md'))), 'a builder\'s rules are BUILDER.md');
+  assert.ok(!plan.brief.includes('WORK.md'));
+  assert.doesNotMatch(plan.brief, /\{\{|\n\n\n/);
+
+  const done = startWork(plan, { projectDir: p.dir, dataDir: p.data, exec });
+  assert.deepEqual(done.problems, []);
+  assert.equal(readFileSync(join(done.worktree, INTENT_AT), 'utf8'), '# Bills: the intent\n');
+  assert.match(run('git', ['log', '-1', '--format=%s'], { cwd: done.worktree }), /^The intent for Bills list\.$/);
+  assert.ok(exec.calls.some((c) => c.startsWith('gh issue comment 12') && c.includes(`The piece's intent: https://github.com/o/n/blob/feat/12-bills-list/${INTENT_AT}`)), exec.calls.join('\n'));
+  const [entry] = readWork(p.data, 'o/n');
+  assert.equal(entry.title, 'PO Builder #12 · Bills list');
+  assert.equal(entry.looks, 'on-develop');
+  assert.equal(entry.sessionId, null);
+});
+
+test('split: a finished design still starts a piece; both, or neither, is refused, and a mockup needs a design', () => {
+  const p = splitProject();
+  const exec = execWith();
+  const plan = planWork(p.dir, p.data, { ...intentAsk, intent: undefined, design: DESIGN, exec });
+  assert.equal(plan.design.target, DESIGN_AT);
+  assert.equal(plan.intent, null);
+  assert.throws(() => planWork(p.dir, p.data, { ...intentAsk, design: DESIGN, exec }), /--intent or --design, not both/);
+  assert.throws(() => planWork(p.dir, p.data, { ...intentAsk, intent: undefined, exec }), /starts with its intent.*--intent <file>/);
+  assert.throws(() => planWork(p.dir, p.data, { ...intentAsk, mockups: [SCREEN], exec }), /mockup goes with its design/);
+});
+
+test('split: --looks before-merge reaches the brief and the board; another word is refused', () => {
+  const p = splitProject();
+  const exec = execWith();
+  const plan = planWork(p.dir, p.data, { ...intentAsk, looks: 'before-merge', exec });
+  assert.match(plan.brief, /Jason looks at it before it is merged\./);
+  startWork(plan, { projectDir: p.dir, dataDir: p.data, exec });
+  assert.equal(readWork(p.data, 'o/n')[0].looks, 'before-merge');
+  assert.throws(() => planWork(p.dir, p.data, { ...intentAsk, issue: 14, looks: 'later', exec }), /--looks must be before-merge or on-develop/);
+});
+
+test('split: the Architect comes from the role record, --architect wins, and with neither it is refused', () => {
+  const p = splitProject({ architect: false });
+  const exec = execWith();
+  assert.throws(() => planWork(p.dir, p.data, { ...intentAsk, exec }), /no Architect is recorded: give --architect <id>/);
+  const given = planWork(p.dir, p.data, { ...intentAsk, architect: 'arch-9', exec });
+  assert.deepEqual(given.architect, { sessionId: 'arch-9', title: null });
+  assert.ok(given.brief.includes('Your Architect is session arch-9'), given.brief);
+  recordArchitect(p.data, 'o/n', ARCHITECT);
+  assert.deepEqual(planWork(p.dir, p.data, { ...intentAsk, architect: 'arch-1', exec }).architect, ARCHITECT);
+});
+
+test('split: a piece the Architect starts for itself is claimed with its id, and the brief says it is its own', () => {
+  const p = splitProject();
+  const exec = execWith();
+  const plan = planWork(p.dir, p.data, { ...intentAsk, session: 'arch-1', exec });
+  assert.ok(plan.brief.includes('This piece is the Architect\'s own'), plan.brief);
+  assert.doesNotMatch(plan.brief, /go to it/);
+  startWork(plan, { projectDir: p.dir, dataDir: p.data, exec });
+  assert.equal(readWork(p.data, 'o/n')[0].sessionId, 'arch-1');
+});
+
+test('split: past the builders cap, counting every open piece, it is refused, naming them, unless --over-cap', () => {
+  const p = splitProject({ builders: 2 });
+  for (const [b, n] of [['feat/1-a', 1], ['feat/2-b', 2]]) {
+    p.git('checkout', '-q', '-b', b, 'main');
+    p.git('commit', '-q', '--allow-empty', '-m', `Work on ${b}`);
+    p.git('checkout', '-q', 'main');
+    claim(p.data, 'o/n', { branch: b, sessionId: 's', title: `#${n}`, issues: [n], clone: cloneOf(p.dir) });
+  }
+  setState(p.data, 'o/n', 'feat/2-b', 'handed-over');
+  const exec = execWith();
+  assert.throws(() => planWork(p.dir, p.data, { ...intentAsk, exec }), /2 pieces are open \(feat\/1-a, feat\/2-b\) and the cap is 2: give --over-cap to start one more/);
+  const plan = planWork(p.dir, p.data, { ...intentAsk, overCap: true, exec });
+  assert.equal(plan.branch, 'feat/12-bills-list');
+});
+
+test('split: the cap is 3 when the settings name none', () => {
+  const p = splitProject();
+  for (const n of [1, 2, 3]) {
+    p.git('branch', `feat/${n}-x`, 'main');
+    claim(p.data, 'o/n', { branch: `feat/${n}-x`, sessionId: 's', title: `#${n}`, issues: [n], clone: cloneOf(p.dir) });
+  }
+  assert.throws(() => planWork(p.dir, p.data, { ...intentAsk, exec: execWith() }), /cap is 3/);
+});
+
+test('a project that has not moved refuses each new option, and its brief is as before', () => {
+  const p = project();
+  const exec = execWith();
+  for (const [more, flag] of [[{ intent: INTENT }, '--intent'], [{ looks: 'on-develop' }, '--looks'], [{ architect: 'a' }, '--architect'],
+    [{ overCap: true }, '--over-cap'], [{ session: 's' }, '--session']]) {
+    assert.throws(() => planWork(p.dir, p.data, { ...ask, ...more, exec }), new RegExp(`${flag} is for a project whose roles are split`), flag);
+  }
+  const plan = planWork(p.dir, p.data, { ...ask, exec });
+  const template = readFileSync(join(ROOT, 'templates', 'work-brief.md'), 'utf8');
+  const lines = plan.brief.trimEnd().split('\n');
+  assert.equal(lines.length, template.trimEnd().split('\n').length);
+  assert.ok(lines.at(-1).endsWith('--data "' + fwd(p.data) + '"`.'), lines.at(-1));
+  assert.ok(lines.some((l) => l === `Your approved design is \`${DESIGN_AT}\`, committed on this branch; read it first, whole.`), plan.brief);
+});
+
+test('split: the command line takes --intent, --looks, --architect, --session and --over-cap', () => {
+  const p = splitProject();
+  const r = cli(p, '--type', 'feat', '--issue', '12', '--title', 'Bills list', '--intent', INTENT, '--looks', 'before-merge',
+    '--architect', 'arch-1', '--session', 'arch-1', '--over-cap', '--dry-run', '--json');
+  assert.equal(r.status, 0, r.stderr);
+  const out = JSON.parse(r.stdout);
+  assert.equal(out.sessionTitle, 'PO Builder #12 · Bills list');
+  assert.equal(out.looks, 'before-merge');
+  assert.equal(out.session, 'arch-1');
+  assert.deepEqual(out.architect, ARCHITECT);
+  assert.equal(out.intent.target, INTENT_AT);
 });

@@ -6,6 +6,15 @@
 // Usage: node start-work.mjs --type <feat|fix|chore> --issue <n> --title "<t>" [--issues 12,13]
 //          [--paths <a> <b> …] [--design <file.md>] [--mockup <file> …] [--from <branch> | --patch]
 //          [--force] [--dry-run] [--json] --cwd <dir> --data <dir>
+//        where the roles are split: [--intent <file.md> | --design <file.md>] [--looks before-merge|on-develop]
+//          [--architect <id>] [--session <id>] [--over-cap]
+// Where the roles are split, a piece starts from the Architect's short intent
+// (or a finished design), committed and linked as a design is; the brief names
+// whether Jason looks before merge or on develop (the default) and the
+// Architect (--architect, else the role record's); --session claims the piece
+// for the session starting it, as the Architect does for its own; past the
+// `builders` cap of open pieces it is refused unless --over-cap; and the
+// session is titled by names' builder title.
 // New work is cut from origin's develop where the project has one, else from
 // origin's main; --patch cuts a fix from origin's main, and --from from the
 // piece it builds on. A managed project's piece needs --design. Work that shares files with other
@@ -18,8 +27,9 @@ import { fileURLToPath } from 'node:url';
 import { setStatus } from './labels.mjs';
 import { baseName } from './lib/base.mjs';
 import { isMain } from './lib/main.mjs';
-import { branchName, sessionTitle } from './lib/names.mjs';
+import { branchName, builderTitle, sessionTitle } from './lib/names.mjs';
 import { projectSettings } from './lib/project.mjs';
+import { readArchitect } from './lib/role.mjs';
 import { run } from './lib/run.mjs';
 import { board, claim, readWork } from './lib/work.mjs';
 import { overlap, touches } from './overlap.mjs';
@@ -29,9 +39,16 @@ import { overlap, touches } from './overlap.mjs';
 /**
  * @typedef {{ branch: string, worktree: string, title: string, sessionTitle: string, brief: string,
  *   issues: number[], paths: string[], clashes: { branch: string, shared: string[] }[],
- *   design: DesignFile | null, mockups: DesignFile[], from: string | null, patch: boolean, base: string }} Plan
+ *   design: DesignFile | null, mockups: DesignFile[], from: string | null, patch: boolean, base: string,
+ *   intent: DesignFile | null, looks: Looks | null, architect: { sessionId: string, title: string | null } | null,
+ *   session: string | null }} Plan
  *   `base` is the branch the work is cut from: the piece it builds on, `main` for a patch, else the project's base.
+ *   `intent`, `looks`, `architect` and `session` are set only where the roles are split.
+ * @typedef {'before-merge' | 'on-develop'} Looks
  */
+
+const LOOKS = ['before-merge', 'on-develop'];
+const DEFAULT_BUILDERS = 3;
 
 const TYPES = ['feat', 'fix', 'chore'];
 const PLUGIN = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -49,13 +66,21 @@ const FILE_NAME = /^[A-Za-z0-9._-]+$/;
  * file that will not do.
  * @returns {{ design: DesignFile | null, mockups: DesignFile[] }}
  */
-function designFiles(level, design, mockups) {
-  if (design === undefined || design === null || design === '') {
-    if (mockups.length) throw new Error('a mockup goes with its design: give --design <file> too');
-    if (level === 'managed') throw new Error('a piece in a managed project starts with its approved design: give it with --design <file>');
-    return { design: null, mockups: [] };
+function designFiles(level, design, mockups, { split = false, intent, what = 'design' } = {}) {
+  const given = (v) => !(v === undefined || v === null || v === '');
+  if (split && given(intent)) {
+    if (given(design)) throw new Error('a piece starts from --intent or --design, not both');
+    if (mockups.length) throw new Error('a mockup goes with its design: give --design <file> in place of --intent');
+    const { design: doc } = designFiles(level, intent, [], { what: 'intent' });
+    return { design: null, mockups: [], intent: doc };
   }
-  if (extname(design).toLowerCase() !== '.md') throw new Error(`the design must be a .md file, not ${basename(design)}`);
+  if (!given(design)) {
+    if (mockups.length) throw new Error('a mockup goes with its design: give --design <file> too');
+    if (split) throw new Error('a piece starts with its intent, or a finished design: give it with --intent <file> or --design <file>');
+    if (level === 'managed') throw new Error('a piece in a managed project starts with its approved design: give it with --design <file>');
+    return { design: null, mockups: [], intent: null };
+  }
+  if (extname(design).toLowerCase() !== '.md') throw new Error(`the ${what} must be a .md file, not ${basename(design)}`);
   const file = (source) => {
     const name = basename(String(source));
     if (!FILE_NAME.test(name)) throw new Error(`a design or mockup file name must be only letters, digits, dots, hyphens and underscores, not "${name}"`);
@@ -68,11 +93,15 @@ function designFiles(level, design, mockups) {
     if (seen.has(target)) throw new Error(`two files are both named ${basename(target)}, and the design and its mockup go side by side in one folder`);
     seen.add(target);
   }
-  return { design: all[0], mockups: all.slice(1) };
+  return { design: all[0], mockups: all.slice(1), intent: null };
 }
 
 /** The brief's first sentence about the design. */
-function designLine({ design, mockups }) {
+function designLine({ design, mockups, intent }) {
+  if (intent) {
+    return `Your piece's intent is \`${intent.target}\`, committed on this branch; read it first, whole. `
+      + 'Work the design out from it with Jason by `superpowers:brainstorming`, commit it on this branch, then write the plan.';
+  }
   if (!design) return 'Your design is not written yet: write it with Jason by `superpowers:brainstorming`, and commit it under `docs/superpowers/specs/` once he approves it.';
   const beside = mockups.length ? `, with its mockup beside it (${mockups.map((m) => `\`${basename(m.target)}\``).join(', ')})` : '';
   return `Your approved design is \`${design.target}\`, committed on this branch${beside}; read it first, whole.`;
@@ -80,13 +109,14 @@ function designLine({ design, mockups }) {
 
 /** Copy the design and its mockup into the new worktree and commit them, for the lead issue. */
 function commitDesign(plan, exec) {
-  const files = [plan.design, ...plan.mockups];
+  const files = [plan.design ?? plan.intent, ...plan.mockups];
   for (const { source, target } of files) {
     mkdirSync(dirname(join(plan.worktree, target)), { recursive: true });
     copyFileSync(source, join(plan.worktree, target));
   }
   exec('git', ['add', '--', ...files.map((f) => f.target)], { cwd: plan.worktree });
-  exec('git', ['commit', '-q', '-m', `The approved design for ${plan.title}.`, '-m', `Reports: #${plan.issues[0]}`], { cwd: plan.worktree });
+  const what = plan.design ? 'The approved design' : 'The intent';
+  exec('git', ['commit', '-q', '-m', `${what} for ${plan.title}.`, '-m', `Reports: #${plan.issues[0]}`], { cwd: plan.worktree });
 }
 
 /** Folders compared as this machine compares them. */
@@ -178,7 +208,10 @@ const sharedWith = (area, paths) => area.filter((a) => paths.some((p) => touches
  *   `patch` cuts a fix from origin's main, never develop, so it carries no unreleased work.
  * @returns {Plan}
  */
-export function planWork(projectDir, dataDir, { type, issue, title, issues = [], paths = [], design, mockups = [], from, patch = false, exec }) {
+export function planWork(projectDir, dataDir, {
+  type, issue, title, issues = [], paths = [], design, mockups = [], from, patch = false,
+  intent, looks, architect, session, overCap = false, exec,
+}) {
   if (!TYPES.includes(type)) throw new Error(`the type must be feat, fix or chore, not "${type}"`);
   if (!Number.isInteger(issue) || issue <= 0) throw new Error(`the issue must be a positive whole number, not "${issue}"`);
   if (typeof title !== 'string' || !title.trim()) throw new Error('the work needs a title');
@@ -189,8 +222,25 @@ export function planWork(projectDir, dataDir, { type, issue, title, issues = [],
   const { root } = mainCheckout(projectDir, exec);
   // Settings that are missing or broken are refused here, once the arguments are checked and the main checkout found.
   // They are origin's develop's where the main checkout's own name no develop and that copy does (lib/project.mjs).
-  const { repo, level, branches } = projectSettings(root, exec).settings;
-  const files = designFiles(level, design, mockups);
+  const settings = projectSettings(root, exec).settings;
+  const { repo, level, branches } = settings;
+  const split = settings.roles === 'split';
+  if (!split) {
+    for (const [flag, v] of [['--intent', intent], ['--looks', looks], ['--architect', architect], ['--session', session], ['--over-cap', overCap || undefined]]) {
+      if (v !== undefined && v !== null && v !== '') throw new Error(`${flag} is for a project whose roles are split`);
+    }
+  }
+  const files = designFiles(level, design, mockups, { split, intent });
+  const looked = split ? (looks ?? 'on-develop') : null;
+  if (split && !LOOKS.includes(looked)) throw new Error(`--looks must be before-merge or on-develop, not "${looks}"`);
+  let lead = null;
+  if (split) {
+    const recorded = readArchitect(dataDir, repo);
+    if (architect) lead = { sessionId: String(architect), title: recorded?.sessionId === String(architect) ? recorded.title : null };
+    else if (recorded) lead = { sessionId: recorded.sessionId, title: recorded.title };
+    else throw new Error('no Architect is recorded: give --architect <id>');
+  }
+  const own = split && session ? String(session) : null;
   const builtOn = from === undefined || from === null || from === '' ? null : String(from);
   if (builtOn !== null && (!BRANCH.test(builtOn) || [branches.main, branches.develop, branches.production].includes(builtOn))) {
     throw new Error(`--from must name another piece's branch, not "${builtOn}"`);
@@ -222,13 +272,19 @@ export function planWork(projectDir, dataDir, { type, issue, title, issues = [],
 
   const area = paths.map(normal).filter(Boolean);
   const allIssues = [...new Set([issue, ...issues])];
-  const titled = sessionTitle(issue, title);
+  const titled = split ? builderTitle(settings.acronym, issue, title) : sessionTitle(issue, title);
 
   let rows;
   try {
     rows = board(root, dataDir);
   } catch (err) {
     throw new Error(`could not read the board: ${err.message}`);
+  }
+  if (split && !overCap) {
+    const cap = settings.builders ?? DEFAULT_BUILDERS;
+    if (rows.length >= cap) {
+      throw new Error(`${rows.length} pieces are open (${rows.map((r) => r.branch).join(', ')}) and the cap is ${cap}: give --over-cap to start one more`);
+    }
   }
   const under = builtOn === null ? undefined : rows.find((row) => row.branch === builtOn);
   if (under && under.state !== 'handed-over') {
@@ -259,18 +315,35 @@ export function planWork(projectDir, dataDir, { type, issue, title, issues = [],
     paths: area.length
       ? area.join(', ')
       : `not named yet: before your first edit, claim it on the board instead of step 1's command: \`${claimCommand(dataDir, branch, ' --paths <folder> <folder>')}\``,
-    work: printed(join(PLUGIN, 'WORK.md')),
+    work: printed(join(PLUGIN, split ? 'BUILDER.md' : 'WORK.md')),
     standard: printed(join(PLUGIN, 'STANDARD.md')),
     claim: claimCommand(dataDir, branch),
     design: designLine(files),
     base: baseLine(builtOn, Boolean(patch), branches),
+    looks: looksLine(looked),
+    architect: architectLine(lead, own),
   };
   const brief = readFileSync(TEMPLATE, 'utf8').replace(/\{\{(\w+)\}\}/g, (all, key) => fill[key] ?? all);
 
   return {
     branch, worktree, title: title.trim(), sessionTitle: titled, brief, issues: allIssues, paths: area, clashes, ...files,
-    from: builtOn, patch: Boolean(patch), base,
+    from: builtOn, patch: Boolean(patch), base, looks: looked, architect: lead, session: own,
   };
+}
+
+/** The brief's sentence on when Jason looks at the piece; '' where the roles are not split. */
+function looksLine(looks) {
+  if (looks === 'before-merge') return ' Jason looks at it before it is merged.';
+  if (looks === 'on-develop') return ' Jason looks at it on develop, after it is merged.';
+  return '';
+}
+
+/** The brief's sentence on the Architect; '' where the roles are not split. */
+function architectLine(lead, own) {
+  if (!lead) return '';
+  if (own !== null && own === lead.sessionId) return ` This piece is the Architect's own: it is on the board under its id, ${own}.`;
+  const who = lead.title ? `"${lead.title}" (${lead.sessionId})` : `session ${lead.sessionId}`;
+  return ` Your Architect is ${who}: your plan-ready note and your hand-back go to it.`;
 }
 
 /** The brief's sentence on where the branch starts and what it rebases on; '' for work cut from main in a project with no develop. */
@@ -356,7 +429,8 @@ export function startWork(plan, { projectDir, dataDir, exec }) {
     // the status only shows the folder
   }
 
-  if (plan.design) {
+  const doc = plan.design ?? plan.intent ?? null;
+  if (doc) {
     try {
       commitDesign(plan, exec);
     } catch (err) {
@@ -366,27 +440,31 @@ export function startWork(plan, { projectDir, dataDir, exec }) {
   }
 
   try {
-    claim(dataDir, repo, { branch: plan.branch, sessionId: null, title: plan.sessionTitle, issues: plan.issues, paths: plan.paths, clone: common, base: plan.base });
+    claim(dataDir, repo, {
+      branch: plan.branch, sessionId: plan.session ?? null, title: plan.sessionTitle, issues: plan.issues, paths: plan.paths, clone: common, base: plan.base,
+      looks: plan.looks ?? undefined,
+    });
   } catch (err) {
     throw new Error(`the branch ${plan.branch} and the worktree ${plan.worktree} now exist, but the board entry could not be written (${err.message}); `
       + `to finish, run in the worktree: ${claimCommand(dataDir, plan.branch).replace('<your session id>', '<session id>')}; `
       + `or ${removeHint(root, plan.branch, plan.worktree)}`);
   }
 
-  if (plan.design) {
+  if (doc) {
     // Pushed, so the issue's link to the design works; the draft leaves its checkout, so the release merge cannot trip on it.
     try {
       exec('git', ['push', '-u', 'origin', plan.branch], { cwd: plan.worktree });
     } catch (err) {
       problems.push(`could not push ${plan.branch}, so the issue's link to its design works only once the branch is pushed: ${err.message}`);
     }
-    const link = `https://github.com/${repo}/blob/${plan.branch}/${plan.design.target}`;
+    const link = `https://github.com/${repo}/blob/${plan.branch}/${doc.target}`;
+    const what = plan.design ? 'The approved design' : "The piece's intent";
     try {
-      exec('gh', ['issue', 'comment', String(plan.issues[0]), '--repo', repo, '--body', `The approved design: ${link}`]);
+      exec('gh', ['issue', 'comment', String(plan.issues[0]), '--repo', repo, '--body', `${what}: ${link}`]);
     } catch (err) {
-      problems.push(`could not link the design from #${plan.issues[0]}: ${err.message}`);
+      problems.push(`could not link the ${plan.design ? 'design' : 'intent'} from #${plan.issues[0]}: ${err.message}`);
     }
-    for (const { source } of [plan.design, ...plan.mockups]) {
+    for (const { source } of [doc, ...plan.mockups]) {
       try {
         if (isDraftIn(common, source, exec)) unlinkSync(source);
       } catch (err) {
@@ -449,6 +527,11 @@ function main(argv) {
     issues,
     paths: flags.paths ?? [],
     design: flags.design ? value(flags, 'design') : undefined,
+    intent: flags.intent ? value(flags, 'intent') : undefined,
+    looks: flags.looks ? value(flags, 'looks') : undefined,
+    architect: flags.architect ? value(flags, 'architect') : undefined,
+    session: flags.session ? value(flags, 'session') : undefined,
+    overCap: Boolean(flags['over-cap']),
     mockups: flags.mockup ?? [],
     from: flags.from ? value(flags, 'from') : undefined,
     patch: Boolean(flags.patch),
