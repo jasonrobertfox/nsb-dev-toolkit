@@ -1312,3 +1312,68 @@ test("a role's session waiting on him puts the ● and its question under its ro
   expect(await ui.find({ type: 'Text', text: 'Main session' })).toBeUndefined()
   await ui.unmount()
 })
+
+const CREW = { branch: 'feat/151-crew', title: 'NP Builder #151 · crew calendar', sessionId: 'b151', issues: [151], state: 'building' }
+const job = (log: string | null, more: Record<string, unknown> = {}) => ({
+  branch: 'feat/151-crew', issues: [151], agent: 'codex', task: 'Write the drill test', since: '2026-12-09T14:02:00.000Z', log, ref: null, ...more,
+})
+
+test("a running job is a line under its builder's card: ▸ the agent, the task, its start and log", async ($, on) => {
+  const { time } = sessions(on, READ_AT + 5_000, portalWith({ builders: [CREW], jobs: [job('C:/logs/codex-1.log')] }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
+    const agent = texts.indexOf('▸ codex')
+    expect(agent).toBeGreaterThan(texts.indexOf('Builder #151 · crew calendar'))
+    expect(texts[agent + 1]).toMatch(/^Write the drill test · \d\d:\d\d · log$/)
+    // Under the card, not in it: the card's own words do not hold it.
+    const card = (await ui.findAll({ type: 'Button' })).find(b => String(b.props.label).startsWith('Builder #151 '))
+    expect(card?.text).not.toMatch(/codex/)
+    await ui.unmount()
+  }
+})
+
+test('a click on a job with a log shows the file selected in its folder, and never runs it', async ($, on) => {
+  mock.env(on, { OS: 'Windows_NT' })
+  const { time, opened } = sessions(on, READ_AT + 5_000, portalWith({ builders: [CREW], jobs: [job('C:/logs/codex 1.log')] }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'job-0-151-0' })
+  expect(opened).toEqual([['explorer.exe', '/select,C:\\logs\\codex 1.log']])
+  await ui.unmount()
+})
+
+test('on a Mac a job\'s log is shown in Finder with open -R', async ($, on) => {
+  mock.env(on, { OS: 'Darwin' })
+  const { time, opened } = sessions(on, READ_AT + 5_000, portalWith({ builders: [CREW], jobs: [job('/Users/me/logs/codex.log')] }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'job-0-151-0' })
+  expect(opened).toEqual([['open', '-R', '/Users/me/logs/codex.log']])
+  await ui.unmount()
+})
+
+test('a job with no log, a relative one or one with a quote shows no "log" and is no button', async ($, on) => {
+  const jobs = [job(null), job('logs/codex.log', { task: 'Relative' }), job('C:/logs/"x".log', { task: 'Quoted' })]
+  const { time } = sessions(on, READ_AT + 5_000, portalWith({ builders: [CREW], jobs }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.findAll({ type: 'Text', text: '▸ codex' })).toHaveLength(3)
+  expect(await ui.find({ type: 'Text', text: /· log$/ })).toBeUndefined()
+  expect((await ui.findAll({ type: 'Button' })).some(b => String(b.props.key).startsWith('job-'))).toBe(false)
+  await ui.unmount()
+})
+
+test('a job whose branch and issue are on no card is not drawn', async ($, on) => {
+  const { time } = sessions(on, READ_AT + 5_000, portalWith({ builders: [CREW], jobs: [job('C:/logs/x.log', { branch: 'feat/999-gone', issues: [999] })] }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: /▸/ })).toBeUndefined()
+  await ui.unmount()
+})

@@ -790,6 +790,24 @@ async function openAddress($: EngineInterface, address: string) {
   }
 }
 
+/**
+ * Shows a job's log file selected in its folder: Explorer's /select, or
+ * Finder's open -R. It never opens or runs the file, and does nothing for a
+ * path that is not absolute or holds a quote.
+ */
+async function revealLog($: EngineInterface, file: string) {
+  if (!LOG_PATH.test(file)) return
+  try {
+    const os = await $.env.get('OS').catch(() => undefined)
+    // Explorer reads a path with backslashes; it reports 1 even when it showed the file.
+    await $.process.run(os === 'Windows_NT' ? ['explorer.exe', `/select,${file.replace(/\//g, '\\')}`] : ['open', '-R', file], {
+      timeoutMs: 10_000,
+    })
+  } catch {
+    $.ui.toast('That log could not be shown.')
+  }
+}
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({
@@ -1161,6 +1179,125 @@ export const register: Register = on => {
         )
       })
     }
+    /** One card: an issue's, or a builder's with its issues; its question and lanes under them. */
+    const drawPiece = (p: Project, at: number, piece: Piece) => {
+      const says = questionOf(p, piece)
+      // A card a session asks him about reads as waiting on him.
+      const status = says === undefined ? piece.status : 'to-look'
+      // The question a session asks about it goes under its first line, on one line too.
+      const question =
+        says === undefined ? null : (
+          <Box paddingLeft={2} minWidth={0} overflow="hidden">
+            <Text dimColor size="footnote" wrap="truncate-end">
+              {fit(says, room(4 + 2 + 2))}
+            </Text>
+          </Box>
+        )
+      // The whole card is the click: the session working on it, else the (lead) issue on GitHub.
+      const address = piece.address
+      const press = () => (address === null ? undefined : openAddress($, address))
+      // Under its issue lines, a line for each lane of its plan.
+      const lanes = piece.lanes
+      const laneLines = lanes.map(one => laneLine(one, lanes))
+
+      if (piece.name === null) {
+        const item = piece.lead
+        const first = issueLine(item, status)
+
+        return (
+          <Button
+            key={`card-${at}-${item.number}`}
+            plain
+            label={withLanes(`#${item.number} ${cut(item.title)}, ${words(status)}`, lanes)}
+            onPress={press}
+          >
+            {card(
+              ui,
+              e.surface,
+              question === null && laneLines.length === 0 ? (
+                first
+              ) : (
+                <Box flexDirection="column" minWidth={0}>
+                  {first}
+                  {question}
+                  {laneLines}
+                </Box>
+              ),
+            )}
+          </Button>
+        )
+      }
+
+      // A builder's piece: its title, then a dim line for each of its issues, the question, its lanes.
+      const icon = STATUS_ICON[status] ?? STATUS_ICON.building
+      // The card's border and padding take 4, the icon 2, and 2 spare.
+      const header = (
+        <Box flexDirection="row" gap={1} minWidth={0}>
+          <Text color={icon?.color} dimColor={icon?.dim}>
+            {icon?.glyph}
+          </Text>
+          <Box flexShrink={1} minWidth={0} overflow="hidden">
+            <Text weight="semibold" wrap="truncate-end">
+              {fit(piece.name, room(4 + 2 + 2))}
+            </Text>
+          </Box>
+        </Box>
+      )
+
+      return (
+        <Button
+          key={`card-${at}-${piece.lead.number}`}
+          plain
+          label={withLanes(
+            `${piece.name}, ${piece.items.map(i => `#${i.number} ${cut(i.title)}`).join(', ')}, ${words(status)}`,
+            lanes,
+          )}
+          onPress={press}
+        >
+          {card(
+            ui,
+            e.surface,
+            <Box flexDirection="column" minWidth={0}>
+              {header}
+              {piece.items.map(item => issueNote(item))}
+              {question}
+              {laneLines}
+            </Box>,
+          )}
+        </Button>
+      )
+    }
+    /** The jobs running for a piece, each a line under its card: ▸ the agent, the task, its start, and its log to show. */
+    const jobLines = (p: Project, at: number, piece: Piece) =>
+      p.jobs
+        .filter(job =>
+          piece.builder !== null && job.branch !== '' ? job.branch === piece.builder.branch : piece.items.some(i => i.number === job.issues[0]),
+        )
+        .map((job, n) => {
+          const when = clock(job.since)
+          const said = [job.task, when, job.log === null ? '' : 'log'].filter(Boolean).join(' · ')
+          const line = (
+            <Box flexDirection="row" gap={1} minWidth={0} paddingLeft={2}>
+              <Text color={TASK_FILL.started} size="footnote">
+                {`▸ ${job.agent}`}
+              </Text>
+              <Box flexGrow={1} flexShrink={1} minWidth={0} overflow="hidden">
+                <Text dimColor size="footnote" wrap="truncate-end">
+                  {fit(said, room(2 + 2 + job.agent.length + 1 + 2))}
+                </Text>
+              </Box>
+            </Box>
+          )
+          const log = job.log
+
+          return log === null ? (
+            line
+          ) : (
+            <Button key={`job-${at}-${piece.lead.number}-${n}`} plain label={`${job.agent}: ${job.task}, show its log`} onPress={() => revealLog($, log)}>
+              {line}
+            </Button>
+          )
+        })
     const busy = projects.filter(inProgress)
     const still = projects.filter(p => !inProgress(p))
     /** The rule between projects: a thin line, or a line of ─ in a terminal. */
@@ -1221,93 +1358,7 @@ export const register: Register = on => {
               )}
               {p.items.length > 0 && (
                 <Box flexDirection="column" gap="xs" marginTop={1}>
-                  {(pieces.get(p) ?? []).map(piece => {
-                    const says = questionOf(p, piece)
-                    // A card a session asks him about reads as waiting on him.
-                    const status = says === undefined ? piece.status : 'to-look'
-                    // The question a session asks about it goes under its first line, on one line too.
-                    const question =
-                      says === undefined ? null : (
-                        <Box paddingLeft={2} minWidth={0} overflow="hidden">
-                          <Text dimColor size="footnote" wrap="truncate-end">
-                            {fit(says, room(4 + 2 + 2))}
-                          </Text>
-                        </Box>
-                      )
-                    // The whole card is the click: the session working on it, else the (lead) issue on GitHub.
-                    const address = piece.address
-                    const press = () => (address === null ? undefined : openAddress($, address))
-                    // Under its issue lines, a line for each lane of its plan.
-                    const lanes = piece.lanes
-                    const laneLines = lanes.map(one => laneLine(one, lanes))
-
-                    if (piece.name === null) {
-                      const item = piece.lead
-                      const first = issueLine(item, status)
-
-                      return (
-                        <Button
-                          key={`card-${at}-${item.number}`}
-                          plain
-                          label={withLanes(`#${item.number} ${cut(item.title)}, ${words(status)}`, lanes)}
-                          onPress={press}
-                        >
-                          {card(
-                            ui,
-                            e.surface,
-                            question === null && laneLines.length === 0 ? (
-                              first
-                            ) : (
-                              <Box flexDirection="column" minWidth={0}>
-                                {first}
-                                {question}
-                                {laneLines}
-                              </Box>
-                            ),
-                          )}
-                        </Button>
-                      )
-                    }
-
-                    // A builder's piece: its title, then a dim line for each of its issues, the question, its lanes.
-                    const icon = STATUS_ICON[status] ?? STATUS_ICON.building
-                    // The card's border and padding take 4, the icon 2, and 2 spare.
-                    const header = (
-                      <Box flexDirection="row" gap={1} minWidth={0}>
-                        <Text color={icon?.color} dimColor={icon?.dim}>
-                          {icon?.glyph}
-                        </Text>
-                        <Box flexShrink={1} minWidth={0} overflow="hidden">
-                          <Text weight="semibold" wrap="truncate-end">
-                            {fit(piece.name, room(4 + 2 + 2))}
-                          </Text>
-                        </Box>
-                      </Box>
-                    )
-
-                    return (
-                      <Button
-                        key={`card-${at}-${piece.lead.number}`}
-                        plain
-                        label={withLanes(
-                          `${piece.name}, ${piece.items.map(i => `#${i.number} ${cut(i.title)}`).join(', ')}, ${words(status)}`,
-                          lanes,
-                        )}
-                        onPress={press}
-                      >
-                        {card(
-                          ui,
-                          e.surface,
-                          <Box flexDirection="column" minWidth={0}>
-                            {header}
-                            {piece.items.map(item => issueNote(item))}
-                            {question}
-                            {laneLines}
-                          </Box>,
-                        )}
-                      </Button>
-                    )
-                  })}
+                  {(pieces.get(p) ?? []).flatMap(piece => [drawPiece(p, at, piece), ...jobLines(p, at, piece)])}
                 </Box>
               )}
               {p.later > 0 && (
