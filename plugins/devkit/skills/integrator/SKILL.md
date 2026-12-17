@@ -31,7 +31,7 @@ Your rules are `${CLAUDE_PLUGIN_ROOT}/INTEGRATOR.md` and `STANDARD.md`: read bot
 
 ## Shipping the toolkit
 
-In the toolkit's own repo, in place of a ship command: before step 4, add an entry under the next version to `CHANGELOG.md` in your checkout, saying what changed, never what a project must do, and commit it in one sentence. After the ship, tell Jason it is live: a new session has it at once; a running one finishes on its rules unless he says to refresh (`/devkit:refresh`); hooks and skills reload with `/reload-plugins`. To put the last good version back, on his yes: check out its tag in the toolkit's clone and run `/reload-plugins`; fix forward as a piece, then switch the clone back to `main`.
+In the toolkit's own repo, in place of a ship command: before step 4, add an entry under the next version to `CHANGELOG.md` in your checkout, saying what changed, never what a project must do, and commit it in one sentence. In the ship line, name what the release would newly flag in each project: for every folder under `config.json`'s `projectsRoot` with `.claude/dev-toolkit.json`, compare `node "${CLAUDE_PLUGIN_ROOT}/scripts/audit.mjs" --cwd "<project>"` with `node "<your checkout>/plugins/devkit/scripts/audit.mjs" --cwd "<project>"`. After the ship, tell Jason it is live: a new session has it at once; a running one finishes on its rules unless he says to refresh (`/devkit:refresh`); hooks and skills reload with `/reload-plugins`. To put the last good version back, on his yes: check out its tag in the toolkit's clone and run `/reload-plugins`; fix forward as a piece, then switch the clone back to `main`.
 
 ## Closing
 

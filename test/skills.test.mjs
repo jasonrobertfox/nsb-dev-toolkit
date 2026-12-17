@@ -80,16 +80,16 @@ function renderedBrief() {
   }
 }
 
-test('a builder reads at most 3,150 words of the toolkit, half of the 6,303 a work session read before', () => {
+test('a builder reads at most 3,300 words of the toolkit, about half of the 6,303 a work session read before', () => {
   const reading = [renderedBrief(), read('STANDARD.md'), read('BUILDER.md'), read(SECTION), read('skills/hand-over/SKILL.md')];
   const total = reading.reduce((sum, text) => sum + words(text), 0);
-  assert.ok(total <= 3150, `a builder reads ${total} words`);
+  assert.ok(total <= 3300, `a builder reads ${total} words`); // 3,150 until the standard served both ways
 });
 
-test('a work session in a project that has not moved reads at most 3,500 words: the builder\'s and its differences', () => {
+test('a work session in a project that has not moved reads at most 3,600 words: the builder\'s and its differences', () => {
   const reading = [renderedBrief(), read('STANDARD.md'), read('BUILDER.md'), read('WORK.md'), read(SECTION), read('skills/hand-over/SKILL.md')];
   const total = reading.reduce((sum, text) => sum + words(text), 0);
-  assert.ok(total <= 3500, `a work session reads ${total} words`);
+  assert.ok(total <= 3600, `a work session reads ${total} words`);
 });
 
 test('each page and skill stays under its cap', () => {
@@ -208,6 +208,51 @@ test('the standard serves both ways', () => {
   const opening = text.split(/\n## /)[0];
   assert.match(opening, /AGENTS\.md/);
   assert.match(opening, /start line|session-start line/, 'the start line, not the settings file, says which way a project works');
+});
+
+test('the hand-over brings a walkthrough, files what is left first, and tells the Architect', () => {
+  const text = read('skills/hand-over/SKILL.md');
+  for (const word of [/walkthrough/, /Review only/, /Decision needed/, /file each thing you found and did not finish/, /Codex[^\n]*comment/, /Architect/, /Codex jobs?/]) {
+    assert.match(text, word);
+  }
+});
+
+test('a change to the toolkit is filed with its Architect, from no personal path', () => {
+  const text = read('skills/improve-toolkit/SKILL.md');
+  assert.doesNotMatch(text, /start-work\.mjs/);
+  assert.match(text, /toolkit's Architect/);
+  assert.match(text, /file an issue|files an issue/i);
+  assert.doesNotMatch(text, /C:[\\/]|jasonrobertfox/);
+});
+
+test('refresh reads the page for its role, and adopt brings a project in split', () => {
+  const refresh = read('skills/refresh/SKILL.md');
+  for (const page of ['ARCHITECT.md', 'BUILDER.md', 'INTEGRATOR.md', 'WORK.md', 'RELEASE.md']) assert.ok(refresh.includes(page), `refresh lacks ${page}`);
+  const adopt = read('skills/adopt/SKILL.md');
+  assert.doesNotMatch(adopt, /row for `level`/);
+  assert.match(adopt, /"split"/);
+  const start = read('skills/start-feature/SKILL.md');
+  assert.match(start, /BUILDER\.md/);
+  assert.match(start, /brainstorming/);
+});
+
+test('the CLAUDE.md section serves both ways: the roles, and a plan approved by the Architect where there is one', () => {
+  const text = read(SECTION);
+  assert.match(text, /`split`/);
+  assert.match(text, /Architect/);
+  assert.match(text, /Integrator/);
+  assert.doesNotMatch(text, /and then a plan for it/);
+});
+
+test('the README names the three roles and the roles setting', () => {
+  const text = read('README.md', REPO);
+  for (const word of ['ARCHITECT.md', 'INTEGRATOR.md', 'BUILDER.md', 'skills/architect/', 'skills/integrator/', 'git-hook.mjs', 'agents-md-section.md', '`roles`']) {
+    assert.ok(text.includes(word), `the README lacks ${word}`);
+  }
+});
+
+test('no rule file quotes Jason with a date', () => {
+  for (const file of RULE_FILES) assert.doesNotMatch(read(file), /"[^"\n]{20,}" \(20\d\d-\d\d-\d\d\)/, `${file} quotes Jason`);
 });
 
 test('the architect page places issues, frames what crosses pieces, checks plans and never ships', () => {

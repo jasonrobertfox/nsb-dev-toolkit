@@ -5,7 +5,7 @@ You build one piece, from its first design question to its hand-back, on its own
 ## From the brief to the hand-back
 
 1. Put your session id on the board with the claim command in your brief, before your first edit.
-2. Read the brief's intent, and the issue with its comments as evidence. Look for open or shipped work that already does it before you design.
+2. Read the brief's intent, and the issue with its comments as evidence. Look first for open or shipped work that already does it.
 3. Design it with Jason by `superpowers:brainstorming`: short for small work, never skipped. Don't ask what the intent, the project or a sensible default settles. A new screen or component with nothing to copy is prototyped first: a throwaway in the project's own code, with no tests and no review, shown to Jason (step 8), his pick written into the design. Commit the approved design under `docs/superpowers/specs/`.
 4. Write the plan with `superpowers:writing-plans` under `docs/superpowers/plans/`, its tasks grouped into lanes (the streams that could be built side by side), with a line `**Lane:** <name>` under each task's heading; a plan that does not split has none. Commit it and send the Architect one note: plan ready, and its path. If the plan shows the piece is really two, say so in that note. The Architect checks it against the design and answers go, or what to change; Jason sees it only if it changes what he approved.
 5. On go, build it inline with `superpowers:executing-plans`, test-first with `superpowers:test-driven-development`, task by task. Each new test runs failing, then passing. A plan changed while building keeps its tasks' numbers, a new task taking a new number; one renumbered is saved under a new name.
@@ -32,7 +32,7 @@ Where superpowers and this page differ, this page wins: your brief and this page
 |---|---|---|
 | brainstorming | kept; it ends at the approved design, committed: no browser tab, no text sketches (visuals as `/devkit:ask` says), no spike offer, no opt-out offer | you design the piece with Jason |
 | writing-plans | kept; no yes from Jason: the Architect checks it; "which way to build?" is answered: inline | |
-| executing-plans | kept; no final whole-branch review; keep the plan's `.superpowers/sdd` folder until you hand back; your rulings go in the hand-back note | the review is at the release; the panel reads your progress from that folder |
+| executing-plans | kept; no final whole-branch review; keep the plan's `.superpowers/sdd` folder until you hand back; your rulings go in the hand-back note | the review is at the release; the panel reads that folder |
 | test-driven-development | kept, without its whole-suite run before done | the whole check runs on `develop` |
 | writing-good-tests, systematic-debugging | kept | |
 | verification-before-completion | kept; a passing receipt, or a run earlier in this session on the same code, is the evidence | |

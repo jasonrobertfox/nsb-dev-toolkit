@@ -16,7 +16,7 @@ Every one of Jason's projects works this way: the toolkit governs the practice t
 - Every piece of work has a GitHub issue. Jason never files one by hand, and nobody closes one by hand: the ship closes the issues its commits name.
 - A commit message is one plain sentence saying what changed, ending with its own line `Reports: #n` for the issue it answers. Never GitHub's closing words ("fixes #n", "closes #n"): they close the issue before the fix is live. Stage files by their paths, never everything at once.
 - An open issue carries one status label: `planned` (taken into a release), `building`, `to-look` (waiting on Jason to look) or `finished` (on `develop` and checked, shipping with the next release). `scripts/labels.mjs` sets them.
-- Where a piece stands is read from evidence, never from memory: its label and the board say whether it is building, handed over or finished; git says whether it is only on its branch, on `develop`, on `main`, or shipped in a tag.
+- Where a piece stands is read from evidence, never from memory: its label, the board, and git (only on its branch, on `develop`, on `main`, or in a tag).
 - A milestone is a release, and its description holds the release's running notes: always in a `split` project, in another only when it ships `full`. There are no priority labels: priority is the next release, the one after, or no milestone (the backlog), which the roadmap page orders.
 
 ## Roles
@@ -31,7 +31,7 @@ In a project whose settings say `roles: "split"`:
 - Titles come from `scripts/names.mjs`: `<acronym> Architect · RC vX.Y.Z`, `<acronym> Builder #<issue> · <topic>`, `<acronym> Integrator · vX.Y.Z`. No status in a title: the issue's label is the one status.
 - Only the Architect starts sessions, each with a model picked for its work; no role requires a model.
 - Jason is asked only three kinds of thing: a feature's design, a look at a screen, and the one-line yes to ship a minor release. Never a process question (levels, weights, roles, titles, models, settings, closing sessions): sessions make those calls and say so in a line.
-- The guard, for any agent: a git `pre-push` hook, installed by `scripts/git-hook.mjs` when a project moves over, refuses a push to `main`, `develop` or `production` unless `DEVKIT_ROLE` names the session holding the release role. The scripts that push them take `--as <id>` and set it for their own pushes. It guards against mistakes and is not a lock: never set `DEVKIT_ROLE` by hand, and never `git push --no-verify`.
+- The guard, for any agent: a git `pre-push` hook, installed by `scripts/git-hook.mjs` when a project moves over, refuses a push to `main`, `develop` or `production` unless `DEVKIT_ROLE` names the release role's holder; the scripts that push them take `--as <id>` and set it. It guards against mistakes, not a lock: never set `DEVKIT_ROLE` by hand, and never `git push --no-verify`.
 
 ## Sessions
 

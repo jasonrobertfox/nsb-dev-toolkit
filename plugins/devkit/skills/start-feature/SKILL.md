@@ -1,20 +1,20 @@
 ---
 name: start-feature
-description: 'Use when Jason says "start a feature", "new feature" or "fix #" with an issue number, or otherwise asks for new development work, and when a session starts from a work brief: sets up the issue, the branch, the worktree, the board entry and the title, then the design. In a managed project work starts at the release manager instead.'
+description: 'Use when Jason says "start a feature", "new feature" or "fix #" with an issue number, or otherwise asks for new development work, and when a session starts from a work brief: a builder''s start (the claim, the title, then the design), or in a basics project the issue, the branch, the worktree and the board entry too. In a project with an Architect or a release manager, work starts there instead.'
 ---
 
 # Start a feature
 
 1. Read `.claude/dev-toolkit.json`. If it is missing, tell Jason the project is not on the standard yet, offer `/devkit:adopt`, and stop.
-2. Find where the checkout stands: the session-start line, then `git fetch` and `git status -sb`.
+2. Find where the checkout stands: the session-start line, which also says which way the project works, then `git fetch` and `git status -sb`.
 
 ## Started from a brief
 
-Run the claim command your brief gives, with this session's id (`${CLAUDE_SESSION_ID}`, or the start line's `Session id`), and set the title the brief names with your session tool (else tell Jason the title). The issue, labels and worktree are done. Then follow `WORK.md`.
+Run the claim command your brief gives, with this session's id (`${CLAUDE_SESSION_ID}`, or the start line's `Session id`), and set the title the brief names with your session tool (else tell Jason the title). The issue, labels and worktree are done. Then follow your page: `BUILDER.md` in a `split` project, from the brief's intent to the design with Jason by `superpowers:brainstorming`; else `WORK.md`.
 
-## In a managed project, not started from a brief
+## Not started from a brief, with an Architect or a release manager
 
-Tell Jason that work in this project starts at the release manager, which designs it with him and starts its session, and stop.
+Tell Jason in one line that work in this project starts at the Architect (in a `split` project) or the release manager, which places the issue and starts its session, and stop.
 
 ## In a basics project
 
@@ -30,4 +30,4 @@ Tell Jason that work in this project starts at the release manager, which design
        node "${CLAUDE_PLUGIN_ROOT}/scripts/start-work.mjs" --type <kind> --issue <n> --title "<few words>" --paths <folders> --dry-run --cwd . --data "${CLAUDE_PLUGIN_DATA}"
 
    It names any files shared with other work and goes on. It prints the worktree, the branch, the title and a brief. Claim the entry from the worktree with the brief's claim command, set the title, and work there.
-7. Design it with Jason by `superpowers:brainstorming`: short for small work (a line or two for a one-line fix), never skipped. Commit the approved design under `docs/superpowers/specs/` on the branch. Then follow `WORK.md` from its step 3.
+7. Design it with Jason by `superpowers:brainstorming`: short for small work (a line or two for a one-line fix), never skipped. Commit the approved design under `docs/superpowers/specs/` on the branch. Then plan and build as `BUILDER.md` says, with `WORK.md`'s differences after the design.
