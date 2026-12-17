@@ -555,6 +555,52 @@ test('the command line names overlaps in list', () => {
   assert.match(cli(p.dir, p.data, 'list').stdout, /feat\/1-a .*overlaps with feat\/2-b/);
 });
 
+test('the command line starts and ends a job, and list shows it running, then done', () => {
+  const p = project();
+  p.git('branch', 'feat/12-bills', 'main');
+  cli(p.dir, p.data, 'claim', 'feat/12-bills', '--session', 'abc', '--title', '#12 Bills');
+  let r = cli(p.dir, p.data, 'job', 'feat/12-bills', 'start', '--agent', 'codex', '--task', 'task 3 of the plan', '--log', 'logs/run 3.log', '--ref', 'thread-9');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /codex job started on feat\/12-bills: task 3 of the plan\./);
+  const [stored] = readWork(p.data, 'o/n');
+  assert.equal(stored.jobs[0].log, join(p.dir, 'logs', 'run 3.log'), 'the log is made absolute against --cwd');
+
+  r = cli(p.dir, p.data, 'list');
+  assert.match(r.stdout, /codex job running: task 3 of the plan \(since \d{1,2} [A-Z][a-z]{2} \d\d:\d\d, log .*run 3\.log\)/);
+  assert.equal(JSON.parse(cli(p.dir, p.data, 'list', '--json').stdout)[0].jobs[0].ref, 'thread-9');
+
+  r = cli(p.dir, p.data, 'job', 'feat/12-bills', 'end', '--ref', 'thread-9', '--result', 'failed');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /codex job on feat\/12-bills ended \(failed\): task 3 of the plan\./);
+  r = cli(p.dir, p.data, 'list');
+  assert.doesNotMatch(r.stdout, /running/);
+  assert.match(r.stdout, /1 job done/);
+
+  cli(p.dir, p.data, 'job', 'feat/12-bills', 'start', '--agent', 'codex', '--task', 'task 4');
+  cli(p.dir, p.data, 'job', 'feat/12-bills', 'end');
+  assert.match(cli(p.dir, p.data, 'list').stdout, /2 jobs done/);
+});
+
+test('bad job arguments exit non-zero with the reason and no stack trace', () => {
+  const p = project();
+  p.git('branch', 'feat/12-bills', 'main');
+  cli(p.dir, p.data, 'claim', 'feat/12-bills', '--session', 'abc');
+  for (const [args, why] of [
+    [['job', 'feat/12-bills', 'pause'], /usage: .*job <branch> start\|end/],
+    [['job', 'feat/12-bills'], /usage: .*job <branch> start\|end/],
+    [['job', 'feat/12-bills', 'start', '--agent', 'codex'], /--task needs a value/],
+    [['job', 'feat/12-bills', 'start', '--task', 'x'], /--agent needs a value/],
+    [['job', 'feat/12-bills', 'end'], /no job running/],
+    [['job', 'feat/12-bills', 'end', '--result', 'maybe'], /ok or failed/],
+    [['job', 'feat/9-none', 'start', '--agent', 'codex', '--task', 'x'], /no work on the board/],
+  ]) {
+    const r = cli(p.dir, p.data, ...args);
+    assert.notEqual(r.status, 0, args.join(' '));
+    assert.match(r.stderr, why, args.join(' '));
+    assert.doesNotMatch(r.stderr, /\n\s+at /, args.join(' '));
+  }
+});
+
 test('bad arguments exit non-zero with a plain message and no stack trace', () => {
   const p = project();
   for (const args of [
