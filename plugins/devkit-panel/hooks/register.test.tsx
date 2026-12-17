@@ -208,7 +208,7 @@ test("the finished count opens the project's finished issues on GitHub; with no 
   mock.env(on, { OS: 'Windows_NT' })
   const reading = finishedTimber(true)
   const noRepo = { ...reading, projects: [{ ...reading.projects[0], repo: undefined }, reading.projects[1]] }
-  const { time, opened } = sessions(on, READ_AT + 5_000, { 'standing-5': { at: READING.at, standing: noRepo } })
+  const { time, opened } = sessions(on, READ_AT + 5_000, { 'standing-6': { at: READING.at, standing: noRepo } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
@@ -223,7 +223,7 @@ test("the finished count opens the project's finished issues on GitHub; with no 
 
 test('nothing out and some finished, ready: the line says ready to ship on your yes, with no bar and no cards', async ($, on) => {
   const reading = finishedTimber(true)
-  const { time } = sessions(on, READ_AT + 5_000, { 'standing-5': { at: READING.at, standing: reading } })
+  const { time } = sessions(on, READ_AT + 5_000, { 'standing-6': { at: READING.at, standing: reading } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
   for (const surface of ['terminal', 'desktop'] as const) {
@@ -247,7 +247,7 @@ test('nothing out and some finished, ready: the line says ready to ship on your 
 
 test('finished but not called ready (some issues unread): the line keeps next and what is live, and stays in progress', async ($, on) => {
   const reading = finishedTimber(false)
-  const { time } = sessions(on, READ_AT + 5_000, { 'standing-5': { at: READING.at, standing: reading } })
+  const { time } = sessions(on, READ_AT + 5_000, { 'standing-6': { at: READING.at, standing: reading } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
@@ -267,7 +267,7 @@ function engine(on: On, now: number) {
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('turn.complete', (_, e) => ({ text: e.answer }))
   const time = mock.clock(on, { now })
-  mock.store(on, { 'standing-5': { at: READING.at, standing: READING } })
+  mock.store(on, { 'standing-6': { at: READING.at, standing: READING } })
   on('fs.stat', () => ({ value: { kind: 'file', size: 1, mtimeMs: 0, isLink: false } }))
   on('process.run', () => {
     seen.runs += 1
@@ -333,7 +333,7 @@ function sessions(
 ) {
   const opened: string[][] = []
   const store = new Map<string, { value: unknown; version: number }>()
-  for (const [key, value] of Object.entries({ 'standing-5': { at: READING.at, standing: READING }, ...entries })) {
+  for (const [key, value] of Object.entries({ 'standing-6': { at: READING.at, standing: READING }, ...entries })) {
     store.set(key, { value, version: 1 })
   }
   const version = (key: string) => store.get(key)?.version ?? 0
@@ -662,7 +662,7 @@ const BATCHED = {
 
 /** The engine with BATCHED kept in the store. */
 const batched = (on: On, now: number, entries: Record<string, unknown> = {}, root?: string) =>
-  sessions(on, now, { 'standing-5': { at: BATCHED.at, standing: BATCHED }, ...entries }, root)
+  sessions(on, now, { 'standing-6': { at: BATCHED.at, standing: BATCHED }, ...entries }, root)
 
 test('a session on several issues is one bubble: its name, how many, a line for each; one issue stays one card', async ($, on) => {
   const { time } = batched(on, READ_AT + 5_000)
@@ -709,7 +709,7 @@ const moved = (finished: number[]) => ({
 
 test('a batch with one issue still out is that one card', async ($, on) => {
   const half = moved([15])
-  const { time } = sessions(on, READ_AT + 5_000, { 'standing-5': { at: half.at, standing: half } })
+  const { time } = sessions(on, READ_AT + 5_000, { 'standing-6': { at: half.at, standing: half } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
@@ -721,7 +721,7 @@ test('a batch with one issue still out is that one card', async ($, on) => {
 
 test('a batch whose issues are all finished draws no card for it', async ($, on) => {
   const both = moved([15, 16])
-  const { time } = sessions(on, READ_AT + 5_000, { 'standing-5': { at: both.at, standing: both } })
+  const { time } = sessions(on, READ_AT + 5_000, { 'standing-6': { at: both.at, standing: both } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
@@ -730,21 +730,31 @@ test('a batch whose issues are all finished draws no card for it', async ($, on)
   await ui.unmount()
 })
 
-test('old labels in a reading: in-release is finished and not drawn, handed-over draws as building', async ($, on) => {
+test("a reading's status is taken as the dashboard gives it: in-release is no longer finished, and draws as building", async ($, on) => {
   const old = {
     ...BATCHED,
     projects: BATCHED.projects.map(p => ({
       ...p,
-      items: p.items.map(i => (i.number === 20 ? { ...i, status: 'in-release' } : i.number === 13 ? { ...i, status: 'handed-over' } : i)),
+      items: p.items.map(i => (i.number === 20 ? { ...i, status: 'in-release' } : i)),
     })),
   }
-  const { time } = sessions(on, READ_AT + 5_000, { 'standing-5': { at: old.at, standing: old } })
+  const { time } = sessions(on, READ_AT + 5_000, { 'standing-6': { at: old.at, standing: old } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   const labels = (await ui.findAll({ type: 'Button' })).map(b => String(b.props.label ?? '')).filter(l => l.startsWith('#'))
-  expect(labels).toContain('#13 Daimochi of two depths, building')
-  expect(await ui.find({ type: 'Text', text: 'Feedback link' })).toBeUndefined()
+  expect(labels).toContain('#20 Feedback link, building')
+  await ui.unmount()
+})
+
+test('a reading from an older dashboard, with no roles, builders or jobs, draws its cards and no role rows', async ($, on) => {
+  const { time } = sessions(on, READ_AT + 5_000)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: /Architect|Integrator/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: '#151' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /▸/ })).toBeUndefined()
   await ui.unmount()
 })
 
@@ -910,7 +920,7 @@ const LANED = {
 
 /** The engine with `reading` kept in the store, seen a few seconds after it was read. */
 const laned = (on: On, reading: unknown = LANED, entries: Record<string, unknown> = {}) =>
-  sessions(on, READ_AT + 5_000, { 'standing-5': { at: READING.at, standing: reading }, ...entries })
+  sessions(on, READ_AT + 5_000, { 'standing-6': { at: READING.at, standing: reading }, ...entries })
 
 /** Every Text's words inside a Button whose label starts with `start`. */
 async function cardTexts(ui: Awaited<ReturnType<any>>, start: string) {
@@ -1133,7 +1143,7 @@ test('projects in progress are divided by a rule; the quiet ones are gathered at
   const now = READ_AT + 5_000
   const at = (cwd: string) => ({ cwd, title: null, waitingFor: 'input needed', seenAt: now - 1_000 })
   const { time } = sessions(on, now, {
-    'standing-5': { at: MIXED.at, standing: MIXED },
+    'standing-6': { at: MIXED.at, standing: MIXED },
     'waiting:w': at('C:/Software Development/wabi-sabi-web'),
     'waiting:x': at('D:/elsewhere/sideline'),
   })
@@ -1175,7 +1185,7 @@ test('projects in progress are divided by a rule; the quiet ones are gathered at
 
 test('with every project quiet there is no rule above the quiet group', async ($, on) => {
   const allQuiet = { ...MIXED, projects: MIXED.projects.slice(1) }
-  const { time } = sessions(on, READ_AT + 5_000, { 'standing-5': { at: MIXED.at, standing: allQuiet } })
+  const { time } = sessions(on, READ_AT + 5_000, { 'standing-6': { at: MIXED.at, standing: allQuiet } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
 

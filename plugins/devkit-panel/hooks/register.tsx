@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { Elements, EngineInterface, Register, RenderChildren, RenderSurface } from 'claude-code'
 
-import type { Batch, Item, Lane, Need, Plan, Progress, Project, SavedLink, Standing, TaskState, View, Waiting } from '../types'
+import type { Batch, Builder, Holder, Item, Job, Lane, Need, Plan, Progress, Project, Roles, SavedLink, Standing, TaskState, View, Waiting } from '../types'
 
 const PANE = 'standing'
 const TITLE = 'Development standing'
@@ -12,9 +12,9 @@ const CHECK_MS = 30_000
 // When a turn of this session ends, a reading older than this is taken again.
 const AFTER_TURN_MS = 15_000
 // Change the name when the kept reading gains a field the panel needs (here,
-// each project's finished count and where its finished issues are): a session still running an earlier
+// each project's roles, builders and jobs): a session still running an earlier
 // version keeps writing the old shape under the old name, and would overwrite this one.
-const STORE_KEY = 'standing-5'
+const STORE_KEY = 'standing-6'
 // Where the toolkit is cloned, for when this panel is not installed from it.
 const TOOLKIT = 'C:/Software Development/nsb-dev-toolkit'
 const SCRIPT = 'plugins/devkit/scripts/dashboard.mjs'
@@ -37,10 +37,10 @@ const HOST_ID = /^local_[0-9a-f-]+$/i
 const SESSION_LINK = /^claude:\/\/claude\.ai\/epitaxy\/local_[0-9a-f-]+$/i
 
 const EMPTY: View = { standing: null, isReading: false, problem: null, waiting: [], links: {} }
-// Change the tag when View's fields change (here, each project's finished count): it
+// Change the tag when View's fields change (here, each project's roles, builders and jobs): it
 // declines what an earlier version stored, which outlives a reload.
 const view = atom({ plugin: 'devkit-panel', key: 'view' } as const, EMPTY, {
-  shape: 'view-8',
+  shape: 'view-9',
 })
 
 const WAIT_WORDS: Record<string, string> = {
@@ -74,9 +74,8 @@ const STATUS_GLYPH: Record<string, string> = {
   'to-look': '▣',
   building: '□',
 }
-// A label's status: finished (in-release is its old name), waiting on his look, else building (handed-over among them).
-const FINISHED = new Set(['finished', 'in-release'])
-const statusOf = (label: string) => (FINISHED.has(label) ? 'finished' : label === 'to-look' ? 'to-look' : 'building')
+// A status as the dashboard gives it: finished, waiting on his look, else building.
+const statusOf = (label: string) => (label === 'finished' || label === 'to-look' ? label : 'building')
 // A lane's bar, a picture too: a task done in the project bar's green, one
 // begun in a blue that reads on a light and a dark window, the rest in the building grey.
 const TASK_FILL: Record<TaskState, string> = {
@@ -99,6 +98,20 @@ const count = (value: unknown) =>
 // Only a GitHub address becomes a link; anything else is shown as words.
 const github = (value: unknown) =>
   typeof value === 'string' && value.startsWith('https://github.com/') ? value : null
+
+/**
+ * A role's or a builder's title without the project's acronym, which the
+ * project's name above it already says: "Devkit Builder #35 · side panel" as
+ * "Builder #35 · side panel". Any other title as it is.
+ */
+function shortTitle(title: string) {
+  const found = /^\S+ ((?:Architect|Builder|Integrator)\b.*)$/.exec(title)
+
+  return found?.[1] ?? title
+}
+
+// A log path the panel may show in its folder: absolute, with no quote and no line break.
+const LOG_PATH = /^(?:[a-z]:[\\/]|\/)[^"\r\n]*$/i
 
 /** "2026-12-09" as "9 Dec", read as written, not moved by a time zone. */
 function shortDay(date: string) {
@@ -157,6 +170,34 @@ function pick(raw: unknown): Standing {
           })),
       }))
       .filter(plan => plan.issues.length > 0 && plan.lanes.length > 0)
+    const holder = (value: unknown): Holder | null => {
+      const h = (value ?? null) as Record<string, unknown> | null
+      return h !== null && typeof h === 'object' && typeof h.sessionId === 'string' && h.sessionId !== ''
+        ? { sessionId: h.sessionId, title: cut(h.title) || h.sessionId.slice(0, 8) }
+        : null
+    }
+    const rolesRead = (p.roles ?? {}) as Record<string, unknown>
+    const roles: Roles = { architect: holder(rolesRead.architect), release: holder(rolesRead.release) }
+    // Only a builder holding an issue still out has a card to lead.
+    const builders: Builder[] = list(p.builders)
+      .filter(b => b !== null && typeof b === 'object' && typeof b.branch === 'string')
+      .map(b => ({
+        branch: b.branch as string,
+        title: cut(b.title),
+        sessionId: typeof b.sessionId === 'string' && b.sessionId !== '' ? b.sessionId : null,
+        issues: [...new Set((Array.isArray(b.issues) ? b.issues : []).map(count))].filter(n => open.has(n)),
+      }))
+      .filter(b => b.issues.length > 0)
+    const jobs: Job[] = list(p.jobs)
+      .filter(j => j !== null && typeof j === 'object' && typeof j.agent === 'string' && typeof j.task === 'string')
+      .map(j => ({
+        branch: text(j.branch),
+        issues: (Array.isArray(j.issues) ? j.issues : []).map(count).filter(n => n > 0),
+        agent: cut(j.agent),
+        task: cut(j.task),
+        since: text(j.since),
+        log: typeof j.log === 'string' && LOG_PATH.test(j.log) ? j.log.slice(0, 1_000) : null,
+      }))
     const progress: Progress = {
       total: items.length,
       building: items.filter(i => i.status === 'building').length,
@@ -176,6 +217,9 @@ function pick(raw: unknown): Standing {
       problems: (Array.isArray(p.problems) ? p.problems : []).map(one => text(one)).filter(Boolean),
       batches,
       plans,
+      roles,
+      builders,
+      jobs,
     }
   })
   const needsYou: Need[] = list(d.needsYou).map(n => ({
