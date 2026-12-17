@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { develop } from '../plugins/devkit/scripts/develop.mjs';
 import { finish } from '../plugins/devkit/scripts/finish.mjs';
 import { dropRole } from '../plugins/devkit/scripts/lib/role.mjs';
 import { readWork, setState } from '../plugins/devkit/scripts/lib/work.mjs';
@@ -161,4 +162,93 @@ test('a project that has not moved takes --as only to set DEVKIT_ROLE', () => {
   handed(p, 'feat/12-bills', { issues: [12] });
   const done = finish(p.dir, p.data, { branches: ['feat/12-bills'], as: 'anyone', exec: ghFake(), runCheck: checker() });
   assert.equal(done.pushed, true);
+});
+
+// A project whose roles are split: the Integrator's checkout and the live folder
+
+const INTEGRATE = ['.claude', 'worktrees', 'integrate'];
+const LIVE = '.claude/worktrees/develop';
+
+/** A split project whose live folder, named by a relative path, is a checkout of develop; the Integrator's checkout made. */
+function splitProject({ liveFolder = { path: LIVE }, liveBranch = 'develop' } = {}) {
+  const p = project({ extra: liveFolder ? { liveFolder } : {} });
+  moveOver(p);
+  p.root = realpathSync.native(p.dir);
+  if (liveBranch) {
+    const live = join(p.root, ...LIVE.split('/'));
+    if (liveBranch === 'develop') p.git('worktree', 'add', '-q', live, 'develop');
+    else p.git('worktree', 'add', '-q', '-b', liveBranch, live, 'origin/develop');
+    p.live = live;
+  }
+  p.integrate = develop(p.dir, AS(p), run).worktree;
+  return p;
+}
+const head = (dir) => run('git', ['rev-parse', 'HEAD'], { cwd: dir });
+/** The release role's holder, as moveOver records it. */
+const AS = (p) => ({ as: 'integrator-1', dataDir: p.data });
+
+test('split: run in the Integrator\'s checkout, it pushes develop from there and fast-forwards the live folder', () => {
+  const p = splitProject();
+  assert.equal(realpathSync.native(p.integrate), join(p.root, ...INTEGRATE));
+  handed(p, 'feat/12-bills', { issues: [12] });
+  const done = finish(p.integrate, p.data, { branches: ['feat/12-bills'], as: 'integrator-1', exec: ghFake(), runCheck: checker() });
+  assert.equal(done.pushed, true);
+  assert.ok(onDevelop(p, 'feat-12-bills.txt'));
+  assert.equal(originHas(p, 'refs/heads/develop'), head(p.integrate), 'develop on origin is the Integrator\'s HEAD');
+  assert.throws(() => run('git', ['symbolic-ref', '-q', 'HEAD'], { cwd: p.integrate }), 'the Integrator\'s checkout holds no branch');
+  assert.deepEqual(done.live, { folder: p.live, moved: true, why: null });
+  assert.equal(head(p.live), originHas(p, 'refs/heads/develop'));
+  assert.ok(existsSync(join(p.live, 'feat-12-bills.txt')));
+});
+
+for (const [name, spoil, why] of [
+  ['uncommitted changes', (p) => writeFileSync(join(p.live, 'finished.txt'), 'changed by hand\n'), /uncommitted changes/],
+  ['a commit of its own', (p) => {
+    writeFileSync(join(p.live, 'local.txt'), 'local\n');
+    run('git', ['add', 'local.txt'], { cwd: p.live });
+    run('git', ['commit', '-q', '-m', 'Local'], { cwd: p.live });
+  }, /cannot fast-forward/],
+  ['no branch', (p) => run('git', ['checkout', '-q', '--detach'], { cwd: p.live }), /on no branch/],
+]) {
+  test(`split: a live folder with ${name} is left as it is, saying why, and the rest still happens`, () => {
+    const p = splitProject();
+    spoil(p);
+    const before = head(p.live);
+    handed(p, 'feat/12-bills', { issues: [12] });
+    const done = finish(p.integrate, p.data, { branches: ['feat/12-bills'], as: 'integrator-1', exec: ghFake(), runCheck: checker() });
+    assert.equal(done.pushed, true);
+    assert.ok(onDevelop(p, 'feat-12-bills.txt'));
+    assert.equal(done.live.moved, false);
+    assert.match(done.live.why, why);
+    assert.equal(head(p.live), before);
+    assert.deepEqual(readWork(p.data, 'o/n'), [], 'swept');
+  });
+}
+
+test('split: a live folder on another branch, missing, or of another project is left, saying why', () => {
+  const other = splitProject({ liveBranch: 'other' });
+  handed(other, 'feat/12-bills', { issues: [12] });
+  let done = finish(other.integrate, other.data, { branches: ['feat/12-bills'], as: 'integrator-1', exec: ghFake(), runCheck: checker() });
+  assert.match(done.live.why, /on other, not develop/);
+
+  const missing = splitProject({ liveFolder: { path: 'no/such/folder' }, liveBranch: null });
+  handed(missing, 'feat/12-bills', { issues: [12] });
+  done = finish(missing.integrate, missing.data, { branches: ['feat/12-bills'], as: 'integrator-1', exec: ghFake(), runCheck: checker() });
+  assert.deepEqual(done.live, { folder: join(missing.root, 'no', 'such', 'folder'), moved: false, why: 'it is not there' });
+
+  const stranger = project({ develop: false });
+  const elsewhere = splitProject({ liveFolder: { path: stranger.dir }, liveBranch: null });
+  handed(elsewhere, 'feat/12-bills', { issues: [12] });
+  done = finish(elsewhere.integrate, elsewhere.data, { branches: ['feat/12-bills'], as: 'integrator-1', exec: ghFake(), runCheck: checker() });
+  assert.match(done.live.why, /not a checkout of this project/);
+});
+
+test('a project naming no live folder has no live result', () => {
+  const p = splitProject({ liveFolder: null, liveBranch: null });
+  handed(p, 'feat/12-bills', { issues: [12] });
+  const done = finish(p.integrate, p.data, { branches: ['feat/12-bills'], as: 'integrator-1', exec: ghFake(), runCheck: checker() });
+  assert.equal(done.live, null);
+  const old = project();
+  handed(old, 'feat/12-bills', { issues: [12] });
+  assert.equal(finish(old.dir, old.data, { branches: ['feat/12-bills'], exec: ghFake(), runCheck: checker() }).live, null);
 });
