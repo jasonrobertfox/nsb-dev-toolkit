@@ -43,7 +43,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       scripts/next-version.mjs          the next version from the repo's tags
       scripts/overlap.mjs               which other unfinished branches touch the same files; only reports
       scripts/ports.mjs                 a dev server port of its own for each folder, unique across every project
-      scripts/refresh.mjs               brings a project's CLAUDE.md section up to the template, naming any line it would drop
+      scripts/refresh.mjs               brings a project's CLAUDE.md section, and a split project's AGENTS.md section, up to the templates, naming any line it would drop; --move moves a project to Architect, builders and Integrator
       scripts/release-notes.mjs         what shipped since the last version, from the commits, as notes or data
       scripts/roadmap.mjs               where a project's roadmap page is, kept in the data folder, and whether a page keeps the form
       scripts/role.mjs                  who holds the release role, and who is the Architect, for any agent
@@ -61,7 +61,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       scripts/lib/release-role.mjs      in a moved project, only the release role's holder (--as) merges and ships; DEVKIT_ROLE for its pushes
       scripts/lib/role.mjs              reading and writing the release role and the Architect
       scripts/lib/run.mjs               runs a command and returns its output
-      scripts/lib/section.mjs           the toolkit's CLAUDE.md section, and the lines a project's lacks of it
+      scripts/lib/section.mjs           the toolkit's CLAUDE.md and AGENTS.md sections, and the lines a project's lack of them
       scripts/lib/settings.mjs          reads and checks a project's .claude/dev-toolkit.json
       scripts/lib/work.mjs              reading and writing the board
       skills/start-feature/             a builder's start from its brief; other work goes to the Architect
