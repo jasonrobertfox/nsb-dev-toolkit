@@ -15,7 +15,8 @@
 // in a full project the milestone.
 // With --as <id> (the release role holder's id) its pushes and the project's
 // ship or patch command carry DEVKIT_ROLE=<id>, which the push guard's git hook
-// asks for in a moved project; the check and commands.live do not.
+// asks for; the check and commands.live do not. In a moved project
+// (`roles: "split"`) it refuses to ship for anyone but that holder; a dry run is not refused.
 // Usage: node ship.mjs [--branch <b>] [--kind release|patch] [--dry-run] [--as <id>] --cwd <dir> --data <dir>
 
 import { spawnSync } from 'node:child_process';
@@ -24,9 +25,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { check, checkedBase } from './check.mjs';
 import { develop } from './develop.mjs';
-import { asRoleHolder, mainTop, sweepPiece } from './finish.mjs';
+import { mainTop, sweepPiece } from './finish.mjs';
 import { isMain } from './lib/main.mjs';
 import { projectSettings } from './lib/project.mjs';
+import { asRoleHolder, requireReleaseRole } from './lib/release-role.mjs';
 import { run } from './lib/run.mjs';
 import { nextVersion } from './next-version.mjs';
 import { notes, reportedIssues, shipped } from './release-notes.mjs';
@@ -103,7 +105,9 @@ function versionCommit(tree, version, exec) {
 export function ship(projectDir, dataDir, { branch, kind, dryRun = false, as, exec = run, runCheck = shellRun, runShell = shellRun } = {}) {
   const asHolder = asRoleHolder(as);
   const top = mainTop(projectDir, exec);
-  const { repo, shipping, branches: names, commands } = projectSettings(top, exec).settings;
+  const { settings } = projectSettings(top, exec);
+  const { repo, shipping, branches: names, commands } = settings;
+  if (!dryRun) requireReleaseRole(settings, dataDir, as);
   const git = (...args) => exec('git', args, { cwd: top });
   const way = branch ? (names.develop ? 'patch' : 'basics') : 'release';
   if (way === 'release' && !names.develop) throw new Error('a basics project ships a branch: give --branch <its branch>');
@@ -139,7 +143,7 @@ export function ship(projectDir, dataDir, { branch, kind, dryRun = false, as, ex
   const problems = [];
 
   if (way === 'release') {
-    const tree = develop(top, {}, exec).worktree;
+    const tree = develop(top, { as, dataDir }, exec).worktree;
     const dev = (...args) => exec('git', args, { cwd: tree });
     if (dev('status', '--porcelain')) throw new Error(`${tree} has uncommitted changes: commit them or put them back first`);
     dev('fetch', '-q', 'origin');
@@ -205,7 +209,7 @@ export function ship(projectDir, dataDir, { branch, kind, dryRun = false, as, ex
 
   if (way === 'patch') {
     try {
-      const tree = develop(top, {}, exec).worktree;
+      const tree = develop(top, { as, dataDir }, exec).worktree;
       const dev = (...args) => exec('git', args, { cwd: tree });
       dev('fetch', '-q', 'origin');
       dev('merge', '-q', '--ff-only', `origin/${names.develop}`);

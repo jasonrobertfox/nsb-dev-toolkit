@@ -194,14 +194,10 @@ test('a release stops before anything is pushed when main holds work develop lac
   assert.equal(originRef(p, 'refs/heads/develop'), before);
 });
 
-test('with --as its pushes and the ship command run as the release role holder; without, the push guard\'s hook stops it', () => {
+test('with --as its pushes and the ship command run as the release role holder, through the push guard\'s hook', () => {
   const p = releaseReady();
   moveOver(p);
   check(p.tree, { dataDir: p.data, runCommand: () => ({ ok: true }) });
-  const mainBefore = originRef(p, 'refs/heads/main');
-  assert.throws(() => ship(p.dir, p.data, { exec: ghFake(), runShell: shell(), runCheck: shell() }), /this push to develop is refused/);
-  assert.equal(originRef(p, 'refs/heads/main'), mainBefore, 'nothing shipped');
-
   const runShell = shell();
   const done = ship(p.dir, p.data, { as: 'integrator-1', exec: ghFake(), runShell, runCheck: shell() });
   assert.equal(done.version, 'v0.2.0');
@@ -209,6 +205,18 @@ test('with --as its pushes and the ship command run as the release role holder; 
   assert.equal(originRef(p, 'refs/tags/v0.2.0^{commit}'), originRef(p, 'refs/heads/main'));
   assert.equal(runShell.roles['npm run ship'], 'integrator-1', 'the ship command may push a live branch itself');
   assert.equal(runShell.roles['npm run live'], undefined, 'the live check is not given the role');
+});
+
+test('in a moved project it refuses anyone but the release role holder before anything moves; a dry run is not refused', () => {
+  const p = releaseReady();
+  moveOver(p);
+  const mainBefore = originRef(p, 'refs/heads/main');
+  const go = (as, more = {}) => ship(p.dir, p.data, { as, exec: ghFake(), runShell: shell(), runCheck: shell(), ...more });
+  assert.throws(() => go(undefined), /run this with --as <id>/);
+  assert.throws(() => go('architect-1'), /architect-1 does not hold the release role/);
+  assert.throws(() => go('architect-1', { branch: 'fix/20-typo' }), /architect-1 does not hold the release role/);
+  assert.equal(originRef(p, 'refs/heads/main'), mainBefore, 'nothing shipped');
+  assert.equal(go(undefined, { dryRun: true }).version, 'v0.2.0');
 });
 
 test('a patch runs commands.patch, and its merge back into develop, as the release role holder', () => {

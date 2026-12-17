@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { finish } from '../plugins/devkit/scripts/finish.mjs';
+import { dropRole } from '../plugins/devkit/scripts/lib/role.mjs';
 import { readWork, setState } from '../plugins/devkit/scripts/lib/work.mjs';
 import { run } from '../plugins/devkit/scripts/lib/run.mjs';
 import { ghFake, moveOver, piece, project } from './helpers.mjs';
@@ -132,15 +133,32 @@ test('--no-sweep leaves the worktrees and branches', () => {
   assert.ok(originHas(p, 'refs/heads/feat/12-bills'));
 });
 
-test('with --as its push of develop runs as the release role holder; without, the push guard\'s hook stops it', () => {
+test('with --as its push of develop goes through the push guard\'s hook as the release role holder', () => {
+  const p = project();
+  moveOver(p);
+  handed(p, 'feat/12-bills', { issues: [12] });
+  const done = finish(p.dir, p.data, { branches: ['feat/12-bills'], as: 'integrator-1', exec: ghFake(), runCheck: checker() });
+  assert.equal(done.pushed, true);
+  assert.ok(onDevelop(p, 'feat-12-bills.txt'));
+});
+
+test('in a moved project it refuses before anything moves: no --as, an --as not holding the release role, or no holder', () => {
   const p = project();
   moveOver(p);
   handed(p, 'feat/12-bills', { issues: [12] });
   const before = originHas(p, 'refs/heads/develop');
-  assert.throws(() => finish(p.dir, p.data, { branches: ['feat/12-bills'], exec: ghFake(), runCheck: checker() }),
-    /this push to develop is refused/);
+  const go = (as) => finish(p.dir, p.data, { branches: ['feat/12-bills'], as, exec: ghFake(), runCheck: checker() });
+  assert.throws(() => go(undefined), /run this with --as <id>/);
+  assert.throws(() => go('architect-1'), /architect-1 does not hold the release role.*"Portal Integrator · v0\.2\.0" does/);
+  dropRole(p.data, 'o/n');
+  assert.throws(() => go('integrator-1'), /no session holds the release role/);
   assert.equal(originHas(p, 'refs/heads/develop'), before, 'nothing moved on origin');
-  const done = finish(p.dir, p.data, { branches: ['feat/12-bills'], as: 'integrator-1', exec: ghFake(), runCheck: checker() });
+  assert.equal(existsSync(developTree(p)), false, 'no checkout was made');
+});
+
+test('a project that has not moved takes --as only to set DEVKIT_ROLE', () => {
+  const p = project();
+  handed(p, 'feat/12-bills', { issues: [12] });
+  const done = finish(p.dir, p.data, { branches: ['feat/12-bills'], as: 'anyone', exec: ghFake(), runCheck: checker() });
   assert.equal(done.pushed, true);
-  assert.ok(onDevelop(p, 'feat-12-bills.txt'));
 });

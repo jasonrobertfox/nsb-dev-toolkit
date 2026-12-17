@@ -3,12 +3,16 @@
 // `.claude/worktrees/develop` under the main checkout. It takes the local
 // develop where there is one, else origin's (tracking it), else makes it from
 // --from (default origin's main). It never pushes: the release manager pushes
-// develop by hand, and only once the whole check has passed on it.
-// Usage: node develop.mjs --cwd <dir> [--from <ref>] [--json]
+// develop by hand, and only once the whole check has passed on it. In a moved
+// project (`roles: "split"`) only the session holding the release role makes
+// it, naming itself with --as <id>.
+// Usage: node develop.mjs --cwd <dir> [--from <ref>] [--as <id> --data <dir>] [--json]
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { isMain } from './lib/main.mjs';
+import { projectSettings } from './lib/project.mjs';
+import { requireReleaseRole } from './lib/release-role.mjs';
 import { run } from './lib/run.mjs';
 import { readSettings, SettingsError } from './lib/settings.mjs';
 
@@ -46,12 +50,20 @@ function worktreeOf(exec, cwd, branch) {
 /**
  * Make the develop branch and its checkout, where they are not already there.
  * @param {string} projectDir any folder in the project, a worktree included
- * @param {{ from?: string }} opts `from`: the commit a new develop starts at; refused when origin already has develop
+ * @param {{ from?: string, as?: string, dataDir?: string }} opts `from`: the commit a new develop starts at; refused when
+ *   origin already has develop. `as` and `dataDir`: in a moved project, the release role holder's id and the data folder
  * @param {Exec} exec
  * @returns {{ branch: string, worktree: string, made: boolean, onOrigin: boolean, problems: string[] }}
  */
-export function develop(projectDir, { from } = {}, exec = run) {
+export function develop(projectDir, { from, as, dataDir } = {}, exec = run) {
   const { root, common } = mainCheckout(projectDir, exec);
+  let project = null;
+  try {
+    project = projectSettings(root, exec).settings;
+  } catch {
+    // no settings, or settings with problems: read below as before
+  }
+  requireReleaseRole(project, dataDir, as);
   let settings = null;
   try {
     settings = readSettings(root);
@@ -120,13 +132,13 @@ export function develop(projectDir, { from } = {}, exec = run) {
 
 // The command line.
 
-const USAGE = 'Usage: develop.mjs --cwd <dir> [--from <ref>] [--json]';
+const USAGE = 'Usage: develop.mjs --cwd <dir> [--from <ref>] [--as <id> --data <dir>] [--json]';
 
 function parse(argv) {
   const flags = {};
   for (let i = 0; i < argv.length; i += 1) {
     const name = argv[i].startsWith('--') ? argv[i].slice(2) : null;
-    if (name === 'cwd' || name === 'from') {
+    if (name === 'cwd' || name === 'from' || name === 'as' || name === 'data') {
       const value = argv[i + 1];
       if (value === undefined || value.startsWith('--')) throw new Error(`--${name} needs a value. ${USAGE}`);
       flags[name] = value;
@@ -142,7 +154,7 @@ function parse(argv) {
 
 function main(argv) {
   const flags = parse(argv);
-  const done = develop(flags.cwd ?? process.cwd(), { from: flags.from }, run);
+  const done = develop(flags.cwd ?? process.cwd(), { from: flags.from, as: flags.as, dataDir: flags.data }, run);
   if (flags.json) {
     console.log(JSON.stringify(done, null, 2));
     return;

@@ -7,7 +7,8 @@
 // stops for a conflict or a failed check, and run again after the fix, it
 // skips what is merged. A patch is refused: it ships from main (ship.mjs).
 // With --as <id> (the release role holder's id) its push of develop carries
-// DEVKIT_ROLE=<id>, which the push guard's git hook asks for in a moved project.
+// DEVKIT_ROLE=<id>, which the push guard's git hook asks for; in a moved
+// project (`roles: "split"`) it refuses to run for anyone but that holder.
 // Usage: node finish.mjs <branch> [<branch> …] [--no-sweep] [--as <id>] --cwd <dir> --data <dir>
 
 import { existsSync } from 'node:fs';
@@ -19,6 +20,7 @@ import { develop } from './develop.mjs';
 import { setStatus } from './labels.mjs';
 import { isMain } from './lib/main.mjs';
 import { projectSettings } from './lib/project.mjs';
+import { asRoleHolder, requireReleaseRole } from './lib/release-role.mjs';
 import { run } from './lib/run.mjs';
 import { drop, readWork } from './lib/work.mjs';
 import { reportedIssues } from './release-notes.mjs';
@@ -61,16 +63,6 @@ export function sweepPiece(projectDir, dataDir, branch, { keep = [], exec = run 
   return { kept, problems };
 }
 
-/**
- * The options a `git push` of a live branch runs with: DEVKIT_ROLE set to
- * `as`, for the push guard's git hook, when `as` is given.
- * @param {string | undefined} as
- * @returns {{ env?: NodeJS.ProcessEnv }}
- */
-export function asRoleHolder(as) {
-  return as ? { env: { ...process.env, DEVKIT_ROLE: as } } : {};
-}
-
 /** `branches` in an order where a piece built on another listed one comes after it. */
 function ordered(branches, entries) {
   const out = [];
@@ -99,7 +91,9 @@ function ordered(branches, entries) {
 export function finish(projectDir, dataDir, { branches, sweep = true, as, exec = run, runCheck = shellCheck }) {
   if (!branches?.length) throw new Error('name the handed-over branches to finish');
   const top = mainTop(projectDir, exec);
-  const { repo, branches: names } = projectSettings(top, exec).settings;
+  const { settings } = projectSettings(top, exec);
+  const { repo, branches: names } = settings;
+  requireReleaseRole(settings, dataDir, as);
   if (!names.develop) throw new Error('this project has no develop branch: a basics project ships its branch with ship.mjs --branch');
   const entries = new Map(readWork(dataDir, repo).map((e) => [e.branch, e]));
   for (const b of branches) {
@@ -108,7 +102,7 @@ export function finish(projectDir, dataDir, { branches, sweep = true, as, exec =
     if (entry.base === names.main) throw new Error(`${b} is a patch: it ships from main with ship.mjs --branch ${b}, and is merged back into develop then`);
   }
 
-  const tree = develop(top, {}, exec).worktree;
+  const tree = develop(top, { as, dataDir }, exec).worktree;
   const git = (...args) => exec('git', args, { cwd: tree });
   if (existsSync(join(git('rev-parse', '--absolute-git-dir'), 'MERGE_HEAD'))) {
     throw new Error(`a merge is in progress in ${tree}: resolve it and commit, then run finish.mjs again`);
