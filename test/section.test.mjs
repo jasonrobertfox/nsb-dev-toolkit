@@ -92,7 +92,7 @@ test('the AGENTS.md section says where the toolkit is, with no personal path', (
 test('the AGENTS.md section carries the roles, the live branches and the hand-back for any agent', () => {
   const text = filledAgentsSection(split);
   for (const word of ['STANDARD.md', 'ARCHITECT.md', 'BUILDER.md', 'INTEGRATOR.md', 'skills/<name>/SKILL.md', '/devkit:<name>',
-    'develop.mjs', 'finish.mjs', 'ship.mjs', 'refresh.mjs --move', '--as', '--no-verify', 'DEVKIT_ROLE', 'codex-', 'Reports: #n']) {
+    'develop.mjs', 'finish.mjs', 'ship.mjs', 'refresh.mjs --move', '--as', '--no-verify', 'DEVKIT_ROLE', 'codex-', 'CODEX_THREAD_ID', 'Reports: #n']) {
     assert.ok(text.includes(word), `the section lacks ${word}`);
   }
   assert.match(text, /never push `main`, `develop` or `production`/i, 'the live branches, as {{live}} fills them');
