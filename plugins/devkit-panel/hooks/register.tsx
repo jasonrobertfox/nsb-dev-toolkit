@@ -455,6 +455,8 @@ function projectOf(folder: string, projects: readonly Project[]) {
 }
 
 const WORKTREE = /^[a-z]+-(\d+)(?:-(.+))?$/i
+// The Integrator's own checkout, `.claude/worktrees/integrate`.
+const INTEGRATE = 'integrate'
 
 /**
  * How a waiting session reads: its project in the reading (null for none),
@@ -469,13 +471,19 @@ function describe(w: Waiting, projects: readonly Project[]) {
     const shown = rolesShown(p.roles)
     const role = shown.architect?.sessionId === w.id ? 'architect' : shown.integrator?.sessionId === w.id ? 'integrator' : null
     if (role !== null) return { project: p, role, number: null, name: '', otherName: '', says } as const
+    // A builder's session marks its card: its lead issue still out.
+    const builder = p.builders.find(b => b.sessionId === w.id)
+    const lead = builder?.issues.find(n => p.items.some(i => i.number === n))
+    if (lead !== undefined) return { project: p, role: null, number: lead, name: '', otherName: '', says }
   }
   const project = projectOf(w.folder, projects)
   const found = where.worktree === null ? null : WORKTREE.exec(where.worktree)
   const number = found ? Number(found[1]) : null
   const item = number === null ? undefined : project?.items.find(i => i.number === number)
-  let name = 'Main session'
-  if (where.worktree !== null) {
+  // Any other session by its role's checkout, its own title, its worktree's name, or the project folder's.
+  let name = w.title === null ? where.project : shortTitle(w.title)
+  if (where.worktree === INTEGRATE) name = 'Integrator'
+  else if (where.worktree !== null && w.title === null) {
     name = found ? `#${number} ${(found[2] ?? '').replace(/-/g, ' ')}`.trim() : where.worktree
   }
 

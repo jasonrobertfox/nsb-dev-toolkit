@@ -461,8 +461,12 @@ test('each waiting session is drawn in its project, or under Other sessions; a s
     'waiting:f': at(`${portal}/.claude/worktrees/feat-143-work`, 'answer', 'Does it look right?'),
     // A worktree whose number is not on the list: a row under the project's header.
     'waiting:b': at(`${portal}/.claude/worktrees/chore-3-stored-keys-take-the-new`, 'permission prompt'),
-    // The project's main folder.
+    // The project's main folder, with no title: named for the folder.
     'waiting:d': at(`${portal}/`, 'input needed'),
+    // The Integrator's checkout.
+    'waiting:g': at(`${portal}/.claude/worktrees/integrate`, 'permission prompt'),
+    // A session in the project's folder with a title and no role record: named by its title, the acronym off.
+    'waiting:h': { ...at(`${portal}`, 'answer', 'Which first?'), title: 'NP Architect · RC v0.48.0' },
     // A worktree named some other way.
     'waiting:c': at('C:/Software Development/timber-frame/.claude/worktrees/odd-name', 'something new'),
     // Folders under no project of the reading: Other sessions.
@@ -478,7 +482,7 @@ test('each waiting session is drawn in its project, or under Other sessions; a s
     const line = async (first: string | RegExp) => (await ui.find({ type: 'Text', text: first }))?.text
     expect(await line(/Needs you/)).toBeUndefined()
     // One mark for each waiting session.
-    expect(await ui.findAll({ type: 'Text', text: '●' })).toHaveLength(7)
+    expect(await ui.findAll({ type: 'Text', text: '●' })).toHaveLength(9)
 
     // The items asked about: their own lines, the question under them, no status word.
     expect(await ui.find({ type: 'Text', text: '#151' })).toBeDefined()
@@ -494,12 +498,16 @@ test('each waiting session is drawn in its project, or under Other sessions; a s
     // Sessions of a project on no item of it, under its header.
     expect(await line('#3 stored keys take the new')).toBeDefined()
     expect(await line('Waiting on your approval')).toBeDefined()
-    expect(await line('Main session')).toBeDefined()
+    expect(await line('Main session')).toBeUndefined()
+    expect(await line('nsb-portal')).toBeDefined()
+    expect(await line('Integrator')).toBeDefined()
+    expect(await line('Architect · RC v0.48.0')).toBeDefined()
+    expect(await line('Which first?')).toBeDefined()
     // ...between the header's lines and the bar's caption.
     const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
     const where = (text: string | RegExp) => texts.findIndex(t => (typeof text === 'string' ? t === text : text.test(t)))
-    expect(where('Main session')).toBeGreaterThan(where(/^v0\.48\.0 next/))
-    expect(where('Main session')).toBeLessThan(where('2 waiting on you'))
+    expect(where('nsb-portal')).toBeGreaterThan(where(/^v0\.48\.0 next/))
+    expect(where('nsb-portal')).toBeLessThan(where('2 waiting on you'))
     // Other sessions come after every project.
     expect(where('Other sessions')).toBeGreaterThan(where('App rename'))
     expect(await line('Waiting on your answer')).toBeDefined()
@@ -521,7 +529,7 @@ test('each waiting session is drawn in its project, or under Other sessions; a s
 
   // Two from the reading and seven waiting sessions.
   const widget = await $.ui.mount({ ...PANE, surface: 'desktop', props: { ...PANE.props, placement: 'widget' } })
-  expect((await widget.find({ type: 'Text' }))?.text).toBe('9 waiting on you')
+  expect((await widget.find({ type: 'Text' }))?.text).toBe('11 waiting on you')
   // Each project's line counts what is out and what is finished.
   const lines = (await widget.findAll({ type: 'Text' })).map(t => t.text)
   expect(lines).toContain('v0.48.0 1 building · 1 on you · ◆ 1 finished')
@@ -1159,7 +1167,7 @@ test('projects in progress are divided by a rule; the quiet ones are gathered at
     const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
     const where = (text: string) => texts.indexOf(text)
     // In progress first, the one with a session waiting on him leading; then the quiet ones in the reading's order.
-    const order = ['Wabi Sabi web', 'Main session', 'NSB portal', 'Nothing in progress', 'Keep · live v0.53.0',
+    const order = ['Wabi Sabi web', 'wabi-sabi-web', 'NSB portal', 'Nothing in progress', 'Keep · live v0.53.0',
       'Problem: could not read GitHub issues', 'Autogram · nothing shipped yet', 'Other sessions', 'sideline']
     for (const text of order) expect(where(text)).toBeGreaterThan(-1)
     expect(order.map(where)).toEqual(order.map(where).toSorted((a, b) => a - b))
@@ -1178,7 +1186,7 @@ test('projects in progress are divided by a rule; the quiet ones are gathered at
       const rules = (await ui.findAll({ type: 'Text' })).filter(t => /^─+$/.test(t.text))
       expect(rules.map(r => r.text)).toEqual(['─'.repeat(48), '─'.repeat(48)])
       expect(rules.every(r => r.props.dimColor === true && r.props.wrap === 'truncate-end')).toBe(true)
-      expect(texts.indexOf('─'.repeat(48))).toBeGreaterThan(where('Main session'))
+      expect(texts.indexOf('─'.repeat(48))).toBeGreaterThan(where('wabi-sabi-web'))
       expect(texts.indexOf('─'.repeat(48))).toBeLessThan(where('NSB portal'))
     } else {
       expect((await ui.findAll({ type: 'Svg' })).filter(svg => svg.props.alt === '')).toHaveLength(2)
@@ -1375,5 +1383,20 @@ test('a job whose branch and issue are on no card is not drawn', async ($, on) =
   await time.advance(200)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect(await ui.find({ type: 'Text', text: /▸/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+test("a waiting session whose id is a builder's marks that builder's card, wherever its folder is", async ($, on) => {
+  const now = READ_AT + 5_000
+  const { time } = sessions(on, now, {
+    ...portalWith({ builders: [CREW] }),
+    'waiting:b151': { id: 'b151', cwd: 'C:/elsewhere/odd', title: null, waitingFor: 'answer', ask: 'Keep the old view?', seenAt: now - 1_000 },
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const card = (await ui.findAll({ type: 'Button' })).find(b => String(b.props.label).startsWith('Builder #151 '))
+  expect(card?.text).toMatch(/●.*Builder #151 · crew calendar.*#151.*Keep the old view\?/s)
+  expect(await ui.find({ type: 'Text', text: 'Other sessions' })).toBeUndefined()
   await ui.unmount()
 })
