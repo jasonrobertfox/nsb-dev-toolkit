@@ -9,6 +9,7 @@ import {
   readSettings,
   validateSettings,
 } from '../plugins/devkit/scripts/lib/settings.mjs';
+import { acronymOf } from '../plugins/devkit/scripts/lib/names.mjs';
 import { tempRepo } from './helpers.mjs';
 
 const TEMPLATE = join(
@@ -186,4 +187,89 @@ test('the template has no counters, and a project that still has them is valid',
   assert.equal('counters' in template, false);
   assert.deepEqual(validateSettings({ ...template, counters: { migration: 'api/migrations' } }), []);
   assert.deepEqual(validateSettings({ ...template, counters: 5 }), [], 'ignored, whatever it holds');
+});
+
+const split = () => ({ project: 'Example Project', repo: 'owner/example-project', roles: 'split', commands: { check: 'npm test' } });
+
+test('a file with none of the new keys reads as before, with the new keys\' defaults', () => {
+  const managedFull = {
+    ...minimal(), level: 'managed', shipping: 'full', commands: { check: 'npm test', ship: 'npm run ship', rollback: 'npm run back' },
+  };
+  for (const file of [minimal(), managedFull]) {
+    const { dir } = tempRepo();
+    writeSettings(dir, JSON.stringify(file));
+    const settings = readSettings(dir);
+    assert.equal(settings.roles, 'release-manager');
+    assert.equal(settings.acronym, acronymOf(file.project));
+    assert.equal(settings.builders, 3);
+    assert.equal(settings.liveFolder, null);
+    assert.equal(settings.level, file.level);
+    assert.equal(settings.shipping, file.shipping ?? 'light');
+  }
+});
+
+test('roles is release-manager or split', () => {
+  assert.deepEqual(validateSettings({ ...minimal(), roles: 'release-manager' }), []);
+  assert.deepEqual(validateSettings({ ...minimal(), roles: 'split' }), []);
+  const problems = validateSettings({ ...minimal(), roles: 'team' });
+  assert.equal(problems.length, 1);
+  assert.match(problems[0], /roles/);
+});
+
+test('a split project needs no level and reads as managed, shipping full', () => {
+  for (const extra of [{}, { level: 'basics' }, { level: 'huge' }, { shipping: 'heavy' }, { shipping: 'light' }]) {
+    const file = { ...split(), ...extra };
+    assert.deepEqual(validateSettings(file), [], JSON.stringify(extra));
+    const { dir } = tempRepo();
+    writeSettings(dir, JSON.stringify(file));
+    const settings = readSettings(dir);
+    assert.equal(settings.roles, 'split');
+    assert.equal(settings.level, 'managed');
+    assert.equal(settings.shipping, 'full');
+    assert.equal(settings.commands.rollback, null);
+  }
+});
+
+test('acronym is text, trimmed; else the project\'s initials', () => {
+  const { dir } = tempRepo();
+  writeSettings(dir, JSON.stringify({ ...split(), acronym: ' Devkit ' }));
+  assert.equal(readSettings(dir).acronym, 'Devkit');
+  writeSettings(dir, JSON.stringify(split()));
+  assert.equal(readSettings(dir).acronym, 'EP');
+  for (const acronym of ['', '  ', 3]) {
+    const problems = validateSettings({ ...split(), acronym });
+    assert.equal(problems.length, 1, String(acronym));
+    assert.match(problems[0], /acronym/);
+  }
+});
+
+test('builders is a whole number, 1 or more', () => {
+  const { dir } = tempRepo();
+  for (const builders of [1, 5]) {
+    writeSettings(dir, JSON.stringify({ ...split(), builders }));
+    assert.equal(readSettings(dir).builders, builders);
+  }
+  for (const builders of [0, -1, 2.5, '3', null]) {
+    const problems = validateSettings({ ...split(), builders });
+    assert.equal(problems.length, 1, String(builders));
+    assert.match(problems[0], /builders/);
+  }
+});
+
+test('liveFolder is null or a path', () => {
+  const { dir } = tempRepo();
+  for (const [liveFolder, read] of [
+    [null, null],
+    [undefined, null],
+    [{ path: '../app-live' }, { path: '../app-live' }],
+    [{ path: 'C:/live', port: 4000 }, { path: 'C:/live' }],
+  ]) {
+    writeSettings(dir, JSON.stringify({ ...split(), liveFolder }));
+    assert.deepEqual(readSettings(dir).liveFolder, read, JSON.stringify(liveFolder));
+  }
+  for (const liveFolder of ['../x', {}, { path: '' }, []]) {
+    const problems = validateSettings({ ...split(), liveFolder });
+    assert.equal(problems.length, 1, JSON.stringify(liveFolder));
+    assert.match(problems[0], /liveFolder/);
+  }
 });
