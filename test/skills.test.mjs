@@ -30,20 +30,6 @@ const BRIEF = 'templates/work-brief.md';
 /** Every file a session reads as rules. */
 const RULE_FILES = [...PAGES, ...SKILLS.map((s) => `skills/${s}/SKILL.md`), 'skills/ask/mockups.md', BRIEF, SECTION];
 
-/**
- * Scripts and flags other pieces of 0.10.0 add, written into the pages against the design's contracts
- * before they land: each passes only while its script is missing or does not take the flag yet, and
- * is checked for real once it does. Take this list out once those pieces are merged.
- */
-const COMING = {
-  'git-hook.mjs': null,
-  'start-work.mjs': ['intent', 'looks', 'architect', 'over-cap'],
-  'develop.mjs': ['as'],
-  'finish.mjs': ['as'],
-  'ship.mjs': ['as'],
-  'refresh.mjs': ['move', 'as', 'data'],
-};
-
 /** Words, as `wc -w` counts them. */
 const words = (text) => text.split(/\s+/).filter(Boolean).length;
 const lines = (text) => text.trimEnd().split(/\r?\n/).length;
@@ -104,7 +90,6 @@ test('every script, skill and page a rule file names exists', () => {
   for (const file of RULE_FILES) {
     const text = read(file);
     for (const [, script] of text.matchAll(/scripts\/([\w./-]+?\.mjs)/g)) {
-      if (COMING[script] === null && !existsSync(join(PLUGIN, 'scripts', script))) continue;
       assert.ok(existsSync(join(PLUGIN, 'scripts', script)), `${file} names scripts/${script}, which does not exist`);
     }
     for (const [, skill] of text.matchAll(/\/devkit:([\w-]+)/g)) {
@@ -332,10 +317,9 @@ test('every flag a rule file gives a script is one the script accepts', () => {
     const text = read(file);
     for (const [line, script] of text.matchAll(/scripts\/([\w-]+\.mjs)[^`\n]*/g)) {
       if (['work.mjs', 'role.mjs', 'roadmap.mjs', 'look.mjs', 'names.mjs'].includes(script)) continue; // subcommand scripts
-      if (!existsSync(join(PLUGIN, 'scripts', script))) continue; // a script still coming: named in COMING, checked by the test above
+      if (!existsSync(join(PLUGIN, 'scripts', script))) continue; // a missing script fails the test above
       const accepted = acceptedFlags(script);
       for (const [, flag] of line.matchAll(/(?:^|\s)--([a-z][\w-]*)/g)) {
-        if (!accepted.has(flag) && COMING[script]?.includes(flag)) continue;
         assert.ok(accepted.has(flag), `${file} gives ${script} --${flag}, which it does not accept`);
       }
     }
