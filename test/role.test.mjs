@@ -1,11 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { dropRole, readRole, roleFile, takeRole } from '../plugins/devkit/scripts/lib/role.mjs';
+import {
+  dropRole, isAgentName, readArchitect, readRole, recordArchitect, roleFile, takeRole,
+} from '../plugins/devkit/scripts/lib/role.mjs';
 import { tempRepo } from './helpers.mjs';
 
 const SCRIPT = join(
@@ -71,6 +73,75 @@ test('a role file that cannot be read as a holder reads as null', () => {
 test('a repo that is not owner/name is refused', () => {
   assert.throws(() => roleFile(tempData(), '../x'), /owner\/name/);
   assert.throws(() => roleFile(tempData(), 'o/n/x'), /owner\/name/);
+});
+
+test('a take records the agent, claude unless named', () => {
+  const data = tempData();
+  takeRole(data, 'o/n', { sessionId: 'codex-019a', title: 'T', agent: 'codex' });
+  assert.equal(readRole(data, 'o/n').agent, 'codex');
+  takeRole(data, 'o/n', { sessionId: 's1', title: 'T' });
+  assert.equal(readRole(data, 'o/n').agent, 'claude');
+});
+
+test('a 0.9.0 file reads with agent claude and no Architect', () => {
+  const data = tempData();
+  mkdirSync(join(data, 'roles'));
+  writeFileSync(join(data, 'roles', 'o__n.json'), JSON.stringify({ sessionId: 's1', title: 'Release manager (v0.9.0)', since: '2026-12-01T00:00:00.000Z' }));
+  assert.deepEqual(readRole(data, 'o/n'), {
+    sessionId: 's1', title: 'Release manager (v0.9.0)', since: '2026-12-01T00:00:00.000Z', agent: 'claude',
+  });
+  assert.equal(readArchitect(data, 'o/n'), null);
+});
+
+test('the Architect is recorded beside the release role, each kept by the other', () => {
+  const data = tempData();
+  const architect = recordArchitect(data, 'o/n', { sessionId: 'a1', title: 'Devkit Architect · RC v0.10.0' });
+  assert.equal(architect.agent, 'claude');
+  assert.ok(!Number.isNaN(Date.parse(architect.since)));
+  const holder = takeRole(data, 'o/n', { sessionId: 'i1', title: 'Devkit Integrator · v0.10.0' });
+  assert.deepEqual(readArchitect(data, 'o/n'), architect);
+  assert.deepEqual(readRole(data, 'o/n'), holder);
+  const second = recordArchitect(data, 'o/n', { sessionId: 'codex-a2', title: 'Second', agent: 'codex' });
+  assert.deepEqual(readArchitect(data, 'o/n'), second);
+  assert.deepEqual(readRole(data, 'o/n'), holder);
+});
+
+test('drop empties the release role and keeps the Architect', () => {
+  const data = tempData();
+  takeRole(data, 'o/n', { sessionId: 'i1', title: 'I' });
+  const architect = recordArchitect(data, 'o/n', { sessionId: 'a1', title: 'A' });
+  dropRole(data, 'o/n');
+  assert.equal(readRole(data, 'o/n'), null);
+  assert.deepEqual(readArchitect(data, 'o/n'), architect);
+  const raw = JSON.parse(readFileSync(roleFile(data, 'o/n'), 'utf8'));
+  assert.equal('sessionId' in raw, false, 'a 0.9.0 reader sees nobody holding the role');
+  assert.deepEqual(Object.keys(raw), ['architect']);
+
+  const other = tempData();
+  takeRole(other, 'o/n', { sessionId: 'i1', title: 'I' });
+  dropRole(other, 'o/n');
+  assert.equal(existsSync(roleFile(other, 'o/n')), false, 'with no Architect the file goes');
+});
+
+test('an Architect alone is nobody holding the release role', () => {
+  const data = tempData();
+  recordArchitect(data, 'o/n', { sessionId: 'a1', title: 'A' });
+  assert.equal(readRole(data, 'o/n'), null);
+});
+
+test('an architect record that cannot be read is none', () => {
+  const data = tempData();
+  mkdirSync(join(data, 'roles'));
+  for (const architect of ['x', { title: 'T' }, null]) {
+    writeFileSync(join(data, 'roles', 'o__n.json'), JSON.stringify({ sessionId: 's1', title: 'T', since: 'x', architect }));
+    assert.equal(readArchitect(data, 'o/n'), null, JSON.stringify(architect));
+    assert.equal(readRole(data, 'o/n').sessionId, 's1');
+  }
+});
+
+test('an agent name is letters, digits and hyphens, any case', () => {
+  for (const name of ['claude', 'codex', 'Codex', 'agent-2']) assert.ok(isAgentName(name), name);
+  for (const name of ['', 'codex!', 'two words', '--json', 3, undefined]) assert.ok(!isAgentName(name), String(name));
 });
 
 function managedProject() {
