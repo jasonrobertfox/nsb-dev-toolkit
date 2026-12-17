@@ -13,12 +13,20 @@ import { isMain } from './lib/main.mjs';
 import { run } from './lib/run.mjs';
 import { readSettings, SETTINGS_FILE, SettingsError, settingsFrom } from './lib/settings.mjs';
 import { RETIRED_LABELS } from './labels.mjs';
-import { shortTime } from './lib/work.mjs';
+import { readArchitect, readRole } from './lib/role.mjs';
+import { readWork, shortTime } from './lib/work.mjs';
 import { homeAsTilde, problemLine, standing } from './standing.mjs';
 
 /** @typedef {import('./lib/run.mjs').Exec} Exec */
 /** @typedef {import('./standing.mjs').Standing} Standing */
 /** @typedef {{ project: string, folder: string, problems: string[] }} Unread */
+/**
+ * Who holds a role, as the role record says.
+ * @typedef {{ sessionId: string, title: string, since: string, agent: string }} Holder
+ * @typedef {{ architect: Holder | null, release: Holder | null }} Roles
+ * A session building a piece, as the project's board says.
+ * @typedef {{ branch: string, title: string, sessionId: string, issues: number[], state: string }} Builder
+ */
 /**
  * @typedef {{
  *   root: string, at: string,
@@ -203,6 +211,43 @@ export function gatherNeedsYou(projects) {
  * @param {Date} [now]
  * @returns {Dashboard}
  */
+const NO_ROLES = Object.freeze({ architect: null, release: null });
+
+/**
+ * A project's Architect and the holder of its release role, from the role
+ * record in the data folder. Reads only. A record that cannot be read adds a problem line.
+ * @param {string | undefined} data
+ * @param {{ repo?: string, problems: string[] }} project
+ * @returns {Roles}
+ */
+export function rolesOf(data, project) {
+  if (!data || !project.repo) return { ...NO_ROLES };
+  try {
+    return { architect: readArchitect(data, project.repo), release: readRole(data, project.repo) };
+  } catch (err) {
+    project.problems.push(problemLine('could not read the role record', err));
+    return { ...NO_ROLES };
+  }
+}
+
+/**
+ * Every session on a project's board, in board order, by its title. Reads
+ * only. A board that cannot be read is already a problem line of the standing.
+ * @param {string | undefined} data
+ * @param {{ repo?: string }} project
+ * @returns {Builder[]}
+ */
+export function buildersOf(data, project) {
+  if (!data || !project.repo) return [];
+  try {
+    return readWork(data, project.repo).map(({ branch, title, sessionId, issues, state }) => ({
+      branch, title, sessionId, issues: [...issues], state,
+    }));
+  } catch {
+    return [];
+  }
+}
+
 export function dashboard({ root, data }, exec, now = new Date()) {
   const { folders, also, found } = findProjects(root, exec);
   const projects = folders.map((folder) => {
@@ -221,6 +266,9 @@ export function dashboard({ root, data }, exec, now = new Date()) {
       project.problems.push(`its folder is on ${elsewhere.branch ?? 'no branch'}, not ${elsewhere.settings.branches.main}`);
     }
     for (const other of also.get(folder) ?? []) project.problems.push(`also found in ${other}`);
+    // Who the project's sessions are, for a reader that names them by role, such as the side panel.
+    project.roles = rolesOf(data, project);
+    project.builders = buildersOf(data, project);
     return project;
   });
   projects.sort(byActivity);
