@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>The side panel's sessions by role: the look Jason picked</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root { color-scheme: light dark; --bg: #f4f6f5; --card: #ffffff; --ink: #18211d; --muted: #536059; --rule: #c9d2cd; --accent: #378add; }
+@media (prefers-color-scheme: dark) { :root { --bg: #121816; --card: #1c2421; --ink: #e4ebe7; --muted: #9aa8a1; --rule: #3a4541; } }
+body { margin: 0; padding: 1.5rem; background: var(--bg); color: var(--ink); font: 14px/1.4 system-ui, sans-serif; }
+h1 { font-size: 1.1rem; font-weight: 600; margin: 0 0 0.25rem; }
+p { margin: 0 0 1rem; color: var(--muted); max-width: 46rem; }
+.cs { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; max-width: 46rem; align-items: start; }
+.pn { display: flex; flex-direction: column; gap: 6px; min-width: 0; font-size: 12px; padding: 10px; border-radius: 12px; border: 1px solid var(--rule); }
+.pn.rec { border: 2px solid var(--accent); }
+.lt { font-size: 13px; font-weight: 600; } .h { font-size: 16px; font-weight: 600; } .d, .f { color: var(--muted); } .f { font-size: 11px; }
+.ln { display: flex; gap: 5px; align-items: center; min-width: 0; white-space: nowrap; } .t { overflow: hidden; text-overflow: ellipsis; flex: 1; min-width: 0; }
+.cd { background: var(--card); border: 1px solid var(--rule); border-radius: 8px; padding: 4px 7px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.bar { display: flex; gap: 3px; height: 6px; } .bar span { flex: 1; border-radius: 1px; background: #8a96a8; }
+.g { color: #2f9566; } .j { color: #378add; } .b { font-weight: 600; }
+</style>
+</head>
+<body>
+<h1>The side panel's sessions by role: look A, builder-led cards</h1>
+<p>Picked by Jason on 17 December 2026 for issue #35. Drawn from the toolkit's reading that day. The Integrator row and the Codex job under #33 are examples: neither was running.</p>
+<div class="cs">
+<div class="pn rec">
+<div class="lt">A · builder-led cards (picked)</div>
+<div class="h">NSB dev toolkit</div>
+<div class="f">v0.10.0 next · <span class="g">◆</span> 4 finished · live v0.9.0</div>
+<div class="ln"><span class="d">◇</span><span class="t">Architect · RC v0.10.0</span></div>
+<div class="ln"><span class="j">⇄</span><span class="t">Integrator · v0.10.0</span></div>
+<div class="bar"><span></span><span></span><span></span><span></span></div>
+<div class="f">4 building</div>
+<div class="cd"><div class="ln"><span class="d">◔</span><span class="t b">Builder #32 · briefs, jobs, integrator</span></div>
+<div class="ln f"><span>#32</span><span class="t">Builder briefs, Codex jobs on the board…</span></div>
+<div class="ln f"><span>#28</span><span class="t">Track work outsourced to Codex…</span></div></div>
+<div class="cd"><div class="ln"><span class="d">◔</span><span class="t b">Builder #33 · Codex alone</span></div>
+<div class="ln f"><span>#33</span><span class="t">Work with Codex alone: AGENTS.md…</span></div></div>
+<div class="ln f"><span class="j">▸ codex</span><span class="t">Write the drill test · 14:02 · log</span></div>
+<div class="cd"><div class="ln"><span class="d">◔</span><span class="t b">Builder #35 · side panel</span></div>
+<div class="ln f"><span>#35</span><span class="t">The side panel follows the Architect…</span></div></div>
+</div>
+<div class="pn">
+<div class="lt">B · issue-led, as today</div>
+<div class="h">NSB dev toolkit</div>
+<div class="f">v0.10.0 next · <span class="g">◆</span> 4 finished · live v0.9.0</div>
+<div class="f">Architect · RC v0.10.0 · Integrator running</div>
+<div class="bar"><span></span><span></span><span></span><span></span></div>
+<div class="f">4 building</div>
+<div class="cd"><div class="ln"><span class="t b">Builder #32 · briefs, jobs…</span><span class="d">· 2 issues</span></div>
+<div class="ln"><span class="d">◔</span><span class="d">#32</span><span class="t">Builder briefs, Codex jobs…</span></div>
+<div class="ln"><span class="d">◔</span><span class="d">#28</span><span class="t">Track work outsourced…</span></div></div>
+<div class="cd"><div class="ln"><span class="d">◔</span><span class="d">#33</span><span class="t">Work with Codex alone…</span></div>
+<div class="ln f"><span class="t">Builder #33 · Codex alone</span></div>
+<div class="ln f"><span class="j">▸ codex</span><span class="t">Write the drill test · 14:02</span></div></div>
+<div class="cd"><div class="ln"><span class="d">◔</span><span class="d">#35</span><span class="t">The side panel follows…</span></div>
+<div class="ln f"><span class="t">Builder #35 · side panel</span></div></div>
+</div>
+<div class="pn">
+<div class="lt">C · one line per session</div>
+<div class="h">NSB dev toolkit</div>
+<div class="f">v0.10.0 next · <span class="g">◆</span> 4 finished · live v0.9.0</div>
+<div class="bar"><span></span><span></span><span></span><span></span></div>
+<div class="f">4 building</div>
+<div class="cd"><div class="ln"><span class="d">◇</span><span class="t">Architect · RC v0.10.0</span></div></div>
+<div class="cd"><div class="ln"><span class="d">◔</span><span class="t">Builder #32 · briefs, jobs… +#28</span></div></div>
+<div class="cd"><div class="ln"><span class="d">◔</span><span class="t">Builder #33 · Codex alone</span></div>
+<div class="ln f"><span class="j">▸ codex</span><span class="t">Write the drill test · 14:02</span></div></div>
+<div class="cd"><div class="ln"><span class="d">◔</span><span class="t">Builder #35 · side panel</span></div></div>
+<div class="cd"><div class="ln"><span class="j">⇄</span><span class="t">Integrator · v0.10.0</span></div></div>
+</div>
+</div>
+</body>
+</html>
