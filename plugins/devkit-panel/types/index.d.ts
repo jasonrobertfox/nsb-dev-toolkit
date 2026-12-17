@@ -3,9 +3,6 @@ export type Item = { number: number; title: string; status: string; url: string 
 /** The pieces still out (total), each building or waiting on his look, and how many are finished. */
 export type Progress = { total: number; building: number; waiting: number; finished: number }
 
-/** A session on the toolkit's board working on more than one of a project's items, its lead issue first. */
-export type Batch = { title: string; issues: number[] }
-
 /** Where one task of a plan stands: its tests passed, it is begun, or not yet. */
 export type TaskState = 'done' | 'started' | 'todo'
 
@@ -40,8 +37,6 @@ export type Project = {
   finishedAt: string | null
   later: number
   problems: string[]
-  /** The sessions working on several of its items, each drawn as one bubble. */
-  batches: Batch[]
   /** The plans of its pieces being built, each drawn as a bar for each lane under its card. */
   plans: Plan[]
   /** Its Architect and its release role's holder; both null in a reading that names none. */

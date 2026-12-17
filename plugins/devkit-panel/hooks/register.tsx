@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { Elements, EngineInterface, Register, RenderChildren, RenderSurface } from 'claude-code'
 
-import type { Batch, Builder, Holder, Item, Job, Lane, Need, Plan, Progress, Project, Roles, SavedLink, Standing, TaskState, View, Waiting } from '../types'
+import type { Builder, Holder, Item, Job, Lane, Need, Plan, Progress, Project, Roles, SavedLink, Standing, TaskState, View, Waiting } from '../types'
 
 const PANE = 'standing'
 const TITLE = 'Development standing'
@@ -162,13 +162,6 @@ function pick(raw: unknown): Standing {
     const finished = read.length - items.length
     const repo = typeof p.repo === 'string' && /^[\w.-]+\/[\w.-]+$/.test(p.repo) ? p.repo : null
     const open = new Set(items.map(i => i.number))
-    // Only a session's issues that the project lists: a bubble holds two or more of them.
-    const batches: Batch[] = list(p.batches)
-      .map(b => ({
-        title: cut(b.title),
-        issues: [...new Set((Array.isArray(b.issues) ? b.issues : []).map(count))].filter(n => open.has(n)),
-      }))
-      .filter(b => b.issues.length > 1)
     // Each plan's open issues and its lanes, each lane's name a session's words; anything else is left out.
     const plans: Plan[] = list(p.plans)
       .filter(plan => plan !== null && typeof plan === 'object')
@@ -229,7 +222,6 @@ function pick(raw: unknown): Standing {
       finishedAt: repo === null ? null : `https://github.com/${repo}/issues?q=is%3Aissue+is%3Aopen+label%3Afinished`,
       later: count(p.later),
       problems: (Array.isArray(p.problems) ? p.problems : []).map(one => text(one)).filter(Boolean),
-      batches,
       plans,
       roles,
       builders,
@@ -644,15 +636,17 @@ const linkKey = (projectFolder: string, number: number) => `${same(projectFolder
 const STAGES = ['building', 'to-look']
 const stage = (status: string) => Math.max(0, STAGES.indexOf(status))
 
-/** What one card of a project draws: one issue, or a session's several as one bubble. */
+/** What one card of a project draws: one issue, or the issues of one session, led by its title. */
 type Piece = {
   /** Its issues: the lead, then the rest in the reading's order. */
   items: Item[]
-  /** The session's name, for a bubble; null for one issue's card. */
+  /** The title it leads with: its builder's, without the acronym, else the one saved with a shared link; null for one issue's card. */
   name: string | null
-  /** The issue that leads it: a batch's first, else its first in the list. */
+  /** The builder on the board building it; null for none. */
+  builder: Builder | null
+  /** The issue that leads it: its builder's first, else its first in the list. */
   lead: Item
-  /** The status it is at: a bubble's is its least far along issue's. */
+  /** The status it is at: its least far along issue's. */
   status: string
   /** Where a click goes: the session's saved link, else the lead issue on GitHub; null for nowhere. */
   address: string | null
@@ -662,10 +656,10 @@ type Piece = {
 
 /**
  * A project's issues as drawn, each in its place in the list: a card for
- * each, except that a session's several are one bubble. A session's several
- * are those its entry on the toolkit's board names, and those whose saved
- * session links are the same. A bubble is named for the board's entry, else
- * the title saved with the link, and sits where its least far along issue would.
+ * each, except that one session's several are one card. A session's several
+ * are those its builder's entry on the toolkit's board names, and those whose
+ * saved session links are the same. A builder's card leads with its title, any
+ * other with the title saved with the link; it sits where its least far along issue would.
  */
 function piecesOf(p: Project, links: Readonly<Record<string, SavedLink>>): Piece[] {
   const saved = (n: number) => (p.folder === null ? undefined : links[linkKey(p.folder, n)])
@@ -680,8 +674,8 @@ function piecesOf(p: Project, links: Readonly<Record<string, SavedLink>>): Piece
     const [ta, tb] = [top(a), top(b)]
     if (ta !== tb) up.set(tb, ta)
   }
-  for (const batch of p.batches) {
-    const own = batch.issues.filter(n => up.has(n))
+  for (const builder of p.builders) {
+    const own = builder.issues.filter(n => up.has(n))
     for (const n of own.slice(1)) join(own[0] ?? n, n)
   }
   const firstWith = new Map<string, number>()
@@ -701,29 +695,33 @@ function piecesOf(p: Project, links: Readonly<Record<string, SavedLink>>): Piece
       p.plans.find(plan => items.some(i => plan.issues.includes(i.number))))?.lanes ?? []
   const pieces = [...groups.values()].map((items): Piece => {
     const only = items[0] as Item
-    if (items.length === 1) {
+    const numbers = new Set(items.map(i => i.number))
+    const builder = p.builders.find(b => b.issues.some(n => numbers.has(n))) ?? null
+    if (items.length === 1 && builder === null) {
       return {
         items,
         name: null,
+        builder,
         lead: only,
         status: only.status,
         address: saved(only.number)?.link ?? only.url,
         lanes: lanesFor(only, items),
       }
     }
-    const numbers = new Set(items.map(i => i.number))
-    const batch = p.batches.find(b => b.issues.some(n => numbers.has(n)))
-    const lead = items.find(i => i.number === batch?.issues.find(n => numbers.has(n))) ?? only
+    const lead = items.find(i => i.number === builder?.issues.find(n => numbers.has(n))) ?? only
     const link = [lead, ...items].map(i => saved(i.number)).find(one => one !== undefined)
+    // The builder's own session first, wherever its folder is.
+    const own = builder?.sessionId == null ? undefined : links[SESSION_PREFIX + builder.sessionId]
     const least = Math.min(...items.map(i => stage(i.status)))
 
     return {
-      // The lead first, as the session's name is its; then the rest in the list's order.
+      // The lead first, as the title is its session's; then the rest in the list's order.
       items: [lead, ...items.filter(i => i !== lead)],
-      name: batch?.title || link?.title || 'One session',
+      name: builder === null ? link?.title || 'One session' : shortTitle(builder.title) || `#${lead.number}`,
+      builder,
       lead,
       status: STAGES[least] ?? 'building',
-      address: link?.link ?? lead.url,
+      address: own?.link ?? link?.link ?? lead.url,
       lanes: lanesFor(lead, items),
     }
   })
@@ -931,6 +929,19 @@ export const register: Register = on => {
         </Box>
       )
     }
+    /** An issue's dim line under a builder's title: its number and its title, cut where the card ends. */
+    const issueNote = (item: Item) => (
+      <Box flexDirection="row" gap={1} minWidth={0} paddingLeft={2}>
+        <Text dimColor size="footnote">
+          #{item.number}
+        </Text>
+        <Box flexGrow={1} flexShrink={1} minWidth={0} overflow="hidden">
+          <Text dimColor size="footnote" wrap="truncate-end">
+            {fit(item.title, room(4 + 2 + String(item.number).length + 2 + 2))}
+          </Text>
+        </Box>
+      </Box>
+    )
     // A lane's name takes the same width on every line, so each lane's bar starts at the same column.
     const nameWidth = columns === null ? 16 : Math.min(16, Math.max(6, Math.floor(columns / 3)))
     /** A lane's one line: its name (none for a plan's only, unnamed lane), its bar, and its count or ✓ when done. */
@@ -1258,28 +1269,28 @@ export const register: Register = on => {
                       )
                     }
 
-                    // A session's several issues: one bubble, led by the session's name and how many, then a line for each.
-                    const many = `· ${piece.items.length} issues`
-                    // The card's border and padding take 4, the dot 2, the count its own and a space, and 2 spare.
-                    const nameRoom = room(4 + (says === undefined ? 0 : 2) + many.length + 1 + 2)
+                    // A builder's piece: its title, then a dim line for each of its issues, the question, its lanes.
+                    const icon = STATUS_ICON[status] ?? STATUS_ICON.building
+                    // The card's border and padding take 4, the icon 2, and 2 spare.
                     const header = (
                       <Box flexDirection="row" gap={1} minWidth={0}>
-                        {says !== undefined && <Text color="warning">●</Text>}
+                        <Text color={icon?.color} dimColor={icon?.dim}>
+                          {icon?.glyph}
+                        </Text>
                         <Box flexShrink={1} minWidth={0} overflow="hidden">
                           <Text weight="semibold" wrap="truncate-end">
-                            {fit(piece.name, nameRoom)}
+                            {fit(piece.name, room(4 + 2 + 2))}
                           </Text>
                         </Box>
-                        <Text dimColor>{many}</Text>
                       </Box>
                     )
 
                     return (
                       <Button
-                        key={`bubble-${at}-${piece.lead.number}`}
+                        key={`card-${at}-${piece.lead.number}`}
                         plain
                         label={withLanes(
-                          `${piece.name}, ${piece.items.length} issues (${piece.items.map(i => `#${i.number}`).join(', ')}), ${words(status)}`,
+                          `${piece.name}, ${piece.items.map(i => `#${i.number} ${cut(i.title)}`).join(', ')}, ${words(status)}`,
                           lanes,
                         )}
                         onPress={press}
@@ -1289,8 +1300,8 @@ export const register: Register = on => {
                           e.surface,
                           <Box flexDirection="column" minWidth={0}>
                             {header}
+                            {piece.items.map(item => issueNote(item))}
                             {question}
-                            {piece.items.map(item => issueLine(item, item.status))}
                             {laneLines}
                           </Box>,
                         )}
