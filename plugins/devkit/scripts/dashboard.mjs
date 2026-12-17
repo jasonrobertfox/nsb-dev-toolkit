@@ -13,7 +13,8 @@ import { isMain } from './lib/main.mjs';
 import { run } from './lib/run.mjs';
 import { readSettings, SETTINGS_FILE, SettingsError, settingsFrom } from './lib/settings.mjs';
 import { RETIRED_LABELS } from './labels.mjs';
-import { problemLine, standing } from './standing.mjs';
+import { shortTime } from './lib/work.mjs';
+import { homeAsTilde, problemLine, standing } from './standing.mjs';
 
 /** @typedef {import('./lib/run.mjs').Exec} Exec */
 /** @typedef {import('./standing.mjs').Standing} Standing */
@@ -239,6 +240,9 @@ export function byActivity(a, b) {
 
 // The text
 
+/** A job's piece as `#n`, its lead issue, or its branch when it has none. */
+const jobIssue = (job) => (job.issues?.length ? `#${job.issues[0]}` : job.branch);
+
 /** A title cut to 48 characters, ending in … when cut. */
 const cut = (title) => (title.length > TITLE_WIDTH ? `${title.slice(0, TITLE_WIDTH - 1)}…` : title);
 const widest = (texts) => Math.max(0, ...texts.map((t) => t.length));
@@ -300,6 +304,10 @@ export function renderText(d) {
       // The finished pieces are counted in the header, not listed.
       for (const i of outOf(p)) {
         lines.push(`  ${`#${i.number}`.padEnd(numW)} ${cut(i.title).padEnd(tw)}  ${statusWords(i.status)}`);
+      }
+      for (const job of p.jobs ?? []) {
+        const log = job.log ? `, log ${homeAsTilde(job.log)}` : '';
+        lines.push(`  ▸ ${job.agent} on ${jobIssue(job)}: ${job.task}, since ${shortTime(job.since)}${log}`);
       }
       if (p.items.length === 0 && p.problems.length === 0) lines.push('  nothing in flight');
       if (p.later > 0) lines.push(`  later: ${p.later} not started`);
@@ -413,6 +421,10 @@ ul { list-style: none; margin: 0; padding: 0; }
 .row:last-child { border-bottom: 1px solid var(--rule); }
 .num { color: var(--muted); }
 .chip { justify-self: end; font-size: 0.8125rem; font-weight: 500; line-height: 1.6; padding: 0 0.5rem; border-radius: 999px; white-space: nowrap; color: var(--ink); background: color-mix(in srgb, var(--st) 22%, var(--bg)); }
+.jobs { margin-top: 0.75rem; }
+.job { display: grid; grid-template-columns: auto 1fr; gap: 0.125rem 0.75rem; align-items: baseline; padding: 0.375rem 0; }
+.job .chip { justify-self: start; }
+.jwhen { grid-column: 2; color: var(--muted); font-size: 0.875rem; }
 .quiet { color: var(--muted); font-size: 0.875rem; margin-top: 0.75rem; }
 .warn { margin-top: 0.75rem; font-family: var(--font-body); }
 footer { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--rule); color: var(--muted); font-size: 0.875rem; }
@@ -470,6 +482,20 @@ function progressBlock(p) {
     + `<p class="caption">${esc(caption)}</p></div>`;
 }
 
+/** The jobs another agent is running for the project's pieces: the agent as a chip, the issue, the task, since when and its log. */
+function jobsList(p) {
+  const urls = new Map((p.items ?? []).map((i) => [i.number, i.url]));
+  const rows = p.jobs.map((job) => {
+    const n = job.issues?.[0];
+    const piece = n === undefined ? esc(job.branch) : issueRef(n, urls.get(n));
+    const log = job.log ? ` · <span class="log">${esc(homeAsTilde(job.log))}</span>` : '';
+    return `<li class="job"><span class="chip st-building">${esc(job.agent)}</span>`
+      + `<span class="jtask"><span class="num">${piece}</span> ${esc(job.task)}</span>`
+      + `<span class="jwhen">since ${when(job.since)}${log}</span></li>`;
+  });
+  return `<ul class="jobs">\n${rows.join('\n')}\n</ul>`;
+}
+
 function projectSection(p, year) {
   const parts = [];
   if (!isRead(p)) parts.push(`<h2><span class="proj">${esc(p.project)}</span></h2>`);
@@ -486,6 +512,7 @@ function projectSection(p, year) {
         + `<span class="title">${esc(i.title)}</span>`
         + `<span class="chip st-${statusClass(i.status)}">${esc(statusWords(i.status))}</span></li>`).join('\n')}\n</ul>`);
     }
+    if (p.jobs?.length) parts.push(jobsList(p));
   }
   for (const problem of p.problems) parts.push(`<p class="warn"><strong>Problem:</strong> ${esc(problem)}</p>`);
   if (isRead(p)) {

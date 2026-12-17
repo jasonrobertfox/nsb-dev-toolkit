@@ -79,6 +79,20 @@ function cleanJob(obj) {
   };
 }
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const p2 = (n) => String(n).padStart(2, '0');
+
+/**
+ * An ISO time in local time as "17 Dec 14:02", or as it is when it is not a time.
+ * @param {string} iso
+ * @returns {string}
+ */
+export function shortTime(iso) {
+  const t = new Date(iso);
+  if (Number.isNaN(t.getTime())) return String(iso);
+  return `${t.getDate()} ${MONTHS[t.getMonth()]} ${p2(t.getHours())}:${p2(t.getMinutes())}`;
+}
+
 /**
  * The jobs of an entry still running, oldest first.
  * @param {{ jobs?: Job[] }} entry

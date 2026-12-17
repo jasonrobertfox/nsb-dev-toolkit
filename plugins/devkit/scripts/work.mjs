@@ -13,7 +13,7 @@ import { resolve } from 'node:path';
 import { isMain } from './lib/main.mjs';
 import { run } from './lib/run.mjs';
 import { readSettings } from './lib/settings.mjs';
-import { board, claim, cloneOf, drop, endJob, runningJobs, setState, startJob } from './lib/work.mjs';
+import { board, claim, cloneOf, drop, endJob, runningJobs, setState, shortTime, startJob } from './lib/work.mjs';
 
 const USAGE = 'usage: work.mjs claim|hand-over|drop <branch> | job <branch> start|end | list [--json], with --cwd <dir> --data <dir>';
 
@@ -53,16 +53,6 @@ function issueList(text) {
 }
 
 const STATE_WORDS = { building: 'building', 'handed-over': 'handed over' };
-
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const p2 = (n) => String(n).padStart(2, '0');
-
-/** An ISO time in local time as "17 Dec 14:02", or as it is when it is not a time. */
-export function shortTime(iso) {
-  const t = new Date(iso);
-  if (Number.isNaN(t.getTime())) return String(iso);
-  return `${t.getDate()} ${MONTHS[t.getMonth()]} ${p2(t.getHours())}:${p2(t.getMinutes())}`;
-}
 
 /** A running job as words: `codex job running: task 3 (since 17 Dec 14:02, log <file>)`. */
 export function jobWords(job) {

@@ -134,6 +134,15 @@ test('the work in flight leaves out the session\'s own branch, and no work adds 
   assert.doesNotMatch(startLine({ ...base }), /In flight/);
 });
 
+test('the work in flight says when a job is running on a branch, and an ended job says nothing', () => {
+  const job = (more = {}) => ({ ref: null, agent: 'codex', task: 't', log: null, since: '2026-12-17T10:00:00.000Z', ended: null, result: null, ...more });
+  const withJob = { ...bills, jobs: [job()] };
+  const bare = { branch: 'feat/15-a', paths: [], state: 'building', jobs: [job(), job({ agent: 'other' })] };
+  const ended = { ...login, jobs: [job({ ended: '2026-12-17T11:00:00.000Z', result: 'ok' })] };
+  const text = startLine({ ...base, work: [withJob, bare, ended] });
+  assert.match(text, /^In flight: feat\/12-bills \(src\/bills; codex job running\), feat\/15-a \(2 jobs running\), fix\/14-login \(handed over\)$/m);
+});
+
 test('every case is seven lines at most', () => {
   const cases = [
     { ...base, settings: null },
