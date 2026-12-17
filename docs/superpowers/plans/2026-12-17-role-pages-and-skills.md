@@ -57,34 +57,34 @@ These are calls this plan makes where the design leaves room. Each changes what 
 - Modify: `plugins/devkit/skills/ask/SKILL.md`, `plugins/devkit/STANDARD.md` (Asking Jason → one line under Sessions), `plugins/devkit/RELEASE.md` (superpowers row), `plugins/devkit/skills/start-feature/SKILL.md` (step 7), `plugins/devkit/templates/claude-md-section.md` (the deferring line), `README.md` (the ask line)
 - Test: `test/skills.test.mjs`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
   - `test('"one question at a time" is only in the two section templates')`: for every rule file and `README.md`, except `templates/claude-md-section.md` and `templates/agents-md-section.md`, `assert.doesNotMatch(text, /one question at a time/i)`.
   - `test('how to ask Jason is his own instructions\' to say')`: `STANDARD.md` has no `^## Asking Jason`, and has one line matching `/own instructions[^\n]*\/devkit:ask/`. The ask skill's first body line matches `/own instructions/`. The section template matches `/own instructions[^\n]*win/` and `/one question at a time[^\n]*two to four lettered options/`.
   - `test('the ask skill has a fourth size, a page of decisions')`: `/\*\*Page of decisions\*\*/`, `/templates\/roadmap\.html/`, `/numbered/`, `/lettered/`, `/answered in one line/`.
   - Change the triggers: `ask` keeps `'AskUserQuestion', 'next-step box', 'screen', 'layout', 'where something sits', 'never ASCII art'`.
   - Rule D10 (`/two to four lettered alternatives/`) is no longer in the section, so the pattern becomes `/two to four, lettered/` (the ask card).
-- [ ] **Step 2:** `node --test test/skills.test.mjs`. Expect FAIL on all three new tests.
-- [ ] **Step 3: Rewrite.**
+- [x] **Step 2:** `node --test test/skills.test.mjs`. Expect FAIL on all three new tests.
+- [x] **Step 3: Rewrite.**
   - Ask skill: the first line says how to talk to Jason, and when and how many questions to ask, is his own instructions' to say; this skill is how the thing you ask with is made. The card stays. The sizes become Words, Visual, Big feature and **Page of decisions**: the roadmap template's styles and drawing kit, decisions numbered, options lettered and drawn, the pick marked, answered in one line. "Never" keeps only ASCII art, no recommendation without its reason, and two decisions drawn in one card. The description keeps its triggers and drops "one decision card".
   - `STANDARD.md`: one line under Sessions.
   - `RELEASE.md` brainstorming row: "kept; it ends at the approved design: …", without "one question at a time".
   - start-feature step 7: drop "one question at a time".
   - Section: the deferring line, written once: how to talk to Jason and ask him is his own instructions' to say, and they win; a session without them asks one question at a time, with two to four lettered options and its pick; a plain go-ahead is one line, yes or no. Draw anything visual, never ASCII art.
   - README `skills/ask/` line: "how a question to Jason is made: a card, a mockup or a page of decisions".
-- [ ] **Step 4:** `node --test test/skills.test.mjs test/section.test.mjs test/audit.test.mjs test/new-project.test.mjs`. Expect PASS.
-- [ ] **Step 5:** Commit. "Asking Jason is his own instructions' to say: the ask skill keeps the how-to and gains a page of decisions, and the section defers." `Reports: #27`
+- [x] **Step 4:** `node --test test/skills.test.mjs test/section.test.mjs test/audit.test.mjs test/new-project.test.mjs`. Expect PASS.
+- [x] **Step 5:** Commit. "Asking Jason is his own instructions' to say: the ask skill keeps the how-to and gains a page of decisions, and the section defers." `Reports: #27`
 
 ### Task 2: The old way, headed, and no model named
 
 **Files:** Modify: `plugins/devkit/RELEASE.md`, `plugins/devkit/skills/release-manager/SKILL.md`, `plugins/devkit/WORK.md` (heading only; the body changes in Task 3). Test: `test/skills.test.mjs`.
 
-- [ ] **Step 1: Failing tests.**
+- [x] **Step 1: Failing tests.**
   - The banned words gain `/\bFable\b/`, `/\bOpus\b/`, `/\bSonnet\b/` and `/runs on /i`, in every rule file.
   - `test('the old way is headed as the way of a project that has not moved')`: the first paragraph after the `# ` heading of `RELEASE.md`, `WORK.md` and the release-manager skill matches `/roles/` and `/not moved/`, and names its new page or pages.
-- [ ] **Step 2:** Run. Expect FAIL (Fable, Opus; no heading).
-- [ ] **Step 3:** A heading line in each. Remove "It runs on Fable", "Work sessions run on Opus…", "Not on Fable? …", "the newest Opus model unless…" and "on Fable". Their place: "the session that starts another picks its model by the work", in `STANDARD.md` Roles (Task 6), which holds it once. The release-manager skill's "The toolkit itself ships as `/devkit:improve-toolkit` says" becomes `/devkit:integrator` in Task 7.
-- [ ] **Step 4:** Run `test/skills.test.mjs test/roadmap-skill.test.mjs`. Expect PASS.
-- [ ] **Step 5:** Commit. `Reports: #29`
+- [x] **Step 2:** Run. Expect FAIL (Fable, Opus; no heading).
+- [x] **Step 3:** A heading line in each. Remove "It runs on Fable", "Work sessions run on Opus…", "Not on Fable? …", "the newest Opus model unless…" and "on Fable". Their place: "the session that starts another picks its model by the work", in `STANDARD.md` Roles (Task 6), which holds it once. The release-manager skill's "The toolkit itself ships as `/devkit:improve-toolkit` says" becomes `/devkit:integrator` in Task 7.
+- [x] **Step 4:** Run `test/skills.test.mjs test/roadmap-skill.test.mjs`. Expect PASS.
+- [x] **Step 5:** Commit. `Reports: #29`
 
 ### Task 3: `BUILDER.md`, with `WORK.md` its difference page
 
@@ -93,15 +93,15 @@ These are calls this plan makes where the design leaves room. Each changes what 
 **Interfaces:**
 - Produces: the page `BUILDER.md` with `## From the brief to the hand-back`, `## While you build` and `## Superpowers in a builder`. Skills point to it by name.
 
-- [ ] **Step 1: Failing tests.**
+- [x] **Step 1: Failing tests.**
   - `PAGES` gains `BUILDER.md`. Caps: `BUILDER.md` 60 lines, `WORK.md` 30.
   - The superpowers-table test covers `BUILDER.md` (and keeps `WORK.md`'s table, which holds only its differing rows).
   - One place per rule, counted within each way: old = `WORK.md`, `RELEASE.md`, `skills/release-manager`; new = everything else but the section. Each rule is in at most one file per way, and the files of one way may not repeat a rule the other way's pages already hold, unless the file is `RELEASE.md` or the release-manager skill (call 2).
   - D26 becomes "a builder starts its own dev servers" (`/starts? (its|your) own dev servers?/`), in exactly one file.
   - A new rule pattern, "a different feature filed without asking" (`/no milestone and no label/`).
   - Word budgets. A builder reads the brief, `STANDARD.md`, `BUILDER.md`, the section and hand-over: at most 3,150 words, the same cap as today. A work session in a project that has not moved reads those plus `WORK.md`: at most 3,500 words.
-- [ ] **Step 2:** Run. Expect FAIL (no `BUILDER.md`).
-- [ ] **Step 3: Write `BUILDER.md`.**
+- [x] **Step 2:** Run. Expect FAIL (no `BUILDER.md`).
+- [x] **Step 3: Write `BUILDER.md`.**
   - The flow: claim; read the brief's intent; design with Jason by `superpowers:brainstorming`, with no question about what the intent or the project settles; "prototype first" where it is a new screen; commit the design; the plan under `docs/superpowers/plans/` with lanes; one note to the Architect, "plan ready"; build on its "go".
   - `to-look` while Jason looks at a design, a prototype or a screen. The brief says whether the look comes before merge or on `develop`.
   - Build test-first; only the tests for what you touch. Codex jobs recorded with `work.mjs job <branch> start|end`. Hand back with `/devkit:hand-over`, with no "done" from Jason.
@@ -110,17 +110,17 @@ These are calls this plan makes where the design leaves room. Each changes what 
   - Dev servers: your own, on `ports.mjs take`'s port, whenever you need one, stopped at hand-back. You stop only your own.
   - Never: start a session, merge, ship, or edit another project (dependency work is in `STANDARD.md`). Work in your worktree, never the main checkout.
   - Superpowers table: brainstorming is kept, and the builder runs it. writing-plans is kept, with no yes from Jason: the Architect checks the plan. Then executing-plans, TDD, debugging, verification and subagents as `WORK.md` has them now. requesting-code-review is not run. finishing-a-development-branch is never run.
-- [ ] **Step 4: Rewrite `WORK.md`** as "a work session in a project that has not moved follows `BUILDER.md`, with these differences". The design is approved before you start: brainstorming is not run, and you ask Jason only what it leaves open. The plan is shown to Jason with `to-look`, and you wait for his OK before any code. The release manager stands in for the Architect. A different feature is asked of Jason before it is filed. Its superpowers rows: brainstorming not run, writing-plans with Jason's OK.
-- [ ] **Step 5:** Run `test/skills.test.mjs test/start-work.test.mjs`. Expect PASS. `start-work` still points briefs at `WORK.md`, and D changes that for `split`.
-- [ ] **Step 6:** Commit. `Reports: #29`
+- [x] **Step 4: Rewrite `WORK.md`** as "a work session in a project that has not moved follows `BUILDER.md`, with these differences". The design is approved before you start: brainstorming is not run, and you ask Jason only what it leaves open. The plan is shown to Jason with `to-look`, and you wait for his OK before any code. The release manager stands in for the Architect. A different feature is asked of Jason before it is filed. Its superpowers rows: brainstorming not run, writing-plans with Jason's OK.
+- [x] **Step 5:** Run `test/skills.test.mjs test/start-work.test.mjs`. Expect PASS. `start-work` still points briefs at `WORK.md`, and D changes that for `split`.
+- [x] **Step 6:** Commit. `Reports: #29`
 
 ### Task 4: `ARCHITECT.md`
 
 **Files:** Create: `plugins/devkit/ARCHITECT.md`. Test: `test/skills.test.mjs`.
 
-- [ ] **Step 1: Failing tests.** `PAGES` gains it, capped at 70 lines; it has its superpowers table. `test('the architect page places issues, frames pieces, checks plans and never ships')` checks for: `/duplicates/`, `/severity/i`, `/reproduc/`, `/backlog/`, `/ownership/`, `/merge order/`, `/subagent/`, `/never merges/`, `/docs\/product-decisions\.md/`.
-- [ ] **Step 2:** Run. Expect FAIL.
-- [ ] **Step 3: Write it.**
+- [x] **Step 1: Failing tests.** `PAGES` gains it, capped at 70 lines; it has its superpowers table. `test('the architect page places issues, frames pieces, checks plans and never ships')` checks for: `/duplicates/`, `/severity/i`, `/reproduc/`, `/backlog/`, `/ownership/`, `/merge order/`, `/subagent/`, `/never merges/`, `/docs\/product-decisions\.md/`.
+- [x] **Step 2:** Run. Expect FAIL.
+- [x] **Step 3: Write it.**
   - The role: one per project, standing; titled by `names.mjs architect`, renamed when the release ships; recorded by `role.mjs architect`. It never merges, ships or builds a piece, and its knowledge lives in issues, the roadmap page and `docs/product-decisions.md`.
   - Placing an issue: read it and its comments as evidence; look for duplicates and shipped work first; weigh severity, real impact and a reproduction before scheduling. It goes into a release's milestone or the backlog. A piece's follow-up goes to its builder while that builder is open. Decisions are recorded on GitHub.
   - Planning: one piece per area. Parallel work is agreed first (ownership, dependencies, merge order, shared numbers) and written down. Shared packages, a release past three pieces and the milestone are done as part of planning, each a line on the design page with no yes. Only what crosses pieces is framed.
@@ -130,26 +130,26 @@ These are calls this plan makes where the design leaves room. Each changes what 
   - Moving a project over: the design's paragraph, as a rule.
   - Closing: rename, and archive the Integrator.
   - Superpowers table: brainstorming not run (each builder runs it); writing-plans not run; the plan and hand-back checks run by subagent; requesting-code-review not run (the Integrator's one pass); systematic-debugging not run.
-- [ ] **Step 4:** Run. Expect PASS.
-- [ ] **Step 5:** Commit. `Reports: #29`
+- [x] **Step 4:** Run. Expect PASS.
+- [x] **Step 5:** Commit. `Reports: #29`
 
 ### Task 5: `INTEGRATOR.md`, and the sweep rule moved there
 
 **Files:** Create: `plugins/devkit/INTEGRATOR.md`. Modify: `plugins/devkit/RELEASE.md` (Closing's sweep line becomes a pointer), `plugins/devkit/skills/cleanup/SKILL.md` (points to `INTEGRATOR.md`'s Closing, and the Integrator closes with no question). Test: `test/skills.test.mjs`, `test/cleanup-skill.test.mjs`.
 
-- [ ] **Step 1: Failing tests.**
+- [x] **Step 1: Failing tests.**
   - `PAGES` gains it, capped at 70 lines, with its superpowers table.
   - `test('the integrator page')` checks for: `/diffstat/`, `/deletions/`, `/fast-forward/`, `/\.claude\/worktrees\/integrate/`, `/one review pass/i`, `/one line/`, `/patch[^\n]*tells him after/`, `/no question/`.
   - The one-place rule "what a sweep may remove" (`/never unmerged work/`) is in `INTEGRATOR.md` only, across both ways.
-- [ ] **Step 2:** Run. Expect FAIL.
-- [ ] **Step 3: Write it.**
+- [x] **Step 2:** Run. Expect FAIL.
+- [x] **Step 3: Write it.**
   - The role: takes the release role (`role.mjs take … --agent`), titled by `names.mjs integrator`, short-lived; no feature work. It changes files only for a conflict, a broken check, a review finding, the toolkit's sections, or the changelog.
   - Merging: in `.claude/worktrees/integrate`; only work handed back and checked by the Architect; read the diffstat first and look at unexpected deletions; a hard conflict goes back to the builder; the whole check once per merge; push `develop`; the live folder only fast-forwards, and when it cannot, say why and leave it.
   - The release: freeze; one review pass against the designs; unfinished work split into issues before the ship; a minor release gets one line to Jason; a patch ships when green and tells him after; `ship.mjs --as`; the Actions page.
   - Closing, always, no question: the builders archived; the sweep, with its rule moved here from `RELEASE.md`; the dashboard and the roadmap; Keep; the role dropped.
   - Superpowers table: requesting-code-review is the one pass; receiving-code-review kept; systematic-debugging for a failed check at a merge; verification is the receipt; brainstorming not run.
-- [ ] **Step 4:** Run `test/skills.test.mjs test/cleanup-skill.test.mjs`. Expect PASS.
-- [ ] **Step 5:** Commit. `Reports: #29`
+- [x] **Step 4:** Run `test/skills.test.mjs test/cleanup-skill.test.mjs`. Expect PASS.
+- [x] **Step 5:** Commit. `Reports: #29`
 
 ### Task 6: `STANDARD.md` for both ways
 
@@ -158,12 +158,12 @@ These are calls this plan makes where the design leaves room. Each changes what 
 **Interfaces:**
 - Produces: the `COMING` map in `skills.test.mjs`, `{ script: [flags] | null }`, where `null` means the script itself is coming. It is used by the existence and flag tests. Entries: `git-hook.mjs: null`, `start-work.mjs: ['intent','looks','architect','over-cap']`, `finish.mjs: ['as']`, `ship.mjs: ['as']`, `refresh.mjs: ['move','data']`. `git-hook.mjs` and `names.mjs` join the subcommand list once checked against the contract.
 
-- [ ] **Step 1: Failing tests.**
+- [x] **Step 1: Failing tests.**
   - `test('the standard serves both ways')`: there is `^## Roles` and `^## What a project has`, and no `^## Levels and weight`. The page names `` `roles` ``, `"split"`, all five role pages, `DEVKIT_ROLE`, `git-hook.mjs`, `` `acronym` ``, `` `builders` ``, `` `liveFolder` `` and `/never a process question/i`. The opening paragraph names `AGENTS.md`.
   - The `COMING` map, with the existence and flag tests reading it.
   - One-place patterns: "stage explicit paths" (`/by (its|their) paths?/`) and "dependency work" (`/files an issue in that (repo|project)/`).
-- [ ] **Step 2:** Run. Expect FAIL.
-- [ ] **Step 3: Rewrite.**
+- [x] **Step 2:** Run. Expect FAIL.
+- [x] **Step 3: Rewrite.**
   - Opening: every session, both ways. `roles: "split"` means the three role pages; anything else means `WORK.md` and `RELEASE.md`. The toolkit governs shared practice, and a project's rules are readable by any agent through the `CLAUDE.md` and `AGENTS.md` sections.
   - Branches: plus "never in the main checkout".
   - Issues: explicit paths staged; where a piece stands is read from the label, the board and git, never from memory. A milestone is a release (in `split` always), with no priority labels, and the roadmap orders the backlog.
@@ -172,107 +172,109 @@ These are calls this plan makes where the design leaves room. Each changes what 
   - What a project has: the toolkit sees what a project has and asks no level or weight question in `split`. The settings keys (`roles`, `acronym`, `builders`, `liveFolder`, and `level`/`shipping` for the old way). The commands. `audit.mjs`.
   - Checking and Cloud sessions: the `AGENTS.md` section added, so "the one copy allowed" becomes the two sections.
   - Cap: `STANDARD.md` goes from 70 to 80 lines if needed, and must still meet Task 3's word budgets.
-- [ ] **Step 4:** Run. Expect PASS.
-- [ ] **Step 5:** Commit. `Reports: #29`
+- [x] **Step 4:** Run. Expect PASS.
+- [x] **Step 5:** Commit. `Reports: #29`
 
 ### Task 7: The `architect` and `integrator` skills (with `superpowers:writing-skills`)
 
 **Files:** Create: `plugins/devkit/skills/architect/SKILL.md`, `plugins/devkit/skills/integrator/SKILL.md`. Modify: `plugins/devkit/skills/release-manager/SKILL.md` (the toolkit ships as `/devkit:integrator` says), `plugins/devkit/skills/improve-toolkit/SKILL.md` (its "Shipping the toolkit" and "last good version" parts move to integrator). Test: `test/skills.test.mjs`.
 
-- [ ] **Step 1: Failing tests.**
+- [x] **Step 1: Failing tests.**
   - `SKILLS` gains both, each capped at 60 lines.
   - Triggers. Architect: `'architect'`, `'start an architect'`, `'plan the work'`, `'move this project over'`, `` '`split`' ``. Integrator: `'integrator'`, `'merge the finished work'`, `'ship the release'`, `` '`split`' ``.
   - The release-manager description names `` `split` `` too, so it gives way in a moved project.
   - The flag test now covers these through `COMING`.
-- [ ] **Step 2:** Run. Expect FAIL.
-- [ ] **Step 3: Write them.** Steps only; each opens with "Your rules are `ARCHITECT.md` (or `INTEGRATOR.md`) and `STANDARD.md`".
+- [x] **Step 2:** Run. Expect FAIL.
+- [x] **Step 3: Write them.** Steps only; each opens with "Your rules are `ARCHITECT.md` (or `INTEGRATOR.md`) and `STANDARD.md`".
   - Architect: Starting (`names.mjs architect`, `role.mjs architect <id> "<title>" --agent`, set the title, and in a project not yet `split`, Moving over with `refresh.mjs --move --cwd . --data`, the role taken and dropped around its commit). Placing an issue. Planning a release. Starting a builder (`start-work.mjs --intent <file> --looks <before-merge|on-develop> --architect <id> [--over-cap]`, then a session with the title and brief, its model picked by the work). Checking a plan or hand-back with a subagent: what to give it and what it answers. Starting the Integrator (`names.mjs integrator`, a session in the main checkout opening with `/devkit:integrator`). Closing. After a resume.
   - Integrator: Starting (`role.mjs take`, `develop.mjs`, `git-hook.mjs status`). Merging (`finish.mjs <branch> … --as <id>`, the diffstat first). The live folder. The release (review, the one line, `ship.mjs --as <id>`, `--branch` for a patch). Shipping the toolkit (moved). Putting the last good version back (moved). Closing (archive, `cleanup.mjs --apply`, `--apply --remote`, dashboard, roadmap, Keep, `role.mjs drop`, tell the Architect).
   - Pressure-check each with `superpowers:writing-skills`' read-through: a fresh subagent given only the skill, the page and a scenario says what it would do. Fix what it gets wrong.
-- [ ] **Step 4:** Run. Expect PASS.
-- [ ] **Step 5:** Commit. `Reports: #29`
+- [x] **Step 4:** Run. Expect PASS.
+- [x] **Step 5:** Commit. `Reports: #29`
 
 ### Task 8: The skills that change
 
 **Files:** Modify the skills `start-feature`, `hand-over`, `improve-toolkit`, `refresh`, `adopt` and `roadmap` (the quote), and `cleanup` and `dashboard` only where a line names the old way alone. Test: `test/skills.test.mjs`, `test/roadmap-skill.test.mjs`.
 
-- [ ] **Step 1: Failing tests.**
+- [x] **Step 1: Failing tests.**
   - hand-over: `/walkthrough/`, `/Review only/`, `/Decision needed/`, `/new issue/`, `/Codex[^\n]*comment/`, `/Architect/`.
   - improve-toolkit: no `start-work.mjs`; `/toolkit's Architect/`; `/files? an issue/`; no `C:\\|C:/`.
   - refresh: names all five role pages.
   - adopt: no `/row for `level`/`; matches `/"split"/`.
   - start-feature: `/BUILDER\.md/` and `/brainstorming/`; triggers kept.
   - roadmap: no `/"[^"]*" \(20\d\d-/` (a dated quote).
-- [ ] **Step 2:** Run. Expect FAIL.
-- [ ] **Step 3: Rewrite.**
+- [x] **Step 2:** Run. Expect FAIL.
+- [x] **Step 3: Rewrite.**
   - start-feature: from a brief, claim, title, then `BUILDER.md` (or `WORK.md` where not `split`). A managed project not started from a brief: work starts at the Architect (or the release manager). Basics is kept for the old way.
   - hand-over: the walkthrough is screenshots or a short page, each part marked "Review only" or "Decision needed". Leftovers are filed first and linked. The note goes to the Architect (`role.mjs show`), or to the release manager, by your message tool, or as your final message where the Architect started this session. A Codex builder pushes and comments the note on its issue.
   - improve-toolkit: file an issue in the toolkit's repo (what, why, a link back), link it from your own issue, and message the toolkit's Architect if its chat is open. Never edit the toolkit.
   - refresh: the page for this session's role.
   - adopt: the settings with `roles: "split"` and the acronym, with no level or weight row. The sections and the hook. Its branch handed over, and this session then runs `/devkit:architect`, which starts the Integrator that ships it.
   - roadmap: drop the quote, keep the form.
-- [ ] **Step 4:** Run `test/skills.test.mjs test/roadmap-skill.test.mjs test/cleanup-skill.test.mjs test/dashboard-skill.test.mjs`. Expect PASS.
-- [ ] **Step 5:** Commit. `Reports: #29`
+- [x] **Step 4:** Run `test/skills.test.mjs test/roadmap-skill.test.mjs test/cleanup-skill.test.mjs test/dashboard-skill.test.mjs`. Expect PASS.
+- [x] **Step 5:** Commit. `Reports: #29`
 
 ### Task 9: The `CLAUDE.md` section and the README
 
 **Files:** Modify: `plugins/devkit/templates/claude-md-section.md`, `README.md`. Test: `test/skills.test.mjs`, `test/section.test.mjs`.
 
-- [ ] **Step 1: Failing tests.**
+- [x] **Step 1: Failing tests.**
   - Section: matches `/roles: "split"/`, `/Architect/` and `/Integrator/`; no `/and then a plan for it/`; still 20 lines or fewer.
   - README: names `ARCHITECT.md`, `BUILDER.md`, `INTEGRATOR.md`, `skills/architect/`, `skills/integrator/`, `git-hook.mjs`, `agents-md-section.md` and `` `roles` ``. `PAGES` and `SKILLS` already drive the layout test.
-- [ ] **Step 2:** Run. Expect FAIL.
-- [ ] **Step 3: Write.** The section as call 4. The README bullets say the three roles and the `roles` setting, and that the old way stays until every project moves; its layout lists the new pages, skills, `git-hook.mjs`, `templates/agents-md-section.md` and `.codex-plugin`.
-- [ ] **Step 4:** Run `test/skills.test.mjs test/section.test.mjs test/audit.test.mjs test/new-project.test.mjs`. Expect PASS.
-- [ ] **Step 5:** Commit. `Reports: #29`
+- [x] **Step 2:** Run. Expect FAIL.
+- [x] **Step 3: Write.** The section as call 4. The README bullets say the three roles and the `roles` setting, and that the old way stays until every project moves; its layout lists the new pages, skills, `git-hook.mjs`, `templates/agents-md-section.md` and `.codex-plugin`.
+- [x] **Step 4:** Run `test/skills.test.mjs test/section.test.mjs test/audit.test.mjs test/new-project.test.mjs`. Expect PASS.
+- [x] **Step 5:** Commit. `Reports: #29`
 
 ### Task 10: The inventory checked, and the suite once
 
-- [ ] **Step 1:** Walk the inventory below. For each row, grep its home for the rule and tick it here.
-- [ ] **Step 2:** Run `npm test` once. Failures in other pieces' contracts are expected only where `COMING` does not cover them; list any in the hand-over note.
-- [ ] **Step 3:** Commit the ticked plan. Hand over with `/devkit:hand-over`.
+- [x] **Step 1:** Walk the inventory below. For each row, grep its home for the rule and tick it here.
+- [x] **Step 2:** Run `npm test` once. Failures in other pieces' contracts are expected only where `COMING` does not cover them; list any in the hand-over note.
+- [x] **Step 3:** Commit the ticked plan. Hand over with `/devkit:hand-over`.
 
 ## Inventory, checked off (rule → home → task)
 
 | # | Home | Task | ✓ |
 |---|---|---|---|
-| 1 | `STANDARD.md` opening; `AGENTS.md` section (E) | 6 | |
-| 2 | `STANDARD.md` Roles | 6 | |
-| 3 | `ARCHITECT.md` | 4 | |
-| 4 | `BUILDER.md`; `INTEGRATOR.md` closing | 3, 5 | |
-| 5 | `INTEGRATOR.md` | 5 | |
-| 7 | `ARCHITECT.md` placing; `BUILDER.md` step 1 | 4, 3 | |
-| 8 | `ARCHITECT.md` | 4 | |
-| 9 | `STANDARD.md` Sessions | 6 | |
-| 10 | `STANDARD.md` Issues | 6 | |
-| 11 | `STANDARD.md` Issues | 6 | |
-| 12 | `STANDARD.md` Issues; `ARCHITECT.md` | 6, 4 | |
-| 14 | `ARCHITECT.md` placing | 4 | |
-| 15 | `ARCHITECT.md` | 4 | |
-| 16 | `STANDARD.md` Sessions; hand-over (Codex comment) | 6, 8 | |
-| 17 | the deferring line in the section | 1 | |
-| 18 | `/devkit:ask` | 1 | |
-| 19 | `/devkit:ask` page size | 1 | |
-| 20 | `/devkit:ask`; `BUILDER.md` prototype first | 1, 3 | |
-| 21 | `/devkit:ask` page size | 1 | |
-| 22 | `/devkit:roadmap` | 8 | |
-| 23 | `BUILDER.md` | 3 | |
-| 24 | `BUILDER.md` | 3 | |
-| 25 | `BUILDER.md` superpowers table | 3 | |
-| 26 | `BUILDER.md` While you build | 3 | |
-| 27 | `STANDARD.md` Branches | 6 | |
-| 28 | `STANDARD.md` Branches; `BUILDER.md` | 6, 3 | |
-| 29 | scripts push only as the role holder (`STANDARD.md` guard) | 6 | |
-| 30 | `STANDARD.md` Issues and commits | 6 | |
-| 34 | `BUILDER.md`; `WORK.md` | 3 | |
-| 37 | `/devkit:hand-over` | 8 | |
-| 38 | `/devkit:hand-over` | 8 | |
-| 39 | `/devkit:hand-over`; `BUILDER.md` | 8, 3 | |
-| 40 | `INTEGRATOR.md` | 5 | |
-| 41 | `STANDARD.md` Checking | 6 | |
-| 42 | `INTEGRATOR.md` | 5 | |
-| 43 | `BUILDER.md`; hand-over; `INTEGRATOR.md` | 3, 8, 5 | |
-| 44 | `INTEGRATOR.md` | 5 | |
-| 45 | `STANDARD.md` Branches | 6 | |
-| 48 | `INTEGRATOR.md` closing | 5 | |
-| 49 | `STANDARD.md` Sessions; dependency work | 6 | |
+| 1 | `STANDARD.md` opening; `AGENTS.md` section (E) | 6 | ✓ |
+| 2 | `STANDARD.md` Roles | 6 | ✓ |
+| 3 | `ARCHITECT.md` | 4 | ✓ |
+| 4 | `BUILDER.md`; `INTEGRATOR.md` closing | 3, 5 | ✓ |
+| 5 | `INTEGRATOR.md` | 5 | ✓ |
+| 7 | `ARCHITECT.md` placing; `BUILDER.md` step 1 | 4, 3 | ✓ |
+| 8 | `ARCHITECT.md` | 4 | ✓ |
+| 9 | `STANDARD.md` Sessions | 6 | ✓ |
+| 10 | `STANDARD.md` Issues | 6 | ✓ |
+| 11 | `STANDARD.md` Issues | 6 | ✓ |
+| 12 | `STANDARD.md` Issues; `ARCHITECT.md` | 6, 4 | ✓ |
+| 14 | `ARCHITECT.md` placing | 4 | ✓ |
+| 15 | `ARCHITECT.md` | 4 | ✓ |
+| 16 | `STANDARD.md` Sessions; hand-over (Codex comment) | 6, 8 | ✓ |
+| 17 | the deferring line in the section | 1 | ✓ |
+| 18 | `/devkit:ask` | 1 | ✓ |
+| 19 | `/devkit:ask` page size | 1 | ✓ |
+| 20 | `/devkit:ask`; `BUILDER.md` prototype first | 1, 3 | ✓ |
+| 21 | `/devkit:ask` page size | 1 | ✓ |
+| 22 | `/devkit:roadmap` | 8 | ✓ |
+| 23 | `BUILDER.md` | 3 | ✓ |
+| 24 | `BUILDER.md` | 3 | ✓ |
+| 25 | `BUILDER.md` superpowers table | 3 | ✓ |
+| 26 | `BUILDER.md` While you build | 3 | ✓ |
+| 27 | `STANDARD.md` Branches | 6 | ✓ |
+| 28 | `STANDARD.md` Branches; `BUILDER.md` | 6, 3 | ✓ |
+| 29 | scripts push only as the role holder (`STANDARD.md` guard) | 6 | ✓ |
+| 30 | `STANDARD.md` Issues and commits | 6 | ✓ |
+| 34 | `BUILDER.md`; `WORK.md` | 3 | ✓ |
+| 37 | `/devkit:hand-over` | 8 | ✓ |
+| 38 | `/devkit:hand-over` | 8 | ✓ |
+| 39 | `/devkit:hand-over`; `BUILDER.md` | 8, 3 | ✓ |
+| 40 | `INTEGRATOR.md` | 5 | ✓ |
+| 41 | `STANDARD.md` Checking | 6 | ✓ |
+| 42 | `INTEGRATOR.md` | 5 | ✓ |
+| 43 | `BUILDER.md`; hand-over; `INTEGRATOR.md` | 3, 8, 5 | ✓ |
+| 44 | `INTEGRATOR.md` | 5 | ✓ |
+| 45 | `STANDARD.md` Branches | 6 | ✓ |
+| 48 | `INTEGRATOR.md` closing | 5 | ✓ |
+| 49 | `STANDARD.md` Sessions; dependency work | 6 | ✓ |
+
+Checked 2026-12-17: every row found in its home with a grep per row (50 checks); row 1's `AGENTS.md` section is piece E's template.
