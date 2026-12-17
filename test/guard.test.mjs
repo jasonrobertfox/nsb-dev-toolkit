@@ -54,6 +54,19 @@ test('a session without the role is stopped from pushing main or production', ()
   }
 });
 
+test('DEVKIT_ROLE, or --as, naming the holder is no pass for a session without the role', () => {
+  const bash = ['DEVKIT_ROLE=mgr git push origin main', 'export DEVKIT_ROLE=mgr; git push origin main',
+    'env DEVKIT_ROLE=mgr git push origin develop:main', 'node finish.mjs feat/1-x --as mgr --data d',
+    'node ship.mjs --as mgr --data d'];
+  for (const command of bash) {
+    assert.equal(decide({ command, sessionId: 'other', settings, role, currentBranch: 'feat/1-x' }).allow, false, command);
+  }
+  const command = "$env:DEVKIT_ROLE = 'mgr'; git push origin main";
+  assert.equal(decide({ command, sessionId: 'other', settings, role, currentBranch: 'feat/1-x', shell: 'powershell' }).allow, false);
+  assert.equal(decide({ command: 'node ship.mjs --as mgr --data d', sessionId: 'mgr', settings, role, currentBranch: 'main' }).allow, true,
+    'the holder runs it');
+});
+
 test('a session without the role pushes its own branches and runs other commands', () => {
   for (const command of passed) {
     assert.equal(decide({ command, sessionId: 'other', settings, role, currentBranch: 'feat/1-x' }).allow, true, command);
