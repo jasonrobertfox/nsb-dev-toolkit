@@ -4,7 +4,7 @@ Piece C of `docs/superpowers/specs/2026-12-17-architect-builders-integrator-desi
 
 Tasks 1 to 5 read nothing piece B (#30) adds and are built first. Tasks 6 to 8 read `roles`, `acronym` and the role record's `architect`, and are built after this branch is rebased on `origin/develop` holding #30.
 
-## Calls made here (for the Architect's check)
+## Calls made here (checked by the Architect: accepted, with the changes noted)
 
 1. **The hook is a copy, not a pointer.** The plugin's folder moves with each toolkit version, so a hook that ran the toolkit's own file would break, and stop every push, once an old version is cleaned away. `install` copies `hooks/pre-push.mjs` (which imports nothing) into the hooks folder as `devkit-pre-push.mjs`, beside a small `sh` `pre-push` that runs it with `node` and the data folder written in. `status` says when the copy differs from the toolkit's, and the session-start line says so in a `split` project (task 8), so a toolkit update reaches the hook with one `install`.
 2. **The hook guards only a project that has moved.** It reads `roles` from the raw settings JSON (the folder's own, the main checkout's, or origin's develop's, as the Claude guard does) and passes every push when none says `"split"`. So a hooks folder shared by several repos (a global `core.hooksPath`) guards none that has not moved, and a project not moved behaves as in 0.9.0 even with the hook in place. It reads the file as JSON only; `lib/settings.mjs` is #30's.
@@ -47,7 +47,7 @@ Tests (`test/pre-push.test.mjs`), failing first:
 - `install` writes `pre-push` (`#!/bin/sh`, a marker line `# devkit: pre-push guard`, the data folder) and `devkit-pre-push.mjs`. The `sh` reads stdin once, gives it to the node check, and on a pass gives it, with the same arguments, to `pre-push.before-devkit` when there is one. A `pre-push` without the marker is moved to `pre-push.before-devkit` first. Run twice, it changes nothing but a stale copy or data folder. `node` missing: the hook refuses and says so.
 - `status`: `installed`, `out of date` (copy or data folder differs), `not installed`, or `another pre-push` (one not the toolkit's, not chained); and whether one is chained.
 - `remove` deletes the toolkit's two files and moves `pre-push.before-devkit` back.
-- Hooks folder inside the work tree: refused (call 4).
+- Hooks folder inside the work tree: refused (call 4), its message saying plainly that the hook would change the project's own committed files, so it is not installed there.
 
 Tests (`test/git-hook.test.mjs`), real throwaway repos with a local bare origin, git run with every `CLAUDE_*` variable taken out of its environment (a plain terminal):
 - installed in a `split` project: a feature branch pushes; `git push origin main` and `develop` are refused; with `DEVKIT_ROLE` set to the holder's id both push;
@@ -70,8 +70,8 @@ Tests (`test/git-hook.test.mjs`), real throwaway repos with a local bare origin,
 **Lane:** scripts
 
 - `finish(..., { as })` and `ship(..., { as })`; `--as <id>` on their command lines (a value required).
-- Each of their `git push` calls (develop, main, the tag, the merge-back) runs with `DEVKIT_ROLE=<id>` when `as` is given; nothing else changes. Without `--as`, exactly as in 0.9.0.
-- Tests (in `finish.test.mjs` and `ship.test.mjs`, real repos and a bare origin as now): with the hook installed in a `split` project and the role held by `X`, `--as X` pushes; without `--as` the push is refused by the hook and nothing else moved on origin. Every existing test unchanged and passing.
+- Each of their `git push` calls (develop, main, the tag, the merge-back) runs with `DEVKIT_ROLE=<id>` when `as` is given, and so do the project's own `commands.ship` and `commands.patch` runs in `ship.mjs` (a ship command may itself push a live branch, such as `git push origin origin/main:refs/heads/production`). The check and `commands.live` do not get it. Without `--as`, exactly as in 0.9.0.
+- Tests (in `finish.test.mjs` and `ship.test.mjs`, real repos and a bare origin as now): with the hook installed in a `split` project and the role held by `X`, `--as X` pushes; without `--as` the push is refused by the hook and nothing else moved on origin; the ship command is run with `DEVKIT_ROLE` set. Every existing test unchanged and passing.
 
 ### Task 5. The Claude guard keeps its ground
 
@@ -93,13 +93,13 @@ No code: a test in `guard.test.mjs` that `DEVKIT_ROLE=<holder> git push origin m
 
 **Lane:** after #30
 
-`guard.mjs` judges a `split` project as it does a managed one (#30 reads it as `managed`): the release role holder passes, every other session is stopped. Only the refusal changes there: it names the Integrator (or says none holds the release role) and points a builder to `/devkit:hand-over` and the Architect to starting the Integrator. Tests: the Integrator's session pushes develop; the Architect's and a builder's are stopped with those words; every existing guard test unchanged.
+`guard.mjs` reads settings through `lib/project.mjs`'s `projectSettings` (which #30 makes prefer origin's develop's copy when it says `split` and the folder's does not), and judges a `split` project as it does a managed one (#30 reads it as `managed`): the release role holder passes, every other session is stopped. Only the refusal changes there: it names the Integrator (or says none holds the release role) and points a builder to `/devkit:hand-over` and the Architect to starting the Integrator. Tests: the Integrator's session pushes develop; the Architect's and a builder's are stopped with those words; every existing guard test unchanged.
 
 ### Task 8. The session-start line in a `split` project
 
 **Lane:** after #30
 
-In a `split` project the line says: the project and its acronym; the Architect ("…", or none recorded); the Integrator holding the release role ("…") or that none does; and that this session never pushes the live branches, or, when it holds the role, that only it does. When the git hook is missing or out of date (`git-hook.mjs status`, read from files only), one more line gives the `install` command. Open release and in-flight lines as now. A project not moved: the 0.9.0 line, byte for byte (every existing test passing).
+Settings read through `projectSettings`, as now. In a `split` project the line says: the project and its acronym; the Architect ("…", or none recorded); the Integrator holding the release role ("…") or that none does; and that this session never pushes the live branches, or, when it holds the role, that only it does. When the git hook is missing or out of date (`git-hook.mjs status`, read from files only), one more line gives the `install` command. Open release and in-flight lines as now. A project not moved: the 0.9.0 line, byte for byte (every existing test passing).
 
 Tests in `session-start.test.mjs`: Integrator is this session; Integrator is another; no Integrator; no Architect recorded; hook missing; hook out of date.
 
