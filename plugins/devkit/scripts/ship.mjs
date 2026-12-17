@@ -13,7 +13,10 @@
 // (`commands.patch` for a patch where named), `commands.live` where named,
 // the tag, the GitHub release with its notes, the shipped issues closed, and
 // in a full project the milestone.
-// Usage: node ship.mjs [--branch <b>] [--kind release|patch] [--dry-run] --cwd <dir> --data <dir>
+// With --as <id> (the release role holder's id) its pushes and the project's
+// ship or patch command carry DEVKIT_ROLE=<id>, which the push guard's git hook
+// asks for in a moved project; the check and commands.live do not.
+// Usage: node ship.mjs [--branch <b>] [--kind release|patch] [--dry-run] [--as <id>] --cwd <dir> --data <dir>
 
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -21,7 +24,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { check, checkedBase } from './check.mjs';
 import { develop } from './develop.mjs';
-import { mainTop, sweepPiece } from './finish.mjs';
+import { asRoleHolder, mainTop, sweepPiece } from './finish.mjs';
 import { isMain } from './lib/main.mjs';
 import { projectSettings } from './lib/project.mjs';
 import { run } from './lib/run.mjs';
@@ -29,11 +32,11 @@ import { nextVersion } from './next-version.mjs';
 import { notes, reportedIssues, shipped } from './release-notes.mjs';
 
 /** @typedef {import('./lib/run.mjs').Exec} Exec */
-/** @typedef {(command: string, cwd: string) => { ok: boolean, error?: string }} Runner */
+/** @typedef {(command: string, cwd: string, opts?: { env?: NodeJS.ProcessEnv }) => { ok: boolean, error?: string }} Runner */
 
-/** Run a command in `cwd` through the shell, its output shown. */
-function shellRun(command, cwd) {
-  const child = spawnSync(command, { cwd, shell: true, stdio: 'inherit', windowsHide: true });
+/** Run a command in `cwd` through the shell, its output shown; `env`, when given, is its whole environment. */
+function shellRun(command, cwd, { env } = {}) {
+  const child = spawnSync(command, { cwd, shell: true, stdio: 'inherit', windowsHide: true, ...(env ? { env } : {}) });
   if (child.error) return { ok: false, error: `${command} could not start: ${child.error.message}` };
   return { ok: child.status === 0 };
 }
@@ -94,10 +97,11 @@ function versionCommit(tree, version, exec) {
  * pushed nothing has moved on origin.
  * @param {string} projectDir any folder of the project
  * @param {string} dataDir
- * @param {{ branch?: string, kind?: 'release' | 'patch', dryRun?: boolean, exec?: Exec, runCheck?: Runner, runShell?: Runner }} opts
+ * @param {{ branch?: string, kind?: 'release' | 'patch', dryRun?: boolean, as?: string, exec?: Exec, runCheck?: Runner, runShell?: Runner }} opts
  * @returns {{ version: string, shipped: number[], steps: string[], problems: string[] }}
  */
-export function ship(projectDir, dataDir, { branch, kind, dryRun = false, exec = run, runCheck = shellRun, runShell = shellRun } = {}) {
+export function ship(projectDir, dataDir, { branch, kind, dryRun = false, as, exec = run, runCheck = shellRun, runShell = shellRun } = {}) {
+  const asHolder = asRoleHolder(as);
   const top = mainTop(projectDir, exec);
   const { repo, shipping, branches: names, commands } = projectSettings(top, exec).settings;
   const git = (...args) => exec('git', args, { cwd: top });
@@ -147,7 +151,7 @@ export function ship(projectDir, dataDir, { branch, kind, dryRun = false, exec =
     }
     checked(tree, names.develop);
     versionCommit(tree, version, exec);
-    dev('push', '-q', 'origin', names.develop);
+    exec('git', ['push', '-q', 'origin', names.develop], { cwd: tree, ...asHolder });
     try {
       git('merge', '-q', '--ff-only', `origin/${names.develop}`);
     } catch (err) {
@@ -197,7 +201,7 @@ export function ship(projectDir, dataDir, { branch, kind, dryRun = false, exec =
       rmSync(folder, { recursive: true, force: true });
     }
   }
-  git('push', '-q', 'origin', names.main);
+  exec('git', ['push', '-q', 'origin', names.main], { cwd: top, ...asHolder });
 
   if (way === 'patch') {
     try {
@@ -207,7 +211,7 @@ export function ship(projectDir, dataDir, { branch, kind, dryRun = false, exec =
       dev('merge', '-q', '--ff-only', `origin/${names.develop}`);
       dev('merge', '-q', '--no-edit', '-m', `${names.main} is merged back into ${names.develop} after ${version}.`, `origin/${names.main}`);
       const result = check(tree, { dataDir, runCommand: runCheck });
-      if (result.ok) dev('push', '-q', 'origin', names.develop);
+      if (result.ok) exec('git', ['push', '-q', 'origin', names.develop], { cwd: tree, ...asHolder });
       else problems.push(`the whole check failed on ${names.develop} after the merge back: fix it there, commit, check and push ${names.develop}`);
     } catch (err) {
       problems.push(`could not merge ${names.main} back into ${names.develop}: ${err.message.split('\n')[0]}`);
@@ -216,7 +220,7 @@ export function ship(projectDir, dataDir, { branch, kind, dryRun = false, exec =
   if (branch) problems.push(...sweepPiece(top, dataDir, branch, { exec }).problems);
 
   if (shipCommand) {
-    const done = runShell(shipCommand, top);
+    const done = runShell(shipCommand, top, asHolder);
     if (!done.ok) throw new Error(`${names.main} is pushed, but ${shipCommand} failed${done.error ? ` (${done.error})` : ''}: fix it and run it again, then tag ${version}`);
   }
   if (commands.live) {
@@ -225,7 +229,7 @@ export function ship(projectDir, dataDir, { branch, kind, dryRun = false, exec =
   }
   // Origin has no such tag (the version comes from origin's tags), so one left here by a run that stopped is moved to this commit.
   git('tag', '-f', version);
-  git('push', '-q', 'origin', version);
+  exec('git', ['push', '-q', 'origin', version], { cwd: top, ...asHolder });
 
   const folder = mkdtempSync(join(tmpdir(), 'devkit notes '));
   try {
@@ -262,7 +266,7 @@ function main(argv) {
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--dry-run') flags.dryRun = true;
-    else if (['--branch', '--kind', '--cwd', '--data'].includes(arg)) {
+    else if (['--branch', '--kind', '--cwd', '--data', '--as'].includes(arg)) {
       const v = argv[i + 1];
       if (v === undefined || v.startsWith('--')) throw new Error(`${arg} needs a value`);
       flags[arg.slice(2)] = v;
@@ -270,7 +274,7 @@ function main(argv) {
     } else throw new Error(`"${arg}" is not an option`);
   }
   if (!flags.data) throw new Error("--data needs the plugin's data folder");
-  const done = ship(flags.cwd ?? process.cwd(), flags.data, { branch: flags.branch, kind: flags.kind, dryRun: flags.dryRun });
+  const done = ship(flags.cwd ?? process.cwd(), flags.data, { branch: flags.branch, kind: flags.kind, dryRun: flags.dryRun, as: flags.as });
   if (flags.dryRun) {
     console.log(`Would ship ${done.version}:`);
     for (const step of done.steps) console.log(`  ${step}`);

@@ -7,16 +7,20 @@ import { develop } from '../plugins/devkit/scripts/develop.mjs';
 import { ship } from '../plugins/devkit/scripts/ship.mjs';
 import { setState } from '../plugins/devkit/scripts/lib/work.mjs';
 import { run } from '../plugins/devkit/scripts/lib/run.mjs';
-import { commitOn, ghFake, piece, project } from './helpers.mjs';
+import { commitOn, ghFake, moveOver, piece, project } from './helpers.mjs';
 
 /** A stand-in for the check and the project's shell commands, answering per command; every call recorded. */
 function shell(answers = {}) {
   const calls = [];
-  const runShell = (command, cwd) => {
+  /** For each command, the DEVKIT_ROLE it was run with, if any. */
+  const roles = {};
+  const runShell = (command, cwd, opts) => {
     calls.push(command);
+    roles[command] = opts?.env?.DEVKIT_ROLE;
     return { ok: answers[command] ?? true };
   };
   runShell.calls = calls;
+  runShell.roles = roles;
   return runShell;
 }
 
@@ -188,4 +192,34 @@ test('a release stops before anything is pushed when main holds work develop lac
   const before = originRef(p, 'refs/heads/develop');
   assert.throws(() => ship(p.dir, p.data, { exec: ghFake(), runShell: shell(), runCheck: shell() }), /cannot fast-forward/);
   assert.equal(originRef(p, 'refs/heads/develop'), before);
+});
+
+test('with --as its pushes and the ship command run as the release role holder; without, the push guard\'s hook stops it', () => {
+  const p = releaseReady();
+  moveOver(p);
+  check(p.tree, { dataDir: p.data, runCommand: () => ({ ok: true }) });
+  const mainBefore = originRef(p, 'refs/heads/main');
+  assert.throws(() => ship(p.dir, p.data, { exec: ghFake(), runShell: shell(), runCheck: shell() }), /this push to develop is refused/);
+  assert.equal(originRef(p, 'refs/heads/main'), mainBefore, 'nothing shipped');
+
+  const runShell = shell();
+  const done = ship(p.dir, p.data, { as: 'integrator-1', exec: ghFake(), runShell, runCheck: shell() });
+  assert.equal(done.version, 'v0.2.0');
+  assert.equal(originRef(p, 'refs/heads/main'), originRef(p, 'refs/heads/develop'), 'main is develop');
+  assert.equal(originRef(p, 'refs/tags/v0.2.0^{commit}'), originRef(p, 'refs/heads/main'));
+  assert.equal(runShell.roles['npm run ship'], 'integrator-1', 'the ship command may push a live branch itself');
+  assert.equal(runShell.roles['npm run live'], undefined, 'the live check is not given the role');
+});
+
+test('a patch runs commands.patch, and its merge back into develop, as the release role holder', () => {
+  const p = releaseReady({ extra: { commands: { check: 'npm test', ship: 'npm run ship', patch: 'npm run patch' } } });
+  moveOver(p);
+  const fix = piece(p, 'fix/20-typo', { base: 'main', issues: [20] });
+  fix.git('push', '-q', '-u', 'origin', 'fix/20-typo');
+  setState(p.data, 'o/n', 'fix/20-typo', 'handed-over');
+  const runShell = shell();
+  ship(p.dir, p.data, { branch: 'fix/20-typo', as: 'integrator-1', exec: ghFake(), runShell, runCheck: shell() });
+  assert.equal(runShell.roles['npm run patch'], 'integrator-1');
+  assert.equal(originRef(p, 'refs/heads/main'), p.git('rev-parse', 'main'));
+  assert.ok(run('git', ['merge-base', '--is-ancestor', 'refs/heads/main', 'refs/heads/develop'], { cwd: p.bare }) === '', 'main is merged back into develop');
 });

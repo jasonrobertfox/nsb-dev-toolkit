@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { finish } from '../plugins/devkit/scripts/finish.mjs';
 import { readWork, setState } from '../plugins/devkit/scripts/lib/work.mjs';
 import { run } from '../plugins/devkit/scripts/lib/run.mjs';
-import { ghFake, piece, project } from './helpers.mjs';
+import { ghFake, moveOver, piece, project } from './helpers.mjs';
 
 /** A check stand-in that answers `ok` and counts its runs. */
 function checker(ok = true) {
@@ -130,4 +130,17 @@ test('--no-sweep leaves the worktrees and branches', () => {
   assert.equal(done.pushed, true);
   assert.equal(existsSync(a.tree), true);
   assert.ok(originHas(p, 'refs/heads/feat/12-bills'));
+});
+
+test('with --as its push of develop runs as the release role holder; without, the push guard\'s hook stops it', () => {
+  const p = project();
+  moveOver(p);
+  handed(p, 'feat/12-bills', { issues: [12] });
+  const before = originHas(p, 'refs/heads/develop');
+  assert.throws(() => finish(p.dir, p.data, { branches: ['feat/12-bills'], exec: ghFake(), runCheck: checker() }),
+    /this push to develop is refused/);
+  assert.equal(originHas(p, 'refs/heads/develop'), before, 'nothing moved on origin');
+  const done = finish(p.dir, p.data, { branches: ['feat/12-bills'], as: 'integrator-1', exec: ghFake(), runCheck: checker() });
+  assert.equal(done.pushed, true);
+  assert.ok(onDevelop(p, 'feat-12-bills.txt'));
 });
