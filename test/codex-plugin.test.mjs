@@ -1,0 +1,51 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+// The toolkit packaged for Codex: the same skills folder, a manifest Codex reads, and a local marketplace.
+
+const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
+const PLUGIN = join(REPO, 'plugins', 'devkit');
+const json = (file) => JSON.parse(readFileSync(file, 'utf8'));
+
+test("the Codex manifest names devkit, points at the skills and carries the Claude plugin's version", () => {
+  const codex = json(join(PLUGIN, '.codex-plugin', 'plugin.json'));
+  const claude = json(join(PLUGIN, '.claude-plugin', 'plugin.json'));
+  assert.equal(codex.name, 'devkit');
+  assert.equal(codex.skills, './skills/');
+  assert.equal(codex.version, claude.version);
+  assert.equal(codex.description, claude.description);
+  assert.equal(typeof codex.interface?.displayName, 'string');
+  assert.equal(typeof codex.interface?.shortDescription, 'string');
+  assert.equal(codex.interface?.category, 'Developer Tools');
+});
+
+test('every skill Codex loads has a SKILL.md naming itself, with a description', () => {
+  const skills = readdirSync(join(PLUGIN, 'skills'), { withFileTypes: true }).filter((d) => d.isDirectory());
+  assert.ok(skills.length > 0);
+  for (const { name } of skills) {
+    const text = readFileSync(join(PLUGIN, 'skills', name, 'SKILL.md'), 'utf8');
+    const head = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? '';
+    assert.match(head, new RegExp(`^name: ${name}$`, 'm'), `${name}'s SKILL.md names itself`);
+    assert.match(head, /^description: \S/m, `${name}'s SKILL.md has a description`);
+  }
+});
+
+test('the Codex marketplace lists devkit alone, from its local folder', () => {
+  const market = json(join(REPO, '.agents', 'plugins', 'marketplace.json'));
+  assert.equal(market.name, 'nsb');
+  assert.equal(typeof market.interface?.displayName, 'string');
+  assert.deepEqual(market.plugins.map((p) => p.name), ['devkit'], 'the panel is a Claude Code panel: it is not offered to Codex');
+  const [devkit] = market.plugins;
+  assert.deepEqual(devkit.source, { source: 'local', path: './plugins/devkit' });
+  assert.ok(existsSync(join(REPO, devkit.source.path, '.codex-plugin', 'plugin.json')), 'the path holds the manifest');
+});
+
+test('the README lays out the Codex packaging and how it is turned on', () => {
+  const readme = readFileSync(join(REPO, 'README.md'), 'utf8');
+  for (const word of ['.agents/plugins/marketplace.json', '.codex-plugin/plugin.json', 'codex plugin marketplace add', 'codex plugin add devkit@nsb']) {
+    assert.ok(readme.includes(word), `the README lacks ${word}`);
+  }
+});

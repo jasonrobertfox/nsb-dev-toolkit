@@ -58,7 +58,8 @@ function compareVersions(a, b) {
 
 /**
  * Set the version in `tree`'s package.json (where it has a version) and in
- * the plugins/<name>/.claude-plugin/plugin.json files that carry the
+ * the plugins/<name>/.claude-plugin/plugin.json files (and their
+ * .codex-plugin/plugin.json beside them, Codex's manifest) that carry the
  * project's version, the highest among them: a plugin that keeps a lower
  * version of its own is left alone. Commit them in one sentence. Nothing to
  * set, nothing committed.
@@ -68,7 +69,7 @@ function versionCommit(tree, version, exec) {
   const files = ['package.json'];
   const plugins = join(tree, 'plugins');
   if (existsSync(plugins)) {
-    for (const name of readdirSync(plugins)) files.push(`plugins/${name}/.claude-plugin/plugin.json`);
+    for (const name of readdirSync(plugins)) files.push(`plugins/${name}/.claude-plugin/plugin.json`, `plugins/${name}/.codex-plugin/plugin.json`);
   }
   const versionOf = (file) => {
     const at = join(tree, file);

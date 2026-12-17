@@ -13,9 +13,11 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
 ## Layout
 
     .claude-plugin/marketplace.json     the local marketplace "nsb", one plugin
+    .agents/plugins/marketplace.json    the same marketplace for Codex, offering devkit
     .claude/dev-toolkit.json            the toolkit's own settings: managed, light, checked with npm test
     plugins/devkit/
       .claude-plugin/plugin.json        the plugin's name and version
+      .codex-plugin/plugin.json         the same plugin for Codex: its skills folder, and the version ship.mjs keeps with Claude's
       STANDARD.md                       the rules every session follows
       BUILDER.md                        a builder's rules, from the first design question to the hand-back, and what it changes in superpowers
       ARCHITECT.md                      the Architect's rules: plans with Jason, places issues, starts and checks the builders
@@ -76,7 +78,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       skills/refresh/                   a running session re-reads the rules when Jason asks; it changes nothing
       templates/dev-toolkit.json        a project's settings file
       templates/claude-md-section.md    the rules written into a project's CLAUDE.md, for cloud sessions
-      templates/agents-md-section.md    the rules written into a project's AGENTS.md, for Codex
+      templates/agents-md-section.md    the rules written into a split project's AGENTS.md, for Codex and any other agent
       templates/work-brief.md           the brief a work session starts from
       templates/roadmap.html            the roadmap page's form: a whole sample page with its styles and drawing kit
     plugins/devkit-panel/               the development standing as a panel beside the chat (its own README says how it works)
@@ -99,3 +101,10 @@ Checked with Claude Code 2.1.92: validation passed with no warnings.
     claude plugin install devkit-panel@nsb
 
 Then `claude plugin list` should show `devkit@nsb` and `devkit-panel@nsb`. The panel needs a Claude Code new enough to load a hooks module, so check it with that one: `claude plugin validate plugins/devkit-panel` and `claude plugin test plugins/devkit-panel`.
+
+## For Codex
+
+The same skills, for Codex: the marketplace `nsb` in `.agents/plugins/marketplace.json` offers `devkit`, whose `.codex-plugin/plugin.json` points at its skills. A project's rules reach Codex through the toolkit's section of its `AGENTS.md`, which `refresh.mjs` writes in a project whose roles are split. To turn it on, on Jason's yes:
+
+    codex plugin marketplace add "<the toolkit's clone>"
+    codex plugin add devkit@nsb

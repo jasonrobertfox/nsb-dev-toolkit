@@ -185,6 +185,19 @@ test('a plugin that keeps a lower version of its own is left alone', () => {
   assert.match(originFile(p, 'refs/heads/main', 'plugins/panel/.claude-plugin/plugin.json'), /"version": "0\.0\.3"/);
 });
 
+test("a plugin's Codex manifest takes the version with its Claude manifest", () => {
+  const p = releaseReady();
+  for (const dir of ['.claude-plugin', '.codex-plugin']) mkdirSync(join(p.tree, 'plugins', 'kit', dir), { recursive: true });
+  inTree(p.tree, {
+    'plugins/kit/.claude-plugin/plugin.json': '{ "name": "kit", "version": "0.1.0" }\n',
+    'plugins/kit/.codex-plugin/plugin.json': '{ "name": "kit", "version": "0.1.0", "skills": "./skills/" }\n',
+  }, 'A plugin for both.\n\nReports: #12');
+  check(p.tree, { dataDir: p.data, runCommand: () => ({ ok: true }) });
+  ship(p.dir, p.data, { exec: ghFake(), runShell: shell(), runCheck: shell() });
+  assert.match(originFile(p, 'refs/heads/main', 'plugins/kit/.claude-plugin/plugin.json'), /"version": "0\.2\.0"/);
+  assert.match(originFile(p, 'refs/heads/main', 'plugins/kit/.codex-plugin/plugin.json'), /"version": "0\.2\.0"/);
+});
+
 test('a release stops before anything is pushed when main holds work develop lacks', () => {
   const p = releaseReady();
   onMain(p, { 'hot.txt': 'a fix never merged back\n' }, 'A fix on main.\n\nReports: #30');
