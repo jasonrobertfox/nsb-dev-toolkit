@@ -84,6 +84,7 @@ test('the AGENTS.md section says where the toolkit is, with no personal path', (
   for (const t of [text, own]) {
     assert.ok(t.includes('`${CLAUDE_PLUGIN_ROOT}`') && t.includes('`${CLAUDE_PLUGIN_DATA}`'), 'the two placeholders are explained');
     assert.ok(t.includes('`~/.claude/plugins/data/devkit-nsb`'), 'the data folder, from the home folder');
+    assert.match(t, /`DEVKIT_DATA` names where it is set/, 'a drill, or any run, can name its own data folder');
     assert.doesNotMatch(t, /[A-Za-z]:[\\/]|\\Users\\|\/Users\/|Jason Fox|\/home\//, 'no personal path');
   }
 });

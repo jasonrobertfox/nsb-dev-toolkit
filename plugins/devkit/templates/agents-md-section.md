@@ -3,7 +3,7 @@
 
 These rules hold for every agent: Codex, or Claude without its plugin. They are the toolkit's, and the same under Claude Code and Codex.
 
-- The toolkit is `{{toolkit}}`, from the project's main checkout (the first line of `git worktree list`). Read its `STANDARD.md` first, then your role's page. Read as text, `${CLAUDE_PLUGIN_ROOT}` is that folder and `${CLAUDE_PLUGIN_DATA}` is `~/.claude/plugins/data/devkit-nsb`; `/devkit:<name>` is its `skills/<name>/SKILL.md`: read it and follow its steps. Its scripts run with `node`.
+- The toolkit is `{{toolkit}}`, from the project's main checkout (the first line of `git worktree list`). Read its `STANDARD.md` first, then your role's page. Read as text, `${CLAUDE_PLUGIN_ROOT}` is that folder and `${CLAUDE_PLUGIN_DATA}` is the folder the environment variable `DEVKIT_DATA` names where it is set, else `~/.claude/plugins/data/devkit-nsb`; `/devkit:<name>` is its `skills/<name>/SKILL.md`: read it and follow its steps. Its scripts run with `node`.
 - The Architect plans with Jason and starts the work (`ARCHITECT.md`), a builder designs and builds one piece (`BUILDER.md`), the Integrator holds the release role, merges and ships (`INTEGRATOR.md`); in a small project one session holds all three. Your brief, or Jason, says which you are.
 - Your id is your session's; for Codex, `codex-` and its thread id. The scripts take it with `--as <id>`, and `--agent codex` where they ask.
 - Where a step uses a tool you lack (setting the session's title, starting a session, a question card, a slash command), do the nearest you have, or give Jason what the step would have sent.

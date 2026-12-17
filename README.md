@@ -32,6 +32,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       scripts/check.mjs                 runs the project's check once per state of the code and keeps a receipt
       scripts/cleanup.mjs               sweeps up worktrees and branches already on main or develop, or one finished piece; a dry run unless --apply
       scripts/dashboard.mjs             every project's standing as text and as one private page
+      scripts/drill.mjs                 a throwaway moved project with a patch to ship, and a check of the end state: proves any agent can ship alone
       scripts/develop.mjs               makes the develop branch and the Integrator's checkout of it
       scripts/git-hook.mjs              puts the push guard's git hook into a clone, says whether it is current, or takes it out
       scripts/finish.mjs                the Integrator takes handed-over pieces into develop: merge, check, push, label, sweep
