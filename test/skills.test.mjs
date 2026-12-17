@@ -23,7 +23,9 @@ export function read(relPath, root = PLUGIN) {
 
 const FIRST_SKILLS = ['start-feature', 'hand-over', 'release-manager', 'adopt', 'improve-toolkit', 'cleanup', 'dashboard'];
 const SKILLS = [...FIRST_SKILLS, 'ask', 'refresh', 'roadmap'];
-const PAGES = ['STANDARD.md', 'WORK.md', 'RELEASE.md'];
+const PAGES = ['STANDARD.md', 'WORK.md', 'RELEASE.md', 'BUILDER.md'];
+/** The old release manager's own files, kept whole until every project has moved: counted apart in the one-place test. */
+const OLD_RELEASE = ['RELEASE.md', 'skills/release-manager/SKILL.md'];
 const SECTION = 'templates/claude-md-section.md';
 const BRIEF = 'templates/work-brief.md';
 /** Every file a session reads as rules. */
@@ -64,14 +66,20 @@ function renderedBrief() {
   }
 }
 
-test('a work session reads at most 3,150 words of the toolkit, half of the 6,303 it read before', () => {
-  const reading = [renderedBrief(), read('STANDARD.md'), read('WORK.md'), read(SECTION), read('skills/hand-over/SKILL.md')];
+test('a builder reads at most 3,150 words of the toolkit, half of the 6,303 a work session read before', () => {
+  const reading = [renderedBrief(), read('STANDARD.md'), read('BUILDER.md'), read(SECTION), read('skills/hand-over/SKILL.md')];
   const total = reading.reduce((sum, text) => sum + words(text), 0);
-  assert.ok(total <= 3150, `a work session reads ${total} words`);
+  assert.ok(total <= 3150, `a builder reads ${total} words`);
+});
+
+test('a work session in a project that has not moved reads at most 3,500 words: the builder\'s and its differences', () => {
+  const reading = [renderedBrief(), read('STANDARD.md'), read('BUILDER.md'), read('WORK.md'), read(SECTION), read('skills/hand-over/SKILL.md')];
+  const total = reading.reduce((sum, text) => sum + words(text), 0);
+  assert.ok(total <= 3500, `a work session reads ${total} words`);
 });
 
 test('each page and skill stays under its cap', () => {
-  const caps = { 'STANDARD.md': 70, 'WORK.md': 60, 'RELEASE.md': 100, [SECTION]: 20, [BRIEF]: 15 };
+  const caps = { 'STANDARD.md': 70, 'WORK.md': 30, 'RELEASE.md': 100, 'BUILDER.md': 60, [SECTION]: 20, [BRIEF]: 15 };
   for (const [file, cap] of Object.entries(caps)) assert.ok(lines(read(file)) <= cap, `${file} is over ${cap} lines`);
   for (const name of SKILLS) {
     const cap = { 'release-manager': 60, adopt: 55 }[name] ?? 45; // adopt is many one-off steps, read once per project
@@ -119,11 +127,15 @@ test('each rule lives in one place', () => {
     'no "done" from Jason (D11)': /no "done" from Jason/i,
     'a flaky test (D15)': /\bflaky\b/i,
     'finish what you find (D16)': /not a fence/i,
-    'no dev server by yourself (D26)': /no dev server by (yourself|itself)/i,
+    'a builder starts its own dev servers (D26)': /starts? (its|your) own dev servers?/i,
+    'a different feature filed without asking': /no milestone and no label/i,
   };
+  // The old release manager's files are kept whole until every project has moved, so they are counted apart.
   for (const [rule, pattern] of Object.entries(rules)) {
-    const where = RULE_FILES.filter((file) => file !== SECTION && pattern.test(read(file)));
-    assert.ok(where.length <= 1, `${rule} is written in ${where.join(', ')}`);
+    for (const files of [RULE_FILES.filter((f) => !OLD_RELEASE.includes(f)), OLD_RELEASE]) {
+      const where = files.filter((file) => file !== SECTION && pattern.test(read(file)));
+      assert.ok(where.length <= 1, `${rule} is written in ${where.join(', ')}`);
+    }
   }
 });
 
@@ -166,7 +178,7 @@ test('the old way is headed as the way of a project that has not moved', { todo:
 });
 
 test('the work and release pages each say what they change in superpowers, in one table', () => {
-  for (const page of ['WORK.md', 'RELEASE.md']) {
+  for (const page of ['WORK.md', 'RELEASE.md', 'BUILDER.md']) {
     const text = read(page);
     assert.match(text, /^## Superpowers/m, `${page} has no superpowers section`);
     assert.match(text, /^\| .*\| .*\|$/m, `${page} has no table`);

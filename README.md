@@ -16,7 +16,8 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
     plugins/devkit/
       .claude-plugin/plugin.json        the plugin's name and version
       STANDARD.md                       the rules every session follows
-      WORK.md                           a work session's rules, and what it changes in superpowers
+      BUILDER.md                        a builder's rules, from the first design question to the hand-back, and what it changes in superpowers
+      WORK.md                           a work session's rules in a project that has not moved: BUILDER.md's, with its differences
       RELEASE.md                        the release manager's rules, and what it changes in superpowers
       config.json                       the owner, the projects folder and "private", for new projects, and the shared NSB packages a project is checked against
       hooks/hooks.json                  which hook runs when
