@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { Elements, EngineInterface, Register, RenderChildren, RenderSurface } from 'claude-code'
 
-import type { Batch, Item, Lane, Need, Plan, Progress, Project, SavedLink, Standing, TaskState, View, Waiting } from '../types'
+import type { Builder, Holder, Item, Job, Lane, Need, Plan, Progress, Project, Roles, SavedLink, Standing, TaskState, View, Waiting } from '../types'
 
 const PANE = 'standing'
 const TITLE = 'Development standing'
@@ -12,9 +12,9 @@ const CHECK_MS = 30_000
 // When a turn of this session ends, a reading older than this is taken again.
 const AFTER_TURN_MS = 15_000
 // Change the name when the kept reading gains a field the panel needs (here,
-// each project's finished count and where its finished issues are): a session still running an earlier
+// each project's roles, builders and jobs): a session still running an earlier
 // version keeps writing the old shape under the old name, and would overwrite this one.
-const STORE_KEY = 'standing-5'
+const STORE_KEY = 'standing-6'
 // Where the toolkit is cloned, for when this panel is not installed from it.
 const TOOLKIT = 'C:/Software Development/nsb-dev-toolkit'
 const SCRIPT = 'plugins/devkit/scripts/dashboard.mjs'
@@ -33,14 +33,16 @@ const CUT = 80
 // prefix, so the issue's card can open it. Kept until a later session of the
 // same issue replaces it.
 const LINK_PREFIX = 'issue:'
+// ...and under its own session id, so a role's row or a builder's card opens it wherever its folder is.
+const SESSION_PREFIX = 'session:'
 const HOST_ID = /^local_[0-9a-f-]+$/i
 const SESSION_LINK = /^claude:\/\/claude\.ai\/epitaxy\/local_[0-9a-f-]+$/i
 
 const EMPTY: View = { standing: null, isReading: false, problem: null, waiting: [], links: {} }
-// Change the tag when View's fields change (here, each project's finished count): it
+// Change the tag when View's fields change (here, each project's roles, builders and jobs): it
 // declines what an earlier version stored, which outlives a reload.
 const view = atom({ plugin: 'devkit-panel', key: 'view' } as const, EMPTY, {
-  shape: 'view-8',
+  shape: 'view-9',
 })
 
 const WAIT_WORDS: Record<string, string> = {
@@ -74,9 +76,8 @@ const STATUS_GLYPH: Record<string, string> = {
   'to-look': '▣',
   building: '□',
 }
-// A label's status: finished (in-release is its old name), waiting on his look, else building (handed-over among them).
-const FINISHED = new Set(['finished', 'in-release'])
-const statusOf = (label: string) => (FINISHED.has(label) ? 'finished' : label === 'to-look' ? 'to-look' : 'building')
+// A status as the dashboard gives it: finished, waiting on his look, else building.
+const statusOf = (label: string) => (label === 'finished' || label === 'to-look' ? label : 'building')
 // A lane's bar, a picture too: a task done in the project bar's green, one
 // begun in a blue that reads on a light and a dark window, the rest in the building grey.
 const TASK_FILL: Record<TaskState, string> = {
@@ -91,6 +92,8 @@ const TASK_GLYPH: Record<TaskState, string> = { done: '■', started: '▣', tod
 const LANE_SEGMENTS = 12
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const READY = /ready to ship/i
+// A minor release, the one kind that waits on his yes to ship.
+const MINOR = /^v\d+\.\d+\.0$/
 
 const words = (status: string) => STATUS_WORDS[status] ?? status
 const text = (value: unknown, fallback = '') => (typeof value === 'string' ? value : fallback)
@@ -99,6 +102,32 @@ const count = (value: unknown) =>
 // Only a GitHub address becomes a link; anything else is shown as words.
 const github = (value: unknown) =>
   typeof value === 'string' && value.startsWith('https://github.com/') ? value : null
+
+/**
+ * A role's or a builder's title without the project's acronym, which the
+ * project's name above it already says: "Devkit Builder #35 · side panel" as
+ * "Builder #35 · side panel". Any other title as it is.
+ */
+function shortTitle(title: string) {
+  const found = /^\S+ ((?:Architect|Builder|Integrator)\b.*)$/.exec(title)
+
+  return found?.[1] ?? title
+}
+
+/**
+ * The roles a project's rows show: the Architect, else the release role's
+ * holder (a project not moved yet has only its release manager); and the
+ * Integrator, while a session other than the Architect holds the release role.
+ */
+function rolesShown(roles: Roles): { architect: Holder | null; integrator: Holder | null } {
+  const { architect, release } = roles
+  const integrator = architect !== null && release !== null && release.sessionId !== architect.sessionId ? release : null
+
+  return { architect: architect ?? release, integrator }
+}
+
+// A log path the panel may show in its folder: absolute, with no quote and no line break.
+const LOG_PATH = /^(?:[a-z]:[\\/]|\/)[^"\r\n]*$/i
 
 /** "2026-12-09" as "9 Dec", read as written, not moved by a time zone. */
 function shortDay(date: string) {
@@ -135,13 +164,6 @@ function pick(raw: unknown): Standing {
     const finished = read.length - items.length
     const repo = typeof p.repo === 'string' && /^[\w.-]+\/[\w.-]+$/.test(p.repo) ? p.repo : null
     const open = new Set(items.map(i => i.number))
-    // Only a session's issues that the project lists: a bubble holds two or more of them.
-    const batches: Batch[] = list(p.batches)
-      .map(b => ({
-        title: cut(b.title),
-        issues: [...new Set((Array.isArray(b.issues) ? b.issues : []).map(count))].filter(n => open.has(n)),
-      }))
-      .filter(b => b.issues.length > 1)
     // Each plan's open issues and its lanes, each lane's name a session's words; anything else is left out.
     const plans: Plan[] = list(p.plans)
       .filter(plan => plan !== null && typeof plan === 'object')
@@ -157,6 +179,34 @@ function pick(raw: unknown): Standing {
           })),
       }))
       .filter(plan => plan.issues.length > 0 && plan.lanes.length > 0)
+    const holder = (value: unknown): Holder | null => {
+      const h = (value ?? null) as Record<string, unknown> | null
+      return h !== null && typeof h === 'object' && typeof h.sessionId === 'string' && h.sessionId !== ''
+        ? { sessionId: h.sessionId, title: cut(h.title) || h.sessionId.slice(0, 8) }
+        : null
+    }
+    const rolesRead = (p.roles ?? {}) as Record<string, unknown>
+    const roles: Roles = { architect: holder(rolesRead.architect), release: holder(rolesRead.release) }
+    // Only a builder holding an issue still out has a card to lead.
+    const builders: Builder[] = list(p.builders)
+      .filter(b => b !== null && typeof b === 'object' && typeof b.branch === 'string')
+      .map(b => ({
+        branch: b.branch as string,
+        title: cut(b.title),
+        sessionId: typeof b.sessionId === 'string' && b.sessionId !== '' ? b.sessionId : null,
+        issues: [...new Set((Array.isArray(b.issues) ? b.issues : []).map(count))].filter(n => open.has(n)),
+      }))
+      .filter(b => b.issues.length > 0)
+    const jobs: Job[] = list(p.jobs)
+      .filter(j => j !== null && typeof j === 'object' && typeof j.agent === 'string' && typeof j.task === 'string')
+      .map(j => ({
+        branch: text(j.branch),
+        issues: (Array.isArray(j.issues) ? j.issues : []).map(count).filter(n => n > 0),
+        agent: cut(j.agent),
+        task: cut(j.task),
+        since: text(j.since),
+        log: typeof j.log === 'string' && LOG_PATH.test(j.log) ? j.log.slice(0, 1_000) : null,
+      }))
     const progress: Progress = {
       total: items.length,
       building: items.filter(i => i.status === 'building').length,
@@ -174,8 +224,10 @@ function pick(raw: unknown): Standing {
       finishedAt: repo === null ? null : `https://github.com/${repo}/issues?q=is%3Aissue+is%3Aopen+label%3Afinished`,
       later: count(p.later),
       problems: (Array.isArray(p.problems) ? p.problems : []).map(one => text(one)).filter(Boolean),
-      batches,
       plans,
+      roles,
+      builders,
+      jobs,
     }
   })
   const needsYou: Need[] = list(d.needsYou).map(n => ({
@@ -405,6 +457,8 @@ function projectOf(folder: string, projects: readonly Project[]) {
 }
 
 const WORKTREE = /^[a-z]+-(\d+)(?:-(.+))?$/i
+// The Integrator's own checkout, `.claude/worktrees/integrate`.
+const INTEGRATE = 'integrate'
 
 /**
  * How a waiting session reads: its project in the reading (null for none),
@@ -413,21 +467,35 @@ const WORKTREE = /^[a-z]+-(\d+)(?:-(.+))?$/i
  */
 function describe(w: Waiting, projects: readonly Project[]) {
   const where = place(w.folder)
+  const says = w.ask ?? WAIT_WORDS[w.waitingFor] ?? 'Waiting on you'
+  // A session a project's role record names is that role's row, wherever its folder is.
+  for (const p of projects) {
+    const shown = rolesShown(p.roles)
+    const role = shown.architect?.sessionId === w.id ? 'architect' : shown.integrator?.sessionId === w.id ? 'integrator' : null
+    if (role !== null) return { project: p, role, number: null, name: '', otherName: '', says } as const
+    // A builder's session marks its card: its lead issue still out.
+    const builder = p.builders.find(b => b.sessionId === w.id)
+    const lead = builder?.issues.find(n => p.items.some(i => i.number === n))
+    if (lead !== undefined) return { project: p, role: null, number: lead, name: '', otherName: '', says }
+  }
   const project = projectOf(w.folder, projects)
   const found = where.worktree === null ? null : WORKTREE.exec(where.worktree)
   const number = found ? Number(found[1]) : null
   const item = number === null ? undefined : project?.items.find(i => i.number === number)
-  let name = 'Main session'
-  if (where.worktree !== null) {
+  // Any other session by its role's checkout, its own title, its worktree's name, or the project folder's.
+  let name = w.title === null ? where.project : shortTitle(w.title)
+  if (where.worktree === INTEGRATE) name = 'Integrator'
+  else if (where.worktree !== null && w.title === null) {
     name = found ? `#${number} ${(found[2] ?? '').replace(/-/g, ' ')}`.trim() : where.worktree
   }
 
   return {
     project,
+    role: null,
     number: item === undefined ? null : item.number,
     name: cut(name),
     otherName: cut(where.worktree ?? where.project),
-    says: w.ask ?? WAIT_WORDS[w.waitingFor] ?? 'Waiting on you',
+    says,
   }
 }
 
@@ -499,11 +567,12 @@ async function readWaiting($: EngineInterface) {
     const found: Waiting[] = []
     const links: Record<string, SavedLink> = {}
     for (const key of await $.store.keys()) {
-      if (key.startsWith(LINK_PREFIX)) {
+      if (key.startsWith(LINK_PREFIX) || key.startsWith(SESSION_PREFIX)) {
         const saved = ((await $.store.get(key)) ?? {}) as Record<string, unknown>
         // Only a link to a session in the app is kept: anything else is not opened.
         if (typeof saved.link === 'string' && SESSION_LINK.test(saved.link)) {
-          links[key.slice(LINK_PREFIX.length)] = { link: saved.link, title: cut(saved.title) || null }
+          // An issue's link by its key alone; a session's by its whole key.
+          links[key.startsWith(LINK_PREFIX) ? key.slice(LINK_PREFIX.length) : key] = { link: saved.link, title: cut(saved.title) || null }
         }
         continue
       }
@@ -577,15 +646,17 @@ const linkKey = (projectFolder: string, number: number) => `${same(projectFolder
 const STAGES = ['building', 'to-look']
 const stage = (status: string) => Math.max(0, STAGES.indexOf(status))
 
-/** What one card of a project draws: one issue, or a session's several as one bubble. */
+/** What one card of a project draws: one issue, or the issues of one session, led by its title. */
 type Piece = {
   /** Its issues: the lead, then the rest in the reading's order. */
   items: Item[]
-  /** The session's name, for a bubble; null for one issue's card. */
+  /** The title it leads with: its builder's, without the acronym, else the one saved with a shared link; null for one issue's card. */
   name: string | null
-  /** The issue that leads it: a batch's first, else its first in the list. */
+  /** The builder on the board building it; null for none. */
+  builder: Builder | null
+  /** The issue that leads it: its builder's first, else its first in the list. */
   lead: Item
-  /** The status it is at: a bubble's is its least far along issue's. */
+  /** The status it is at: its least far along issue's. */
   status: string
   /** Where a click goes: the session's saved link, else the lead issue on GitHub; null for nowhere. */
   address: string | null
@@ -595,10 +666,10 @@ type Piece = {
 
 /**
  * A project's issues as drawn, each in its place in the list: a card for
- * each, except that a session's several are one bubble. A session's several
- * are those its entry on the toolkit's board names, and those whose saved
- * session links are the same. A bubble is named for the board's entry, else
- * the title saved with the link, and sits where its least far along issue would.
+ * each, except that one session's several are one card. A session's several
+ * are those its builder's entry on the toolkit's board names, and those whose
+ * saved session links are the same. A builder's card leads with its title, any
+ * other with the title saved with the link; it sits where its least far along issue would.
  */
 function piecesOf(p: Project, links: Readonly<Record<string, SavedLink>>): Piece[] {
   const saved = (n: number) => (p.folder === null ? undefined : links[linkKey(p.folder, n)])
@@ -613,8 +684,8 @@ function piecesOf(p: Project, links: Readonly<Record<string, SavedLink>>): Piece
     const [ta, tb] = [top(a), top(b)]
     if (ta !== tb) up.set(tb, ta)
   }
-  for (const batch of p.batches) {
-    const own = batch.issues.filter(n => up.has(n))
+  for (const builder of p.builders) {
+    const own = builder.issues.filter(n => up.has(n))
     for (const n of own.slice(1)) join(own[0] ?? n, n)
   }
   const firstWith = new Map<string, number>()
@@ -634,29 +705,33 @@ function piecesOf(p: Project, links: Readonly<Record<string, SavedLink>>): Piece
       p.plans.find(plan => items.some(i => plan.issues.includes(i.number))))?.lanes ?? []
   const pieces = [...groups.values()].map((items): Piece => {
     const only = items[0] as Item
-    if (items.length === 1) {
+    const numbers = new Set(items.map(i => i.number))
+    const builder = p.builders.find(b => b.issues.some(n => numbers.has(n))) ?? null
+    if (items.length === 1 && builder === null) {
       return {
         items,
         name: null,
+        builder,
         lead: only,
         status: only.status,
         address: saved(only.number)?.link ?? only.url,
         lanes: lanesFor(only, items),
       }
     }
-    const numbers = new Set(items.map(i => i.number))
-    const batch = p.batches.find(b => b.issues.some(n => numbers.has(n)))
-    const lead = items.find(i => i.number === batch?.issues.find(n => numbers.has(n))) ?? only
+    const lead = items.find(i => i.number === builder?.issues.find(n => numbers.has(n))) ?? only
     const link = [lead, ...items].map(i => saved(i.number)).find(one => one !== undefined)
+    // The builder's own session first, wherever its folder is.
+    const own = builder?.sessionId == null ? undefined : links[SESSION_PREFIX + builder.sessionId]
     const least = Math.min(...items.map(i => stage(i.status)))
 
     return {
-      // The lead first, as the session's name is its; then the rest in the list's order.
+      // The lead first, as the title is its session's; then the rest in the list's order.
       items: [lead, ...items.filter(i => i !== lead)],
-      name: batch?.title || link?.title || 'One session',
+      name: builder === null ? link?.title || 'One session' : shortTitle(builder.title) || `#${lead.number}`,
+      builder,
       lead,
       status: STAGES[least] ?? 'building',
-      address: link?.link ?? lead.url,
+      address: own?.link ?? link?.link ?? lead.url,
       lanes: lanesFor(lead, items),
     }
   })
@@ -683,6 +758,8 @@ function issueKeyOf(folder: string) {
 // it, so each check writes it only when the session moves or is named.
 let savedKey: string | null = null
 let savedTitle: string | null = null
+// Whether this session's link is saved under its own id, and with which title.
+let savedSelf: string | null | undefined
 
 /**
  * Saves this session's link in the app under the issue its worktree works on,
@@ -694,6 +771,11 @@ async function saveLink($: EngineInterface) {
   try {
     const id = await $.env.get('CLAUDE_CODE_HOST_SESSION_ID')
     if (id === undefined || !HOST_ID.test(id)) return
+    if (savedSelf !== title) {
+      const named = title
+      await $.store.set(SESSION_PREFIX + (await $.session.id()), { link: `claude://claude.ai/epitaxy/${id}`, title: named, seenAt: await $.clock.now() })
+      savedSelf = named
+    }
     const key = issueKeyOf(await $.session.cwd()) ?? issueKeyOf(await $.session.root())
     if (key === null || (key === savedKey && title === savedTitle)) return
     const named = title
@@ -715,6 +797,24 @@ async function openAddress($: EngineInterface, address: string) {
     await $.process.run(os === 'Windows_NT' ? ['explorer.exe', address] : ['open', address], { timeoutMs: 10_000 })
   } catch {
     $.ui.toast('That could not be opened.')
+  }
+}
+
+/**
+ * Shows a job's log file selected in its folder: Explorer's /select, or
+ * Finder's open -R. It never opens or runs the file, and does nothing for a
+ * path that is not absolute or holds a quote.
+ */
+async function revealLog($: EngineInterface, file: string) {
+  if (!LOG_PATH.test(file)) return
+  try {
+    const os = await $.env.get('OS').catch(() => undefined)
+    // Explorer reads a path with backslashes; it reports 1 even when it showed the file.
+    await $.process.run(os === 'Windows_NT' ? ['explorer.exe', `/select,${file.replace(/\//g, '\\')}`] : ['open', '-R', file], {
+      timeoutMs: 10_000,
+    })
+  } catch {
+    $.ui.toast('That log could not be shown.')
   }
 }
 
@@ -857,6 +957,19 @@ export const register: Register = on => {
         </Box>
       )
     }
+    /** An issue's dim line under a builder's title: its number and its title, cut where the card ends. */
+    const issueNote = (item: Item) => (
+      <Box flexDirection="row" gap={1} minWidth={0} paddingLeft={2}>
+        <Text dimColor size="footnote">
+          #{item.number}
+        </Text>
+        <Box flexGrow={1} flexShrink={1} minWidth={0} overflow="hidden">
+          <Text dimColor size="footnote" wrap="truncate-end">
+            {fit(item.title, room(4 + 2 + String(item.number).length + 2 + 2))}
+          </Text>
+        </Box>
+      </Box>
+    )
     // A lane's name takes the same width on every line, so each lane's bar starts at the same column.
     const nameWidth = columns === null ? 16 : Math.min(16, Math.max(6, Math.floor(columns / 3)))
     /** A lane's one line: its name (none for a plan's only, unnamed lane), its bar, and its count or ✓ when done. */
@@ -896,10 +1009,16 @@ export const register: Register = on => {
     // sessions on no item. Sessions of no project are listed at the bottom.
     const onItem = new Map<Project, Map<number, string>>()
     const onProject = new Map<Project, typeof sessions>()
+    // What a role's session waiting on him says, by project and role.
+    const onRole = new Map<Project, Map<string, string>>()
     const elsewhere = sessions.filter(one => one.project === null)
     for (const one of sessions) {
       if (one.project === null) continue
-      if (one.number === null) {
+      if (one.role !== null) {
+        const asked = onRole.get(one.project) ?? new Map<string, string>()
+        if (!asked.has(one.role)) asked.set(one.role, one.says)
+        onRole.set(one.project, asked)
+      } else if (one.number === null) {
         onProject.set(one.project, [...(onProject.get(one.project) ?? []), one])
       } else {
         const asked = onItem.get(one.project) ?? new Map<number, string>()
@@ -942,7 +1061,7 @@ export const register: Register = on => {
     const needs = standing.needsYou
     const waits = needs.length + sessions.length
     // The reading puts the active projects first; one with a session waiting on him moves above the rest.
-    const hasSession = (p: Project) => onItem.has(p) || onProject.has(p)
+    const hasSession = (p: Project) => onItem.has(p) || onProject.has(p) || onRole.has(p)
     const projects = [...standing.projects].sort((a, b) => Number(hasSession(b)) - Number(hasSession(a)))
     if (e.props.placement === 'widget') {
       return (
@@ -972,9 +1091,14 @@ export const register: Register = on => {
 
     // In progress: a piece still out or finished, or a session of its own waiting on him. The rest are quiet.
     const inProgress = (p: Project) => p.items.length > 0 || p.progress.finished > 0 || hasSession(p)
-    /** Whether standing called this project's release ready to ship, with nothing still out. */
+    /**
+     * Whether standing called this project's release ready to ship, with nothing
+     * still out. Only a minor release waits on his yes: a patch ships when it is green.
+     */
     const isReady = (p: Project) =>
-      p.items.length === 0 && needs.some(n => n.project === p.project && n.number === null && READY.test(n.why))
+      p.items.length === 0 &&
+      MINOR.test(p.next ?? '') &&
+      needs.some(n => n.project === p.project && n.number === null && READY.test(n.why))
     /**
      * The dim line under a project's name: its next release and what is live,
      * as today; with some finished, the ◆ count between them, which opens its
@@ -1020,6 +1144,175 @@ export const register: Register = on => {
         </Box>
       )
     }
+    /**
+     * The Architect's row and, while one runs, the Integrator's: a mark, the
+     * title without the acronym, and the question when its session waits on
+     * him. A row opens its session when its link is saved.
+     */
+    const roleRows = (p: Project, at: number) => {
+      const shown = rolesShown(p.roles)
+      const rows = [
+        { kind: 'architect', holder: shown.architect, glyph: '◇', color: undefined },
+        { kind: 'integrator', holder: shown.integrator, glyph: '⇄', color: TASK_FILL.started },
+      ] as const
+
+      return rows.map(({ kind, holder, glyph, color }) => {
+        if (holder === null) return null
+        const says = onRole.get(p)?.get(kind)
+        const name = shortTitle(holder.title)
+        const line = (
+          <Box flexDirection="column" minWidth={0}>
+            <Box flexDirection="row" gap={1} minWidth={0}>
+              {says === undefined ? (
+                <Text color={color} dimColor={color === undefined}>
+                  {glyph}
+                </Text>
+              ) : (
+                <Text color="warning">●</Text>
+              )}
+              <Box flexShrink={1} minWidth={0} overflow="hidden">
+                <Text wrap="truncate-end">{fit(name, room(2 + 2))}</Text>
+              </Box>
+            </Box>
+            {says !== undefined && (
+              <Box paddingLeft={2} minWidth={0} overflow="hidden">
+                <Text dimColor size="footnote" wrap="truncate-end">
+                  {fit(says, room(2 + 2))}
+                </Text>
+              </Box>
+            )}
+          </Box>
+        )
+        const link = v.links[SESSION_PREFIX + holder.sessionId]?.link
+
+        return link === undefined ? (
+          line
+        ) : (
+          <Button key={`role-${at}-${kind}`} plain label={`${name}, open its session`} onPress={() => openAddress($, link)}>
+            {line}
+          </Button>
+        )
+      })
+    }
+    /** One card: an issue's, or a builder's with its issues; its question and lanes under them. */
+    const drawPiece = (p: Project, at: number, piece: Piece) => {
+      const says = questionOf(p, piece)
+      // A card a session asks him about reads as waiting on him.
+      const status = says === undefined ? piece.status : 'to-look'
+      // The question a session asks about it goes under its first line, on one line too.
+      const question =
+        says === undefined ? null : (
+          <Box paddingLeft={2} minWidth={0} overflow="hidden">
+            <Text dimColor size="footnote" wrap="truncate-end">
+              {fit(says, room(4 + 2 + 2))}
+            </Text>
+          </Box>
+        )
+      // The whole card is the click: the session working on it, else the (lead) issue on GitHub.
+      const address = piece.address
+      const press = () => (address === null ? undefined : openAddress($, address))
+      // Under its issue lines, a line for each lane of its plan.
+      const lanes = piece.lanes
+      const laneLines = lanes.map(one => laneLine(one, lanes))
+
+      if (piece.name === null) {
+        const item = piece.lead
+        const first = issueLine(item, status)
+
+        return (
+          <Button
+            key={`card-${at}-${item.number}`}
+            plain
+            label={withLanes(`#${item.number} ${cut(item.title)}, ${words(status)}`, lanes)}
+            onPress={press}
+          >
+            {card(
+              ui,
+              e.surface,
+              question === null && laneLines.length === 0 ? (
+                first
+              ) : (
+                <Box flexDirection="column" minWidth={0}>
+                  {first}
+                  {question}
+                  {laneLines}
+                </Box>
+              ),
+            )}
+          </Button>
+        )
+      }
+
+      // A builder's piece: its title, then a dim line for each of its issues, the question, its lanes.
+      const icon = STATUS_ICON[status] ?? STATUS_ICON.building
+      // The card's border and padding take 4, the icon 2, and 2 spare.
+      const header = (
+        <Box flexDirection="row" gap={1} minWidth={0}>
+          <Text color={icon?.color} dimColor={icon?.dim}>
+            {icon?.glyph}
+          </Text>
+          <Box flexShrink={1} minWidth={0} overflow="hidden">
+            <Text weight="semibold" wrap="truncate-end">
+              {fit(piece.name, room(4 + 2 + 2))}
+            </Text>
+          </Box>
+        </Box>
+      )
+
+      return (
+        <Button
+          key={`card-${at}-${piece.lead.number}`}
+          plain
+          label={withLanes(
+            `${piece.name}, ${piece.items.map(i => `#${i.number} ${cut(i.title)}`).join(', ')}, ${words(status)}`,
+            lanes,
+          )}
+          onPress={press}
+        >
+          {card(
+            ui,
+            e.surface,
+            <Box flexDirection="column" minWidth={0}>
+              {header}
+              {piece.items.map(item => issueNote(item))}
+              {question}
+              {laneLines}
+            </Box>,
+          )}
+        </Button>
+      )
+    }
+    /** The jobs running for a piece, each a line under its card: ▸ the agent, the task, its start, and its log to show. */
+    const jobLines = (p: Project, at: number, piece: Piece) =>
+      p.jobs
+        .filter(job =>
+          piece.builder !== null && job.branch !== '' ? job.branch === piece.builder.branch : piece.items.some(i => i.number === job.issues[0]),
+        )
+        .map((job, n) => {
+          const when = clock(job.since)
+          const said = [job.task, when, job.log === null ? '' : 'log'].filter(Boolean).join(' · ')
+          const line = (
+            <Box flexDirection="row" gap={1} minWidth={0} paddingLeft={2}>
+              <Text color={TASK_FILL.started} size="footnote">
+                {`▸ ${job.agent}`}
+              </Text>
+              <Box flexGrow={1} flexShrink={1} minWidth={0} overflow="hidden">
+                <Text dimColor size="footnote" wrap="truncate-end">
+                  {fit(said, room(2 + 2 + job.agent.length + 1 + 2))}
+                </Text>
+              </Box>
+            </Box>
+          )
+          const log = job.log
+
+          return log === null ? (
+            line
+          ) : (
+            <Button key={`job-${at}-${piece.lead.number}-${n}`} plain label={`${job.agent}: ${job.task}, show its log`} onPress={() => revealLog($, log)}>
+              {line}
+            </Button>
+          )
+        })
     const busy = projects.filter(inProgress)
     const still = projects.filter(p => !inProgress(p))
     /** The rule between projects: a thin line, or a line of ─ in a terminal. */
@@ -1065,6 +1358,7 @@ export const register: Register = on => {
                 {fit(p.project, columns === null ? null : Math.max(8, Math.floor(columns / 1.5)))}
               </Text>
               {releaseLine(p, at)}
+              {roleRows(p, at)}
               {(onProject.get(p) ?? []).map(one => (
                 <Box marginTop={1}>{markedRow(ui, <Text wrap="truncate-end">{one.name}</Text>, one.says)}</Box>
               ))}
@@ -1079,93 +1373,7 @@ export const register: Register = on => {
               )}
               {p.items.length > 0 && (
                 <Box flexDirection="column" gap="xs" marginTop={1}>
-                  {(pieces.get(p) ?? []).map(piece => {
-                    const says = questionOf(p, piece)
-                    // A card a session asks him about reads as waiting on him.
-                    const status = says === undefined ? piece.status : 'to-look'
-                    // The question a session asks about it goes under its first line, on one line too.
-                    const question =
-                      says === undefined ? null : (
-                        <Box paddingLeft={2} minWidth={0} overflow="hidden">
-                          <Text dimColor size="footnote" wrap="truncate-end">
-                            {fit(says, room(4 + 2 + 2))}
-                          </Text>
-                        </Box>
-                      )
-                    // The whole card is the click: the session working on it, else the (lead) issue on GitHub.
-                    const address = piece.address
-                    const press = () => (address === null ? undefined : openAddress($, address))
-                    // Under its issue lines, a line for each lane of its plan.
-                    const lanes = piece.lanes
-                    const laneLines = lanes.map(one => laneLine(one, lanes))
-
-                    if (piece.name === null) {
-                      const item = piece.lead
-                      const first = issueLine(item, status)
-
-                      return (
-                        <Button
-                          key={`card-${at}-${item.number}`}
-                          plain
-                          label={withLanes(`#${item.number} ${cut(item.title)}, ${words(status)}`, lanes)}
-                          onPress={press}
-                        >
-                          {card(
-                            ui,
-                            e.surface,
-                            question === null && laneLines.length === 0 ? (
-                              first
-                            ) : (
-                              <Box flexDirection="column" minWidth={0}>
-                                {first}
-                                {question}
-                                {laneLines}
-                              </Box>
-                            ),
-                          )}
-                        </Button>
-                      )
-                    }
-
-                    // A session's several issues: one bubble, led by the session's name and how many, then a line for each.
-                    const many = `· ${piece.items.length} issues`
-                    // The card's border and padding take 4, the dot 2, the count its own and a space, and 2 spare.
-                    const nameRoom = room(4 + (says === undefined ? 0 : 2) + many.length + 1 + 2)
-                    const header = (
-                      <Box flexDirection="row" gap={1} minWidth={0}>
-                        {says !== undefined && <Text color="warning">●</Text>}
-                        <Box flexShrink={1} minWidth={0} overflow="hidden">
-                          <Text weight="semibold" wrap="truncate-end">
-                            {fit(piece.name, nameRoom)}
-                          </Text>
-                        </Box>
-                        <Text dimColor>{many}</Text>
-                      </Box>
-                    )
-
-                    return (
-                      <Button
-                        key={`bubble-${at}-${piece.lead.number}`}
-                        plain
-                        label={withLanes(
-                          `${piece.name}, ${piece.items.length} issues (${piece.items.map(i => `#${i.number}`).join(', ')}), ${words(status)}`,
-                          lanes,
-                        )}
-                        onPress={press}
-                      >
-                        {card(
-                          ui,
-                          e.surface,
-                          <Box flexDirection="column" minWidth={0}>
-                            {header}
-                            {question}
-                            {piece.items.map(item => issueLine(item, item.status))}
-                            {laneLines}
-                          </Box>,
-                        )}
-                      </Button>
-                    )
-                  })}
+                  {(pieces.get(p) ?? []).flatMap(piece => [drawPiece(p, at, piece), ...jobLines(p, at, piece)])}
                 </Box>
               )}
               {p.later > 0 && (

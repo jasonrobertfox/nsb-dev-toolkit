@@ -297,6 +297,55 @@ test('dashboard --json: each project carries its running jobs, for the side pane
   });
 });
 
+test('dashboard --json: with the data folder, each project carries its roles and every builder on its board', async () => {
+  const root = projectsFolder();
+  const data = tempDir('devkit data ');
+  write(data, 'roles/o__portal.json', {
+    sessionId: 'r1', title: 'NP Integrator · v0.48.0', since: '2026-12-17T09:00:00.000Z', agent: 'claude',
+    architect: { sessionId: 'a1', title: 'NP Architect · RC v0.48.0', since: '2026-12-16T09:00:00.000Z', agent: 'claude' },
+  });
+  write(data, 'work/o__portal.json', [
+    { branch: 'feat/143-work', sessionId: 'b1', title: 'NP Builder #143 · work', issues: [143], paths: [], state: 'building' },
+    { branch: 'feat/150-pair', sessionId: 'b2', title: 'NP Builder #150 · pair', issues: [150, 147], paths: [], state: 'handed-over' },
+  ]);
+  const exec = execWith({
+    'gh issue list --repo o/portal': JSON.stringify(portalIssues),
+    'gh issue list --repo o/timber': JSON.stringify(timberIssues),
+  });
+  const printed = [];
+  await main(['--data', data, '--root', root, '--json'], { exec, out: (t) => printed.push(t) });
+  const byName = Object.fromEntries(JSON.parse(printed.join('\n')).projects.map((p) => [p.project, p]));
+  const portal = byName['NSB portal'];
+  assert.deepEqual(portal.roles, {
+    architect: { sessionId: 'a1', title: 'NP Architect · RC v0.48.0', since: '2026-12-16T09:00:00.000Z', agent: 'claude' },
+    release: { sessionId: 'r1', title: 'NP Integrator · v0.48.0', since: '2026-12-17T09:00:00.000Z', agent: 'claude' },
+  });
+  assert.deepEqual(portal.builders, [
+    { branch: 'feat/143-work', title: 'NP Builder #143 · work', sessionId: 'b1', issues: [143], state: 'building' },
+    { branch: 'feat/150-pair', title: 'NP Builder #150 · pair', sessionId: 'b2', issues: [150, 147], state: 'handed-over' },
+  ]);
+  // A project with no role record and no board: no roles, no builders.
+  assert.deepEqual(byName['Timber Frame Analyzer'].roles, { architect: null, release: null });
+  assert.deepEqual(byName['Timber Frame Analyzer'].builders, []);
+  assert.deepEqual(byName.broken.roles, { architect: null, release: null });
+  assert.deepEqual(byName.broken.builders, []);
+});
+
+test('dashboard: with no data folder roles are empty and builders none; the page and the text name no role', () => {
+  const root = projectsFolder();
+  const exec = execWith({
+    'gh issue list --repo o/portal': JSON.stringify(portalIssues),
+    'gh issue list --repo o/timber': JSON.stringify(timberIssues),
+  });
+  const d = dashboard({ root }, exec);
+  for (const p of d.projects) {
+    assert.deepEqual(p.roles, { architect: null, release: null });
+    assert.deepEqual(p.builders, []);
+  }
+  assert.doesNotMatch(renderText(d), /Architect|Integrator/);
+  assert.doesNotMatch(renderHtml(d), /Architect|Integrator/);
+});
+
 test('dashboard: the active projects first, waiting on him, then the newest commit', () => {
   const root = tempDir();
   const on = (date, make) => {
