@@ -27,17 +27,15 @@
 - The integrate checkout is never swept by `cleanup.mjs`, and an old `.claude/worktrees/develop` folder is never touched.
 - The live folder: only `merge --ff-only`; a dirty folder, another branch, a detached HEAD, a missing folder or a folder of another repo is left, with the reason, and is never an error that stops `finish`.
 
-## Open question for the Architect (changes lane "integrator")
+## The Architect's answers (2026-12-17)
 
-The integrate checkout cannot check out the `develop` branch while another folder holds it: the old `.claude/worktrees/develop` folder does, and so does a live folder that runs `develop` (the case the design names). Git allows a branch in one worktree only.
-
-| | A. Detached integrate (my pick) | B. Integrate holds `develop` |
-|---|---|---|
-| How | `git worktree add --detach .claude/worktrees/integrate origin/develop`; `finish.mjs` (and `ship.mjs`'s release and merge-back) push `HEAD:refs/heads/develop` | `develop.mjs` refuses while another folder holds `develop`, and says to run `git switch --detach` there |
-| Gains | works beside the old folder and beside a live folder on `develop`, with no step by hand; the live folder's `develop` moves by its own fast-forward | no change to what is pushed |
-| Costs | a one-word refspec change on two push lines in `ship.mjs`, which is piece C's area (only its pushes); the same in old projects is harmless, since there `HEAD` is `develop` | a step by hand at every move-over, and it cannot work at all when the live folder must stay on `develop` |
-
-With A, the refspec in `ship.mjs` is changed here (Task 7) and the Integrator settles it with C's `--as` change on the same lines. Answer "A" or "B" with "go".
+- The integrate checkout is detached (option A): `finish.mjs` and `ship.mjs` push `HEAD:refs/heads/develop`; the `ship.mjs` push lines, the one `cleanup.mjs` line and `inFlightLine` are taken here.
+- Piece C (#31) makes `develop.mjs`, `finish.mjs` and `ship.mjs` refuse in a `split` project unless `--as <id>` names the release-role holder: every `split` test here takes the role and passes `--as`. This branch rebases on C before the hand-over, and the clash in `finish.mjs` and `ship.mjs` is expected.
+- `liveFolder.path`, when relative, resolves against the main checkout, never the current folder (`finish.mjs` runs inside the integrate checkout).
+- The builder cap counts every open board entry of the repo, `building` and `handed-over`: a builder stays open until its piece is merged.
+- The hand-back covers the jobs: `hand-over.mjs` prints the branch's jobs among its facts (Task 11).
+- `--agent` follows #30's rule, exported from its lib (letters, digits and hyphens, any case); until #30 lands, the same rule is kept locally in Task 1 and swapped for B's export at Task 4.
+- Settings are read through `lib/project.mjs`'s `projectSettings`, which #30 extends so `origin/develop`'s settings win when they say `split`.
 
 ---
 
@@ -59,7 +57,7 @@ With A, the refspec in `ship.mjs` is changed here (Task 7) and the Integrator se
   - a 0.9.0 entry (no `jobs`) reads with `jobs: []`; a `jobs` that is not an array, or a job with no `task` or `agent`, is dropped, not thrown;
   - `startJob` adds a running job (`ended: null`, `since` an ISO time); `runningJobs` returns it;
   - `startJob` on a branch not on the board throws `/no work on the board for/`; a second running job with the same `ref` throws `/already running/`;
-  - `task`, `agent`, `log`, `ref` with a line break or control character are refused; `agent` must be letters, digits and hyphens;
+  - `task`, `agent`, `log`, `ref` with a line break or control character are refused; `agent` must be letters, digits and hyphens, any case (#30's rule);
   - `endJob` with `ref` ends that one (`ended` set, `result` `ok` or `failed`); with no `ref` and one running, ends it; with no `ref` and two running throws naming both refs; with none running throws `/no job running/`; `result` other than ok/failed throws;
   - `claim` on an entry with jobs keeps them; `setState` keeps them.
 - [ ] **Step 2: Run** `node --test test/work.test.mjs`: the new tests fail.
@@ -112,7 +110,7 @@ With A, the refspec in `ship.mjs` is changed here (Task 7) and the Integrator se
 **Lane:** integrator, brief (gate)
 
 - [ ] **Step 1:** When the Architect says #30 is on `origin/develop`: `git fetch`, `git rebase origin/develop`, then `node --test test/work.test.mjs test/session-start.test.mjs test/standing.test.mjs test/dashboard.test.mjs`.
-- [ ] **Step 2:** Read B's `lib/settings.mjs`, `lib/names.mjs` and `lib/role.mjs` as landed, and use their names for `roles`, `acronym`, `builders`, `liveFolder`, the builder title and the role record's `architect` in Tasks 5 to 9.
+- [ ] **Step 2:** Read B's `lib/settings.mjs`, `lib/names.mjs`, `lib/role.mjs` and `lib/project.mjs` as landed, and use their names for `roles`, `acronym`, `builders`, `liveFolder`, the builder title, the role record's `architect` and the agent-name rule in Tasks 1 and 5 to 9; every settings read goes through `projectSettings`.
 
 ### Task 5: The Integrator's checkout in `develop.mjs`
 
@@ -127,7 +125,7 @@ With A, the refspec in `ship.mjs` is changed here (Task 7) and the Integrator se
 - Printed: `The Integrator's checkout is <path>, at develop (made now).` and, when the old folder is there, `The old develop checkout <path> is left as it is.`
 - Not split: unchanged.
 
-- [ ] **Step 1: Write the failing tests** (real temp repos with a bare origin): a split project makes `integrate` detached at `origin/develop`; run again, it finds it (`made: false`); with `develop` checked out in `.claude/worktrees/develop` it still makes `integrate` and leaves that folder's HEAD and files as they were; a folder at `integrate` that is not a worktree of the repo is refused; an old-way project still gets `.claude/worktrees/develop` exactly as now; `cleanup.mjs` keeps the integrate worktree whatever it holds.
+- [ ] **Step 1: Write the failing tests** (real temp repos with a bare origin; in a split project the role is taken and `--as` passed once C has landed): a split project makes `integrate` detached at `origin/develop`; run again, it finds it (`made: false`); with `develop` checked out in `.claude/worktrees/develop` it still makes `integrate` and leaves that folder's HEAD and files as they were; a folder at `integrate` that is not a worktree of the repo is refused; an old-way project still gets `.claude/worktrees/develop` exactly as now; `cleanup.mjs` keeps the integrate worktree whatever it holds.
 - [ ] **Step 2: Run** `node --test test/develop.test.mjs test/cleanup.test.mjs`: the new tests fail.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run** the same files: all pass.
@@ -143,11 +141,11 @@ With A, the refspec in `ship.mjs` is changed here (Task 7) and the Integrator se
 
 **Interfaces:**
 - The push becomes `git push -q origin HEAD:refs/heads/<develop>` (the same thing in an old project, where `HEAD` is `develop`).
-- After the push, where the settings name a `liveFolder`: `finish()` returns `live: { folder, moved: boolean, why: string | null }`. It moves the folder only by `git merge --ff-only origin/<develop>` (after a `git fetch -q origin` there), and only when it is a checkout of this repo's origin, on `develop`, with no uncommitted change. Otherwise it leaves it and says why: not there, not a checkout of this project, on another branch or detached, uncommitted changes, or cannot fast-forward (its own commits). Never an error that stops the rest.
+- After the push, where the settings name a `liveFolder` (a relative path resolved against the main checkout, never the current folder): `finish()` returns `live: { folder, moved: boolean, why: string | null }`. It moves the folder only by `git merge --ff-only origin/<develop>` (after a `git fetch -q origin` there), and only when it is a checkout of this repo's origin, on `develop`, with no uncommitted change. Otherwise it leaves it and says why: not there, not a checkout of this project, on another branch or detached, uncommitted changes, or cannot fast-forward (its own commits). Never an error that stops the rest.
 - Printed: `The live folder <path> is fast-forwarded to develop.` or `The live folder <path> is left as it is: <why>.`
 - No `liveFolder`: no `live` line, as now.
 
-- [ ] **Step 1: Write the failing tests:** split project, finish one handed-over piece: develop is pushed from the detached integrate checkout; a clean live folder on `develop` moves to the pushed commit; one with an uncommitted file, one on another branch, one with a commit of its own and one that is missing are each left, with the reason, while the merge, push and sweep still happen; a project with no `liveFolder` returns no `live`.
+- [ ] **Step 1: Write the failing tests** (the role taken and `--as` passed): split project, run from inside the integrate checkout, finish one handed-over piece: develop is pushed from the detached integrate checkout; a clean live folder on `develop`, named by a relative path, moves to the pushed commit; one with an uncommitted file, one on another branch, one with a commit of its own and one that is missing are each left, with the reason, while the merge, push and sweep still happen; a project with no `liveFolder` returns no `live`.
 - [ ] **Step 2: Run** `node --test test/finish.test.mjs`: the new tests fail.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run** `node --test test/finish.test.mjs test/develop.test.mjs`: all pass.
@@ -161,7 +159,7 @@ With A, the refspec in `ship.mjs` is changed here (Task 7) and the Integrator se
 - Modify: `plugins/devkit/scripts/ship.mjs` (the release's and the merge-back's `develop` push only)
 - Test: `test/ship.test.mjs`
 
-- [ ] **Step 1: Write the failing test:** a split project's release ships from the detached integrate checkout, and `origin/develop` and `origin/main` end at the version commit.
+- [ ] **Step 1: Write the failing test** (the role taken and `--as` passed): a split project's release ships from the detached integrate checkout, and `origin/develop` and `origin/main` end at the version commit.
 - [ ] **Step 2: Run** `node --test test/ship.test.mjs`: it fails.
 - [ ] **Step 3: Implement**: both pushes become `HEAD:refs/heads/<develop>`.
 - [ ] **Step 4: Run** `node --test test/ship.test.mjs`: all pass.
@@ -179,12 +177,12 @@ With A, the refspec in `ship.mjs` is changed here (Task 7) and the Integrator se
 - In a `split` project a piece starts with `--intent <file.md>` or, still, `--design <file.md>` (one of them, not both). The intent is checked, committed and linked from the issue as the design is (`docs/superpowers/specs/<name>`, `The piece's intent: <link>`), and its draft leaves its checkout.
 - `--looks before-merge|on-develop`, default `on-develop`; any other word is refused. Kept on the board entry as `looks`.
 - `--architect <id>`; when left out, the role record's Architect; when there is none, refused: `no Architect is recorded: give --architect <id>`.
-- The cap: the entries on the board that are `building` are counted; at the `builders` setting (default 3) the piece is refused, naming them, unless `--over-cap`.
+- The cap: every open entry of the repo on the board is counted, `building` and `handed-over` (a builder stays open until its piece is merged); at the `builders` setting (default 3) the piece is refused, naming them, unless `--over-cap`.
 - The session title is the builder title from B's names (`<acronym> Builder #<issue> · <title>`); the branch is named as now.
 - In a project that has not moved, `--intent`, `--looks`, `--architect` and `--over-cap` are refused (`… is for a project with split roles`), and everything else is as in 0.9.0.
 - `Plan` gains `intent`, `looks`, `architect`; `--json` and `--dry-run` show them.
 
-- [ ] **Step 1: Write the failing tests:** split project with an Architect recorded: `--intent` commits the intent, links it, and the brief names it; `--design` still works; both together, or neither, refused; `--looks` default and `before-merge` reach the brief and the entry; a wrong `--looks` refused; no `--architect` and none recorded refused; `--architect` given wins over the record; three building entries refuse a fourth piece naming them, `--over-cap` makes it; a handed-over entry does not count; the title is the builder title; each new flag in an old project refused; an old project's brief is unchanged (the existing tests).
+- [ ] **Step 1: Write the failing tests:** split project with an Architect recorded: `--intent` commits the intent, links it, and the brief names it; `--design` still works; both together, or neither, refused; `--looks` default and `before-merge` reach the brief and the entry; a wrong `--looks` refused; no `--architect` and none recorded refused; `--architect` given wins over the record; three open entries (two building, one handed over) refuse a fourth piece naming them, `--over-cap` makes it; the title is the builder title; each new flag in an old project refused; an old project's brief is unchanged (the existing tests).
 - [ ] **Step 2: Run** `node --test test/start-work.test.mjs test/work.test.mjs`: the new tests fail.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run** the same files: all pass.
@@ -209,7 +207,25 @@ With A, the refspec in `ship.mjs` is changed here (Task 7) and the Integrator se
 - [ ] **Step 4: Run** `node --test test/start-work.test.mjs`: all pass.
 - [ ] **Step 5: Commit.**
 
+### Task 11: The hand-back names the jobs
+
+**Lane:** jobs
+
+**Files:**
+- Modify: `plugins/devkit/scripts/hand-over.mjs`
+- Test: `test/hand-over.test.mjs`
+
+**Interfaces:**
+- `handOver()` returns `jobs: { agent, task, result, log, ref }[]`, every job on the branch's entry, ended or running, oldest first; `[]` when there is no entry or none.
+- The note's facts gain `Jobs: none`, or `Jobs:` and one line each: `  codex: <task>, ok, log <file>` (`running` when not ended, `ref <id>` when it has one).
+
+- [ ] **Step 1: Write the failing tests:** a branch with two jobs (one ended ok, one running) hands over with both in `jobs` and both in the printed note; a branch with no jobs prints `Jobs: none`.
+- [ ] **Step 2: Run** `node --test test/hand-over.test.mjs`: the new tests fail.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** `node --test test/hand-over.test.mjs`: all pass.
+- [ ] **Step 5: Commit.**
+
 ### Task 10: Hand-over
 
 - [ ] **Step 1:** `npm test` once: all pass.
-- [ ] **Step 2:** Rebase on `origin/develop`, then `/devkit:hand-over`, the note naming the clashes for the Integrator: `hooks/session-start.mjs` (`inFlightLine`), `ship.mjs` and `finish.mjs` push lines (with piece C), `cleanup.mjs` (one line).
+- [ ] **Step 2:** Once C (#31) is on `origin/develop` too, rebase on it, then `/devkit:hand-over`, the note naming the clashes for the Integrator: `hooks/session-start.mjs` (`inFlightLine`), `ship.mjs` and `finish.mjs` push lines (with piece C), `cleanup.mjs` (one line).
