@@ -39,6 +39,7 @@ Every one of Jason's projects works this way: the toolkit governs the practice t
 - Sessions stay remote controllable: a project never sets `remoteControlAtStartup` to `false`.
 - A session finishes on the rules it started with, unless Jason says "refresh yourself" (`/devkit:refresh`) or promotes a release manager (`/devkit:release-manager`): then it follows the pages it re-reads from then on.
 - Work on a dependency (the toolkit, a shared package, another project) goes to that project's Architect: the session that needs it files an issue in that repo (what, why, a link back), links it from its own, and messages that Architect if its chat is open (for the toolkit, `/devkit:improve-toolkit`). It never edits the other project; the change comes back as that project's release, picked up as a piece. A toolkit release asks nothing of a project: a new setting has a default, a dropped one is ignored.
+- A change to the toolkit works the same under Claude Code and Codex: rules live in pages both read, steps in scripts any agent runs, the guard in git. A part only one harness has (a Claude hook, a Codex manifest) only adds to what a script already does, and is never the only way.
 - How to talk to Jason and ask him is his own instructions' to say; how a card, a mockup or a page of decisions is made is `/devkit:ask`. What the project, the design or a sensible default settles is not asked.
 
 ## What a project has

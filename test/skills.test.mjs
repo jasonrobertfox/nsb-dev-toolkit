@@ -139,6 +139,7 @@ test('each rule lives in one place', () => {
     'what a sweep may remove': /never unmerged work/i,
     'stage files by their paths': /by (its|their) paths?/i,
     'dependency work': /files an issue in that (repo|project)/i,
+    'the same under any harness': /works the same under Claude Code and Codex/i,
   };
   for (const [rule, pattern] of Object.entries(rules)) {
     const where = RULE_FILES.filter((file) => file !== SECTION && pattern.test(read(file)));
@@ -206,6 +207,8 @@ test('the standard is one way, with the roles, the guard and the settings', () =
     assert.ok(text.includes(word), `the standard lacks ${word}`);
   }
   assert.match(text, /never a process question/i);
+  // Decided 2026-12-17: whatever is built for the toolkit works the same under any agent's harness.
+  assert.match(text, /A change to the toolkit works the same under Claude Code and Codex[^\n]*pages both read[^\n]*scripts any agent runs[^\n]*guard in git[^\n]*never the only way/);
   const opening = text.split(/\n## /)[0];
   assert.match(opening, /AGENTS\.md/);
   assert.match(opening, /start line|session-start line/, 'the start line, not the settings file, says which way a project works');
