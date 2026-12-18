@@ -15,5 +15,6 @@
   },
   "guard": { "commands": [] },
   "devServer": { "command": "npm run dev -- --port {port}", "oneAtATime": false },
-  "preview": null
+  "preview": null,
+  "livePreview": null
 }

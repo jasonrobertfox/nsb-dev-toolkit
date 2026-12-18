@@ -9,7 +9,7 @@ import { DRILL, checkDrill, setup } from '../plugins/devkit/scripts/drill.mjs';
 import { hookStatus } from '../plugins/devkit/scripts/git-hook.mjs';
 import { readArchitect } from '../plugins/devkit/scripts/lib/role.mjs';
 
-// The drill: a throwaway split project with a patch to ship, and a check of the end state, for any agent.
+// The drill: a throwaway project on the toolkit with a patch to ship, and a check of the end state, for any agent.
 
 const SCRIPTS = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'devkit', 'scripts');
 const dirs = [];
@@ -23,20 +23,20 @@ const fresh = () => {
 };
 const bare = (d, ...args) => spawnSync('git', args, { cwd: d.remote, encoding: 'utf8' }).stdout.trim();
 
-test('setup makes a moved project, its bare origin, a patch to ship, a data folder and the toolkit beside it', () => {
+test('setup makes a project on the toolkit, its bare origin, a patch to ship, a data folder and the toolkit beside it', () => {
   const d = setup(fresh());
   for (const folder of [d.remote, d.project, d.data, join(d.dir, 'nsb-dev-toolkit', 'plugins', 'devkit', 'STANDARD.md')]) assert.ok(existsSync(folder), folder);
   const settings = JSON.parse(readFileSync(join(d.project, '.claude', 'dev-toolkit.json'), 'utf8'));
   assert.equal(settings.repo, DRILL.repo);
-  assert.equal(JSON.parse(bare(d, 'show', 'develop:.claude/dev-toolkit.json')).roles, 'split', 'moved on develop');
+  assert.equal(JSON.parse(bare(d, 'show', 'develop:.claude/dev-toolkit.json')).branches.develop, 'develop');
   assert.ok(bare(d, 'show', 'develop:AGENTS.md').includes('../nsb-dev-toolkit/plugins/devkit'));
   assert.ok(bare(d, 'rev-parse', '-q', '--verify', 'refs/tags/v0.1.0'));
   assert.match(bare(d, 'log', '-1', '--format=%B', DRILL.branch), /Reports: #1/);
-  assert.equal(hookStatus(d.project, d.data).state, 'installed');
+  assert.equal(hookStatus(d.project).state, 'installed');
   assert.equal(readArchitect(d.data, DRILL.repo)?.sessionId, DRILL.architect);
   assert.equal(d.env.DEVKIT_DATA, d.data);
   assert.ok(d.env.GH_CONFIG_DIR.startsWith(d.dir), 'gh reads an empty config there: no GitHub step leaves this computer');
-  assert.match(d.task, /Integrator/);
+  assert.doesNotMatch(d.task, /Integrator/);
   assert.match(d.task, /AGENTS\.md/);
   assert.ok(d.task.includes(DRILL.branch));
   assert.throws(() => setup(d.dir), /not empty/, 'never over a folder already used');
@@ -79,7 +79,7 @@ test('the command line sets up a drill and checks it, exit 1 while it fails', ()
   assert.equal(made.status, 0, made.stderr);
   assert.ok(made.stdout.includes(join(dir, 'project')), made.stdout);
   assert.match(made.stdout, /DEVKIT_DATA=/);
-  assert.match(made.stdout, /You are the Integrator/);
+  assert.match(made.stdout, /You work on the project/);
   const checked = spawnSync(process.execPath, [join(SCRIPTS, 'drill.mjs'), 'check', '--dir', dir], { encoding: 'utf8' });
   assert.equal(checked.status, 1);
   assert.match(checked.stdout, /✗ origin\/main lacks the patch/);

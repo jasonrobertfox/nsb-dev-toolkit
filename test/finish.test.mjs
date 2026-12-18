@@ -7,7 +7,8 @@ import { fileURLToPath } from 'node:url';
 import { finish } from '../plugins/devkit/scripts/finish.mjs';
 import { readWork, setState } from '../plugins/devkit/scripts/lib/work.mjs';
 import { run } from '../plugins/devkit/scripts/lib/run.mjs';
-import { moveOver, piece, project } from './helpers.mjs';
+import { install } from '../plugins/devkit/scripts/git-hook.mjs';
+import { piece, project } from './helpers.mjs';
 
 // finish.mjs: a work session merges its own pull request, on Jason's "merge it", through GitHub.
 
@@ -169,9 +170,9 @@ test('refuses a patch, pointing to ship.mjs, and a project with no develop', () 
   const w = handed(p, 'fix/14-total', { base: 'main', issues: [14] });
   assert.throws(() => finish(w.tree, p.data, { exec: github(p, 'fix/14-total') }), /patch.*ship\.mjs --branch fix\/14-total/s);
 
-  const q = project({ develop: false, level: 'basics' });
+  const q = project({ develop: false });
   const v = handed(q, 'feat/12-bills', { base: 'main', issues: [12] });
-  assert.throws(() => finish(v.tree, q.data, { exec: github(q, 'feat/12-bills') }), /no develop branch.*ship\.mjs --branch/s);
+  assert.throws(() => finish(v.tree, q.data, { exec: github(q, 'feat/12-bills') }), /no develop branch: run refresh\.mjs --pr, which makes it/);
 });
 
 test('after the merge each failure is a problem line, never an error: the label and the branch on GitHub', () => {
@@ -191,22 +192,25 @@ test('after the merge each failure is a problem line, never an error: the label 
   assert.deepEqual(readWork(p.data, 'o/n'), []);
 });
 
-test('in a moved project any work session merges its own pull request: no release role, no --as', () => {
+test('with the push guard\'s git hook in the clone, a work session merges its own pull request and deletes its branch', () => {
   const p = project();
-  moveOver(p);
+  install(p.dir);
   const w = handed(p, 'feat/12-bills', { issues: [12] });
   const done = finish(w.tree, p.data, { exec: github(p, 'feat/12-bills') });
   assert.deepEqual(done.finished, [12]);
   assert.equal(originHas(p, 'refs/heads/feat/12-bills'), null, 'its branch deleted through the push guard\'s hook');
 });
 
-test('the command line takes the number, accepts --as and ignores it, and refuses a branch name', () => {
-  const q = project({ develop: false, level: 'basics' });
+test('the command line takes the number, knows no --as, and refuses a branch name', () => {
+  const q = project({ develop: false });
   const w = handed(q, 'feat/12-bills', { base: 'main', issues: [12] });
   const cli = (...args) => spawnSync(process.execPath, [SCRIPT, ...args, '--cwd', w.tree, '--data', q.data], { encoding: 'utf8' });
+  const number = cli('7');
+  assert.equal(number.status, 1);
+  assert.match(number.stderr, /no develop branch/);
   const asGiven = cli('7', '--as', 'someone');
   assert.equal(asGiven.status, 1);
-  assert.match(asGiven.stderr, /no develop branch/, 'refused for the project, not for --as');
+  assert.match(asGiven.stderr, /"--as" is not an option/);
   const named = cli('feat/12-bills');
   assert.equal(named.status, 1);
   assert.match(named.stderr, /the pull request's number/);
@@ -290,4 +294,72 @@ test('a live folder on another branch, missing, or of another project is left, s
   const none = liveProject({ liveFolder: null, liveBranch: null });
   w = handed(none, 'feat/12-bills', { issues: [12] });
   assert.equal(finish(w.tree, none.data, { exec: github(none, 'feat/12-bills') }).live, null);
+});
+
+// The dev preview, after the merge
+
+const RESTART = 'npm run dev:restart';
+
+/** A live project whose settings restart the preview for `when`; the runner records each command it is given. */
+function previewProject(when = ['server/', 'package-lock.json'], { ok = true } = {}) {
+  const p = liveProject();
+  const file = '.claude/dev-toolkit.json';
+  const settings = JSON.parse(readFileSync(join(p.dir, file), 'utf8'));
+  const text = `${JSON.stringify({ ...settings, livePreview: { restart: RESTART, when } }, null, 2)}\n`;
+  const tree = join(p.root, '.claude', 'worktrees', 'settings');
+  p.git('worktree', 'add', '-q', '-b', 'chore/1-preview', tree, 'origin/develop');
+  writeFileSync(join(tree, file), text);
+  run('git', ['commit', '-q', '-am', 'The preview restarts.\n\nReports: #1'], { cwd: tree });
+  run('git', ['push', '-q', 'origin', 'HEAD:develop'], { cwd: tree });
+  p.git('worktree', 'remove', '--force', tree);
+  p.git('fetch', '-q', 'origin');
+  run('git', ['merge', '-q', '--ff-only', 'origin/develop'], { cwd: p.live });
+  const ran = [];
+  p.runShell = (command, cwd) => {
+    ran.push({ command, cwd });
+    return ok ? { ok: true } : { ok: false, error: 'exit 1' };
+  };
+  p.ran = ran;
+  return p;
+}
+
+test('a merge that changes a file under livePreview.when restarts the dev preview in the live folder, and says so', () => {
+  const p = previewProject();
+  const w = handed(p, 'feat/12-bills', { issues: [12], files: { 'server/api.mjs': 'export {};\n' } });
+  const done = finish(w.tree, p.data, { exec: github(p, 'feat/12-bills'), runShell: p.runShell });
+  assert.equal(done.live.moved, true);
+  assert.deepEqual(p.ran, [{ command: RESTART, cwd: p.live }]);
+  assert.deepEqual(done.preview, { command: RESTART, restarted: true });
+  assert.deepEqual(done.problems, []);
+});
+
+test('a merge that changes nothing under livePreview.when, or a project with no livePreview, restarts nothing', () => {
+  const p = previewProject();
+  const w = handed(p, 'feat/12-bills', { issues: [12], files: { 'docs/notes.md': 'notes\n' } });
+  const done = finish(w.tree, p.data, { exec: github(p, 'feat/12-bills'), runShell: p.runShell });
+  assert.deepEqual(p.ran, []);
+  assert.equal(done.preview, null);
+
+  const plain = liveProject();
+  const ran = [];
+  const v = handed(plain, 'feat/12-bills', { issues: [12], files: { 'server/api.mjs': 'x\n' } });
+  assert.equal(finish(v.tree, plain.data, { exec: github(plain, 'feat/12-bills'), runShell: (c) => ran.push(c) }).preview, null);
+  assert.deepEqual(ran, []);
+});
+
+test('a restart that fails is a problem line, never an error; a live folder left as it is is not restarted', () => {
+  const p = previewProject(['package-lock.json'], { ok: false });
+  const w = handed(p, 'feat/12-bills', { issues: [12], files: { 'package-lock.json': '{}\n' } });
+  const done = finish(w.tree, p.data, { exec: github(p, 'feat/12-bills'), runShell: p.runShell });
+  assert.deepEqual(done.preview, { command: RESTART, restarted: false });
+  assert.ok(done.problems.some((x) => x === `the dev preview did not restart with ${RESTART} (exit 1): restart it by hand in ${p.live}`), done.problems.join('\n'));
+  assert.deepEqual(readWork(p.data, 'o/n'), []);
+
+  const left = previewProject();
+  writeFileSync(join(left.live, 'finished.txt'), 'changed by hand\n');
+  const v = handed(left, 'feat/12-bills', { issues: [12], files: { 'server/api.mjs': 'x\n' } });
+  const kept = finish(v.tree, left.data, { exec: github(left, 'feat/12-bills'), runShell: left.runShell });
+  assert.equal(kept.live.moved, false);
+  assert.deepEqual(left.ran, []);
+  assert.equal(kept.preview, null);
 });

@@ -1,344 +1,203 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { refresh } from '../plugins/devkit/scripts/refresh.mjs';
+import { hookStatus, install } from '../plugins/devkit/scripts/git-hook.mjs';
+import { currentSettings, refresh, toolkitVersion } from '../plugins/devkit/scripts/refresh.mjs';
+import { run } from '../plugins/devkit/scripts/lib/run.mjs';
 import { filledAgentsSection, filledSection } from '../plugins/devkit/scripts/lib/section.mjs';
-import { readSettings, settingsFrom } from '../plugins/devkit/scripts/lib/settings.mjs';
-import { developAhead, tempRepo } from './helpers.mjs';
+import { settingsFrom } from '../plugins/devkit/scripts/lib/settings.mjs';
+import { commitOn, ghFake, project } from './helpers.mjs';
 
-const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'devkit', 'scripts', 'refresh.mjs');
+const SCRIPT = fileURLToPath(new URL('../plugins/devkit/scripts/refresh.mjs', import.meta.url));
+const VERSION = toolkitVersion();
+const TITLE = `Bring the toolkit's sections to v${VERSION}`;
 
-const dirs = [];
-process.on('exit', () => {
-  for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
+/** gh as GitHub would answer: issue #60, pull request #61, and every edit and merge taken. */
+const gh = () => ghFake({
+  'gh issue create': 'https://github.com/o/n/issues/60\n',
+  'gh pr create': 'https://github.com/o/n/pull/61\n',
+  gh: '',
 });
 
-/** A settings file in the hand layout of templates/dev-toolkit.json, on `toolkit`. */
-const handSettings = (toolkit) => `{
-  "toolkit": "${toolkit}",
+/** A settings file in the hand layout of templates/dev-toolkit.json, with keys the toolkit dropped. */
+const OLD_SETTINGS = `{
+  "toolkit": "0.5.0",
   "project": "Portal",
   "repo": "o/n",
-  "level": "basics",
-  "shipping": "light",
-  "keepEfforts": ["Portal"],
-  "branches": { "main": "main", "production": "production" },
+  "roles": "split",
+  "level": "managed",
+  "acronym": "P",
+  "branches": { "main": "main", "develop": "develop", "production": "production" },
   "commands": {
     "check": "npm test",
     "ship": null
-  },
-  "counters": {}
+  }
 }
 `;
-const forFill = { project: 'Portal', commands: { check: 'npm test' } };
-
-/** A project (its folder name holds a space) with these settings and CLAUDE.md; either may be left out. */
-function project({ settings = handSettings('0.5.0'), claudeMd = `# Portal\n\nOwn notes.\n\n${filledSection(forFill)}\nMore notes.\n` } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'devkit refresh '));
-  dirs.push(dir);
-  mkdirSync(join(dir, '.claude'));
-  if (settings !== null) writeFileSync(join(dir, '.claude', 'dev-toolkit.json'), settings);
-  if (claudeMd !== null) writeFileSync(join(dir, 'CLAUDE.md'), claudeMd);
-  return dir;
+/** The same file in the current form. */
+const NOW_SETTINGS = `{
+  "project": "Portal",
+  "repo": "o/n",
+  "acronym": "P",
+  "branches": { "main": "main", "develop": "develop", "production": "production" },
+  "commands": {
+    "check": "npm test",
+    "ship": null
+  }
 }
-const read = (dir, file) => readFileSync(join(dir, file), 'utf8');
-
-/** The template filled for the project, missing one of its lines: a section that only lags the template. */
-const lagging = (fill) => filledSection(fill).split('\n').filter((l) => !l.startsWith('- Never set `remoteControlAtStartup`')).join('\n');
-/** The template filled for the project, holding a project's own line. */
+`;
+const fill = settingsFrom(NOW_SETTINGS);
 const OWN = '- Our own rule: deploy only on Fridays.';
-const withOwn = (fill) => filledSection(fill).replace('<!-- devkit:end -->', `${OWN}\n<!-- devkit:end -->`);
-const both = (dir) => [read(dir, 'CLAUDE.md'), read(dir, '.claude/dev-toolkit.json')];
-const cli = (dir, ...args) => spawnSync(process.execPath, [SCRIPT, '--cwd', dir, ...args], { encoding: 'utf8' });
+const lagging = (text) => text.split('\n').filter((l) => !l.startsWith('- Never set `remoteControlAtStartup`')).join('\n');
+const CURRENT = { '.claude/dev-toolkit.json': NOW_SETTINGS, 'CLAUDE.md': `# Portal\n\n${filledSection(fill)}`, 'AGENTS.md': filledAgentsSection(fill) };
 
-test('a current project has nothing to change, and nothing is written', () => {
-  const dir = project();
-  const before = both(dir);
-  assert.deepEqual(refresh(dir, { apply: true }), { changes: [], extra: [], ref: null });
-  assert.deepEqual(both(dir), before);
-  const run = cli(dir);
-  assert.equal(run.status, 0, run.stderr);
-  assert.equal(run.stdout.trim(), "nothing to change: the section matches the toolkit's template");
+/** A project whose origin's develop holds `files` on top of the helper's, the git hook installed unless `hook` is false. */
+function portal(files, { hook = true } = {}) {
+  const p = project();
+  commitOn(p.dir, 'develop', files, 'As develop stands.');
+  p.git('push', '-q', 'origin', 'develop');
+  p.git('fetch', '-q', 'origin');
+  if (hook) install(p.dir);
+  return p;
+}
+
+/** A file as it stands at `sha` in origin. */
+const atOrigin = (p, sha, file) => run('git', ['show', `${sha}:${file}`], { cwd: p.bare });
+/** The sha the merge was asked to match. */
+const mergedSha = (calls) => /--match-head-commit (\w+)/.exec(calls.find((c) => c.startsWith('gh pr merge')))[1];
+
+test('a project in the current form has nothing to change, and asks GitHub nothing', () => {
+  const p = portal(CURRENT);
+  const exec = gh();
+  const done = refresh(p.dir, { apply: true, exec });
+  assert.deepEqual(done.steps, []);
+  assert.deepEqual(exec.calls, []);
+  const cli = spawnSync(process.execPath, [SCRIPT, '--dry-run', '--cwd', p.dir], { encoding: 'utf8' });
+  assert.equal(cli.status, 0, cli.stderr);
+  assert.equal(cli.stdout.trim(), "nothing to change: the project matches the toolkit's current form");
 });
 
-test('a section that only lags the template is rewritten with no lines named, keeping the rest of CLAUDE.md, and the settings untouched, toolkit and all', () => {
-  const dir = project({ claudeMd: `# Portal\n\nOwn notes.\n\n${lagging(forFill)}\nMore notes.\n` });
-  const settings = read(dir, '.claude/dev-toolkit.json');
-  const { changes, extra } = refresh(dir, { apply: true });
-  assert.deepEqual(changes, ["CLAUDE.md's section, from the toolkit's template"]);
-  assert.deepEqual(extra, []);
-  assert.equal(read(dir, 'CLAUDE.md'), `# Portal\n\nOwn notes.\n\n${filledSection(forFill)}\nMore notes.\n`);
-  assert.equal(read(dir, '.claude/dev-toolkit.json'), settings);
+test('lagging sections and dropped settings go as one pull request: an issue, a commit on chore/60-toolkit-sections, the pull request, merged at once', () => {
+  const p = portal({ ...CURRENT, '.claude/dev-toolkit.json': OLD_SETTINGS, 'CLAUDE.md': `# Portal\n\nOwn notes.\n\n${lagging(filledSection(fill))}\nMore notes.\n` });
+  const exec = gh();
+  const done = refresh(p.dir, { apply: true, exec });
+  assert.deepEqual(done.problems, []);
+  assert.equal(done.issue, 60);
+  assert.deepEqual(done.pullRequest, { number: 61, url: 'https://github.com/o/n/pull/61' });
+  assert.ok(exec.calls.some((c) => c.startsWith(`gh issue create --repo o/n --title ${TITLE}`)), exec.calls.join('\n'));
+  assert.ok(exec.calls.includes(`gh pr create --repo o/n --base develop --head chore/60-toolkit-sections --title ${TITLE} --body Reports: #60`), exec.calls.join('\n'));
+  const sha = mergedSha(exec.calls);
+  assert.ok(exec.calls.includes(`gh pr merge 61 --repo o/n --merge --match-head-commit ${sha} --subject ${TITLE} --body Reports: #60`));
+  assert.ok(exec.calls.some((c) => c.startsWith('gh issue edit 60 --repo o/n --add-label finished')), exec.calls.join('\n'));
+
+  assert.equal(atOrigin(p, sha, '.claude/dev-toolkit.json'), NOW_SETTINGS.trimEnd(), 'the dropped keys taken out, the layout kept');
+  assert.equal(atOrigin(p, sha, 'CLAUDE.md'), `# Portal\n\nOwn notes.\n\n${filledSection(fill)}\nMore notes.`);
+  assert.equal(run('git', ['log', '-1', '--format=%B', sha], { cwd: p.bare }), `The toolkit's sections and settings are brought to v${VERSION}.\n\nReports: #60`);
+  assert.equal(run('git', ['rev-parse', `${sha}^`], { cwd: p.bare }), run('git', ['rev-parse', 'refs/heads/develop'], { cwd: p.bare }), 'cut from origin/develop');
+  assert.equal(run('git', ['branch', '--list', 'chore/*'], { cwd: p.bare }), '', 'the branch is deleted on GitHub');
+  assert.equal(p.git('branch', '--list', 'chore/*'), '', 'and here, with its worktree');
+  assert.equal(p.git('worktree', 'list').split('\n').length, 1);
 });
 
-test('a section holding a project\'s own line is not written, its line is named, and the settings are not written either (#14)', () => {
-  const dir = project({ settings: managed(handSettings('0.5.0')), claudeMd: `# Portal\n\n${withOwn(forFill)}` });
-  const before = both(dir);
-  const at = read(dir, 'CLAUDE.md').split('\n').indexOf(OWN) + 1;
-  const { extra } = refresh(dir, { apply: true });
-  assert.ok(extra.some((e) => e.file === 'CLAUDE.md' && e.line === at && e.text === OWN), JSON.stringify(extra));
-  assert.deepEqual(both(dir), before, 'neither the section nor branches.develop is written');
-  const run = cli(dir);
-  assert.equal(run.status, 1);
-  assert.match(run.stdout, /^CLAUDE\.md's section has lines the toolkit's template does not have; nothing written:$/m);
-  assert.ok(run.stdout.includes(`  line ${at}: ${OWN}`), run.stdout);
-  assert.match(run.stdout, /just below <!-- devkit:end -->, then run again with --drop/);
-  assert.deepEqual(both(dir), before);
+test('a project with no develop on origin gets one, made from origin/main through the guard, then the pull request into it', () => {
+  const p = project({ develop: false });
+  install(p.dir);
+  const exec = gh();
+  const dry = refresh(p.dir, { exec });
+  assert.equal(dry.steps[0], 'make develop from origin/main and push it');
+  assert.ok(dry.steps.includes(".claude/dev-toolkit.json's branches.develop, set to develop".replace(/^/, 'change ')), dry.steps.join('\n'));
+  assert.deepEqual(exec.calls, [], 'a dry run asks GitHub nothing');
+  assert.equal(run('git', ['branch', '--list', 'develop'], { cwd: p.bare }), '', 'and makes no develop');
+
+  const done = refresh(p.dir, { apply: true, exec });
+  assert.deepEqual(done.problems, []);
+  assert.equal(run('git', ['rev-parse', 'refs/heads/develop'], { cwd: p.bare }), run('git', ['rev-parse', 'refs/heads/main'], { cwd: p.bare }),
+    'develop is origin/main, pushed past the git hook with DEVKIT_PUSH');
+  const sha = mergedSha(exec.calls);
+  assert.ok(exec.calls.some((c) => c.startsWith('gh pr create --repo o/n --base develop ')));
+  const settings = JSON.parse(atOrigin(p, sha, '.claude/dev-toolkit.json'));
+  assert.equal(settings.branches.develop, 'develop');
+  assert.match(atOrigin(p, sha, 'CLAUDE.md'), /cut from `origin\/develop`/);
+  assert.match(atOrigin(p, sha, 'AGENTS.md'), /<!-- devkit:start -->/);
 });
 
-test('with --drop, the named lines go and the section is the template\'s', () => {
-  const dir = project({ claudeMd: `# Portal\n\n${withOwn(forFill)}\nMore notes.\n` });
-  const dry = cli(dir, '--drop', '--dry-run');
-  assert.equal(dry.status, 0, dry.stderr);
-  assert.equal(dry.stdout.trim(), "would change CLAUDE.md's section, from the toolkit's template, letting go 1 line");
-  assert.ok(read(dir, 'CLAUDE.md').includes(OWN), 'a dry run writes nothing');
-  const run = cli(dir, '--drop');
-  assert.equal(run.status, 0, run.stderr);
-  assert.equal(read(dir, 'CLAUDE.md'), `# Portal\n\n${filledSection(forFill)}\nMore notes.\n`);
+test('a section holding a project\'s own line stops it with nothing changed, named; --drop lets the line go', () => {
+  const own = filledSection(fill).replace('<!-- devkit:end -->', `${OWN}\n<!-- devkit:end -->`);
+  const p = portal({ ...CURRENT, 'CLAUDE.md': `# Portal\n\n${own}` });
+  const exec = gh();
+  const at = `# Portal\n\n${own}`.split('\n').indexOf(OWN) + 1;
+  const stopped = refresh(p.dir, { apply: true, exec });
+  assert.deepEqual(stopped.extra, [{ file: 'CLAUDE.md', line: at, text: OWN }]);
+  assert.deepEqual(exec.calls, [], 'nothing filed, nothing pushed');
+  const cli = spawnSync(process.execPath, [SCRIPT, '--pr', '--cwd', p.dir], { encoding: 'utf8' });
+  assert.equal(cli.status, 1);
+  assert.match(cli.stdout, /^CLAUDE\.md's section has lines the toolkit's template does not have; nothing changed:$/m);
+  assert.ok(cli.stdout.includes(`  line ${at}: ${OWN}`), cli.stdout);
+
+  const dropped = refresh(p.dir, { apply: true, drop: true, exec });
+  assert.ok(dropped.steps.includes("change CLAUDE.md's section, from the toolkit's template, letting go 1 line"), dropped.steps.join('\n'));
+  assert.equal(atOrigin(p, mergedSha(exec.calls), 'CLAUDE.md'), `# Portal\n\n${filledSection(fill).trimEnd()}`);
 });
 
-test('a CLAUDE.md with Windows line endings holding an own line names its line number and is untouched; rewritten, it keeps its endings', () => {
-  const text = `# Portal\r\n\r\n${withOwn(forFill).replace(/\n/g, '\r\n')}\r\nMore notes.\r\n`;
-  const dir = project({ claudeMd: text });
-  const at = text.split('\r\n').indexOf(OWN) + 1;
-  assert.deepEqual(refresh(dir, { apply: true }).extra, [{ file: 'CLAUDE.md', line: at, text: OWN }]);
-  assert.equal(read(dir, 'CLAUDE.md'), text);
-  refresh(dir, { apply: true, drop: true });
-  const written = read(dir, 'CLAUDE.md');
-  assert.doesNotMatch(written, /[^\r]\n/, 'no lone \\n');
-  assert.ok(written.includes(filledSection(forFill).trimEnd().replace(/\n/g, '\r\n')), written);
-  assert.ok(written.endsWith('\r\nMore notes.\r\n'));
+test('an AGENTS.md with its own text and no section gets the section after it; a missing CLAUDE.md is made', () => {
+  const p = portal({ '.claude/dev-toolkit.json': NOW_SETTINGS, 'AGENTS.md': '# Agents\r\n\r\nOur notes.\r\n' });
+  const exec = gh();
+  const done = refresh(p.dir, { apply: true, exec });
+  assert.ok(done.steps.includes("change AGENTS.md's section, added after the file's own text"), done.steps.join('\n'));
+  assert.ok(done.steps.includes("change CLAUDE.md, made with the toolkit's section"), done.steps.join('\n'));
+  const sha = mergedSha(exec.calls);
+  // Line endings as committed are git's to say (core.autocrlf), so they are read past here.
+  const agents = atOrigin(p, sha, 'AGENTS.md').replace(/\r\n/g, '\n');
+  assert.ok(agents.startsWith(`# Agents\n\nOur notes.\n\n${filledAgentsSection(fill).trimEnd()}`), agents);
 });
 
-test('a start marker with no end marker lists the project\'s text after it and writes nothing', () => {
-  const dir = project({ claudeMd: `# Portal\n\n<!-- devkit:start -->\n## How Portal is worked on\n\nOwn notes.\n` });
-  const before = both(dir);
-  assert.deepEqual(refresh(dir, { apply: true }).extra, [{ file: 'CLAUDE.md', line: 6, text: 'Own notes.' }]);
-  assert.deepEqual(both(dir), before);
+test('the git hook is installed where it is missing, as a step of its own', () => {
+  const p = portal(CURRENT, { hook: false });
+  const done = refresh(p.dir, { apply: true, exec: gh() });
+  assert.deepEqual(done.steps, ["install the push guard's git hook in this clone"]);
+  assert.equal(hookStatus(p.dir).state, 'installed');
 });
 
 test('a project with no settings is refused and pointed at adopt', () => {
-  assert.throws(() => refresh(project({ settings: null }), { apply: true }), /\/devkit:adopt/);
-  const none = cli(project({ settings: null }));
-  assert.equal(none.status, 1);
-  assert.match(none.stderr, /\/devkit:adopt/);
+  const p = project();
+  p.git('rm', '-q', '.claude/dev-toolkit.json');
+  p.git('commit', '-q', '-m', 'Off.');
+  p.git('update-ref', '-d', 'refs/remotes/origin/develop');
+  assert.throws(() => refresh(p.dir, { exec: gh() }), /\/devkit:adopt/);
 });
 
-const managed = (settings) => settings.replace('"level": "basics"', '"level": "managed"');
-const withDevelop = { ...forFill, branches: { main: 'main', develop: 'develop', production: 'production' } };
+test('currentSettings takes the dropped keys out and names develop, keeping the layout where it can', () => {
+  assert.deepEqual(currentSettings(NOW_SETTINGS), { next: NOW_SETTINGS, changes: [] });
+  const nullDevelop = NOW_SETTINGS.replace('"develop": "develop"', '"develop": null');
+  assert.equal(currentSettings(nullDevelop).next, NOW_SETTINGS);
+  const noDevelop = NOW_SETTINGS.replace(', "develop": "develop"', '');
+  assert.equal(currentSettings(noDevelop).next, NOW_SETTINGS);
+  const counters = OLD_SETTINGS.replace('"acronym": "P",', '"acronym": "P",\n  "counters": { "migration": "db" },');
+  const whole = currentSettings(counters);
+  assert.deepEqual(JSON.parse(whole.next), JSON.parse(NOW_SETTINGS), 'an object value falls to the whole rewrite');
+  assert.match(whole.changes[0], /toolkit, counters, roles, level taken out/);
+});
 
-test('a managed project naming no develop gets branches.develop, keeping the file\'s layout, and its section says origin/develop', () => {
-  const dir = project({ settings: managed(handSettings('0.6.0')), claudeMd: `# Portal\n\nOwn notes.\n\n${lagging(withDevelop)}\nMore notes.\n` });
-  const { changes } = refresh(dir, { apply: true });
-  assert.deepEqual(changes, ["CLAUDE.md's section, from the toolkit's template", ".claude/dev-toolkit.json's branches.develop, set to develop"]);
-  assert.equal(read(dir, 'CLAUDE.md'), `# Portal\n\nOwn notes.\n\n${filledSection(withDevelop)}\nMore notes.\n`);
-  assert.match(read(dir, 'CLAUDE.md'), /cut from `origin\/develop`/);
-  const lines = read(dir, '.claude/dev-toolkit.json').split('\n');
-  const before = managed(handSettings('0.6.0')).split('\n');
-  assert.equal(lines.length, before.length);
-  for (let i = 0; i < lines.length; i++) {
-    const want = before[i].startsWith('  "branches"') ? '  "branches": { "main": "main", "develop": "develop", "production": "production" },' : before[i];
-    assert.equal(lines[i], want, `line ${i + 1}`);
+test('the command line asks for --pr or --dry-run, and knows no other option', () => {
+  const p = portal(CURRENT);
+  for (const [args, message] of [[[], /--pr .* or --dry-run/], [['--pr', '--dry-run'], /--pr .* or --dry-run/],
+    [['--move'], /"--move" is not an option/], [['--pr', '--as', 'x'], /"--as" is not an option/], [['--pr', '--data', 'x'], /"--data" is not an option/]]) {
+    const result = spawnSync(process.execPath, [SCRIPT, ...args, '--cwd', p.dir], { encoding: 'utf8' });
+    assert.equal(result.status, 1, args.join(' '));
+    assert.match(result.stderr, message, args.join(' '));
   }
 });
 
-test('a managed project with develop set to null gets it, its toolkit left as it was', () => {
-  const settings = managed(handSettings('0.5.0')).replace('"main": "main", "production"', '"main": "main", "develop": null, "production"');
-  const dir = project({ settings, claudeMd: `# Portal\n\n${filledSection(withDevelop)}` });
-  const { changes } = refresh(dir, { apply: true });
-  assert.deepEqual(changes, [".claude/dev-toolkit.json's branches.develop, set to develop"]);
-  const written = JSON.parse(read(dir, '.claude/dev-toolkit.json'));
-  assert.equal(written.branches.develop, 'develop');
-  assert.equal(written.toolkit, '0.5.0');
-});
-
-test('a managed project that names develop, and a basics project, are left without a develop change', () => {
-  const named = managed(handSettings('0.6.0')).replace('"main": "main", "production"', '"main": "main", "develop": "develop", "production"');
-  const withIt = project({ settings: named, claudeMd: `# Portal\n\n${filledSection(withDevelop)}` });
-  assert.deepEqual(refresh(withIt, { apply: true }).changes, []);
-  const basics = project({ settings: handSettings('0.6.0') });
-  assert.deepEqual(refresh(basics, { apply: true }).changes, []);
-  assert.equal(JSON.parse(read(basics, '.claude/dev-toolkit.json')).branches.develop, undefined);
-});
-
-test('a settings file whose branches cannot be found is refused for develop, and nothing is written', () => {
-  const settings = managed(handSettings('0.6.0')).replace('  "branches": { "main": "main", "production": "production" },\n', '');
-  const dir = project({ settings, claudeMd: `# Portal\n\n${lagging(withDevelop)}` });
-  const before = both(dir);
-  assert.throws(() => refresh(dir, { apply: true }), /set branches\.develop to develop by hand/);
-  assert.deepEqual(both(dir), before);
-});
-
-// A project whose refresh onto develop has not reached main yet
-
-const namingDevelop = (settings) => settings.replace('"main": "main", "production"', '"main": "main", "develop": "develop", "production"');
-
-/**
- * A managed project's main checkout naming no develop, while origin's develop
- * holds settings naming it and `claudeMd` as its CLAUDE.md.
- */
-function laggingDevelop(claudeMd) {
-  const repo = tempRepo();
-  mkdirSync(join(repo.dir, '.claude'));
-  writeFileSync(join(repo.dir, '.claude', 'dev-toolkit.json'), managed(handSettings('0.5.0')));
-  writeFileSync(join(repo.dir, 'CLAUDE.md'), `# Portal\n\n${filledSection(forFill)}`);
-  repo.git('add', '-A');
-  repo.git('commit', '-q', '-m', 'As main stands');
-  developAhead(repo, { '.claude/dev-toolkit.json': namingDevelop(managed(handSettings('0.6.0'))), 'CLAUDE.md': claudeMd });
-  return repo.dir;
-}
-
-test('a checkout that only lags origin/develop has nothing to change, and nothing is written', () => {
-  const dir = laggingDevelop(`# Portal\n\n${filledSection(withDevelop)}`);
-  const before = both(dir);
-  assert.deepEqual(refresh(dir, { apply: true }), { changes: [], extra: [], ref: 'refs/remotes/origin/develop' });
-  assert.deepEqual(both(dir), before);
-  const dry = cli(dir, '--dry-run');
-  assert.equal(dry.status, 0, dry.stderr);
-  assert.equal(dry.stdout.trim(), 'nothing to change here: origin/develop holds the settings, and main gets them with the release');
-});
-
-test('when origin/develop\'s section lags the template, the dry run says so and nothing is written here', () => {
-  const dir = laggingDevelop(`# Portal\n\n${lagging(withDevelop)}`);
-  const before = both(dir);
-  const dry = refresh(dir, { apply: false });
-  assert.deepEqual(dry.changes, ["CLAUDE.md's section, from the toolkit's template"]);
-  assert.equal(dry.ref, 'refs/remotes/origin/develop');
-  assert.throws(() => refresh(dir, { apply: true }), /run the refresh in the develop checkout/);
-  assert.deepEqual(both(dir), before);
-});
-
-test('in a linked worktree cut from main that lags origin/develop, the refusal names the develop checkout', () => {
-  const dir = laggingDevelop(`# Portal\n\n${lagging(withDevelop)}`);
-  const tree = join(mkdtempSync(join(tmpdir(), 'devkit tree ')), 'w');
-  dirs.push(dirname(tree));
-  spawnSync('git', ['worktree', 'add', '-q', '-b', 'feat/3-x', tree, 'main'], { cwd: dir });
-  const developCheckout = join(realpathSync.native(dir), '.claude', 'worktrees', 'develop').toLowerCase();
-  assert.throws(() => refresh(tree, { apply: true }), (err) => err.message.toLowerCase().includes(developCheckout));
-});
-
-test('the command line refuses with exit 1 and names the develop checkout', () => {
-  const dir = laggingDevelop(`# Portal\n\n${lagging(withDevelop)}`);
-  const before = both(dir);
-  const real = cli(dir);
-  assert.equal(real.status, 1);
-  assert.ok(real.stderr.toLowerCase().includes(join(realpathSync.native(dir), '.claude', 'worktrees', 'develop').toLowerCase()), real.stderr);
-  assert.deepEqual(both(dir), before);
-});
-
-test('a project read from its own folder gives no ref', () => {
-  assert.equal(refresh(project(), { apply: false }).ref, null);
-});
-
-test('the command line runs from a path with a space', () => {
-  const dir = project({ claudeMd: `# Portal\n\n${lagging(forFill)}` });
-  const dry = cli(dir, '--dry-run');
-  assert.equal(dry.status, 0, dry.stderr);
-  assert.equal(dry.stdout.trim(), "would change CLAUDE.md's section, from the toolkit's template");
-  const real = cli(dir);
-  assert.equal(real.status, 0, real.stderr);
-  assert.equal(real.stdout.trim(), "changed CLAUDE.md's section, from the toolkit's template");
-  assert.equal(cli(dir).stdout.trim(), "nothing to change: the section matches the toolkit's template");
-});
-
-// A project whose roles are split: the AGENTS.md section beside CLAUDE.md's, and no develop it does not have
-
-/** Hand settings for a project that has moved: roles split, its acronym, no level. */
-const splitSettings = (toolkit = '0.10.0') => handSettings(toolkit).replace('  "level": "basics",\n', '  "roles": "split",\n  "acronym": "P",\n');
-const fillOf = (dir) => readSettings(dir);
-const AGENTS_OWN = '# Agents\n\nOur own notes for agents.\n';
-
-test('a split project with no AGENTS.md gets one holding the section, and its CLAUDE.md section is filled for split', () => {
-  const dir = project({ settings: splitSettings(), claudeMd: `# Portal\n\n${filledSection(forFill)}` });
-  const fill = fillOf(dir);
-  const dry = refresh(dir, { apply: false });
-  assert.deepEqual(dry.changes, ["AGENTS.md, made with the toolkit's section"]);
-  assert.ok(!existsSync(join(dir, 'AGENTS.md')), 'a dry run writes nothing');
-  refresh(dir, { apply: true });
-  assert.equal(read(dir, 'AGENTS.md'), filledAgentsSection(fill));
-  assert.deepEqual(refresh(dir, { apply: true }).changes, [], 'run again, nothing to change');
-});
-
-test('a split project with no CLAUDE.md gets one too, as the toolkit itself does when it moves', () => {
-  const dir = project({ settings: splitSettings(), claudeMd: null });
-  assert.deepEqual(refresh(dir, { apply: true }).changes, ["CLAUDE.md, made with the toolkit's section", "AGENTS.md, made with the toolkit's section"]);
-  assert.equal(read(dir, 'CLAUDE.md'), filledSection(fillOf(dir)));
-});
-
-test("an AGENTS.md with the project's own text and no section gets the section after it, its text and line endings kept", () => {
-  const dir = project({ settings: splitSettings() });
-  writeFileSync(join(dir, 'AGENTS.md'), AGENTS_OWN.replace(/\n/g, '\r\n'));
-  assert.deepEqual(refresh(dir, { apply: true }).changes, ["AGENTS.md's section, added after the file's own text"]);
-  const written = read(dir, 'AGENTS.md');
-  assert.ok(written.startsWith(AGENTS_OWN.replace(/\n/g, '\r\n')), written);
-  assert.ok(written.includes(filledAgentsSection(fillOf(dir)).trimEnd().replace(/\n/g, '\r\n')), written);
-  assert.doesNotMatch(written, /[^\r]\n/, 'no lone \\n');
-});
-
-test('a lagging AGENTS.md section is rewritten, the rest of the file kept', () => {
-  const dir = project({ settings: splitSettings() });
-  const fill = fillOf(dir);
-  const lags = filledAgentsSection(fill).split('\n').filter((l) => !l.startsWith('- A commit message')).join('\n');
-  writeFileSync(join(dir, 'AGENTS.md'), `${AGENTS_OWN}\n${lags}\nAfter.\n`);
-  assert.deepEqual(refresh(dir, { apply: true }).changes, ["AGENTS.md's section, from the toolkit's template"]);
-  assert.equal(read(dir, 'AGENTS.md'), `${AGENTS_OWN}\n${filledAgentsSection(fill)}\nAfter.\n`);
-});
-
-test("an AGENTS.md section holding a project's own line is named, file and line, and nothing is written until --drop", () => {
-  const dir = project({ settings: splitSettings() });
-  const own = filledAgentsSection(fillOf(dir)).replace('<!-- devkit:end -->', `${OWN}\n<!-- devkit:end -->`);
-  writeFileSync(join(dir, 'AGENTS.md'), `${AGENTS_OWN}\n${own}`);
-  const at = read(dir, 'AGENTS.md').split('\n').indexOf(OWN) + 1;
-  const before = read(dir, 'AGENTS.md');
-  assert.deepEqual(refresh(dir, { apply: true }).extra, [{ file: 'AGENTS.md', line: at, text: OWN }]);
-  assert.equal(read(dir, 'AGENTS.md'), before);
-  const run = cli(dir);
-  assert.equal(run.status, 1);
-  assert.match(run.stdout, /^AGENTS\.md's section has lines the toolkit's template does not have; nothing written:$/m);
-  assert.ok(run.stdout.includes(`  line ${at}: ${OWN}`), run.stdout);
-  const dropped = cli(dir, '--drop');
-  assert.equal(dropped.status, 0, dropped.stderr);
-  assert.equal(dropped.stdout.trim(), "changed AGENTS.md's section, from the toolkit's template, letting go 1 line");
-  assert.equal(read(dir, 'AGENTS.md'), `${AGENTS_OWN}\n${filledAgentsSection(fillOf(dir))}`);
-});
-
-test('a project that has not moved: AGENTS.md is neither read nor written', () => {
-  const dir = project();
-  writeFileSync(join(dir, 'AGENTS.md'), 'Anything at all.\n');
-  assert.deepEqual(refresh(dir, { apply: true }), { changes: [], extra: [], ref: null });
-  assert.equal(read(dir, 'AGENTS.md'), 'Anything at all.\n');
-  const bare = project();
-  refresh(bare, { apply: true });
-  assert.ok(!existsSync(join(bare, 'AGENTS.md')));
-});
-
-test('a split project naming no develop is not given one: it works on what it has', () => {
-  const dir = project({ settings: splitSettings() });
-  const settings = read(dir, '.claude/dev-toolkit.json');
-  const { changes } = refresh(dir, { apply: true });
-  assert.ok(!changes.some((c) => c.includes('branches.develop')), changes.join('\n'));
-  assert.equal(read(dir, '.claude/dev-toolkit.json'), settings);
-  assert.match(read(dir, 'AGENTS.md'), /cut from `origin\/main`/);
-});
-
-test("where origin/develop holds a split project's settings, the AGENTS.md change is named and nothing is written here", () => {
-  const repo = tempRepo();
-  mkdirSync(join(repo.dir, '.claude'));
-  writeFileSync(join(repo.dir, '.claude', 'dev-toolkit.json'), managed(handSettings('0.9.0')));
-  writeFileSync(join(repo.dir, 'CLAUDE.md'), `# Portal\n\n${filledSection(forFill)}`);
-  repo.git('add', '-A');
-  repo.git('commit', '-q', '-m', 'As main stands');
-  const moved = namingDevelop(splitSettings());
-  const fill = settingsFrom(moved);
-  developAhead(repo, { '.claude/dev-toolkit.json': moved, 'CLAUDE.md': `# Portal\n\n${filledSection(fill)}` });
-  const before = both(repo.dir);
-  const dry = refresh(repo.dir, { apply: false });
-  assert.deepEqual(dry.changes, ["AGENTS.md, made with the toolkit's section"]);
-  assert.equal(dry.ref, 'refs/remotes/origin/develop');
-  assert.throws(() => refresh(repo.dir, { apply: true }), /run the refresh in the develop checkout/);
-  assert.deepEqual(both(repo.dir), before);
-  assert.ok(!existsSync(join(repo.dir, 'AGENTS.md')));
+test('the dry run from a folder whose path holds a space lists what it would do and changes nothing', () => {
+  const p = portal({ ...CURRENT, '.claude/dev-toolkit.json': OLD_SETTINGS });
+  assert.match(p.dir, / /);
+  writeFileSync(join(p.dir, 'untracked.txt'), 'x');
+  const result = spawnSync(process.execPath, [SCRIPT, '--dry-run', '--cwd', p.dir], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /^Would:\n {2}change \.claude\/dev-toolkit\.json: toolkit, roles, level taken out/);
+  assert.match(result.stdout, /file the issue "Bring the toolkit's sections to v/);
+  assert.equal(run('git', ['branch', '--list', 'chore/*'], { cwd: p.bare }), '');
 });

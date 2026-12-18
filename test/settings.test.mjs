@@ -223,3 +223,22 @@ test('liveFolder is null or a path', () => {
     assert.match(problems[0], /liveFolder/);
   }
 });
+
+test('livePreview is null, or a restart command and the paths that call for it', () => {
+  const { dir } = tempRepo();
+  writeSettings(dir, JSON.stringify(split()));
+  assert.equal(readSettings(dir).livePreview, null);
+  const livePreview = { restart: 'npm run dev:restart', when: ['server/', 'migrations/', 'package-lock.json'] };
+  writeSettings(dir, JSON.stringify({ ...split(), livePreview, preview: 'http://localhost:4100' }));
+  assert.deepEqual(readSettings(dir).livePreview, livePreview);
+  assert.equal(readSettings(dir).preview, 'http://localhost:4100', 'the preview address stays as it is');
+  for (const bad of ['npm run dev', {}, { restart: 'x' }, { restart: '', when: ['a/'] }, { restart: 'x', when: [] }, { restart: 'x', when: ['a/', ''] }]) {
+    const problems = validateSettings({ ...split(), livePreview: bad });
+    assert.equal(problems.length, 1, JSON.stringify(bad));
+    assert.match(problems[0], /livePreview/);
+  }
+});
+
+test('the template has no livePreview restart: livePreview is null', () => {
+  assert.equal(JSON.parse(readFileSync(TEMPLATE, 'utf8')).livePreview, null);
+});

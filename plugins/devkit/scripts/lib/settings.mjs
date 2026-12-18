@@ -15,6 +15,7 @@ export const SETTINGS_FILE = '.claude/dev-toolkit.json';
  *   guard: { commands: string[] },
  *   devServer: { command: string, oneAtATime: boolean } | null,
  *   preview: string | null,
+ *   livePreview: { restart: string, when: string[] } | null,
  *   acronym: string,
  *   builders: number,
  *   liveFolder: { path: string } | null,
@@ -119,6 +120,11 @@ export function validateSettings(obj) {
   if (obj.preview != null && !(typeof obj.preview === 'string' && ADDRESS.test(obj.preview))) {
     problems.push('preview must be an http or https address, or null');
   }
+  const { livePreview } = obj;
+  if (livePreview != null && !(isObject(livePreview) && isText(livePreview.restart)
+    && Array.isArray(livePreview.when) && livePreview.when.length > 0 && isTextList(livePreview.when))) {
+    problems.push('livePreview must be null or { "restart": "<command>", "when": ["<path start>", ...] }');
+  }
 
   return problems;
 }
@@ -177,6 +183,7 @@ export function settingsFrom(text) {
     guard: { commands: obj.guard?.commands ?? [] },
     devServer: obj.devServer ?? null,
     preview: obj.preview ?? null,
+    livePreview: obj.livePreview != null ? { restart: obj.livePreview.restart, when: [...obj.livePreview.when] } : null,
     acronym: obj.acronym?.trim() ?? acronymOf(obj.project),
     builders: obj.builders ?? DEFAULT_BUILDERS,
     liveFolder: obj.liveFolder != null ? { path: obj.liveFolder.path } : null,

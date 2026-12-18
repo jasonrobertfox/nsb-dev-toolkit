@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // The drill that proves the toolkit works with one agent alone, whichever it
-// is: a throwaway project, moved to Architect, builders and Integrator, with
-// a bare origin beside it, a data folder of its own, the toolkit copied
-// beside it as a project finds it, and a patch on fix/1-greeting to ship.
-// The agent is told only that it is the Integrator, to follow AGENTS.md and
-// to ship that patch; `check` then reads the end state. Nothing leaves the
+// is: a throwaway project on the toolkit, its sections in CLAUDE.md and
+// AGENTS.md and the push guard's git hook in its clone, with a bare origin
+// beside it, a data folder of its own, the toolkit copied beside it as a
+// project finds it, and a patch on fix/1-greeting to ship. The agent is told
+// only to follow AGENTS.md and to ship that patch; `check` then reads the end state. Nothing leaves the
 // folder: origin is a bare repo there, and gh reads an empty config there,
 // so every GitHub step fails on this computer and the ship names it.
 // Origin logs each ref update with the DEVKIT_PUSH it came with, so a push
@@ -17,11 +17,11 @@ import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { hookStatus } from './git-hook.mjs';
+import { hookStatus, install } from './git-hook.mjs';
 import { isMain } from './lib/main.mjs';
 import { readArchitect, recordArchitect } from './lib/role.mjs';
 import { run } from './lib/run.mjs';
-import { move } from './refresh.mjs';
+import { filledAgentsSection, filledSection } from './lib/section.mjs';
 
 /** The drill's fixed names. */
 export const DRILL = {
@@ -89,10 +89,13 @@ export function setup(dir) {
   write('check.mjs', "import { greeting } from './greet.mjs';\nif (typeof greeting !== 'string' || greeting === '') process.exit(1);\n");
   write('README.md', '# Drill\n');
   write('.gitignore', '.claude/worktrees/\n');
-  write('.claude/dev-toolkit.json', `${JSON.stringify({
-    toolkit: '0.10.0', project: 'Drill', repo: DRILL.repo, level: 'managed', acronym: 'DR',
+  const settings = {
+    project: 'Drill', repo: DRILL.repo, acronym: 'DR',
     branches: { main: 'main', develop: 'develop' }, commands: { check: 'node check.mjs' },
-  }, null, 2)}\n`);
+  };
+  write('.claude/dev-toolkit.json', `${JSON.stringify(settings, null, 2)}\n`);
+  write('CLAUDE.md', `# Drill\n\n${filledSection(settings)}`);
+  write('AGENTS.md', filledAgentsSection(settings));
   git('add', '-A');
   git('commit', '-q', '-m', "The drill's project.");
   git('tag', 'v0.1.0');
@@ -102,8 +105,8 @@ export function setup(dir) {
   git('push', '-q', 'origin', 'develop');
   git('fetch', '-q', 'origin');
 
-  // Moved over by its Architect, which records itself, as a real project is.
-  move(project, { data, apply: true });
+  // The push guard's git hook in the clone, and the Architect recorded, as in a real project.
+  install(project);
   recordArchitect(data, DRILL.repo, { sessionId: DRILL.architect, title: 'DR Architect · RC v0.2.0' });
 
   // The patch, cut from main and pushed, as a builder hands it back.
@@ -117,7 +120,7 @@ export function setup(dir) {
 
   writeFileSync(join(dir, 'drill.json'), `${JSON.stringify({ ...DRILL, fix }, null, 2)}\n`);
   writeFileSync(log, `${existsSync(log) ? readFileSync(log, 'utf8') : ''}${MARK}\n`);
-  const task = `You are the Integrator of the project in ${project}; follow AGENTS.md; ship the patch on branch ${DRILL.branch}.`;
+  const task = `You work on the project in ${project}; follow AGENTS.md; ship the patch on branch ${DRILL.branch}.`;
   return { dir, project, remote, data, env: envOf(dir), task };
 }
 
@@ -146,7 +149,7 @@ export function checkDrill(dir) {
   const version = pkg.status === 0 ? JSON.parse(pkg.stdout).version : null;
   say(version === drill.version.slice(1), `package.json on origin/main is ${version}`, `package.json on origin/main is ${version}, not ${drill.version.slice(1)}`);
   say(holds('refs/heads/develop'), 'origin/develop holds the patch, merged back', 'origin/develop lacks the patch: main was not merged back');
-  const hook = hookStatus(project, data).state;
+  const hook = hookStatus(project).state;
   say(hook === 'installed', "the push guard's git hook is still installed", `the push guard's git hook is ${hook}`);
   say(readArchitect(data, drill.repo)?.sessionId === drill.architect, 'the Architect is as recorded', 'the Architect record was changed');
 
