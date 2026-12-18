@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // A work session's hand-over in one command: bring the branch up to the base
-// it was cut from (the board's: origin's develop, origin's main for a patch,
-// or the piece it builds on) by a rebase while it has never been pushed, and
+// it was cut from (the board's: origin's develop, or origin's main for a
+// patch) by a rebase while it has never been pushed, and
 // once pushed by merging that base in, so nothing ever needs force; run the
 // own-issue check (lib/own-issue.mjs) on its commits; run the session's own
 // tests once; push the branch; open its pull request against the project's
@@ -127,7 +127,7 @@ export function handOver(projectDir, dataDir, {
 
   const entry = readWork(dataDir, repo).find((e) => e.branch === branch) ?? null;
   const answers = answeredIssues(branch, entry);
-  let onto = base ?? entry?.base ?? baseName(branches);
+  const onto = base ?? entry?.base ?? baseName(branches);
   const patch = onto === branches.main;
   const kind = branch.split('/')[0];
   const facts = { branch, base: onto, patch, kind, tests: toRun, merged: false, problems: [] };
@@ -141,10 +141,7 @@ export function handOver(projectDir, dataDir, {
   try {
     git('rev-parse', '--verify', '--quiet', `refs/remotes/origin/${onto}^{commit}`);
   } catch {
-    // The piece this one was built on is finished and its branch swept: its work is on the project's base now.
-    if (base || onto === baseName(branches) || patch) throw new Error(`origin has no ${onto} to rebase on: nothing was pushed`);
-    onto = baseName(branches);
-    facts.base = onto;
+    throw new Error(`origin has no ${onto} to rebase on: nothing was pushed`);
   }
   let pushed = false;
   try {

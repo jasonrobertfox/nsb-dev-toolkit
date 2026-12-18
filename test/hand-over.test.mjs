@@ -274,14 +274,13 @@ test("the piece's untracked .superpowers folder does not stop a hand-over, and o
   assert.throws(() => handOver(v.tree, p.data, { tests: ['none'], exec: gh(), runTest: tests() }), /uncommitted changes/);
 });
 
-test('a piece built on a finished piece whose branch is gone from origin rebases on develop', () => {
+test('a base origin does not have is refused, with nothing pushed: a piece never builds on another (#46)', () => {
   const p = project();
   const w = piece(p, 'feat/15-on-top', { issues: [15] });
   claimPiece(p, 'feat/15-on-top', { issues: [15], base: 'feat/10-under', tree: w.tree });
-  const done = handOver(w.tree, p.data, { tests: ['none'], exec: gh(), runTest: tests() });
-  assert.equal(done.base, 'develop');
-  assert.equal(done.patch, false);
-  assert.equal(onOrigin(p, 'feat/15-on-top'), w.git('rev-parse', 'HEAD'));
+  assert.throws(() => handOver(w.tree, p.data, { tests: ['none'], exec: gh(), runTest: tests() }),
+    /origin has no feat\/10-under to rebase on: nothing was pushed/);
+  assert.equal(onOrigin(p, 'feat/15-on-top'), null);
 });
 
 test('the command line names no one to send the note to', () => {

@@ -154,7 +154,7 @@ test('startWork makes the worktree off origin/develop, the board entry for the s
   assert.equal(p.git('status', '--porcelain'), '', 'the worktrees folder is kept out of the main checkout\'s status');
 });
 
-test('a patch starts from origin/main, and is a fix built on no other piece', () => {
+test('a patch starts from origin/main, and is a fix', () => {
   const p = project();
   const exec = execWith();
   const plan = planWork(p.dir, p.data, { ...ask, type: 'fix', patch: true, exec });
@@ -162,17 +162,13 @@ test('a patch starts from origin/main, and is a fix built on no other piece', ()
   const done = startWork(plan, { projectDir: p.dir, dataDir: p.data, exec });
   assert.equal(run('git', ['rev-parse', 'HEAD'], { cwd: done.worktree }), p.git('rev-parse', 'origin/main'));
   assert.throws(() => planWork(p.dir, p.data, { ...ask, patch: true, exec }), /a patch is a fix/);
-  assert.throws(() => planWork(p.dir, p.data, { ...ask, type: 'fix', patch: true, from: 'feat/9-x', exec }), /cannot also build on/);
 });
 
-test('--from naming a piece still on the board is refused (#46): build on it once it is on develop', () => {
+test('a piece is cut from develop or, for a patch, main, and never from another piece (#46)', () => {
   const p = project();
-  claim(p.data, 'o/n', { branch: 'feat/10-under', sessionId: 'x', title: '#10', issues: [10], paths: [], clone: cloneOf(p.dir), base: 'develop' });
-  assert.throws(() => planWork(p.dir, p.data, { ...ask, from: 'feat/10-under', exec: execWith() }),
-    /feat\/10-under is still on the board, not finished: build on it once it is on develop/);
-  for (const from of ['develop', 'main', 'not a branch']) {
-    assert.throws(() => planWork(p.dir, p.data, { ...ask, from, exec: execWith() }), /--from must name another piece's branch/);
-  }
+  const plan = planWork(p.dir, p.data, { ...ask, exec: execWith() });
+  assert.equal(plan.base, 'develop');
+  assert.ok(!('from' in plan), 'the plan names no piece it builds on');
 });
 
 test('refuses a bad type, a bad issue, a path with a control character, and a branch or worktree that exists', () => {
@@ -247,6 +243,7 @@ test('the command line refuses the options that went, and --here with the new-wo
     [['--looks', 'on-develop'], /"--looks" is not an option/], [['--architect', 'a'], /"--architect" is not an option/],
     [['--over-cap'], /"--over-cap" is not an option/], [['--force'], /"--force" is not an option/], [['--mockup', 'a.html'], /"--mockup" is not an option/],
     [['--here', '--patch', '--session', 's'], /--patch does not go with --here/],
+    [['--from', 'feat/9-x'], /"--from" is not an option/],
   ]) {
     const out = spawnSync(process.execPath, [SCRIPT, '--issue', '12', '--title', 'Bills', ...args, '--cwd', p.dir, '--data', p.data], { encoding: 'utf8' });
     assert.equal(out.status, 1, args.join(' '));
