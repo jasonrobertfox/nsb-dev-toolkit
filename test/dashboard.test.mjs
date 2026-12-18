@@ -40,7 +40,7 @@ function project(root, name, { project: title, repo, tag }) {
   git('config', 'user.name', 'Devkit Test');
   git('config', 'user.email', 'devkit-test@example.invalid');
   git('config', 'commit.gpgsign', 'false');
-  write(dir, '.claude/dev-toolkit.json', { toolkit: '0.1.0', project: title, repo, level: 'managed', commands: { check: 'npm test' } });
+  write(dir, '.claude/dev-toolkit.json', { project: title, repo, commands: { check: 'npm test' } });
   git('add', '.');
   git('commit', '-m', 'Settings');
   if (tag) git('tag', tag);
@@ -85,7 +85,7 @@ test('projectsUnder: two folders for one repo show once; a real clone beats a wo
   const root = tempDir();
   project(root, 'z clone', { project: 'Portal', repo: 'o/portal' });
   write(root, 'a worktree/.git', 'gitdir: elsewhere');
-  write(root, 'a worktree/.claude/dev-toolkit.json', { toolkit: '0.1.0', project: 'Portal', repo: 'o/portal', level: 'managed', commands: { check: 'npm test' } });
+  write(root, 'a worktree/.claude/dev-toolkit.json', { project: 'Portal', repo: 'o/portal', commands: { check: 'npm test' } });
   project(root, 'm first', { project: 'Timber', repo: 'o/timber' });
   project(root, 'n second', { project: 'Timber', repo: 'o/timber' });
   assert.deepEqual(projectsUnder(root), ['m first', 'z clone'].map((n) => join(root, n)));
@@ -95,7 +95,7 @@ test('dashboard: a repo found in two folders carries a problem line naming the o
   const root = tempDir();
   project(root, 'z clone', { project: 'Portal', repo: 'o/portal' });
   write(root, 'a worktree/.git', 'gitdir: elsewhere');
-  write(root, 'a worktree/.claude/dev-toolkit.json', { toolkit: '0.1.0', project: 'Portal', repo: 'o/portal', level: 'managed', commands: { check: 'npm test' } });
+  write(root, 'a worktree/.claude/dev-toolkit.json', { project: 'Portal', repo: 'o/portal', commands: { check: 'npm test' } });
   const d = dashboard({ root }, execWith({ 'gh issue list --repo o/portal': '[]' }));
   assert.equal(d.projects.length, 1);
   assert.ok(d.projects[0].problems.includes(`also found in ${join(root, 'a worktree')}`), d.projects[0].problems.join('; '));
@@ -117,7 +117,7 @@ test('dashboard: a project whose folder is on a branch without the settings is f
   // A worktree on another branch, whose settings name the project otherwise: main's win.
   git('branch', 'old', 'main');
   git('worktree', 'add', '-q', '.claude/worktrees/old', 'old');
-  write(join(dir, '.claude/worktrees/old'), '.claude/dev-toolkit.json', { toolkit: '0.1.0', project: 'Old name', repo: 'o/wabi', level: 'managed', commands: { check: 'npm test' } });
+  write(join(dir, '.claude/worktrees/old'), '.claude/dev-toolkit.json', { project: 'Old name', repo: 'o/wabi', commands: { check: 'npm test' } });
   git('worktree', 'add', '-q', '.claude/worktrees/main', 'main');
 
   assert.deepEqual(projectsUnder(root), [dir]);
@@ -157,7 +157,7 @@ test('dashboard: the main branch is the one origin/HEAD names', () => {
   git('config', 'user.name', 'Devkit Test');
   git('config', 'user.email', 'devkit-test@example.invalid');
   git('config', 'commit.gpgsign', 'false');
-  write(dir, '.claude/dev-toolkit.json', { toolkit: '0.1.0', project: 'Trunk', repo: 'o/trunk', level: 'managed', branches: { main: 'trunk' }, commands: { check: 'npm test' } });
+  write(dir, '.claude/dev-toolkit.json', { project: 'Trunk', repo: 'o/trunk', branches: { main: 'trunk' }, commands: { check: 'npm test' } });
   git('add', '.');
   git('commit', '-q', '-m', 'Settings');
   git('update-ref', 'refs/remotes/origin/trunk', 'trunk');
@@ -297,7 +297,7 @@ test('dashboard --json: each project carries its running jobs, for the side pane
   });
 });
 
-test('dashboard --json: with the data folder, each project carries its Architect, never a release role an old record names, and every builder on its board', async () => {
+test('dashboard --json: with the data folder, each project carries its Architect and every builder on its board, and no roles', async () => {
   const root = projectsFolder();
   const data = tempDir('devkit data ');
   write(data, 'roles/o__portal.json', {
@@ -316,22 +316,20 @@ test('dashboard --json: with the data folder, each project carries its Architect
   await main(['--data', data, '--root', root, '--json'], { exec, out: (t) => printed.push(t) });
   const byName = Object.fromEntries(JSON.parse(printed.join('\n')).projects.map((p) => [p.project, p]));
   const portal = byName['NSB portal'];
-  assert.deepEqual(portal.roles, {
-    architect: { sessionId: 'a1', title: 'NP Architect · RC v0.48.0', since: '2026-12-16T09:00:00.000Z', agent: 'claude' },
-    release: null,
-  });
+  assert.deepEqual(portal.architect, { sessionId: 'a1', title: 'NP Architect · RC v0.48.0', since: '2026-12-16T09:00:00.000Z', agent: 'claude' });
+  assert.equal('roles' in portal, false);
   assert.deepEqual(portal.builders, [
     { branch: 'feat/143-work', title: 'NP Builder #143 · work', sessionId: 'b1', issues: [143], state: 'building' },
     { branch: 'feat/150-pair', title: 'NP Builder #150 · pair', sessionId: 'b2', issues: [150, 147], state: 'handed-over' },
   ]);
-  // A project with no role record and no board: no roles, no builders.
-  assert.deepEqual(byName['Timber Frame Analyzer'].roles, { architect: null, release: null });
+  // A project with no Architect recorded and no board: none, and no builders.
+  assert.equal(byName['Timber Frame Analyzer'].architect, null);
   assert.deepEqual(byName['Timber Frame Analyzer'].builders, []);
-  assert.deepEqual(byName.broken.roles, { architect: null, release: null });
+  assert.equal(byName.broken.architect, null);
   assert.deepEqual(byName.broken.builders, []);
 });
 
-test('dashboard: with no data folder roles are empty and builders none; the page and the text name no role', () => {
+test('dashboard: with no data folder there is no Architect and no builder; the page and the text name no role', () => {
   const root = projectsFolder();
   const exec = execWith({
     'gh issue list --repo o/portal': JSON.stringify(portalIssues),
@@ -339,7 +337,7 @@ test('dashboard: with no data folder roles are empty and builders none; the page
   });
   const d = dashboard({ root }, exec);
   for (const p of d.projects) {
-    assert.deepEqual(p.roles, { architect: null, release: null });
+    assert.equal(p.architect, null);
     assert.deepEqual(p.builders, []);
   }
   assert.doesNotMatch(renderText(d), /Architect|Integrator/);
@@ -407,7 +405,7 @@ test('no projects: an empty list, and the text says how one starts', () => {
 const AT = '2026-12-09T15:04:00.000Z';
 const gh = (repo, n) => `https://github.com/o/${repo}/issues/${n}`;
 const portalStanding = {
-  project: 'NSB portal', repo: 'o/portal', level: 'managed', shipping: 'light',
+  project: 'NSB portal', repo: 'o/portal',
   live: { version: 'v0.46.0', date: '2026-12-08' }, next: 'v0.47.0',
   items: [
     { number: 143, title: 'Work in hand', status: 'to-look', url: gh('portal', 143) },
@@ -420,7 +418,7 @@ const portalStanding = {
   readAt: AT, problems: [],
 };
 const timberStanding = {
-  project: 'Timber Frame Analyzer', repo: 'o/timber', level: 'basics', shipping: 'light',
+  project: 'Timber Frame Analyzer', repo: 'o/timber',
   live: { version: 'v0.52.0', date: '2026-12-05' }, next: 'v0.53.0',
   items: [{ number: 12, title: 'App rename', status: 'building', url: gh('timber', 12) }],
   progress: { total: 1, building: 1, waiting: 0, finished: 0 },

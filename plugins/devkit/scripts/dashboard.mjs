@@ -21,9 +21,8 @@ import { homeAsTilde, problemLine, standing } from './standing.mjs';
 /** @typedef {import('./standing.mjs').Standing} Standing */
 /** @typedef {{ project: string, folder: string, problems: string[] }} Unread */
 /**
- * Who holds a role, as the role record says.
+ * The project's Architect, as its record says.
  * @typedef {{ sessionId: string, title: string, since: string, agent: string }} Holder
- * @typedef {{ architect: Holder | null, release: null }} Roles
  * A session building a piece, as the project's board says.
  * @typedef {{ branch: string, title: string, sessionId: string, issues: number[], state: string }} Builder
  */
@@ -211,23 +210,20 @@ export function gatherNeedsYou(projects) {
  * @param {Date} [now]
  * @returns {Dashboard}
  */
-const NO_ROLES = Object.freeze({ architect: null, release: null });
-
 /**
- * A project's Architect, from the role record in the data folder; `release`
- * is always null, kept for the panel that reads it: there is no release role.
- * Reads only. A record that cannot be read adds a problem line.
+ * A project's Architect, from its record in the data folder, or null. Reads
+ * only. A record that cannot be read adds a problem line.
  * @param {string | undefined} data
  * @param {{ repo?: string, problems: string[] }} project
- * @returns {Roles}
+ * @returns {Holder | null}
  */
-export function rolesOf(data, project) {
-  if (!data || !project.repo) return { ...NO_ROLES };
+export function architectOf(data, project) {
+  if (!data || !project.repo) return null;
   try {
-    return { architect: readArchitect(data, project.repo), release: null };
+    return readArchitect(data, project.repo);
   } catch (err) {
-    project.problems.push(problemLine('could not read the role record', err));
-    return { ...NO_ROLES };
+    project.problems.push(problemLine("could not read the Architect's record", err));
+    return null;
   }
 }
 
@@ -267,8 +263,8 @@ export function dashboard({ root, data }, exec, now = new Date()) {
       project.problems.push(`its folder is on ${elsewhere.branch ?? 'no branch'}, not ${elsewhere.settings.branches.main}`);
     }
     for (const other of also.get(folder) ?? []) project.problems.push(`also found in ${other}`);
-    // Who the project's sessions are, for a reader that names them by role, such as the side panel.
-    project.roles = rolesOf(data, project);
+    // Who the project's sessions are, for a reader that names them, such as the side panel.
+    project.architect = architectOf(data, project);
     project.builders = buildersOf(data, project);
     return project;
   });

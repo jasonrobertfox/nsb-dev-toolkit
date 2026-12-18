@@ -209,7 +209,7 @@ test("the finished count opens the project's finished issues on GitHub; with no 
   mock.env(on, { OS: 'Windows_NT' })
   const reading = finishedTimber(true)
   const noRepo = { ...reading, projects: [{ ...reading.projects[0], repo: undefined }, reading.projects[1]] }
-  const { time, opened } = sessions(on, READ_AT + 5_000, { 'standing-6': { at: READING.at, standing: noRepo } })
+  const { time, opened } = sessions(on, READ_AT + 5_000, { 'standing-7': { at: READING.at, standing: noRepo } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
@@ -224,7 +224,7 @@ test("the finished count opens the project's finished issues on GitHub; with no 
 
 test('nothing out and some finished, ready: the line says ready to ship on your yes, with no bar and no cards', async ($, on) => {
   const reading = finishedTimber(true)
-  const { time } = sessions(on, READ_AT + 5_000, { 'standing-6': { at: READING.at, standing: reading } })
+  const { time } = sessions(on, READ_AT + 5_000, { 'standing-7': { at: READING.at, standing: reading } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
   for (const surface of ['terminal', 'desktop'] as const) {
@@ -248,7 +248,7 @@ test('nothing out and some finished, ready: the line says ready to ship on your 
 
 test('finished but not called ready (some issues unread): the line keeps next and what is live, and stays in progress', async ($, on) => {
   const reading = finishedTimber(false)
-  const { time } = sessions(on, READ_AT + 5_000, { 'standing-6': { at: READING.at, standing: reading } })
+  const { time } = sessions(on, READ_AT + 5_000, { 'standing-7': { at: READING.at, standing: reading } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
@@ -269,7 +269,7 @@ function engine(on: On, now: number) {
   on('session.surfaces', () => ({ value: ['desktop'] }))
   on('turn.complete', (_, e) => ({ text: e.answer }))
   const time = mock.clock(on, { now })
-  mock.store(on, { 'standing-6': { at: READING.at, standing: READING } })
+  mock.store(on, { 'standing-7': { at: READING.at, standing: READING } })
   on('fs.stat', () => ({ value: { kind: 'file', size: 1, mtimeMs: 0, isLink: false } }))
   on('process.run', () => {
     seen.runs += 1
@@ -335,7 +335,7 @@ function sessions(
 ) {
   const opened: string[][] = []
   const store = new Map<string, { value: unknown; version: number }>()
-  for (const [key, value] of Object.entries({ 'standing-6': { at: READING.at, standing: READING }, ...entries })) {
+  for (const [key, value] of Object.entries({ 'standing-7': { at: READING.at, standing: READING }, ...entries })) {
     store.set(key, { value, version: 1 })
   }
   const version = (key: string) => store.get(key)?.version ?? 0
@@ -482,7 +482,7 @@ test('each waiting session is drawn in its project, or under Other sessions; a s
     'waiting:b': at(`${portal}/.claude/worktrees/chore-3-stored-keys-take-the-new`, 'permission prompt'),
     // The project's main folder, with no title: named for the folder.
     'waiting:d': at(`${portal}/`, 'input needed'),
-    // The Integrator's checkout.
+    // The release checkout ship.mjs works in: named for its folder, as any worktree.
     'waiting:g': at(`${portal}/.claude/worktrees/integrate`, 'permission prompt'),
     // A session in the project's folder with a title and no role record: named by its title, the acronym off.
     'waiting:h': { ...at(`${portal}`, 'answer', 'Which first?'), title: 'NP Architect · RC v0.48.0' },
@@ -519,7 +519,8 @@ test('each waiting session is drawn in its project, or under Other sessions; a s
     expect(await line('Waiting on your approval')).toBeDefined()
     expect(await line('Main session')).toBeUndefined()
     expect(await line('nsb-portal')).toBeDefined()
-    expect(await line('Integrator')).toBeDefined()
+    expect(await line('integrate')).toBeDefined()
+    expect(await line('Integrator')).toBeUndefined()
     expect(await line('Architect · RC v0.48.0')).toBeDefined()
     expect(await line('Which first?')).toBeDefined()
     // ...between the header's lines and the bar's caption.
@@ -689,7 +690,7 @@ const BATCHED = {
 
 /** The engine with BATCHED kept in the store. */
 const batched = (on: On, now: number, entries: Record<string, unknown> = {}, root?: string) =>
-  sessions(on, now, { 'standing-6': { at: BATCHED.at, standing: BATCHED }, ...entries }, root)
+  sessions(on, now, { 'standing-7': { at: BATCHED.at, standing: BATCHED }, ...entries }, root)
 
 test("a piece with a builder leads with the builder's title in semibold, then a dim line for each of its issues; one with none keeps its one-line card", async ($, on) => {
   const { time } = batched(on, READ_AT + 5_000)
@@ -738,7 +739,7 @@ const moved = (finished: number[]) => ({
 
 test("a builder with one issue still out leads that issue's card", async ($, on) => {
   const half = moved([15])
-  const { time } = sessions(on, READ_AT + 5_000, { 'standing-6': { at: half.at, standing: half } })
+  const { time } = sessions(on, READ_AT + 5_000, { 'standing-7': { at: half.at, standing: half } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
@@ -750,7 +751,7 @@ test("a builder with one issue still out leads that issue's card", async ($, on)
 
 test("a builder whose issues are all finished draws no card for it", async ($, on) => {
   const both = moved([15, 16])
-  const { time } = sessions(on, READ_AT + 5_000, { 'standing-6': { at: both.at, standing: both } })
+  const { time } = sessions(on, READ_AT + 5_000, { 'standing-7': { at: both.at, standing: both } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
@@ -767,7 +768,7 @@ test("a reading's status is taken as the dashboard gives it: in-release is no lo
       items: p.items.map(i => (i.number === 20 ? { ...i, status: 'in-release' } : i)),
     })),
   }
-  const { time } = sessions(on, READ_AT + 5_000, { 'standing-6': { at: old.at, standing: old } })
+  const { time } = sessions(on, READ_AT + 5_000, { 'standing-7': { at: old.at, standing: old } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
@@ -776,7 +777,7 @@ test("a reading's status is taken as the dashboard gives it: in-release is no lo
   await ui.unmount()
 })
 
-test('a reading from an older dashboard, with no roles, builders or jobs, draws its cards and no role rows', async ($, on) => {
+test('a reading with no Architect, builders or jobs draws its cards and no role row', async ($, on) => {
   const { time } = sessions(on, READ_AT + 5_000)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
@@ -952,7 +953,7 @@ const LANED = {
 
 /** The engine with `reading` kept in the store, seen a few seconds after it was read. */
 const laned = (on: On, reading: unknown = LANED, entries: Record<string, unknown> = {}) =>
-  sessions(on, READ_AT + 5_000, { 'standing-6': { at: READING.at, standing: reading }, ...entries })
+  sessions(on, READ_AT + 5_000, { 'standing-7': { at: READING.at, standing: reading }, ...entries })
 
 /** Every Text's words inside a Button whose label starts with `start`. */
 async function cardTexts(ui: Awaited<ReturnType<any>>, start: string) {
@@ -1175,7 +1176,7 @@ test('projects in progress are divided by a rule; the quiet ones are gathered at
   const now = READ_AT + 5_000
   const at = (cwd: string) => ({ cwd, title: null, waitingFor: 'input needed', seenAt: now - 1_000 })
   const { time } = sessions(on, now, {
-    'standing-6': { at: MIXED.at, standing: MIXED },
+    'standing-7': { at: MIXED.at, standing: MIXED },
     'waiting:w': at('C:/Software Development/wabi-sabi-web'),
     'waiting:x': at('D:/elsewhere/sideline'),
   })
@@ -1217,7 +1218,7 @@ test('projects in progress are divided by a rule; the quiet ones are gathered at
 
 test('with every project quiet there is no rule above the quiet group', async ($, on) => {
   const allQuiet = { ...MIXED, projects: MIXED.projects.slice(1) }
-  const { time } = sessions(on, READ_AT + 5_000, { 'standing-6': { at: MIXED.at, standing: allQuiet } })
+  const { time } = sessions(on, READ_AT + 5_000, { 'standing-7': { at: MIXED.at, standing: allQuiet } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
 
@@ -1243,17 +1244,16 @@ test('with no project quiet there is no Nothing in progress line, and a rule bet
 })
 
 const ARCHITECT = { sessionId: 'a1', title: 'NP Architect · RC v0.48.0', since: '2026-12-16T09:00:00.000Z', agent: 'claude' }
-const INTEGRATOR = { sessionId: 'r1', title: 'NP Integrator · v0.48.0', since: '2026-12-17T09:00:00.000Z', agent: 'claude' }
 
-/** READING with the portal's roles, builders and jobs as given. */
+/** READING with the portal's Architect, builders and jobs as given. */
 function portalWith(more: Record<string, unknown>) {
   const reading = { ...READING, projects: READING.projects.map((p, at) => (at === 0 ? { ...p, ...more } : p)) }
 
-  return { 'standing-6': { at: reading.at, standing: reading } }
+  return { 'standing-7': { at: reading.at, standing: reading } }
 }
 
 test("a project shows its Architect's row under the release line, its acronym taken off", async ($, on) => {
-  const { time } = sessions(on, READ_AT + 5_000, portalWith({ roles: { architect: ARCHITECT, release: null } }))
+  const { time } = sessions(on, READ_AT + 5_000, portalWith({ architect: ARCHITECT }))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
   for (const surface of ['terminal', 'desktop'] as const) {
@@ -1267,18 +1267,9 @@ test("a project shows its Architect's row under the release line, its acronym ta
   }
 })
 
-test('an Integrator row shows only while the release role is held by a session other than the Architect', async ($, on) => {
-  const { time } = sessions(on, READ_AT + 5_000, portalWith({ roles: { architect: ARCHITECT, release: INTEGRATOR } }))
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  await time.advance(200)
-  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect(await ui.find({ type: 'Text', text: 'Architect · RC v0.48.0' })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: 'Integrator · v0.48.0' })).toBeDefined()
-  await ui.unmount()
-})
-
-test('the Architect holding the release role itself has one row, and no Integrator row', async ($, on) => {
-  const { time } = sessions(on, READ_AT + 5_000, portalWith({ roles: { architect: ARCHITECT, release: { ...ARCHITECT } } }))
+test('a reading that still names roles and a release role draws only the Architect it names under architect', async ($, on) => {
+  const old = { sessionId: 'r1', title: 'NP Integrator · v0.48.0' }
+  const { time } = sessions(on, READ_AT + 5_000, portalWith({ architect: ARCHITECT, roles: { architect: old, release: old } }))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
@@ -1287,22 +1278,11 @@ test('the Architect holding the release role itself has one row, and no Integrat
   await ui.unmount()
 })
 
-test("with no Architect recorded the release role's holder fills the row, under its own title", async ($, on) => {
-  const holder = { ...INTEGRATOR, title: 'NSB portal release v0.48.0' }
-  const { time } = sessions(on, READ_AT + 5_000, portalWith({ roles: { architect: null, release: holder } }))
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  await time.advance(200)
-  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect(await ui.find({ type: 'Text', text: 'NSB portal release v0.48.0' })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /Integrator/ })).toBeUndefined()
-  await ui.unmount()
-})
-
 test("a role's row opens its session when its link is saved, and is words only when not", async ($, on) => {
   const now = READ_AT + 5_000
   mock.env(on, { OS: 'Windows_NT' })
   const { time, opened } = sessions(on, now, {
-    ...portalWith({ roles: { architect: ARCHITECT, release: INTEGRATOR } }),
+    ...portalWith({ architect: ARCHITECT }),
     'session:a1': { link: `claude://claude.ai/epitaxy/${HOST}`, title: null, seenAt: now - 1_000 },
   })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
@@ -1310,8 +1290,6 @@ test("a role's row opens its session when its link is saved, and is words only w
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   await ui.press({ key: 'role-0-architect' })
   expect(opened).toEqual([['explorer.exe', `claude://claude.ai/epitaxy/${HOST}`]])
-  // The Integrator saved no link: its row is no button.
-  expect((await ui.findAll({ type: 'Button' })).some(b => b.props.key === 'role-0-integrator')).toBe(false)
   await ui.unmount()
 })
 
@@ -1327,7 +1305,7 @@ test('a session saves its link under its own id as well as under its issue, and 
 test("a role's session waiting on him puts the ● and its question under its row", async ($, on) => {
   const now = READ_AT + 5_000
   const { time } = sessions(on, now, {
-    ...portalWith({ roles: { architect: ARCHITECT, release: null } }),
+    ...portalWith({ architect: ARCHITECT }),
     'waiting:a1': { id: 'a1', cwd: 'C:/Software Development/nsb-portal', title: null, waitingFor: 'answer', ask: 'Take #160 into v0.48.0?', seenAt: now - 1_000 },
   })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
@@ -1428,7 +1406,7 @@ test('a release called ready whose next version is a patch does not say ready to
     projects: [ready.projects[0], { ...ready.projects[1], next: 'v0.53.1' }],
     needsYou: ready.needsYou.map(n => (n.project === 'Timber Frame Analyzer' && n.number === null ? { ...n, title: 'v0.53.1' } : n)),
   }
-  const { time } = sessions(on, READ_AT + 5_000, { 'standing-6': { at: READING.at, standing: patch } })
+  const { time } = sessions(on, READ_AT + 5_000, { 'standing-7': { at: READING.at, standing: patch } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
@@ -1472,8 +1450,7 @@ const DIRTY = {
       live: { version: dirty('v0.6.0'), date: '2026-12-10' },
       items: LANED_ONE.items.map(i => (i.number === 15 ? { ...i, title: dirty('Progress lanes in the panel') } : i)),
       problems: [dirty('could not read GitHub issues')],
-      // The Integrator has no title: its session id is drawn in its place.
-      roles: { architect: { sessionId: 'arch', title: dirty('Devkit Architect · RC v0.7.0') }, release: { sessionId: 'int\x07egrator', title: '' } },
+      architect: { sessionId: 'arch', title: dirty('Devkit Architect · RC v0.7.0') },
       builders: LANED_ONE.builders.map(b => ({ ...b, title: dirty(b.title) })),
       jobs: [{ branch: 'fix/14-refresh', issues: [14], agent: dirty('codex'), task: dirty('Write the drill test'), since: READING.at, log: null }],
       plans: LANED_ONE.plans.map((plan, at) =>
@@ -1520,7 +1497,7 @@ test('no outside text reaches the panel with a control character in it', async (
 })
 
 test('an error message from a failed reading is drawn without its escape sequences', async ($, on) => {
-  const { time, given } = sessions(on, READ_AT + 5_000, { 'standing-6': undefined })
+  const { time, given } = sessions(on, READ_AT + 5_000, { 'standing-7': undefined })
   given.failure = `node:internal\n${dirty('Error: boom')}\n`
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)

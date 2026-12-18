@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { Elements, EngineInterface, Register, RenderChildren, RenderSurface } from 'claude-code'
 
-import type { Builder, Holder, Item, Job, Lane, Need, Plan, Progress, Project, Roles, SavedLink, Standing, TaskState, View, Waiting } from '../types'
+import type { Builder, Holder, Item, Job, Lane, Need, Plan, Progress, Project, SavedLink, Standing, TaskState, View, Waiting } from '../types'
 
 const PANE = 'standing'
 const TITLE = 'Development standing'
@@ -12,9 +12,9 @@ const CHECK_MS = 30_000
 // When a turn of this session ends, a reading older than this is taken again.
 const AFTER_TURN_MS = 15_000
 // Change the name when the kept reading gains a field the panel needs (here,
-// each project's roles, builders and jobs): a session still running an earlier
+// each project's Architect, builders and jobs): a session still running an earlier
 // version keeps writing the old shape under the old name, and would overwrite this one.
-const STORE_KEY = 'standing-6'
+const STORE_KEY = 'standing-7'
 // Where the toolkit is cloned, for when this panel is not installed from it.
 const TOOLKIT = 'C:/Software Development/nsb-dev-toolkit'
 const SCRIPT = 'plugins/devkit/scripts/dashboard.mjs'
@@ -129,21 +129,9 @@ const github = (value: unknown) =>
  * "Builder #35 · side panel". Any other title as it is.
  */
 function shortTitle(title: string) {
-  const found = /^\S+ ((?:Architect|Builder|Integrator)\b.*)$/.exec(title)
+  const found = /^\S+ ((?:Architect|Builder)\b.*)$/.exec(title)
 
   return found?.[1] ?? title
-}
-
-/**
- * The roles a project's rows show: the Architect, else the release role's
- * holder (a project not moved yet has only its release manager); and the
- * Integrator, while a session other than the Architect holds the release role.
- */
-function rolesShown(roles: Roles): { architect: Holder | null; integrator: Holder | null } {
-  const { architect, release } = roles
-  const integrator = architect !== null && release !== null && release.sessionId !== architect.sessionId ? release : null
-
-  return { architect: architect ?? release, integrator }
 }
 
 // A log path the panel may show in its folder: absolute, with no quote and no control character.
@@ -204,8 +192,7 @@ function pick(raw: unknown): Standing {
       const sessionId = h !== null && typeof h === 'object' ? text(h.sessionId) : ''
       return sessionId !== '' ? { sessionId, title: cut(h?.title) || sessionId.slice(0, 8) } : null
     }
-    const rolesRead = (p.roles ?? {}) as Record<string, unknown>
-    const roles: Roles = { architect: holder(rolesRead.architect), release: holder(rolesRead.release) }
+    const architect = holder(p.architect)
     // Only a builder holding an issue still out has a card to lead.
     const builders: Builder[] = list(p.builders)
       .filter(b => b !== null && typeof b === 'object' && typeof b.branch === 'string')
@@ -244,7 +231,7 @@ function pick(raw: unknown): Standing {
       later: count(p.later),
       problems: (Array.isArray(p.problems) ? p.problems : []).map(one => text(one)).filter(Boolean),
       plans,
-      roles,
+      architect,
       builders,
       jobs,
     }
@@ -476,8 +463,6 @@ function projectOf(folder: string, projects: readonly Project[]) {
 }
 
 const WORKTREE = /^[a-z]+-(\d+)(?:-(.+))?$/i
-// The Integrator's own checkout, `.claude/worktrees/integrate`.
-const INTEGRATE = 'integrate'
 
 /**
  * How a waiting session reads: its project in the reading (null for none),
@@ -487,10 +472,9 @@ const INTEGRATE = 'integrate'
 function describe(w: Waiting, projects: readonly Project[]) {
   const where = place(w.folder)
   const says = w.ask ?? WAIT_WORDS[w.waitingFor] ?? 'Waiting on you'
-  // A session a project's role record names is that role's row, wherever its folder is.
+  // The session a project's Architect record names is the Architect's row, wherever its folder is.
   for (const p of projects) {
-    const shown = rolesShown(p.roles)
-    const role = shown.architect?.sessionId === w.id ? 'architect' : shown.integrator?.sessionId === w.id ? 'integrator' : null
+    const role = p.architect?.sessionId === w.id ? 'architect' : null
     if (role !== null) return { project: p, role, number: null, name: '', otherName: '', says } as const
     // A builder's session marks its card: its lead issue still out.
     const builder = p.builders.find(b => b.sessionId === w.id)
@@ -501,10 +485,9 @@ function describe(w: Waiting, projects: readonly Project[]) {
   const found = where.worktree === null ? null : WORKTREE.exec(where.worktree)
   const number = found ? Number(found[1]) : null
   const item = number === null ? undefined : project?.items.find(i => i.number === number)
-  // Any other session by its role's checkout, its own title, its worktree's name, or the project folder's.
+  // Any other session by its own title, its worktree's name, or the project folder's.
   let name = w.title === null ? where.project : shortTitle(w.title)
-  if (where.worktree === INTEGRATE) name = 'Integrator'
-  else if (where.worktree !== null && w.title === null) {
+  if (where.worktree !== null && w.title === null) {
     name = found ? `#${number} ${(found[2] ?? '').replace(/-/g, ' ')}`.trim() : where.worktree
   }
 
@@ -1179,16 +1162,12 @@ export const register: Register = on => {
       )
     }
     /**
-     * The Architect's row and, while one runs, the Integrator's: a mark, the
-     * title without the acronym, and the question when its session waits on
-     * him. A row opens its session when its link is saved.
+     * The Architect's row: a mark, the title without the acronym, and the
+     * question when its session waits on him. It opens its session when its
+     * link is saved.
      */
     const roleRows = (p: Project, at: number) => {
-      const shown = rolesShown(p.roles)
-      const rows = [
-        { kind: 'architect', holder: shown.architect, glyph: '◇', color: undefined },
-        { kind: 'integrator', holder: shown.integrator, glyph: '⇄', color: TASK_FILL.started },
-      ] as const
+      const rows = [{ kind: 'architect', holder: p.architect, glyph: '◇', color: undefined }] as const
 
       return rows.map(({ kind, holder, glyph, color }) => {
         if (holder === null) return null

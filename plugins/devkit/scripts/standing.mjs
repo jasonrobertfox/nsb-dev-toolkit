@@ -17,7 +17,7 @@ import { nextVersion } from './next-version.mjs';
 /** @typedef {import('./lib/run.mjs').Exec} Exec */
 /**
  * @typedef {{
- *   project: string, folder: string, repo: string, level: string, shipping: string,
+ *   project: string, folder: string, repo: string,
  *   live: { version: string, date: string } | null,
  *   next: string,
  *   items: { number: number, title: string, status: string, url: string }[],
@@ -264,8 +264,6 @@ export function standing(projectDir, exec, now = new Date(), { dataDir, settings
     // The project's folder, so a reader can tell which project a session's folder is in.
     folder: projectDir,
     repo: settings.repo,
-    level: settings.level,
-    shipping: settings.shipping,
     live,
     next,
     items,

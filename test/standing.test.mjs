@@ -13,7 +13,7 @@ import { fakeExec, tempRepo } from './helpers.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'devkit', 'scripts', 'standing.mjs');
 
-const settings = { toolkit: '0.1.0', project: 'Portal', repo: 'o/portal', level: 'managed', commands: { check: 'npm test' } };
+const settings = { project: 'Portal', repo: 'o/portal', commands: { check: 'npm test' } };
 
 function write(dir, file, content) {
   mkdirSync(dirname(join(dir, file)), { recursive: true });
@@ -95,8 +95,8 @@ test('a project: live version and date, next release, items waiting on him first
   assert.equal(s.project, 'Portal');
   assert.equal(s.repo, 'o/portal');
   assert.equal(s.folder, r.dir, 'the project names its folder');
-  assert.equal(s.level, 'managed');
-  assert.equal(s.shipping, 'light');
+  assert.equal('level' in s, false);
+  assert.equal('shipping' in s, false);
   assert.deepEqual(s.live, { version: 'v0.46.0', date: '2026-12-08' });
   assert.equal(s.next, 'v0.47.0');
   assert.deepEqual(s.items.map((i) => [i.number, i.status]), [
