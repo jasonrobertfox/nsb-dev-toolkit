@@ -157,37 +157,27 @@ const splitProject = () => managedProject({ roles: 'split', acronym: 'Devkit' })
 
 const cli = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8' });
 
-test('the command line shows, takes and drops the role', () => {
-  const { dir } = managedProject();
+const NO_ROLE = 'There is no release role any more: a work session merges its own pull request with finish.mjs, and only ship.mjs pushes main.\n';
+
+test('take and drop print that there is no release role, change nothing, and exit 0, whatever else an old step gives', () => {
+  const { dir } = splitProject();
   const data = tempData();
-
-  let result = cli('show', '--data', data, '--cwd', dir);
-  assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /No session holds the release role for Portal/);
-
-  result = cli('take', 'abc-123', 'Release manager (v0.2.0)', '--data', data, '--cwd', dir);
-  assert.equal(result.status, 0, result.stderr);
-  assert.equal(readRole(data, 'o/n').sessionId, 'abc-123');
-  assert.match(result.stdout, /"Release manager \(v0\.2\.0\)" holds the release role for Portal/);
-
-  result = cli('show', '--data', data, '--cwd', join(dir, '.claude'));
-  assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /"Release manager \(v0\.2\.0\)" \(session abc-123\) holds the release role for Portal since /);
-
-  result = cli('drop', '--data', data, '--cwd', dir);
-  assert.equal(result.status, 0, result.stderr);
-  assert.equal(readRole(data, 'o/n'), null);
-  assert.match(result.stdout, /No session holds the release role for Portal/);
+  for (const args of [['take', 'abc-123', 'Release manager (v0.2.0)', '--data', data, '--cwd', dir], ['drop', '--data', data, '--cwd', dir],
+    ['take', 'codex-019a', 'Devkit Integrator · v0.10.0', '--agent', 'codex', '--data', data, '--cwd', dir], ['take'], ['drop']]) {
+    const result = cli(...args);
+    assert.equal(result.status, 0, `${args.join(' ')}: ${result.stderr}`);
+    assert.equal(result.stdout, NO_ROLE, args.join(' '));
+  }
+  assert.equal(existsSync(roleFile(data, 'o/n')), false, 'nothing written');
 });
 
 test('the command line refuses bad arguments with a plain message', () => {
   const { dir } = managedProject();
   const data = tempData();
   for (const [args, message] of [
-    [[], /show, take or drop/],
-    [['hold', '--data', data, '--cwd', dir], /show, take or drop/],
+    [[], /show or architect/],
+    [['hold', '--data', data, '--cwd', dir], /show or architect/],
     [['show', '--cwd', dir], /--data/],
-    [['take', 'abc', '--data', data, '--cwd', dir], /take needs a session id and a title/],
     [['show', '--data', data, '--cwd', tmpdir()], /dev-toolkit\.json|git/],
   ]) {
     const result = cli(...args);
@@ -197,59 +187,38 @@ test('the command line refuses bad arguments with a plain message', () => {
   }
 });
 
-test('take and architect record any agent, and show prints both', () => {
+test('architect records any agent, and show names the Architect only, never a holder an old record names', () => {
   const { dir } = splitProject();
   const data = tempData();
+  takeRole(data, 'o/n', { sessionId: 'i1', title: 'Devkit Integrator · v0.10.0' });
 
-  let result = cli('take', 'codex-019a', 'Devkit Integrator · v0.10.0', '--agent', 'codex', '--data', data, '--cwd', dir);
+  let result = cli('show', '--data', data, '--cwd', dir);
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /"Devkit Integrator · v0\.10\.0" holds the release role for Portal now, since /);
-  assert.equal(readRole(data, 'o/n').agent, 'codex');
+  assert.equal(result.stdout, 'No Architect is recorded for Portal.\n');
 
-  result = cli('show', '--data', data, '--cwd', dir);
-  assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /^"Devkit Integrator · v0\.10\.0" \(codex codex-019a\) holds the release role for Portal since [^\n]+\.\n$/,
-    'no Architect line when none is recorded');
-
-  result = cli('architect', 'abc', 'Devkit Architect · RC v0.10.0', '--data', data, '--cwd', dir);
+  result = cli('architect', 'codex-a1', 'Devkit Architect · RC v0.10.0', '--agent', 'codex', '--data', data, '--cwd', dir);
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /"Devkit Architect · RC v0\.10\.0" is the Architect for Portal now, since .*grants no shipping/);
-  assert.equal(readArchitect(data, 'o/n').agent, 'claude');
+  assert.equal(readArchitect(data, 'o/n').agent, 'codex');
 
   result = cli('show', '--data', data, '--cwd', dir);
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /\(codex codex-019a\) holds the release role for Portal since /);
-  assert.match(result.stdout, /\n"Devkit Architect · RC v0\.10\.0" \(session abc\) is the Architect for Portal since /);
+  assert.match(result.stdout, /^"Devkit Architect · RC v0\.10\.0" \(codex codex-a1\) is the Architect for Portal since [^\n]+\.\n$/);
+  assert.doesNotMatch(result.stdout, /release role|Integrator/);
 });
 
-test('show --json prints the project, the release role and the Architect', () => {
+test('show --json prints the project and the Architect, and no release role', () => {
   const { dir } = splitProject();
   const data = tempData();
-  cli('take', 'i1', 'Devkit Integrator · v0.10.0', '--data', data, '--cwd', dir);
   cli('architect', 'a1', 'Devkit Architect · RC v0.10.0', '--agent', 'Codex', '--data', data, '--cwd', dir);
-
-  let result = cli('show', '--json', '--data', data, '--cwd', dir);
-  assert.equal(result.status, 0, result.stderr);
-  let shown = JSON.parse(result.stdout);
-  assert.deepEqual(Object.keys(shown), ['project', 'repo', 'roles', 'release', 'architect']);
+  const shown = JSON.parse(cli('show', '--json', '--data', data, '--cwd', dir).stdout);
+  assert.deepEqual(Object.keys(shown), ['project', 'repo', 'roles', 'architect']);
   assert.equal(shown.project, 'Portal');
   assert.equal(shown.repo, 'o/n');
   assert.equal(shown.roles, 'split');
-  assert.deepEqual(shown.release, readRole(data, 'o/n'));
   assert.deepEqual(shown.architect, readArchitect(data, 'o/n'));
   assert.equal(shown.architect.agent, 'Codex');
-
-  result = cli('drop', '--data', data, '--cwd', dir);
-  assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /No session holds the release role for Portal\./);
-  assert.match(result.stdout, /"Devkit Architect · RC v0\.10\.0" stays the Architect/);
-
-  shown = JSON.parse(cli('show', '--json', '--data', data, '--cwd', dir).stdout);
-  assert.equal(shown.release, null);
-  assert.equal(shown.architect.sessionId, 'a1');
-
   const empty = JSON.parse(cli('show', '--json', '--data', tempData(), '--cwd', dir).stdout);
-  assert.equal(empty.release, null);
   assert.equal(empty.architect, null);
 });
 
@@ -258,15 +227,16 @@ test('the role commands refuse bad agents and options with a plain message', () 
   const data = tempData();
   for (const [args, message] of [
     [['architect', 'abc', '--data', data, '--cwd', dir], /architect needs an id and a title/],
-    [['take', 'abc', 'T', '--agent', '--data', data, '--cwd', dir], /--agent/],
-    [['take', 'abc', 'T', '--agent', 'codex!', '--data', data, '--cwd', dir], /--agent/],
-    [['take', 'abc', 'T', '--data', data, '--cwd', dir, '--agent'], /--agent/],
-    [['take', 'abc', 'T', '--json', '--data', data, '--cwd', dir], /--json goes with show/],
+    [['architect', 'abc', 'T', '--agent', '--data', data, '--cwd', dir], /--agent/],
+    [['architect', 'abc', 'T', '--agent', 'codex!', '--data', data, '--cwd', dir], /--agent/],
+    [['architect', 'abc', 'T', '--data', data, '--cwd', dir, '--agent'], /--agent/],
+    [['architect', 'abc', 'T', '--json', '--data', data, '--cwd', dir], /--json goes with show/],
+    [['show', '--agent', 'codex', '--data', data, '--cwd', dir], /--agent goes with architect/],
   ]) {
     const result = cli(...args);
     assert.notEqual(result.status, 0, args.join(' '));
     assert.match(result.stderr, message, args.join(' '));
     assert.doesNotMatch(result.stderr, /\n\s+at /, 'a plain message, not a stack trace');
   }
-  assert.equal(readRole(data, 'o/n'), null, 'nothing was taken');
+  assert.equal(readArchitect(data, 'o/n'), null, 'nothing was recorded');
 });
