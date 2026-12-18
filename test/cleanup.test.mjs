@@ -49,7 +49,7 @@ const IGNORE = 'node_modules/\n.claude/worktrees/\n.env\ndist/\n';
 function project({ ignore = IGNORE, origin: withOrigin = true } = {}) {
   const repo = tempRepo();
   write(repo.dir, '.claude/dev-toolkit.json', JSON.stringify({
-    toolkit: '0.1.0', project: 'demo', repo: REPO, level: 'managed', commands: { check: 'npm test' },
+    project: 'demo', repo: REPO, commands: { check: 'npm test' },
     branches: { main: 'main', production: 'production' },
   }));
   write(repo.dir, '.gitignore', ignore);
@@ -519,11 +519,11 @@ test('a planned remote branch that gains a commit not on main is not deleted', (
   assert.ok(onOrigin(repo, 'feat/22-moved'));
 });
 
-/** A project naming develop, with develop pushed and checked out in .claude/worktrees/develop, as the release manager keeps it. */
+/** A project naming develop, with develop pushed and checked out in .claude/worktrees/develop, as a live folder may be. */
 function projectWithDevelop() {
   const repo = project();
   write(repo.dir, '.claude/dev-toolkit.json', JSON.stringify({
-    toolkit: '0.1.0', project: 'demo', repo: REPO, level: 'managed', commands: { check: 'npm test' },
+    project: 'demo', repo: REPO, commands: { check: 'npm test' },
     branches: { main: 'main', develop: 'develop', production: 'production' },
   }));
   repo.git('commit', '-q', '-am', 'Develop named');
@@ -579,7 +579,7 @@ test('the develop checkout is never removed, even detached', () => {
     JSON.stringify(plan, null, 2));
 });
 
-test('the Integrator\'s checkout, detached at develop, is never removed', () => {
+test('the release checkout, detached at develop, is never removed', () => {
   const repo = projectWithDevelop();
   const integrate = join(repo.dir, '.claude', 'worktrees', 'integrate');
   repo.git('worktree', 'add', '-q', '--detach', integrate, 'origin/develop');
@@ -593,7 +593,7 @@ test('a project refreshed onto develop, its main naming none: develop is kept, a
   repo.developTree = join(repo.dir, '.claude', 'worktrees', 'develop');
   repo.git('worktree', 'add', '-q', '-b', 'develop', repo.developTree, 'main');
   write(repo.developTree, '.claude/dev-toolkit.json', JSON.stringify({
-    toolkit: '0.2.0', project: 'demo', repo: REPO, level: 'managed', commands: { check: 'npm test' },
+    project: 'demo', repo: REPO, commands: { check: 'npm test' },
     branches: { main: 'main', develop: 'develop', production: 'production' },
   }));
   run('git', ['commit', '-q', '-am', 'The refresh, on develop'], { cwd: repo.developTree });
@@ -625,7 +625,7 @@ test('the sweep reads the settings after its own fetch', () => {
   const developTree = join(repo.dir, '.claude', 'worktrees', 'develop');
   repo.git('worktree', 'add', '-q', '-b', 'develop', developTree, 'main');
   write(developTree, '.claude/dev-toolkit.json', JSON.stringify({
-    toolkit: '0.2.0', project: 'demo', repo: REPO, level: 'managed', commands: { check: 'npm test' },
+    project: 'demo', repo: REPO, commands: { check: 'npm test' },
     branches: { main: 'main', develop: 'develop', production: 'production' },
   }));
   run('git', ['commit', '-q', '-am', 'The refresh, on develop'], { cwd: developTree });

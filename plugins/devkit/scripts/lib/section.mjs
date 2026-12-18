@@ -1,9 +1,9 @@
 // The toolkit's sections of a project's CLAUDE.md and AGENTS.md, for the
 // audit, new-project and refresh. The CLAUDE.md section is for cloud
-// sessions, which have no plugin; the AGENTS.md section, in a project whose
-// roles are split, for any other agent (Codex), which reads it every turn. A
-// local Claude session reads the rules from the plugin, so a section that lags
-// its template is brought up with the project's next release, never as a patch.
+// sessions, which have no plugin; the AGENTS.md section for any other agent
+// (Codex), which reads it every turn. A local Claude session reads the rules
+// from the plugin, so a section that lags its template is brought up by
+// refresh.mjs --pr, never as a patch.
 
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';

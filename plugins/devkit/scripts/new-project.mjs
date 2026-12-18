@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// A new project in one step: the folder, the settings, the first commit, the
-// GitHub repo and the status labels.
+// A new project in one step: the folder, the settings naming develop, both
+// toolkit sections (CLAUDE.md and AGENTS.md), the first commit, the GitHub
+// repo with main and develop, and the status labels.
 // Usage: node new-project.mjs --name "<Name>" [--slug <slug>] [--effort "<Keep effort>"] [--dry-run]
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -9,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { ensureLabels } from './labels.mjs';
 import { isMain } from './lib/main.mjs';
 import { slug as slugOf } from './lib/names.mjs';
-import { filledSection } from './lib/section.mjs';
+import { filledAgentsSection, filledSection } from './lib/section.mjs';
 import { run } from './lib/run.mjs';
 import { SETTINGS_FILE } from './lib/settings.mjs';
 
@@ -23,7 +24,7 @@ const SLUG = /^[a-z0-9][a-z0-9-]*$/;
 const CONTROL = /[\u0000-\u001f\u007f]/;
 const NOT_FOUND = /Could not resolve to a Repository/i;
 const CHECK = 'echo no checks yet';
-const FIRST_COMMIT = "The project's first commit: the development toolkit's basics";
+const FIRST_COMMIT = "The project's first commit: the development toolkit's settings and sections";
 const FIRST_VERSION = 'v0.1.0';
 
 /**
@@ -47,16 +48,13 @@ export function planNewProject({ name, slug, effort, config }) {
   const settings = {
     project: title,
     repo,
-    level: 'basics',
-    shipping: 'light',
     keepEfforts: keepEffort ? [keepEffort] : [],
-    branches: { main: 'main', develop: null, production: null },
+    branches: { main: 'main', develop: 'develop', production: null },
     commands: { check: CHECK, ship: null, patch: null, rollback: null, live: null },
     guard: { commands: [] },
     devServer: null,
   };
-  const claudeMd = `# ${title}\n\n${
-    filledSection({ project: title, commands: { check: CHECK } })}`;
+  const claudeMd = `# ${title}\n\n${filledSection(settings)}`;
 
   return {
     dir: join(config.projectsRoot, projectSlug),
@@ -65,6 +63,7 @@ export function planNewProject({ name, slug, effort, config }) {
     files: {
       [SETTINGS_FILE]: `${JSON.stringify(settings, null, 2)}\n`,
       'CLAUDE.md': claudeMd,
+      'AGENTS.md': filledAgentsSection(settings),
       '.gitignore': '.env\nnode_modules\n.claude/worktrees\n',
       'README.md': `# ${title}\n`,
     },
@@ -120,6 +119,9 @@ export function createProject(plan, exec) {
   step((err) => whatOfTheRepo(repo, dir, err, exec), () => {
     exec('gh', ['repo', 'create', repo, `--${plan.visibility}`, '--source', '.', '--push'], { cwd: dir });
   }, 'made the folder, the first commit and the GitHub repo');
+  step(`develop was not pushed: to finish, \`git push origin main:refs/heads/develop\` in ${dir}`, () => {
+    exec('git', ['push', '-q', 'origin', 'main:refs/heads/develop'], { cwd: dir });
+  }, 'made the folder, the first commit, the GitHub repo and develop');
   step('not all the status labels were made', () => {
     ensureLabels(repo, exec);
   }, 'made everything');

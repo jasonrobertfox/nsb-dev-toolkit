@@ -969,7 +969,7 @@ export function decide({ command, settings, currentBranch, shell = 'bash', probl
     if (folder === (cwd ?? '')) return here;
     const cautious = { settings: here.settings, problem: here.problem, currentBranch: '', cautious: true, live: here.live };
     // A folder that cannot be told is judged by the session's own, so nothing changes in a project that is not
-    // on the toolkit. An accepted gap: from an unadopted folder, `"<managed>" | Set-Location; git push origin main` passes.
+    // on the toolkit. An accepted gap: from an unadopted folder, `"<project>" | Set-Location; git push origin main` passes.
     if (folder === null || folder === '' || !lookup) return cautious;
     if (!cache.has(folder)) {
       let place = null;
