@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en" data-template="sample">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sample project: two decisions</title>
+<meta name="claude:search" content="A page of decisions for a software project. Each decision is a numbered card with lettered, drawn options and a recommended pick; the reader picks one per card, adds a note, and sends the answers to Claude in one line from the bar at the foot.">
+<!--
+  THE PAGE OF DECISIONS' TEMPLATE. Every word a reader sees below is sample content: replace all of
+  it and keep the structure, the class names, the styles and the script. Take data-template off
+  <html> when no sample content is left.
+  The parts, in order: title, lead, then one card per decision (its number, its question, one soft
+  line of context, two to four lettered options, each drawn, one marked recommended, and why), then
+  the bar. The script adds a Pick button under each option and a note under each card, keeps picks
+  and notes in the page's database (picks/<n>), and sends "Decisions: 1A 2B" to Claude.
+  When the page is first made, declare the capabilities the JSON below names (declare_capabilities,
+  after the first publish).
+-->
+<style>
+:root { --bg:#faf9f6; --ink:#1f1d1a; --soft:#5d5a54; --line:#d9d5cc; --card:#ffffff; --fill:#e2d2ad; --fill2:#cdb98c; --edge:#5a4a2f; --hot:#c8552d; --hotbg:#f7e3da; --cool:#2f6f8f; --coolbg:#dcebf2; --ok:#3d7a4a; --okbg:#dff0e2; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme=light]) { --bg:#161513; --ink:#ecebe7; --soft:#a8a59d; --line:#3a3833; --card:#1f1e1b; --fill:#8a7a55; --fill2:#6f6243; --edge:#e6d9b8; --hot:#f0906c; --hotbg:#3b241b; --cool:#7fbbd8; --coolbg:#1d3140; --ok:#8fcf9c; --okbg:#1e3324; } }
+:root[data-theme=dark] { --bg:#161513; --ink:#ecebe7; --soft:#a8a59d; --line:#3a3833; --card:#1f1e1b; --fill:#8a7a55; --fill2:#6f6243; --edge:#e6d9b8; --hot:#f0906c; --hotbg:#3b241b; --cool:#7fbbd8; --coolbg:#1d3140; --ok:#8fcf9c; --okbg:#1e3324; }
+* { box-sizing:border-box; min-width:0; }
+body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; overflow-x:clip; }
+main { max-width:900px; margin:0 auto; padding:20px 16px 72px; }
+h1 { font-size:24px; font-weight:600; margin:8px 0 4px; }
+p { margin:6px 0; }
+.soft { color:var(--soft); }
+.card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin:12px 0; }
+.num { font-weight:600; color:var(--hot); font-variant-numeric:tabular-nums; font-size:17px; margin-right:6px; }
+.q { font-weight:600; }
+.opts { display:grid; grid-template-columns:repeat(auto-fit, minmax(230px, 1fr)); gap:10px; margin-top:10px; }
+.opt { border:1px solid var(--line); border-radius:8px; padding:8px 10px; background:var(--bg); }
+.opt.rec { border:2px solid var(--ok); background:var(--okbg); }
+.opt svg { width:100%; height:auto; display:block; margin:4px 0 6px; }
+.opt b { display:block; }
+.opt .tag { display:inline-block; font-size:12px; border-radius:999px; padding:1px 9px; background:var(--ok); color:var(--card); margin-left:4px; }
+.gain, .cost { font-size:14px; margin:3px 0; }
+.gain::before { content:"+ "; color:var(--ok); font-weight:600; }
+.cost::before { content:"− "; color:var(--hot); font-weight:600; }
+.why { font-size:14px; color:var(--soft); margin-top:8px; }
+code { font:13px ui-monospace, SFMono-Regular, Consolas, monospace; background:var(--card); border:1px solid var(--line); border-radius:4px; padding:0 4px; }
+/* The drawing kit: every option's drawing is an inline SVG, viewBox 0 0 220 70, made of these classes only. */
+.f { fill:var(--fill); stroke:var(--edge); stroke-width:1.5; }
+.f2 { fill:var(--fill2); stroke:var(--edge); stroke-width:1.5; }
+.h { fill:var(--hotbg); stroke:var(--hot); stroke-width:2; }
+.k { fill:var(--coolbg); stroke:var(--cool); stroke-width:2; }
+.a { stroke:var(--hot); stroke-width:2.5; fill:none; }
+.c { stroke:var(--cool); stroke-width:2.5; fill:none; }
+.d { fill:none; stroke:var(--soft); stroke-width:1.5; stroke-dasharray:4 3; }
+.e { fill:none; stroke:var(--edge); stroke-width:1.5; }
+.x { fill:var(--ink); font:600 13px system-ui, sans-serif; }
+.xs { fill:var(--soft); font:11px system-ui, sans-serif; }
+.xh { fill:var(--hot); font:600 13px system-ui, sans-serif; }
+.opt.chosen { border:2px solid var(--hot); box-shadow:0 0 0 3px var(--hotbg); }
+.opt button, .bar button { font:inherit; font-size:15px; min-height:44px; padding:8px 14px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--ink); cursor:pointer; margin-top:8px; }
+.opt button:focus-visible, .bar button:focus-visible, textarea:focus-visible { outline:3px solid var(--cool); outline-offset:2px; }
+.opt.chosen button { background:var(--hot); color:var(--card); border-color:var(--hot); }
+textarea { width:100%; font:inherit; font-size:16px; margin-top:10px; padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--ink); min-height:44px; resize:vertical; }
+.bar { position:sticky; bottom:0; background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 14px; margin-top:18px; display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+.bar .line { font-size:17px; font-weight:600; flex:1 1 220px; }
+.bar button.go { background:var(--ok); color:var(--card); border-color:var(--ok); }
+.bar button:disabled { opacity:.5; cursor:default; }
+#msg { font-size:14px; color:var(--soft); flex-basis:100%; }
+@media (prefers-reduced-motion: reduce) { * { transition:none !important; } }
+</style>
+</head>
+<body>
+<main>
+<!-- TITLE and LEAD: what the decisions are for, and how to answer. -->
+<h1>Sample project: two decisions for the next release</h1>
+<p class="soft">Each card has my pick. Tap <b>Pick</b> under the option you want on each card, add a note if you like, then <b>Send to Claude</b> at the foot.</p>
+
+<!-- A DECISION: its number, its question, one soft line of context, its lettered options (each with a
+     drawing, what it gains and what it costs; the recommended one marked rec with the tag), and why. -->
+<div class="card">
+<p><span class="num">1</span><span class="q">How does a member sign in?</span></p>
+<p class="soft">Members sign in with a password today, and forget it often.</p>
+<div class="opts">
+<div class="opt rec"><b>A · A link by email <span class="tag">my pick</span></b>
+<svg viewBox="0 0 220 70" role="img" aria-label="A sign-in box with a link arriving by mail"><rect class="f" x="8" y="14" width="70" height="42" rx="5"/><rect class="h" x="18" y="28" width="50" height="12" rx="2"/><path class="a" d="M84 35 H130"/><path class="a" d="M124 30 L132 35 L124 40"/><rect class="k" x="138" y="20" width="70" height="30" rx="4"/><path class="e" d="M138 22 L173 38 L208 22"/></svg>
+<p class="gain">Nobody has a password to forget.</p>
+<p class="cost">A sign-in waits on the mail arriving.</p></div>
+<div class="opt"><b>B · Keep passwords, add a reset</b>
+<svg viewBox="0 0 220 70" role="img" aria-label="A password box with a reset arrow"><rect class="f" x="8" y="14" width="96" height="42" rx="5"/><text class="xs" x="18" y="39">••••••</text><path class="c" d="M140 35 A18 18 0 1 0 158 17"/><path class="c" d="M152 12 L158 17 L152 22"/></svg>
+<p class="gain">Nothing new for members who remember theirs.</p>
+<p class="cost">The forgetting goes on.</p></div>
+</div>
+<p class="why">Why A: most sign-ins this month started with a reset.</p>
+</div>
+
+<div class="card">
+<p><span class="num">2</span><span class="q">Where does the month report go?</span></p>
+<p class="soft">The treasurer reads it once a month.</p>
+<div class="opts">
+<div class="opt"><b>A · A page on the site</b>
+<svg viewBox="0 0 220 70" role="img" aria-label="A web page holding a chart"><rect class="f" x="8" y="8" width="110" height="54" rx="5"/><path class="e" d="M8 20 H118"/><rect class="h" x="22" y="34" width="10" height="20"/><rect class="h" x="40" y="28" width="10" height="26"/><rect class="h" x="58" y="38" width="10" height="16"/></svg>
+<p class="gain">Always up to date.</p>
+<p class="cost">The treasurer signs in to read it.</p></div>
+<div class="opt rec"><b>B · A mail on the first of the month <span class="tag">my pick</span></b>
+<svg viewBox="0 0 220 70" role="img" aria-label="A report sent as mail on a calendar day"><rect class="f2" x="8" y="12" width="56" height="46" rx="4"/><text class="x" x="26" y="42">1st</text><path class="a" d="M70 35 H120"/><path class="a" d="M114 30 L122 35 L114 40"/><rect class="k" x="128" y="18" width="80" height="34" rx="4"/><path class="e" d="M128 20 L168 40 L208 20"/></svg>
+<p class="gain">It arrives without asking.</p>
+<p class="cost">Needs the mail key in first.</p></div>
+<div class="opt"><b>C · Both</b>
+<svg viewBox="0 0 220 70" role="img" aria-label="A page and a mail side by side"><rect class="f" x="20" y="14" width="70" height="42" rx="5"/><rect class="k" x="120" y="18" width="80" height="34" rx="4"/><path class="e" d="M120 20 L160 40 L200 20"/></svg>
+<p class="gain">Each reader picks.</p>
+<p class="cost">Twice the work to keep right.</p></div>
+</div>
+<p class="why">Why B: the treasurer asked for it to come to them.</p>
+</div>
+
+<!-- THE BAR: leave it as it is. -->
+<div class="bar" id="bar"><span class="line" id="line">Your picks: none yet</span><button type="button" id="mine">Take all my picks</button><button type="button" class="go" id="send" disabled>Send to Claude</button><span id="msg">Tap Pick under an option. Picks and notes are saved on this page as you go.</span></div>
+</main>
+<script type="application/json" id="capabilities">{ "db": { "rules": [{ "path": "picks", "read": "view", "write": "admin" }] }, "comments": {} }</script>
+<script>
+{
+  const cards = [...document.querySelectorAll('.card')].filter((c) => c.querySelector('.num'));
+  const LETTERS = 'ABCD';
+  const picks = {};
+  const notes = {};
+  let db = null;
+  let comments = null;
+  const $ = (id) => document.getElementById(id);
+  const say = (text) => { $('msg').textContent = text; };
+  cards.forEach((card, ci) => {
+    const n = String(ci + 1);
+    card.dataset.n = n;
+    [...card.querySelectorAll('.opt')].forEach((opt, oi) => {
+      opt.dataset.l = LETTERS[oi];
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = 'Pick ' + LETTERS[oi];
+      b.addEventListener('click', () => choose(n, LETTERS[oi], true));
+      opt.appendChild(b);
+    });
+    const note = document.createElement('textarea');
+    note.id = 'note-' + n;
+    note.rows = 1;
+    note.placeholder = 'Note for Claude (optional)';
+    note.addEventListener('change', () => { notes[n] = note.value.trim(); save(n); });
+    card.appendChild(note);
+  });
+  function draw() {
+    cards.forEach((card) => {
+      const n = card.dataset.n;
+      card.querySelectorAll('.opt').forEach((opt) => {
+        const on = picks[n] === opt.dataset.l;
+        opt.classList.toggle('chosen', on);
+        opt.querySelector('button').setAttribute('aria-pressed', on);
+      });
+      const note = $('note-' + n);
+      if (document.activeElement !== note && notes[n] !== undefined && note.value !== notes[n]) note.value = notes[n];
+    });
+    const done = cards.filter((c) => picks[c.dataset.n]).length;
+    $('line').textContent = done ? 'Your picks: ' + cards.map((c) => c.dataset.n + (picks[c.dataset.n] || '?')).join(' ') : 'Your picks: none yet';
+    $('send').disabled = done < cards.length;
+  }
+  function save(n) {
+    if (!db) return;
+    db.doc('picks/' + n).set({ pick: picks[n] || null, note: notes[n] || '', at: Date.now() }).catch(() => say('Not saved on the page; sending still works.'));
+  }
+  function choose(n, letter, store) {
+    picks[n] = letter;
+    draw();
+    if (store) save(n);
+  }
+  $('mine').addEventListener('click', () => {
+    cards.forEach((card) => {
+      const rec = card.querySelector('.opt.rec');
+      if (rec) choose(card.dataset.n, rec.dataset.l, true);
+    });
+  });
+  function answer() {
+    const chosen = cards.map((c) => c.dataset.n + picks[c.dataset.n]).join(' ');
+    const said = cards.filter((c) => notes[c.dataset.n]).map((c) => c.dataset.n + ': ' + notes[c.dataset.n]);
+    return 'Decisions: ' + chosen + (said.length ? '\nNotes:\n' + said.join('\n') : '');
+  }
+  $('send').addEventListener('click', async () => {
+    const text = answer();
+    if (comments) {
+      try {
+        if (await comments.canSendToClaude() === 'available') {
+          const anchor = await comments.anchorFor($('bar'));
+          await comments.sendToClaude({ anchor, text });
+          say('Sent to Claude. Its reply arrives in the comment thread and in the chat.');
+          return;
+        }
+      } catch (e) {
+        if (e && e.code === 'consent_required') { say('Allow the page to comment as you, then press Send again.'); return; }
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      say('Sending is not available here, so the answer is copied: paste it into the chat. It is also saved on the page.');
+    } catch {
+      say('Paste this into the chat: ' + text.replace(/\n/g, ' | '));
+    }
+  });
+  window.claude?.use('db').then((d) => {
+    if (!d) return;
+    db = d;
+    d.collection('picks').onSnapshot((snap) => {
+      if (snap.metadata && snap.metadata.fromCache && !snap.docs.length) return;
+      snap.docs.forEach((doc) => {
+        const v = doc.data();
+        if (v.pick) picks[doc.id] = v.pick;
+        if (typeof v.note === 'string') notes[doc.id] = v.note;
+      });
+      draw();
+    }, () => say('Saved picks could not be read; picking still works.'));
+  });
+  window.claude?.use('comments').then((c) => { comments = c; });
+  draw();
+}
+</script>
+</body>
+</html>
