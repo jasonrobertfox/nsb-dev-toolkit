@@ -111,7 +111,7 @@ export function hookStatus(cwd, data, exec = run) {
  * @returns {{ folder: string, chained: boolean, was: HookState }}
  */
 export function install(cwd, data, exec = run) {
-  if (!data) throw new Error("--data needs the plugin's data folder: the hook reads the release role from it");
+  if (!data) throw new Error("--data needs the plugin's data folder: the hook is written with it");
   const { state, folder, inWorkTree } = hookStatus(cwd, data, exec);
   if (inWorkTree) {
     throw new Error(`git's hooks folder is inside the project (${folder}, set by core.hooksPath): `
