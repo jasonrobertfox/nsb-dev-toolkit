@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// The ship, after Jason's yes, in one command. Three ways:
-// - a managed release (no --branch): develop, brought up to origin's, goes into main;
-// - a patch (--branch in a project with develop): the handed-over fix/ branch goes into main,
-//   and main is merged back into develop, checked and pushed;
-// - a basics ship (--branch in a project with no develop): the branch goes into main,
-//   by fast-forward or by a merge commit that is checked first.
+// The ship, after Jason's yes, in one command. Two ways:
+// - a release (no --branch): develop, brought up to origin's in the release
+//   checkout (develop.mjs), goes into main;
+// - a patch (--branch): the handed-over fix/ branch goes into main, and main
+//   is merged back into develop, checked and pushed.
+// A project with no develop is refused: refresh.mjs --pr makes it.
 // The code that ships must have passed the whole check: a receipt that stands
 // for it (or for the commit before a version commit that only changes
 // package.json, CHANGELOG.md or a plugin.json) makes that free; else the check
@@ -12,11 +12,10 @@
 // pushed. Then: the version commit, main pushed, the project's ship command
 // (`commands.patch` for a patch where named), `commands.live` where named,
 // the tag, the GitHub release with its notes, the shipped issues closed, and
-// in a full project the milestone.
+// the release's milestone closed.
 // Its pushes and the project's ship or patch command carry DEVKIT_PUSH
 // (lib/protected-push.mjs), which the push guard's git hook asks for; the
-// check and commands.live do not. Any session runs it, on Jason's yes: there
-// is no release role, and --as is accepted and ignored.
+// check and commands.live do not. Any session runs it, on Jason's yes.
 // Usage: node ship.mjs [--branch <b>] [--kind release|patch] [--dry-run] --cwd <dir> --data <dir>
 
 import { spawnSync } from 'node:child_process';
@@ -31,7 +30,7 @@ import { projectSettings } from './lib/project.mjs';
 import { asToolkitPush } from './lib/protected-push.mjs';
 import { run } from './lib/run.mjs';
 import { nextVersion } from './next-version.mjs';
-import { notes, reportedIssues, shipped } from './release-notes.mjs';
+import { notes, shipped } from './release-notes.mjs';
 
 /** @typedef {import('./lib/run.mjs').Exec} Exec */
 /** @typedef {(command: string, cwd: string, opts?: { env?: NodeJS.ProcessEnv }) => { ok: boolean, error?: string }} Runner */
@@ -100,20 +99,19 @@ function versionCommit(tree, version, exec) {
  * pushed nothing has moved on origin.
  * @param {string} projectDir any folder of the project
  * @param {string} dataDir
- * @param {{ branch?: string, kind?: 'release' | 'patch', dryRun?: boolean, as?: string, exec?: Exec, runCheck?: Runner, runShell?: Runner }} opts
- *   `as` is accepted and ignored: there is no release role.
+ * @param {{ branch?: string, kind?: 'release' | 'patch', dryRun?: boolean, exec?: Exec, runCheck?: Runner, runShell?: Runner }} opts
  * @returns {{ version: string, shipped: number[], steps: string[], problems: string[] }}
  */
 export function ship(projectDir, dataDir, { branch, kind, dryRun = false, exec = run, runCheck = shellRun, runShell = shellRun } = {}) {
   const toolkitPush = asToolkitPush('ship.mjs');
   const top = mainTop(projectDir, exec);
   const { settings } = projectSettings(top, exec);
-  const { repo, shipping, branches: names, commands } = settings;
+  const { repo, branches: names, commands } = settings;
   const git = (...args) => exec('git', args, { cwd: top });
-  const way = branch ? (names.develop ? 'patch' : 'basics') : 'release';
-  if (way === 'release' && !names.develop) throw new Error('a basics project ships a branch: give --branch <its branch>');
+  if (!names.develop) throw new Error('this project has no develop branch: run refresh.mjs --pr, which makes it');
+  const way = branch ? 'patch' : 'release';
   if (branch && [names.main, names.develop, names.production].includes(branch)) throw new Error(`--branch names a piece's branch, not ${branch}`);
-  const versionKind = kind ?? (way === 'patch' ? 'patch' : way === 'basics' && branch.startsWith('fix/') ? 'patch' : 'release');
+  const versionKind = kind ?? way;
 
   git('fetch', '-q', '--tags', 'origin');
   // From origin's tags: a tag made here whose push failed is this ship's own, so a second run takes the same version.
@@ -129,7 +127,7 @@ export function ship(projectDir, dataDir, { branch, kind, dryRun = false, exec =
     `tag ${version} and push the tag`,
     `publish the GitHub release ${version} with its notes`,
     'close the issues the shipped commits name',
-    ...(shipping === 'full' ? [`close the milestone ${version}`] : []),
+    `close the milestone ${version}`,
   ];
   if (dryRun) return { version, shipped: [], steps, problems: [] };
 
@@ -144,7 +142,7 @@ export function ship(projectDir, dataDir, { branch, kind, dryRun = false, exec =
   const problems = [];
 
   if (way === 'release') {
-    const tree = develop(top, { dataDir }, exec).worktree;
+    const tree = develop(top, exec).worktree;
     const dev = (...args) => exec('git', args, { cwd: tree });
     if (dev('status', '--porcelain')) throw new Error(`${tree} has uncommitted changes: commit them or put them back first`);
     dev('fetch', '-q', 'origin');
@@ -171,29 +169,15 @@ export function ship(projectDir, dataDir, { branch, kind, dryRun = false, exec =
     }
     const folder = mkdtempSync(join(tmpdir(), 'devkit ship '));
     const tree = join(folder, 'w');
-    git('worktree', 'add', '-q', '--detach', tree, way === 'patch' ? remote : `origin/${names.main}`);
+    git('worktree', 'add', '-q', '--detach', tree, remote);
     const tmp = (...args) => exec('git', args, { cwd: tree });
     try {
-      if (way === 'patch') {
-        try {
-          tmp('merge-base', '--is-ancestor', `origin/${names.main}`, 'HEAD');
-        } catch {
-          throw new Error(`${branch} is not on origin/${names.main}: a patch rebases on origin/${names.main} when it hands over`);
-        }
-      } else {
-        try {
-          tmp('merge', '-q', '--ff-only', remote);
-        } catch {
-          const issues = reportedIssues(tmp('log', '--format=%B', `HEAD..${remote}`));
-          const reports = issues.length ? `\n\nReports: ${issues.map((n) => `#${n}`).join(', ')}` : '';
-          try {
-            tmp('merge', '-q', '--no-ff', '-m', `The work on ${branch} is merged into ${names.main}.${reports}`, remote);
-          } catch (err) {
-            throw new Error(`${branch} does not merge cleanly into ${names.main}: rebase it on origin/${names.main} and hand it over again (${err.message.split('\n')[0]})`);
-          }
-        }
+      try {
+        tmp('merge-base', '--is-ancestor', `origin/${names.main}`, 'HEAD');
+      } catch {
+        throw new Error(`${branch} is not on origin/${names.main}: a patch rebases on origin/${names.main} when it hands over`);
       }
-      checked(tree, way === 'patch' ? branch : `${branch} merged into ${names.main}`);
+      checked(tree, branch);
       versionCommit(tree, version, exec);
       git('merge', '-q', '--ff-only', tmp('rev-parse', 'HEAD'));
     } finally {
@@ -210,7 +194,7 @@ export function ship(projectDir, dataDir, { branch, kind, dryRun = false, exec =
 
   if (way === 'patch') {
     try {
-      const tree = develop(top, { dataDir }, exec).worktree;
+      const tree = develop(top, exec).worktree;
       const dev = (...args) => exec('git', args, { cwd: tree });
       dev('fetch', '-q', 'origin');
       dev('merge', '-q', '--ff-only', `origin/${names.develop}`);
@@ -222,7 +206,7 @@ export function ship(projectDir, dataDir, { branch, kind, dryRun = false, exec =
       problems.push(`could not merge ${names.main} back into ${names.develop}: ${err.message.split('\n')[0]}`);
     }
   }
-  if (branch) problems.push(...sweepPiece(top, dataDir, branch, { exec }).problems);
+  if (way === 'patch') problems.push(...sweepPiece(top, dataDir, branch, { exec }).problems);
 
   if (shipCommand) {
     const done = runShell(shipCommand, top, toolkitPush);
@@ -254,14 +238,12 @@ export function ship(projectDir, dataDir, { branch, kind, dryRun = false, exec =
       problems.push(`could not close #${n}: ${err.message.split('\n')[0]}`);
     }
   }
-  if (shipping === 'full') {
-    try {
-      const list = exec('gh', ['api', `repos/${repo}/milestones`, '--jq', '.[] | [.number, .title] | @tsv']);
-      const line = list.split(/\r?\n/).find((l) => l.split('\t')[1] === version);
-      if (line) exec('gh', ['api', '-X', 'PATCH', `repos/${repo}/milestones/${line.split('\t')[0]}`, '-f', 'state=closed']);
-    } catch (err) {
-      problems.push(`could not close the milestone ${version}: ${err.message.split('\n')[0]}`);
-    }
+  try {
+    const list = exec('gh', ['api', `repos/${repo}/milestones`, '--jq', '.[] | [.number, .title] | @tsv']);
+    const line = list.split(/\r?\n/).find((l) => l.split('\t')[1] === version);
+    if (line) exec('gh', ['api', '-X', 'PATCH', `repos/${repo}/milestones/${line.split('\t')[0]}`, '-f', 'state=closed']);
+  } catch (err) {
+    problems.push(`could not close the milestone ${version}: ${err.message.split('\n')[0]}`);
   }
   return { version, shipped: issues, steps, problems };
 }
@@ -271,7 +253,7 @@ function main(argv) {
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--dry-run') flags.dryRun = true;
-    else if (['--branch', '--kind', '--cwd', '--data', '--as'].includes(arg)) {
+    else if (['--branch', '--kind', '--cwd', '--data'].includes(arg)) {
       const v = argv[i + 1];
       if (v === undefined || v.startsWith('--')) throw new Error(`${arg} needs a value`);
       flags[arg.slice(2)] = v;
@@ -279,7 +261,6 @@ function main(argv) {
     } else throw new Error(`"${arg}" is not an option`);
   }
   if (!flags.data) throw new Error("--data needs the plugin's data folder");
-  // --as is accepted and ignored: there is no release role.
   const done = ship(flags.cwd ?? process.cwd(), flags.data, { branch: flags.branch, kind: flags.kind, dryRun: flags.dryRun });
   if (flags.dryRun) {
     console.log(`Would ship ${done.version}:`);
