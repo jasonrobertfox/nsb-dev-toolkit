@@ -3,8 +3,10 @@
 // its project stands: not adopted, basics, or managed and
 // who holds the release manager role; whether it ships light or full; and the
 // work in flight on the board. In a project that works as Architect, builders
-// and Integrator (`roles: "split"`): its acronym, the Architect, who holds the
-// release role, and whether the push guard's git hook is in this clone.
+// and Integrator (`roles: "split"`), which has no release role: its acronym,
+// the Architect, that a work session merges its own pull request with
+// finish.mjs while only ship.mjs pushes main, and whether the push guard's git
+// hook is in this clone.
 // Usage (as a hook, the hook's JSON on stdin): node session-start.mjs --data <dir>
 // What it prints goes into the session's context. It reads local git only,
 // writes nothing, and never calls the network. It never says a project is
@@ -63,25 +65,19 @@ function inFlightLine(work, branch) {
 }
 
 /**
- * The lines for a project that works as Architect, builders and Integrator.
- * @param {{ settings: Settings, role: Role | null, architect?: Role | null, sessionId: string,
+ * The lines for a project that works as Architect, builders and Integrator. It has no release role.
+ * @param {{ settings: Settings, architect?: Role | null, sessionId: string,
  *   hook?: { state: string, inWorkTree: boolean } | null, installCommand?: string }} input
  * @returns {string[]}
  */
-function splitLines({ settings, role, architect, sessionId, hook, installCommand }) {
-  const { main, develop } = settings.branches;
-  const pushes = develop ? `${main} and ${develop}` : main;
+function splitLines({ settings, architect, sessionId, hook, installCommand }) {
   const who = !architect
     ? 'No Architect is recorded.'
     : architect.sessionId === sessionId ? 'This session is the Architect.' : `The Architect is "${architect.title}".`;
-  const lines = [`devkit: ${settings.project} (${settings.acronym}) works as Architect, builders and Integrator. ${who}`];
-  if (role && role.sessionId === sessionId) {
-    lines.push(`This session holds the release role ("${role.title}"): only it pushes ${pushes}, through the toolkit's scripts run with --as ${sessionId}.`);
-  } else if (role) {
-    lines.push(`"${role.title}" holds the release role. This session never pushes ${pushes}; hand work over with /devkit:hand-over.`);
-  } else {
-    lines.push(`No session holds the release role: this session never pushes ${pushes} unless it takes it.`);
-  }
+  const lines = [
+    `devkit: ${settings.project} (${settings.acronym}) works as Architect, builders and Integrator. ${who}`,
+    'A work session merges its own pull request with finish.mjs; only ship.mjs pushes main.',
+  ];
   if (hook?.inWorkTree && hook.state !== 'installed') {
     lines.push('The push guard\'s git hook cannot go in this clone: git\'s hooks folder is inside the project.');
   } else if (hook?.state === 'out of date') {
@@ -116,7 +112,7 @@ export function startLine({ settings, role, sessionId, unmerged, isGitHubRepo, o
   } else if (!settings) {
     lines.push(`devkit: this project is not on the toolkit. To adopt it, say ${ADOPT}.`);
   } else if (settings.roles === 'split') {
-    lines.push(...splitLines({ settings, role, architect, sessionId, hook, installCommand }));
+    lines.push(...splitLines({ settings, architect, sessionId, hook, installCommand }));
     if (openRelease) lines.push(`Open release: ${openRelease}`);
   } else if (settings.level === 'basics') {
     lines.push(`devkit: ${settings.project} is at the basics level, ships ${settings.shipping}.`);
@@ -306,7 +302,8 @@ async function main(argv) {
   const gitHook = fileURLToPath(new URL('../scripts/git-hook.mjs', import.meta.url));
   const text = startLine({
     settings,
-    role: managed ? roleOrNull(data, settings.repo) : null,
+    // A split project has no release role: only a project that has not moved has a release manager.
+    role: managed && !split ? roleOrNull(data, settings.repo) : null,
     sessionId,
     unmerged: settings?.level === 'basics' ? unmergedWorktrees(project, settings.branches) : 0,
     isGitHubRepo: true,

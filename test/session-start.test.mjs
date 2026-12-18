@@ -492,28 +492,27 @@ const architect = { sessionId: 'arch', title: 'PT Architect · RC v0.2.0', since
 const installed = { state: 'installed', inWorkTree: false };
 const splitBase = { ...base, settings: split, architect, hook: installed, installCommand: 'node git-hook.mjs install' };
 
-test('split: the acronym, the Architect, the release role\'s holder, and that this session never pushes the live branches', () => {
+const MERGES = 'A work session merges its own pull request with finish.mjs; only ship.mjs pushes main.';
+
+test('split: the acronym, the Architect, and once that a work session merges its own pull request; no release role', () => {
   const text = startLine({ ...splitBase, role: integrator });
   assert.match(text, /^devkit: Portal \(PT\) works as Architect, builders and Integrator\. The Architect is "PT Architect · RC v0\.2\.0"\.\n/);
-  assert.match(text, /"PT Integrator · v0\.2\.0" holds the release role\. This session never pushes main and develop; hand work over with \/devkit:hand-over\./);
+  assert.equal(text.split(MERGES).length, 2, 'said once');
   assert.match(text, /Session id: abc/);
-  assert.doesNotMatch(text, /release manager|managed|ships full|git hook/);
+  assert.doesNotMatch(text, /release role|release manager|managed|ships full|git hook|PT Integrator/);
 });
 
-test('split: this session holds the release role, so only it pushes, with --as its own id', () => {
-  const text = startLine({ ...splitBase, role: integrator, sessionId: 'int' });
-  assert.match(text, /This session holds the release role \("PT Integrator · v0\.2\.0"\): only it pushes main and develop, through the toolkit's scripts run with --as int\./);
-  assert.doesNotMatch(text, /never pushes/);
+test('split: an old role record changes nothing, for the session it names or any other', () => {
+  const plain = startLine({ ...splitBase, sessionId: 'int' });
+  assert.equal(startLine({ ...splitBase, role: integrator, sessionId: 'int' }), plain);
+  assert.equal(startLine({ ...splitBase, role: integrator }), startLine(splitBase));
 });
 
-test('split: no holder, no Architect recorded, and a session that is the Architect', () => {
+test('split: no Architect recorded, and a session that is the Architect', () => {
   const none = startLine({ ...splitBase, architect: null });
   assert.match(none, /No Architect is recorded\./);
-  assert.match(none, /No session holds the release role: this session never pushes main and develop unless it takes it\./);
+  assert.ok(none.includes(MERGES));
   assert.match(startLine({ ...splitBase, sessionId: 'arch' }), /This session is the Architect\./);
-  const all = startLine({ ...splitBase, role: { ...integrator, sessionId: 'arch' }, sessionId: 'arch' });
-  assert.match(all, /This session is the Architect\./);
-  assert.match(all, /This session holds the release role/, 'one session may hold every role');
 });
 
 test('split: a git hook missing or out of date gets one line with the install command; installed says nothing of it', () => {
@@ -525,14 +524,15 @@ test('split: a git hook missing or out of date gets one line with the install co
   assert.doesNotMatch(startLine({ ...splitBase, hook: null }), /git hook/);
 });
 
-test('the hook in a split project: the holder and Architect from the role record, and the install line until the git hook is in', () => {
+test('the hook in a split project: the Architect from the role record, no holder, and the install line until the git hook is in', () => {
   const repo = gitHubRepo(null);
   writeSettings(repo.dir, { project: 'Portal Tools', repo: 'o/n', roles: 'split', commands: { check: 'npm test' }, branches: { develop: 'develop' } });
   takeRole(repo.data, 'o/n', { sessionId: 'int', title: 'PT Integrator · v0.2.0' });
   recordArchitect(repo.data, 'o/n', { sessionId: 'arch', title: 'PT Architect · RC v0.2.0' });
   const before = says(hook(repo.data, start(repo.dir)));
   assert.match(before, /^devkit: Portal Tools \(PT\) works as Architect, builders and Integrator\. The Architect is "PT Architect · RC v0\.2\.0"\./);
-  assert.match(before, /"PT Integrator · v0\.2\.0" holds the release role/);
+  assert.ok(before.includes(MERGES), before);
+  assert.doesNotMatch(before, /PT Integrator|release role/);
   assert.match(before, /The push guard's git hook is not in this clone: node ".+git-hook\.mjs" install --cwd \. --data ".+"\n/);
   install(repo.dir, repo.data);
   assert.doesNotMatch(says(hook(repo.data, start(repo.dir))), /git hook/);
@@ -545,5 +545,5 @@ test('the hook in a project moved on develop, its main still on the older settin
   } });
   const text = says(hook(repo.data, start(repo.dir)));
   assert.match(text, /^devkit: Portal \(P\) works as Architect, builders and Integrator\./);
-  assert.match(text, /No session holds the release role/);
+  assert.ok(text.includes(MERGES), text);
 });
