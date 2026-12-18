@@ -297,7 +297,7 @@ test('dashboard --json: each project carries its running jobs, for the side pane
   });
 });
 
-test('dashboard --json: with the data folder, each project carries its roles and every builder on its board', async () => {
+test('dashboard --json: with the data folder, each project carries its Architect, never a release role an old record names, and every builder on its board', async () => {
   const root = projectsFolder();
   const data = tempDir('devkit data ');
   write(data, 'roles/o__portal.json', {
@@ -318,7 +318,7 @@ test('dashboard --json: with the data folder, each project carries its roles and
   const portal = byName['NSB portal'];
   assert.deepEqual(portal.roles, {
     architect: { sessionId: 'a1', title: 'NP Architect · RC v0.48.0', since: '2026-12-16T09:00:00.000Z', agent: 'claude' },
-    release: { sessionId: 'r1', title: 'NP Integrator · v0.48.0', since: '2026-12-17T09:00:00.000Z', agent: 'claude' },
+    release: null,
   });
   assert.deepEqual(portal.builders, [
     { branch: 'feat/143-work', title: 'NP Builder #143 · work', sessionId: 'b1', issues: [143], state: 'building' },

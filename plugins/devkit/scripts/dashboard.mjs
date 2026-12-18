@@ -13,7 +13,7 @@ import { isMain } from './lib/main.mjs';
 import { run } from './lib/run.mjs';
 import { readSettings, SETTINGS_FILE, SettingsError, settingsFrom } from './lib/settings.mjs';
 import { RETIRED_LABELS } from './labels.mjs';
-import { readArchitect, readRole } from './lib/role.mjs';
+import { readArchitect } from './lib/role.mjs';
 import { readWork, shortTime } from './lib/work.mjs';
 import { homeAsTilde, problemLine, standing } from './standing.mjs';
 
@@ -23,7 +23,7 @@ import { homeAsTilde, problemLine, standing } from './standing.mjs';
 /**
  * Who holds a role, as the role record says.
  * @typedef {{ sessionId: string, title: string, since: string, agent: string }} Holder
- * @typedef {{ architect: Holder | null, release: Holder | null }} Roles
+ * @typedef {{ architect: Holder | null, release: null }} Roles
  * A session building a piece, as the project's board says.
  * @typedef {{ branch: string, title: string, sessionId: string, issues: number[], state: string }} Builder
  */
@@ -214,8 +214,9 @@ export function gatherNeedsYou(projects) {
 const NO_ROLES = Object.freeze({ architect: null, release: null });
 
 /**
- * A project's Architect and the holder of its release role, from the role
- * record in the data folder. Reads only. A record that cannot be read adds a problem line.
+ * A project's Architect, from the role record in the data folder; `release`
+ * is always null, kept for the panel that reads it: there is no release role.
+ * Reads only. A record that cannot be read adds a problem line.
  * @param {string | undefined} data
  * @param {{ repo?: string, problems: string[] }} project
  * @returns {Roles}
@@ -223,7 +224,7 @@ const NO_ROLES = Object.freeze({ architect: null, release: null });
 export function rolesOf(data, project) {
   if (!data || !project.repo) return { ...NO_ROLES };
   try {
-    return { architect: readArchitect(data, project.repo), release: readRole(data, project.repo) };
+    return { architect: readArchitect(data, project.repo), release: null };
   } catch (err) {
     project.problems.push(problemLine('could not read the role record', err));
     return { ...NO_ROLES };
