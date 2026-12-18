@@ -13,7 +13,7 @@ const B = 'b'.repeat(40);
 const lines = (...remoteRefs) => remoteRefs.map((ref) => `refs/heads/x ${A} ${ref} ${B}`).join('\n');
 const deleting = (ref) => `(delete) ${ZERO} ${ref} ${B}`;
 
-const split = { project: 'Portal', repo: 'o/n', roles: 'split', branches: { develop: 'develop' } };
+const split = { project: 'Portal', repo: 'o/n', branches: { develop: 'develop' } };
 
 test('the hook imports nothing from the toolkit: it is copied into a hooks folder and runs from there', () => {
   const text = readFileSync(new URL('../plugins/devkit/hooks/pre-push.mjs', import.meta.url), 'utf8');
@@ -56,16 +56,16 @@ test('a push carrying DEVKIT_PUSH, as the toolkit\'s scripts set it, passes; an 
   assert.equal(judge({ refs, copies: [split], env: { DEVKIT_ROLE: 'integrator-1' } }).allow, false);
 });
 
-test('a project that has not moved, or has no settings, passes every push', () => {
+test('a clone with no settings passes every push', () => {
   const refs = lines('refs/heads/main', 'refs/heads/develop');
-  for (const copies of [[], [null], [{ ...split, roles: undefined }], [{ ...split, roles: 'release-manager' }]]) {
+  for (const copies of [[], [null], [null, null, null]]) {
     assert.deepEqual(judge({ refs, copies, env: {} }), { allow: true });
   }
 });
 
-test('any copy saying split guards: the main checkout\'s or origin\'s develop\'s when the folder\'s own does not', () => {
+test('any copy of the settings guards: the main checkout\'s or origin\'s develop\'s when the folder has none', () => {
   const refs = lines('refs/heads/main');
-  assert.equal(judge({ refs, copies: [{ ...split, roles: undefined }, split], env: {} }).allow, false);
+  assert.equal(judge({ refs, copies: [null, split], env: {} }).allow, false);
   assert.equal(judge({ refs, copies: [null, null, split], env: {} }).allow, false);
 });
 
@@ -87,17 +87,17 @@ test('settingsCopies reads the folder\'s own, the main checkout\'s from a worktr
   const own = JSON.parse(readFileSync(settingsFile, 'utf8'));
   assert.equal(settingsCopies(p.dir)[0].repo, 'o/n');
 
-  // A worktree cut before the move: its own copy lacks roles, the main checkout's has it (uncommitted there).
+  // A worktree: its own copy, and the main checkout's (changed there, uncommitted).
   p.git('worktree', 'add', '-q', '-b', 'feat/2-old', join(p.dir, '.claude', 'worktrees', 'old'), 'main');
-  writeFileSync(settingsFile, JSON.stringify({ ...own, roles: 'split' }));
+  writeFileSync(settingsFile, JSON.stringify({ ...own, project: 'Portal, main checkout' }));
   const fromWorktree = settingsCopies(join(p.dir, '.claude', 'worktrees', 'old'));
-  assert.equal(fromWorktree[0].roles, undefined);
-  assert.equal(fromWorktree[1].roles, 'split');
+  assert.equal(fromWorktree[0].project, 'Portal');
+  assert.equal(fromWorktree[1].project, 'Portal, main checkout');
 
-  // The move committed on develop only: origin's develop's copy says split.
+  // A change committed on develop only: origin's develop's copy.
   const q = project({ develop: false });
-  developAhead(q, { '.claude/dev-toolkit.json': { ...own, roles: 'split' } }, { push: true });
-  assert.ok(settingsCopies(q.dir).some((copy) => copy?.roles === 'split'));
+  developAhead(q, { '.claude/dev-toolkit.json': { ...own, project: 'Portal on develop' } }, { push: true });
+  assert.equal(settingsCopies(q.dir)[2].project, 'Portal on develop');
 });
 
 test('settingsCopies skips a copy that cannot be read', () => {

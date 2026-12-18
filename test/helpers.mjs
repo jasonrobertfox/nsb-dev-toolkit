@@ -84,17 +84,17 @@ export function developAhead(repo, files, { push = false } = {}) {
 /**
  * A project `o/n` with its settings committed, a bare origin holding main
  * and, when `develop`, a develop branch one commit ahead pushed there; and
- * a data folder. `level` and `extra` settings go into the settings file.
+ * a data folder. `extra` settings go into the settings file.
  * The worktrees folder is kept out of the status, as start-work does.
  * @returns {{ dir: string, git: (...args: string[]) => string, bare: string, data: string }}
  */
-export function project({ develop = true, level = 'managed', extra = {} } = {}) {
+export function project({ develop = true, extra = {} } = {}) {
   const repo = tempRepo();
   const bare = mkdtempSync(join(tmpdir(), 'devkit origin '));
   const data = mkdtempSync(join(tmpdir(), 'devkit data '));
   madeDirs.push(bare, data);
   const settings = {
-    toolkit: '0.1.0', project: 'Portal', repo: 'o/n', level, commands: { check: 'npm test' },
+    project: 'Portal', repo: 'o/n', commands: { check: 'npm test' },
     ...(develop ? { branches: { develop: 'develop' } } : {}), ...extra,
   };
   writeFileSync(join(repo.dir, 'README.md'), 'Portal\n');

@@ -1,15 +1,12 @@
 #!/usr/bin/env node
-// The push guard: a PreToolUse hook on Bash and PowerShell. In a managed
-// project only the session holding the release manager role may push the live
-// and integration branches (main, develop and production), merge a pull
-// request, or run the project's guarded commands and the toolkit's
-// finish.mjs and ship.mjs. A project that works as Architect, builders and
-// Integrator (`roles: "split"`, read as managed) has no release role: there
-// no session pushes those branches or runs a raw `gh pr merge` or the
-// project's guarded commands by hand, and any session runs finish.mjs (which
-// merges its own pull request) and ship.mjs (which pushes main). Any agent
-// meets the git pre-push hook (pre-push.mjs) as well.
-// Usage (as a hook, the hook's JSON on stdin): node guard.mjs --data <dir>
+// The push guard: a PreToolUse hook on Bash and PowerShell. In a project on
+// the toolkit no session pushes the live and integration branches (main,
+// develop and production) by hand, runs a raw `gh pr merge`, or runs the
+// project's guarded commands by hand. Any session runs finish.mjs (which
+// merges its own pull request) and ship.mjs (which pushes main): their pushes
+// carry DEVKIT_PUSH, which the git pre-push hook (pre-push.mjs) asks for, and
+// any agent meets that hook as well.
+// Usage (as a hook, the hook's JSON on stdin): node guard.mjs
 // A deny writes the reason to stderr and exits 2. Any error exits 0: the
 // guard never stops work by breaking.
 
@@ -18,12 +15,10 @@ import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { isMain } from '../scripts/lib/main.mjs';
 import { projectSettings } from '../scripts/lib/project.mjs';
-import { readRole } from '../scripts/lib/role.mjs';
 import { run } from '../scripts/lib/run.mjs';
 import { SettingsError, readSettings } from '../scripts/lib/settings.mjs';
 
 /** @typedef {import('../scripts/lib/settings.mjs').Settings} Settings */
-/** @typedef {import('../scripts/lib/role.mjs').Role} Role */
 /** @typedef {'bash' | 'powershell'} Shell */
 
 // Reading a command line
@@ -89,10 +84,10 @@ import { SettingsError, readSettings } from '../scripts/lib/settings.mjs';
 // - Each push, merge and guarded command is judged by the project of the
 //   folder it runs in: the session's own, or the one a `cd`, `pushd`,
 //   `Set-Location` or `Push-Location` before it, or its own `git -C`, names.
-//   That folder's settings, role holder and branch decide; when the main
-//   checkout's settings say managed, they decide for every worktree of the
-//   repo, so a worktree made before adoption cannot push main; when both
-//   copies say managed, the commands either guards are guarded. A popd or
+//   That folder's settings and branch decide; the main checkout's settings,
+//   where it has them, decide for every worktree of the repo, so a worktree
+//   made before adoption cannot push main; when both copies have settings,
+//   the commands either guards are guarded. A popd or
 //   Pop-Location goes back to the folder its pushd left. A folder that cannot
 //   be told (a variable, a substitution, `cd -`, a popd with nothing pushed
 //   or with an argument, or a cd inside a subshell, a substitution, handed
@@ -100,7 +95,7 @@ import { SettingsError, readSettings } from '../scripts/lib/settings.mjs';
 //   before a pipe, `|&` included, or sent to the background with `&`) is
 //   judged as the session's own with its branch unknown, so a push there
 //   with no refspec counts as every branch; from a folder that is not
-//   managed, nothing is stopped (so a folder that comes down a PowerShell
+//   on the toolkit, nothing is stopped (so a folder that comes down a PowerShell
 //   pipe into Set-Location is an accepted gap). In PowerShell a Set-Location
 //   before a pipe moves the session and is followed. An `&` in a
 //   redirection (`2>&1`, `&>file`) is not a separator.
@@ -766,11 +761,11 @@ const holdsGitPush = (text) => /git/i.test(text) && /push/i.test(text);
 
 /**
  * The project a command runs in: its settings (null when it has none), what
- * is wrong with a settings file that cannot be used, its role holder, its
+ * is wrong with a settings file that cannot be used, its
  * branch ('' when unknown) and its top folder. A cautious place is the
  * session's own, standing in for a folder that cannot be told.
  * `live`, when set, is every live or integration branch named in either copy of the settings.
- * @typedef {{ settings: Settings | null, problem?: string, role: Role | null, currentBranch: string,
+ * @typedef {{ settings: Settings | null, problem?: string, currentBranch: string,
  *   root?: string, cautious?: boolean, live?: string[] }} Place
  */
 
@@ -850,12 +845,6 @@ function actions(read, cwd, placeOf) {
         found.push({ kind: 'push', place: at, targets: run.viaXargs ? 'all' : targets });
       }
     }
-    if (runsReleaseScript(run.words)) {
-      // finish.mjs and ship.mjs act on the project their --cwd names, not the folder they run in: judged there.
-      const at = run.words.indexOf('--cwd');
-      const named = at === -1 ? run.folder : folderOf(run.folder, run.words[at + 1]);
-      found.push({ kind: 'release', place: named === run.folder ? place : placeOf(named) });
-    }
     found.push({ kind: 'run', place, words: run.words, net: run.net });
   }
   return found;
@@ -877,7 +866,7 @@ const unreadablePush = (read, command) => read.handedPush || (!read.sure && hold
 export function pushTargets(command, currentBranch, { shell = 'bash' } = {}) {
   const read = readCommand(command, shell);
   if (unreadablePush(read, command)) return 'all';
-  const here = { settings: null, role: null, currentBranch };
+  const here = { settings: null, currentBranch };
   const elsewhere = { ...here, currentBranch: '', cautious: true };
   const targets = [];
   for (const action of actions(read, undefined, (folder) => (folder === '' ? here : elsewhere))) {
@@ -894,57 +883,40 @@ const LIVE_NAMES = ['main', 'master', 'develop', 'production'];
 /** The live and integration branches a settings file names: main, develop and production. */
 const liveIn = (settings) => (settings ? [settings.branches.main, settings.branches.develop, settings.branches.production].filter(Boolean) : []);
 
-/** Whether the session holds the place's release manager role. */
-const holdsRole = (place, sessionId) => Boolean(place.role && sessionId && place.role.sessionId === sessionId);
-
-/** Whether the place's project works as Architect, builders and Integrator: it has no release role. */
-const isSplit = (place) => place.settings?.roles === 'split';
-
-/**
- * Whether pushes, merges and guarded commands are stopped for this session in
- * this place: in a managed project for every session but the release manager;
- * in a split one, which has no release role, for every session.
- */
-const guardedHere = (place, sessionId) => place.settings?.level === 'managed' && (isSplit(place) || !holdsRole(place, sessionId));
+/** Whether pushes, merges and guarded commands are stopped in this place: in any project on the toolkit. */
+const guardedHere = (place) => Boolean(place.settings);
 
 /** A list of names as text: `main`, `main or develop`, `main, develop or production`. */
 const eitherOf = (names) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} or ${names.at(-1)}`);
 
 /**
- * The reason a session is stopped in a place, for a push, a pull request
+ * The reason a command is stopped in a place, for a push, a pull request
  * merge (`merge`) or one of the project's guarded commands (`command`).
  * @param {Place} place
  * @param {'push' | 'merge' | 'command'} [what]
  */
 function refusal(place, what = 'push') {
-  const { settings, role } = place;
-  if (isSplit(place)) {
-    const { project } = settings;
-    if (what === 'merge') {
-      return `In ${project} a pull request is merged with finish.mjs, on Jason's "merge it", never with gh pr merge: `
-        + 'finish.mjs checks what the branch brings, then merges it through GitHub.';
-    }
-    if (what === 'command') return `In ${project} the project's guarded commands run inside ship.mjs, on Jason's yes, never by hand.`;
-    return `${project} has no release role: no session pushes ${eitherOf(liveIn(settings))} by hand. `
-      + 'A work session merges its own pull request with finish.mjs, on Jason\'s "merge it"; only ship.mjs pushes main. Push your own branch instead.';
+  const { settings } = place;
+  const { project } = settings;
+  if (what === 'merge') {
+    return `In ${project} a pull request is merged with finish.mjs, on Jason's "merge it", never with gh pr merge: `
+      + 'finish.mjs checks what the branch brings, then merges it through GitHub.';
   }
-  return role
-    ? `Only the release manager ships here: "${role.title}" has held the role since ${role.since}. `
-      + 'Hand your branch over with /devkit:hand-over. If this session is the release manager, retake the role with /devkit:release-manager.'
-    : `No session holds the release manager role for ${settings.project}. Ask Jason which session ships before pushing.`;
+  if (what === 'command') return `In ${project} the project's guarded commands run inside ship.mjs, on Jason's yes, never by hand.`;
+  return `In ${project} no session pushes ${eitherOf(place.live ?? liveIn(settings))} by hand. `
+    + 'A work session merges its own pull request with finish.mjs, on Jason\'s "merge it"; only ship.mjs pushes main. Push your own branch instead.';
 }
 
 /**
  * Why a push to `targets` in a place is stopped, or null when it may go.
  * @param {Place} place
  * @param {string[] | 'all'} targets
- * @param {string} sessionId
  * @returns {string | null}
  */
-function pushRefusal(place, targets, sessionId) {
+function pushRefusal(place, targets) {
   const hits = (names) => targets === 'all' || targets.some((target) => names.includes(target));
   if (place.problem) return hits(LIVE_NAMES) ? `fix .claude/dev-toolkit.json first: ${place.problem}` : null;
-  if (!guardedHere(place, sessionId)) return null;
+  if (!guardedHere(place)) return null;
   return hits(place.live ?? liveIn(place.settings)) ? refusal(place) : null;
 }
 
@@ -960,22 +932,6 @@ function guardedCommands(settings) {
     .filter((text) => typeof text === 'string' && text.trim())
     .map((text) => readCommand(text, 'bash').segments.map((words) => commandsIn(words)[0].words).filter((words) => words.length))
     .filter((steps) => steps.length);
-}
-
-/** The toolkit's scripts only the release manager runs in a managed project; in a split one any session runs them. */
-const RELEASE_SCRIPTS = new Set(['finish.mjs', 'ship.mjs']);
-
-/**
- * Whether a command's words run `finish.mjs` or `ship.mjs` with node: the
- * program is node (any path, `.exe` or not) and any word after it names one
- * of them, by any path (an option of node's may take a value before the script).
- * @param {string[]} words
- * @returns {boolean}
- */
-export function runsReleaseScript(words) {
-  const name = (word) => word.split(/[\\/]/).pop().toLowerCase();
-  if (!words.length || !['node', 'node.exe'].includes(name(words[0]))) return false;
-  return words.slice(1).some((word) => RELEASE_SCRIPTS.has(name(word)));
 }
 
 /**
@@ -998,22 +954,22 @@ function runsGuarded(settings, action, structured) {
  * `lookup`. A folder that cannot be told, or that `lookup` cannot read, is
  * judged as the session's own with its branch unknown. With no `lookup`,
  * every other folder is judged that way.
- * @param {{ command: string, sessionId: string, settings: Settings | null, role: Role | null,
+ * @param {{ command: string, settings: Settings | null,
  *   currentBranch: string, shell?: Shell, problem?: string, cwd?: string, here?: Place,
  *   lookup?: (folder: string) => Place | null }} input
  * @returns {{ allow: boolean, reason?: string }}
  */
-export function decide({ command, sessionId, settings, role, currentBranch, shell = 'bash', problem, cwd, here: given, lookup }) {
+export function decide({ command, settings, currentBranch, shell = 'bash', problem, cwd, here: given, lookup }) {
   /** @type {Place} */
-  const here = given ?? { settings: settings ?? null, problem, role: role ?? null, currentBranch: currentBranch ?? '' };
-  if (!lookup && !here.problem && !guardedHere(here, sessionId)) return { allow: true };
+  const here = given ?? { settings: settings ?? null, problem, currentBranch: currentBranch ?? '' };
+  if (!lookup && !here.problem && !guardedHere(here)) return { allow: true };
 
   const cache = new Map();
   const placeOf = (folder) => {
     if (folder === (cwd ?? '')) return here;
-    const cautious = { settings: here.settings, problem: here.problem, role: here.role, currentBranch: '', cautious: true, live: here.live };
+    const cautious = { settings: here.settings, problem: here.problem, currentBranch: '', cautious: true, live: here.live };
     // A folder that cannot be told is judged by the session's own, so nothing changes in a project that is not
-    // managed. An accepted gap: from an unadopted folder, `"<managed>" | Set-Location; git push origin main` passes.
+    // on the toolkit. An accepted gap: from an unadopted folder, `"<managed>" | Set-Location; git push origin main` passes.
     if (folder === null || folder === '' || !lookup) return cautious;
     if (!cache.has(folder)) {
       let place = null;
@@ -1033,12 +989,9 @@ export function decide({ command, sessionId, settings, role, currentBranch, shel
   const structured = found.filter((action) => action.kind === 'run' && !action.net);
   for (const action of found) {
     if (action.kind === 'push') {
-      const reason = pushRefusal(action.place, action.targets, sessionId);
+      const reason = pushRefusal(action.place, action.targets);
       if (reason) return { allow: false, reason };
-    } else if (action.kind === 'release') {
-      // finish.mjs and ship.mjs run for any session in a split project: there is no release role.
-      if (!isSplit(action.place) && guardedHere(action.place, sessionId)) return { allow: false, reason: refusal(action.place) };
-    } else if (guardedHere(action.place, sessionId)) {
+    } else if (guardedHere(action.place)) {
       if (mergesPullRequest(action.words)) return { allow: false, reason: refusal(action.place, 'merge') };
       if (runsGuarded(action.place.settings, action, structured)) return { allow: false, reason: refusal(action.place, 'command') };
     }
@@ -1083,16 +1036,15 @@ export function mainCheckoutOf(root) {
 
 /**
  * The project the folder belongs to, read from disk: null when the folder is
- * not in a git checkout. Its settings are the main checkout's when those say
- * managed, else its own (either one broken gives the problem). The names a
+ * not in a git checkout. Its settings are the main checkout's where it has
+ * them, else its own (either one broken gives the problem). The names a
  * push is stopped for are those of every copy, origin's develop's included
  * where the project's refresh has not reached main. Its branch is read only
  * when asked for.
  * @param {string} folder
- * @param {string} data
  * @returns {Place | null}
  */
-function placeAt(folder, data) {
+function placeAt(folder) {
   let root;
   try {
     root = run('git', ['rev-parse', '--show-toplevel'], { cwd: folder });
@@ -1100,8 +1052,7 @@ function placeAt(folder, data) {
     return null;
   }
   const own = settingsAt(root);
-  // A worktree made before the project was adopted, or before it became
-  // managed, has an old settings file or none: the main checkout's counts too.
+  // A worktree made before the project was adopted has no settings file: the main checkout's counts too.
   const mainDir = mainCheckoutOf(root);
   let main = { settings: null };
   if (mainDir && mainDir.toLowerCase() !== resolve(root).toLowerCase()) {
@@ -1111,22 +1062,18 @@ function placeAt(folder, data) {
       // the main checkout's settings cannot be read: judged as before
     }
   }
-  const managed = (s) => s?.level === 'managed';
-  let settings = managed(main.settings) ? main.settings : managed(own.settings) ? own.settings : own.settings ?? main.settings;
-  if (managed(main.settings) && managed(own.settings)) {
-    // Both managed: the main checkout's branches, and every command either copy guards.
+  let settings = main.settings ?? own.settings;
+  if (main.settings && own.settings) {
+    // Both: the main checkout's branches, and every command either copy guards.
     const { ship, patch, rollback } = own.settings.commands;
     const guarded = [...main.settings.guard.commands, ...own.settings.guard.commands, ship, patch, rollback].filter(Boolean);
     settings = { ...main.settings, guard: { commands: [...new Set(guarded)] } };
   }
   const problem = own.problem ?? main.problem;
-  // Origin's develop's settings (lib/project.mjs), read for a project on the toolkit that is not split on disk:
-  // a managed project whose refresh onto develop has not reached main yet (no copy on disk names develop, but
-  // origin's develop's does), or a project moved over to split roles on develop, whose main lags until its next
-  // release. A moved project is judged by that copy.
-  const split = (s) => s?.roles === 'split';
+  // Origin's develop's settings (lib/project.mjs), read for a project whose refresh onto develop has not reached
+  // main yet: no copy on disk names develop, but origin's develop's does.
   let ahead = null;
-  if ((own.settings || main.settings) && !split(settings)) {
+  if (settings) {
     try {
       const project = projectSettings(root);
       if (project.ref !== null) ahead = project.settings;
@@ -1134,19 +1081,11 @@ function placeAt(folder, data) {
       // the folder's own settings cannot be read: judged by what is above
     }
   }
-  if (split(ahead)) settings = ahead;
   // A worktree cut before its project named develop, or the other way round, stops every name any copy gives.
   const live = [...new Set([...liveIn(settings), ...liveIn(own.settings), ...liveIn(main.settings), ...liveIn(ahead)])];
-  // A split project has no release role: its role file is not read.
-  let role = null;
-  try {
-    role = settings && !split(settings) ? readRole(data, settings.repo) : null;
-  } catch {
-    // a role file that cannot be read: no holder
-  }
   let branch;
   return {
-    settings, problem, role, root: resolve(root), live,
+    settings, problem, root: resolve(root), live,
     get currentBranch() {
       if (branch === undefined) {
         try {
@@ -1167,11 +1106,7 @@ async function readStdin() {
   return text;
 }
 
-async function main(argv) {
-  const dataAt = argv.indexOf('--data');
-  const data = dataAt === -1 ? undefined : argv[dataAt + 1];
-  if (!data) return;
-
+async function main() {
   const input = JSON.parse(await readStdin());
   if (input?.tool_name !== 'Bash' && input?.tool_name !== 'PowerShell') return;
   const shell = input.tool_name === 'PowerShell' ? 'powershell' : 'bash';
@@ -1179,10 +1114,10 @@ async function main(argv) {
   if (typeof command !== 'string') return;
   const cwd = typeof input.cwd === 'string' && input.cwd ? input.cwd : process.cwd();
 
-  const lookup = (folder) => placeAt(folder, data);
+  const lookup = placeAt;
   const verdict = decide({
-    command, sessionId: String(input.session_id ?? ''), settings: null, role: null, currentBranch: '', shell,
-    cwd: resolve(cwd), here: lookup(cwd) ?? { settings: null, role: null, currentBranch: '' }, lookup,
+    command, settings: null, currentBranch: '', shell,
+    cwd: resolve(cwd), here: lookup(cwd) ?? { settings: null, currentBranch: '' }, lookup,
   });
   if (!verdict.allow) {
     process.stderr.write(`${verdict.reason}\n`);
@@ -1191,7 +1126,7 @@ async function main(argv) {
 }
 
 if (isMain(import.meta.url)) {
-  main(process.argv.slice(2)).catch(() => {
+  main().catch(() => {
     process.exitCode = 0;
   });
 }

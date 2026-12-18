@@ -23,8 +23,13 @@ test('every hook is a plain command string with no args key', () => {
     assert.equal(hook.type, 'command');
     assert.ok(hook.command.startsWith('node "'), hook.command);
     assert.ok(hook.command.includes('${CLAUDE_PLUGIN_ROOT}/hooks/'), hook.command);
-    assert.ok(hook.command.includes('--data "${CLAUDE_PLUGIN_DATA}"'), hook.command);
   }
+});
+
+test('the session-start line reads the data folder; the guard reads only the project', () => {
+  const command = (event) => entries.find((e) => e.event === event).hook.command;
+  assert.ok(command('SessionStart').includes('--data "${CLAUDE_PLUGIN_DATA}"'));
+  assert.ok(!command('PreToolUse').includes('--data'));
 });
 
 test('the file each command names exists', () => {

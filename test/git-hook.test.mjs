@@ -27,14 +27,11 @@ function push(cwd, args, extra = {}) {
   }
 }
 
-/** A project that has moved: its settings say split, committed on main and develop. */
-function movedProject() {
+/** A project on the toolkit with a commit on main and on develop that origin lacks, so a push of either has something to send. */
+function onToolkit() {
   const p = project();
-  const file = join(p.dir, '.claude', 'dev-toolkit.json');
-  const settings = { ...JSON.parse(readFileSync(file, 'utf8')), roles: 'split' };
-  writeFileSync(file, `${JSON.stringify(settings, null, 2)}\n`);
-  p.git('commit', '-q', '-am', 'The project moves.');
-  commitOn(p.dir, 'develop', { '.claude/dev-toolkit.json': `${JSON.stringify(settings, null, 2)}\n` }, 'The project moves, on develop.');
+  p.git('commit', '-q', '--allow-empty', '-m', 'Work on main.');
+  commitOn(p.dir, 'develop', { 'more.txt': 'more\n' }, 'Work on develop.');
   return p;
 }
 
@@ -42,9 +39,9 @@ const hooks = (p) => join(p.dir, '.git', 'hooks');
 /** The same folder, however each path spells it (short names, slashes, case). */
 const sameFolder = (a, b) => assert.equal(realpathSync.native(a).toLowerCase(), realpathSync.native(b).toLowerCase());
 
-test('installed in a moved project: a feature branch pushes, main and develop only with a toolkit script\'s DEVKIT_PUSH', () => {
-  const p = movedProject();
-  const done = install(p.dir, p.data);
+test('installed in a project on the toolkit: a feature branch pushes, main and develop only with a toolkit script\'s DEVKIT_PUSH', () => {
+  const p = onToolkit();
+  const done = install(p.dir);
   sameFolder(done.folder, hooks(p));
   assert.ok(existsSync(join(hooks(p), 'pre-push')));
   assert.ok(existsSync(join(hooks(p), 'devkit-pre-push.mjs')));
@@ -67,8 +64,8 @@ test('installed in a moved project: a feature branch pushes, main and develop on
 });
 
 test('a push from a linked worktree meets the same hook', () => {
-  const p = movedProject();
-  install(p.dir, p.data);
+  const p = onToolkit();
+  install(p.dir);
   const tree = join(p.dir, '.claude', 'worktrees', 'piece');
   p.git('worktree', 'add', '-q', '-b', 'feat/13-x', tree, 'develop');
   const git = (...args) => run('git', args, { cwd: tree });
@@ -78,18 +75,20 @@ test('a push from a linked worktree meets the same hook', () => {
   assert.equal(push(tree, ['origin', 'HEAD:develop'], { DEVKIT_PUSH: 'ship.mjs' }).ok, true);
 });
 
-test('a project that has not moved pushes main as before, hook or no hook', () => {
+test('a clone with no settings pushes main as before, hook or no hook', () => {
   const p = project();
-  install(p.dir, p.data);
-  p.git('commit', '-q', '--allow-empty', '-m', 'Work.');
+  install(p.dir);
+  p.git('rm', '-q', '.claude/dev-toolkit.json');
+  p.git('commit', '-q', '-m', 'Off the toolkit.');
+  p.git('update-ref', '-d', 'refs/remotes/origin/develop');
   assert.equal(push(p.dir, ['origin', 'main']).ok, true);
 });
 
 test('core.hooksPath outside the work tree is where it goes, and it works there', () => {
-  const p = movedProject();
+  const p = onToolkit();
   const folder = join(mkdtempSync(join(tmpdir(), 'devkit hooks ')), 'shared');
   p.git('config', 'core.hooksPath', folder);
-  const done = install(p.dir, p.data);
+  const done = install(p.dir);
   sameFolder(done.folder, folder);
   assert.ok(existsSync(join(folder, 'pre-push')));
   assert.ok(!existsSync(join(hooks(p), 'pre-push')));
@@ -98,22 +97,22 @@ test('core.hooksPath outside the work tree is where it goes, and it works there'
 });
 
 test('core.hooksPath inside the work tree is refused, saying why, and nothing changes', () => {
-  const p = movedProject();
+  const p = onToolkit();
   mkdirSync(join(p.dir, '.husky'));
   writeFileSync(join(p.dir, '.husky', 'pre-push'), '#!/bin/sh\nexit 0\n');
   p.git('config', 'core.hooksPath', '.husky');
-  assert.throws(() => install(p.dir, p.data), /inside the project.*not installed/s);
+  assert.throws(() => install(p.dir), /inside the project.*not installed/s);
   assert.deepEqual(readdirSync(join(p.dir, '.husky')), ['pre-push']);
   assert.equal(readFileSync(join(p.dir, '.husky', 'pre-push'), 'utf8'), '#!/bin/sh\nexit 0\n');
 });
 
 test('a pre-push already there is kept, runs after the guard with the same ref lines, and still stops a push', () => {
-  const p = movedProject();
+  const p = onToolkit();
   const seen = join(p.data, 'seen.txt').replace(/\\/g, '/');
   const theirs = `#!/bin/sh\necho "args: $1" > '${seen}'\ncat >> '${seen}'\nif [ -f '${seen}.stop' ]; then exit 1; fi\nexit 0\n`;
   writeFileSync(join(hooks(p), 'pre-push'), theirs, { mode: 0o755 });
 
-  const done = install(p.dir, p.data);
+  const done = install(p.dir);
   assert.equal(done.chained, true);
   assert.equal(readFileSync(join(hooks(p), 'pre-push.before-devkit'), 'utf8'), theirs);
 
@@ -136,51 +135,48 @@ test('a pre-push already there is kept, runs after the guard with the same ref l
 });
 
 test('install twice chains one hook, not two; status says each state; remove puts the old hook back', () => {
-  const p = movedProject();
-  assert.equal(hookStatus(p.dir, p.data).state, 'not installed');
+  const p = onToolkit();
+  assert.equal(hookStatus(p.dir).state, 'not installed');
 
   writeFileSync(join(hooks(p), 'pre-push'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
   assert.deepEqual(
-    (({ state, chained }) => ({ state, chained }))(hookStatus(p.dir, p.data)),
+    (({ state, chained }) => ({ state, chained }))(hookStatus(p.dir)),
     { state: 'another pre-push', chained: false },
   );
 
-  install(p.dir, p.data);
-  install(p.dir, p.data);
+  install(p.dir);
+  install(p.dir);
   assert.deepEqual(readdirSync(hooks(p)).filter((name) => !name.endsWith('.sample')).sort(),
     ['devkit-pre-push.mjs', 'pre-push', 'pre-push.before-devkit']);
-  assert.deepEqual((({ state, chained }) => ({ state, chained }))(hookStatus(p.dir, p.data)), { state: 'installed', chained: true });
+  assert.deepEqual((({ state, chained }) => ({ state, chained }))(hookStatus(p.dir)), { state: 'installed', chained: true });
 
-  assert.equal(hookStatus(p.dir, join(p.data, 'elsewhere')).state, 'out of date', 'another data folder');
   writeFileSync(join(hooks(p), 'devkit-pre-push.mjs'), '// an older copy\n');
-  assert.equal(hookStatus(p.dir, p.data).state, 'out of date', 'an older copy of the hook');
-  install(p.dir, p.data);
-  assert.equal(hookStatus(p.dir, p.data).state, 'installed');
+  assert.equal(hookStatus(p.dir).state, 'out of date', 'an older copy of the hook');
+  install(p.dir);
+  assert.equal(hookStatus(p.dir).state, 'installed');
 
   const gone = remove(p.dir);
   assert.equal(gone.restored, true);
   assert.deepEqual(readdirSync(hooks(p)).filter((name) => !name.endsWith('.sample')), ['pre-push']);
   assert.equal(readFileSync(join(hooks(p), 'pre-push'), 'utf8'), '#!/bin/sh\nexit 0\n');
-  assert.equal(hookStatus(p.dir, p.data).state, 'another pre-push');
+  assert.equal(hookStatus(p.dir).state, 'another pre-push');
 });
 
-test('a data folder with a quote and spaces is written into the hook safely, and the hook still runs', () => {
-  const p = movedProject();
-  const data = join(mkdtempSync(join(tmpdir(), 'devkit data ')), "it's here");
-  mkdirSync(data);
-  install(p.dir, data);
-  assert.equal(hookStatus(p.dir, data).state, 'installed');
-  assert.equal(push(p.dir, ['origin', 'main']).ok, false);
-  assert.equal(push(p.dir, ['origin', 'main'], { DEVKIT_PUSH: 'ship.mjs' }).ok, true);
+test('the hook names no data folder: it reads only the project', () => {
+  const p = onToolkit();
+  install(p.dir);
+  const text = readFileSync(join(hooks(p), 'pre-push'), 'utf8');
+  assert.doesNotMatch(text, /DEVKIT_DATA|--data/);
 });
 
 test('the command line: install, status and remove, plain and --json', () => {
-  const p = movedProject();
-  const cli = (...args) => execFileSync(process.execPath, [SCRIPT, ...args, '--cwd', p.dir, '--data', p.data],
+  const p = onToolkit();
+  const cli = (...args) => execFileSync(process.execPath, [SCRIPT, ...args, '--cwd', p.dir],
     { encoding: 'utf8', env: plainEnv(), stdio: 'pipe', windowsHide: true });
   assert.match(cli('status'), /not installed/);
   assert.match(cli('install'), /installed in /);
   assert.equal(JSON.parse(cli('status', '--json')).state, 'installed');
   assert.match(cli('remove'), /removed/);
   assert.throws(() => cli('nonsense'), /install\|status\|remove/);
+  assert.throws(() => cli('status', '--data', p.data), /"--data" is not an option/);
 });

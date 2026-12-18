@@ -1,7 +1,6 @@
 {
   "project": "Example Project",
   "repo": "owner/example-project",
-  "roles": "split",
   "acronym": "EP",
   "builders": 3,
   "liveFolder": null,

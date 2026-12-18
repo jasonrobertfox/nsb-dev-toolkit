@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-// The push guard for any agent: a git pre-push hook. In a project that works
-// as Architect, builders and Integrator (`roles: "split"` in any copy of its
-// settings), a push to a protected branch (main, develop, production, and the
-// names its settings give them) goes only when the environment variable
-// DEVKIT_PUSH is set, which only the toolkit's own scripts do for their own
-// pushes (lib/protected-push.mjs). A work session merges its work through its
-// pull request with finish.mjs; a release goes out with ship.mjs. Every other
-// push passes untouched, as does every push in a project that has not moved.
+// The push guard for any agent: a git pre-push hook. In a project on the
+// toolkit (any copy of its settings readable), a push to a protected branch
+// (main, develop, production, and the names its settings give them) goes only
+// when the environment variable DEVKIT_PUSH is set, which only the toolkit's
+// own scripts do for their own pushes (lib/protected-push.mjs). A work session
+// merges its work through its pull request with finish.mjs; a release goes out
+// with ship.mjs. Every other push passes untouched, as does every push in a
+// folder with no settings.
 // A guard against mistakes, not a lock: anyone can set the variable by hand,
 // and the rules say never to.
 //
@@ -14,8 +14,7 @@
 // repo's hooks folder, so it keeps working when the toolkit's own folder
 // moves with a new version.
 // Usage (from the hooks folder's pre-push, git's ref lines on stdin):
-//   node devkit-pre-push.mjs --data <dir> <remote> <url>
-// (--data is written into the hook by git-hook.mjs and read for nothing.)
+//   node devkit-pre-push.mjs <remote> <url>
 // A refusal writes its reason to stderr and exits 1.
 
 import { execFileSync } from 'node:child_process';
@@ -58,8 +57,8 @@ function liveNames(copies) {
   return names;
 }
 
-/** Whether any copy of the settings says the project has moved. */
-const moved = (copies) => copies.some((copy) => copy?.roles === 'split');
+/** Whether the project is on the toolkit: any copy of its settings is there. */
+const onToolkit = (copies) => copies.some(Boolean);
 
 /** A list of names as text: `main`, `main and develop`, `main, develop and production`. */
 const listed = (names) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
@@ -75,7 +74,7 @@ export function judge({ refs, copies, env }) {
   if (!pushed.length) return { allow: true };
   const live = liveNames(copies);
   const hits = [...new Set(pushed.filter((branch) => live.has(branch)))];
-  if (!hits.length || !moved(copies)) return { allow: true };
+  if (!hits.length || !onToolkit(copies)) return { allow: true };
   if (isText(env.DEVKIT_PUSH)) return { allow: true };
   return { allow: false, reason: refusal(hits) };
 }

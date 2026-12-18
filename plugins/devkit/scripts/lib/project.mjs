@@ -1,12 +1,9 @@
 // A project's settings, however the checkout a script runs in stands. A
-// managed project's refresh to the toolkit that brought develop may sit on
-// develop and reach main only with the next release; until then main's
-// settings name no develop, though the project has one. So where a folder's
-// own settings name no develop and origin's develop holds a settings file
-// that does, that copy is the project's. Likewise a project moves over to
-// split roles on develop, and main's settings lag until the next release:
-// where origin's develop holds split settings and the folder's own are not
-// split, that copy is the project's. One answer for start-work, overlap,
+// project's refresh to the toolkit that brought develop may sit on develop
+// and reach main only with the next release; until then main's settings name
+// no develop, though the project has one. So where a folder's own settings
+// name no develop and origin's develop holds a settings file that does, that
+// copy is the project's. One answer for start-work, overlap,
 // the board, cleanup, the audit, refresh, the session-start line and the
 // guard. Local refs only: nothing here fetches.
 
@@ -43,10 +40,9 @@ function onDevelop(dir, exec) {
 
 /**
  * A project's settings and where they were read: origin's develop's copy,
- * with `ref` its ref, when it reads cleanly and either says `roles: "split"`
- * while the folder's own do not (or are missing), or names develop while the
+ * with `ref` its ref, when it reads cleanly and names develop while the
  * folder's own name none (or are missing); else the folder's own, with `ref`
- * null. Git is not asked when the folder's own are split and name develop.
+ * null. Git is not asked when the folder's own name develop.
  * @param {string} dir a checkout's top folder
  * @param {Exec} [exec]
  * @returns {{ settings: Settings, ref: string | null }}
@@ -61,13 +57,9 @@ export function projectSettings(dir, exec = run) {
     if (!(err instanceof SettingsError && err.code === 'missing')) throw err;
     missing = err;
   }
-  const ownSplit = own?.roles === 'split';
-  const ownDevelop = Boolean(own?.branches.develop);
-  if (ownSplit && ownDevelop) return { settings: own, ref: null };
+  if (own?.branches.develop) return { settings: own, ref: null };
   const there = onDevelop(dir, exec);
-  const movedThere = there?.roles === 'split' && !ownSplit;
-  const developThere = there?.branches.develop === DEVELOP && !ownDevelop;
-  if (movedThere || developThere) return { settings: there, ref: DEVELOP_REF };
+  if (there?.branches.develop === DEVELOP) return { settings: there, ref: DEVELOP_REF };
   if (own) return { settings: own, ref: null };
   throw missing;
 }

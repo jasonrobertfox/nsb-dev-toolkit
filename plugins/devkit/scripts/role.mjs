@@ -1,9 +1,6 @@
 #!/usr/bin/env node
-// Who a project's Architect is, so builders and other projects know whom to
-// tell (that grants no shipping). There is no release role any more: a work
-// session merges its own pull request with finish.mjs, and only ship.mjs
-// pushes main. `take` and `drop` say so in one line and exit 0, so an old
-// session's step does no harm.
+// Who a project's Architect is, so work sessions and other projects know
+// whom to tell (that grants no shipping).
 // Usage: node role.mjs show [--json] --data <dir> --cwd <projectDir>
 //        node role.mjs architect <id> "<title>" [--agent <name>] --data <dir> --cwd <projectDir>
 // <id> is any agent's own id: a Claude session id, or for Codex `codex-` and its thread id or title.
@@ -13,10 +10,6 @@ import { isMain } from './lib/main.mjs';
 import { projectSettings } from './lib/project.mjs';
 import { isAgentName, readArchitect, recordArchitect } from './lib/role.mjs';
 import { run } from './lib/run.mjs';
-
-/** What `take` and `drop` print, and all they do. */
-export const NO_RELEASE_ROLE = 'There is no release role any more: a work session merges its own pull request with finish.mjs, '
-  + 'and only ship.mjs pushes main.';
 
 const COMMANDS = ['show', 'architect'];
 
@@ -50,12 +43,6 @@ function main(argv) {
   const data = option(agent.rest, '--data');
   const cwd = option(data.rest, '--cwd');
   const [command, ...args] = cwd.rest;
-  // An old session's step: it does no harm.
-  if (['take', 'drop'].includes(command)) {
-    console.log(NO_RELEASE_ROLE);
-    return;
-  }
-
   if (!COMMANDS.includes(command)) {
     throw new Error('usage: role.mjs show [--json]|architect <id> <title> [--agent <name>] --data <dir> --cwd <projectDir>; '
       + 'the command must be show or architect');
@@ -68,12 +55,12 @@ function main(argv) {
   if (agent.value !== undefined && command !== 'architect') throw new Error('--agent goes with architect');
   if (json.on && command !== 'show') throw new Error('--json goes with show');
 
-  const { project, repo, roles } = projectSettings(projectDir(cwd.value ?? process.cwd())).settings;
+  const { project, repo } = projectSettings(projectDir(cwd.value ?? process.cwd())).settings;
 
   if (command === 'show') {
     const architect = readArchitect(data.value, repo);
     if (json.on) {
-      console.log(JSON.stringify({ project, repo, roles, architect }, null, 2));
+      console.log(JSON.stringify({ project, repo, architect }, null, 2));
       return;
     }
     console.log(architect

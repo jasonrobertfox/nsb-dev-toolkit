@@ -1,16 +1,16 @@
 #!/usr/bin/env node
 // The push guard's git hook, for any agent: put it into a clone, say
 // whether it is there and current, or take it out. The hook (hooks/pre-push.mjs,
-// copied in as devkit-pre-push.mjs beside a small sh `pre-push` holding the
-// data folder) stops a push to a live branch in a moved project unless it
-// carries DEVKIT_PUSH, which only the toolkit's own scripts set.
+// copied in as devkit-pre-push.mjs beside a small sh `pre-push` that runs it)
+// stops a push to a live branch in a project on the toolkit unless it carries
+// DEVKIT_PUSH, which only the toolkit's own scripts set.
 // - The hooks folder is git's own: core.hooksPath where it is set, else the
 //   common .git/hooks, which every worktree of the clone shares.
 // - A pre-push the toolkit did not write is kept as pre-push.before-devkit
 //   and runs after the guard, with the same arguments and ref lines.
 // - A hooks folder inside the project's work tree (a committed folder such as
 //   .husky) is refused: installing would change the project's own files.
-// Usage: node git-hook.mjs install|status|remove --cwd <dir> --data <dir> [--json]
+// Usage: node git-hook.mjs install|status|remove --cwd <dir> [--json]
 
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
@@ -52,18 +52,16 @@ export function hooksFolder(cwd, exec = run) {
 }
 
 /**
- * The sh pre-push the toolkit writes: the guard with the data folder, then
- * the hook that was there before, each given git's arguments and ref lines.
- * @param {string} data
+ * The sh pre-push the toolkit writes: the guard, then the hook that was
+ * there before, each given git's arguments and ref lines.
  * @returns {string}
  */
-export function hookText(data) {
+export function hookText() {
   return [
     '#!/bin/sh',
     MARKER,
     '# Written by the toolkit\'s git-hook.mjs; take it out with "git-hook.mjs remove".',
     `# A pre-push that was here before is kept as ${CHAINED} and runs after the guard.`,
-    `DEVKIT_DATA=${quoted(resolve(data))}`,
     `DEVKIT_NODE=${quoted(process.execPath)}`,
     'hooks=$(dirname "$0")',
     'input=$(cat)',
@@ -73,7 +71,7 @@ export function hookText(data) {
     '  echo "devkit: node is not on the PATH, so the push guard cannot judge this push: put Node on the PATH." >&2',
     '  exit 1',
     'fi',
-    `if [ -n "$input" ]; then printf '%s\\n' "$input"; fi | "$node" "$hooks/${COPY}" --data "$DEVKIT_DATA" "$@" || exit $?`,
+    `if [ -n "$input" ]; then printf '%s\\n' "$input"; fi | "$node" "$hooks/${COPY}" "$@" || exit $?`,
     `if [ -f "$hooks/${CHAINED}" ]; then`,
     `  if [ -n "$input" ]; then printf '%s\\n' "$input"; fi | "$hooks/${CHAINED}" "$@" || exit $?`,
     'fi',
@@ -87,18 +85,17 @@ const read = (file) => (existsSync(file) ? readFileSync(file, 'utf8') : null);
 /**
  * Whether the hook is in the clone and current.
  * @param {string} cwd
- * @param {string} data
  * @param {Exec} [exec]
  * @returns {{ state: HookState, chained: boolean, folder: string, inWorkTree: boolean }}
  */
-export function hookStatus(cwd, data, exec = run) {
+export function hookStatus(cwd, exec = run) {
   const { folder, inWorkTree } = hooksFolder(cwd, exec);
   const chained = existsSync(join(folder, CHAINED));
   const hook = read(join(folder, HOOK));
   let state;
   if (hook === null) state = 'not installed';
   else if (!hook.includes(MARKER)) state = 'another pre-push';
-  else state = hook === hookText(data) && read(join(folder, COPY)) === readFileSync(SOURCE, 'utf8') ? 'installed' : 'out of date';
+  else state = hook === hookText() && read(join(folder, COPY)) === readFileSync(SOURCE, 'utf8') ? 'installed' : 'out of date';
   return { state, chained, folder, inWorkTree };
 }
 
@@ -106,13 +103,11 @@ export function hookStatus(cwd, data, exec = run) {
  * Put the hook into the clone, or bring it up to date. A pre-push that is not
  * the toolkit's is kept as pre-push.before-devkit, run after the guard.
  * @param {string} cwd
- * @param {string} data
  * @param {Exec} [exec]
  * @returns {{ folder: string, chained: boolean, was: HookState }}
  */
-export function install(cwd, data, exec = run) {
-  if (!data) throw new Error("--data needs the plugin's data folder: the hook is written with it");
-  const { state, folder, inWorkTree } = hookStatus(cwd, data, exec);
+export function install(cwd, exec = run) {
+  const { state, folder, inWorkTree } = hookStatus(cwd, exec);
   if (inWorkTree) {
     throw new Error(`git's hooks folder is inside the project (${folder}, set by core.hooksPath): `
       + 'the guard would change the project\'s own committed files there, so it is not installed. '
@@ -127,7 +122,7 @@ export function install(cwd, data, exec = run) {
     renameSync(join(folder, HOOK), join(folder, CHAINED));
   }
   writeFileSync(join(folder, COPY), readFileSync(SOURCE, 'utf8'));
-  writeFileSync(join(folder, HOOK), hookText(data), { mode: 0o755 });
+  writeFileSync(join(folder, HOOK), hookText(), { mode: 0o755 });
   chmodSync(join(folder, HOOK), 0o755);
   return { folder, chained: existsSync(join(folder, CHAINED)), was: state };
 }
@@ -152,14 +147,14 @@ export function remove(cwd, exec = run) {
 
 // The command line.
 
-const USAGE = 'Usage: git-hook.mjs install|status|remove --cwd <dir> --data <dir> [--json]';
+const USAGE = 'Usage: git-hook.mjs install|status|remove --cwd <dir> [--json]';
 
 function parse(argv) {
   const flags = { words: [] };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--json') flags.json = true;
-    else if (arg === '--cwd' || arg === '--data') {
+    else if (arg === '--cwd') {
       const value = argv[i + 1];
       if (value === undefined || value.startsWith('--')) throw new Error(`${arg} needs a value. ${USAGE}`);
       flags[arg.slice(2)] = value;
@@ -182,15 +177,14 @@ function main(argv) {
   const [command] = flags.words;
   if (flags.words.length !== 1 || !['install', 'status', 'remove'].includes(command)) throw new Error(USAGE);
   const cwd = flags.cwd ?? process.cwd();
-  if (command !== 'remove' && !flags.data) throw new Error(`--data needs the plugin's data folder. ${USAGE}`);
   let done;
   let lines;
   if (command === 'install') {
-    done = install(cwd, flags.data);
+    done = install(cwd);
     lines = [`The push guard's git hook is installed in ${done.folder}.`];
     if (done.chained) lines.push(`The pre-push that was there runs after it, as ${CHAINED}.`);
   } else if (command === 'status') {
-    done = hookStatus(cwd, flags.data);
+    done = hookStatus(cwd);
     lines = [SAID[done.state](done)];
     if (done.chained && done.state !== 'another pre-push') lines.push(`The earlier pre-push runs after it, as ${CHAINED}.`);
   } else {

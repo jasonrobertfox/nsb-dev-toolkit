@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  DROPPED_SETTINGS,
   SETTINGS_FILE,
   SettingsError,
   readSettings,
@@ -21,7 +22,6 @@ const minimal = () => ({
   toolkit: '0.1.0',
   project: 'Timber Frame Analyzer',
   repo: 'jasonrobertfox/japanese-carpentry-learn-build',
-  level: 'basics',
   commands: { check: 'npm test' },
 });
 
@@ -44,18 +44,11 @@ test('a valid file reads with defaults filled', () => {
   assert.deepEqual(settings.guard.commands, []);
   assert.equal('counters' in settings, false, 'counters are ignored');
   assert.equal(settings.devServer, null);
-  assert.equal(settings.shipping, 'light');
 });
 
 test('every missing required field is named', () => {
-  assert.deepEqual(validateSettings({}).length, 4);
+  assert.deepEqual(validateSettings({}).length, 3);
   assert.ok(validateSettings({}).some((p) => p.includes('commands.check')));
-});
-
-test('level must be basics or managed', () => {
-  const problems = validateSettings({ ...minimal(), level: 'everything' });
-  assert.equal(problems.length, 1);
-  assert.ok(problems[0].includes('level'));
 });
 
 test('repo must be owner/name', () => {
@@ -63,33 +56,6 @@ test('repo must be owner/name', () => {
   assert.equal(problems.length, 1);
   assert.ok(problems[0].includes('repo'));
   assert.deepEqual(validateSettings(minimal()), []);
-});
-
-test('shipping is light or full, and full needs a ship and a rollback command', () => {
-  const heavy = validateSettings({ ...minimal(), shipping: 'heavy' });
-  assert.equal(heavy.length, 1);
-  assert.ok(heavy[0].includes('shipping'));
-
-  assert.deepEqual(validateSettings({ ...minimal(), shipping: 'light' }), []);
-
-  const noRollback = validateSettings({ ...minimal(), shipping: 'full', commands: { check: 'npm test', ship: 'npm run ship' } });
-  assert.equal(noRollback.length, 1);
-  assert.ok(noRollback[0].includes('commands.rollback'));
-
-  const neither = validateSettings({ ...minimal(), shipping: 'full' });
-  assert.equal(neither.length, 2);
-  assert.ok(neither.some((p) => p.includes('commands.ship')));
-
-  const full = { ...minimal(), shipping: 'full', commands: { check: 'npm test', ship: 'npm run ship', rollback: 'npm run rollback' } };
-  assert.deepEqual(validateSettings(full), []);
-});
-
-test('a full project reads as full', () => {
-  const { dir } = tempRepo();
-  writeSettings(dir, JSON.stringify({
-    ...minimal(), shipping: 'full', commands: { check: 'npm test', ship: 'npm run ship', rollback: 'npm run rollback' },
-  }));
-  assert.equal(readSettings(dir).shipping, 'full');
 });
 
 test('no file throws SettingsError code missing', () => {
@@ -113,12 +79,10 @@ test('unparseable JSON throws SettingsError code invalid', () => {
   });
 });
 
-test('the template is itself a valid settings file: adoption lands as split', () => {
+test('the template is itself a valid settings file, with none of the dropped settings', () => {
   const template = JSON.parse(readFileSync(TEMPLATE, 'utf8'));
   assert.deepEqual(validateSettings(template), []);
-  assert.equal(template.roles, 'split', 'adoption lands as split');
-  assert.equal('level' in template, false, 'a split project needs no level');
-  assert.equal('shipping' in template, false, 'a split project ships with its milestone');
+  for (const key of DROPPED_SETTINGS) assert.equal(key in template, false, key);
   assert.equal(template.acronym, acronymOf(template.project));
   assert.equal(template.builders, 3);
   assert.equal(template.liveFolder, null);
@@ -139,7 +103,7 @@ test('a commands.shipRunsCheck left in a project\'s file is read past: nothing s
 
 test('a project names its develop branch, or none', () => {
   const { dir } = tempRepo();
-  writeSettings(dir, JSON.stringify({ ...minimal(), level: 'managed', branches: { develop: 'develop' } }));
+  writeSettings(dir, JSON.stringify({ ...minimal(), branches: { develop: 'develop' } }));
   assert.deepEqual(readSettings(dir).branches, { main: 'main', develop: 'develop', production: null });
   assert.deepEqual(validateSettings({ ...minimal(), branches: { develop: null } }), []);
   const notText = validateSettings({ ...minimal(), branches: { develop: 7 } });
@@ -193,45 +157,27 @@ test('the template has no counters, and a project that still has them is valid',
   assert.deepEqual(validateSettings({ ...template, counters: 5 }), [], 'ignored, whatever it holds');
 });
 
-const split = () => ({ project: 'Example Project', repo: 'owner/example-project', roles: 'split', commands: { check: 'npm test' } });
+const split = () => ({ project: 'Example Project', repo: 'owner/example-project', commands: { check: 'npm test' } });
 
-test('a file with none of the new keys reads as before, with the new keys\' defaults', () => {
-  const managedFull = {
-    ...minimal(), level: 'managed', shipping: 'full', commands: { check: 'npm test', ship: 'npm run ship', rollback: 'npm run back' },
-  };
-  for (const file of [minimal(), managedFull]) {
-    const { dir } = tempRepo();
-    writeSettings(dir, JSON.stringify(file));
-    const settings = readSettings(dir);
-    assert.equal(settings.roles, 'release-manager');
-    assert.equal(settings.acronym, acronymOf(file.project));
-    assert.equal(settings.builders, 3);
-    assert.equal(settings.liveFolder, null);
-    assert.equal(settings.level, file.level);
-    assert.equal(settings.shipping, file.shipping ?? 'light');
-  }
-});
-
-test('roles is release-manager or split', () => {
-  assert.deepEqual(validateSettings({ ...minimal(), roles: 'release-manager' }), []);
-  assert.deepEqual(validateSettings({ ...minimal(), roles: 'split' }), []);
-  const problems = validateSettings({ ...minimal(), roles: 'team' });
-  assert.equal(problems.length, 1);
-  assert.match(problems[0], /roles/);
-});
-
-test('a split project needs no level and reads as managed, shipping full', () => {
-  for (const extra of [{}, { level: 'basics' }, { level: 'huge' }, { shipping: 'heavy' }, { shipping: 'light' }]) {
+test('a setting the toolkit dropped is read past and passed on to no script', () => {
+  for (const extra of [{ roles: 'split' }, { roles: 'team' }, { level: 'basics' }, { level: 'huge' }, { shipping: 'heavy' }, { shipping: 'full' }]) {
     const file = { ...split(), ...extra };
     assert.deepEqual(validateSettings(file), [], JSON.stringify(extra));
     const { dir } = tempRepo();
     writeSettings(dir, JSON.stringify(file));
     const settings = readSettings(dir);
-    assert.equal(settings.roles, 'split');
-    assert.equal(settings.level, 'managed');
-    assert.equal(settings.shipping, 'full');
+    for (const key of DROPPED_SETTINGS) assert.equal(key in settings, false, key);
     assert.equal(settings.commands.rollback, null);
   }
+});
+
+test('a file with none of the optional keys reads with their defaults', () => {
+  const { dir } = tempRepo();
+  writeSettings(dir, JSON.stringify(minimal()));
+  const settings = readSettings(dir);
+  assert.equal(settings.acronym, acronymOf(minimal().project));
+  assert.equal(settings.builders, 3);
+  assert.equal(settings.liveFolder, null);
 });
 
 test('acronym is text, trimmed; else the project\'s initials', () => {
