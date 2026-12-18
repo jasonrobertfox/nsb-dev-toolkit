@@ -3,10 +3,12 @@
 // project only the session holding the release manager role may push the live
 // and integration branches (main, develop and production), merge a pull
 // request, or run the project's guarded commands and the toolkit's
-// finish.mjs and ship.mjs. In a project that works as Architect, builders and
-// Integrator (`roles: "split"`, read as managed) the same holds for the
-// session holding the release role; every other session is stopped. Any
-// agent meets the git pre-push hook (pre-push.mjs) as well.
+// finish.mjs and ship.mjs. A project that works as Architect, builders and
+// Integrator (`roles: "split"`, read as managed) has no release role: there
+// no session pushes those branches or runs a raw `gh pr merge` or the
+// project's guarded commands by hand, and any session runs finish.mjs (which
+// merges its own pull request) and ship.mjs (which pushes main). Any agent
+// meets the git pre-push hook (pre-push.mjs) as well.
 // Usage (as a hook, the hook's JSON on stdin): node guard.mjs --data <dir>
 // A deny writes the reason to stderr and exits 2. Any error exits 0: the
 // guard never stops work by breaking.
@@ -895,20 +897,36 @@ const liveIn = (settings) => (settings ? [settings.branches.main, settings.branc
 /** Whether the session holds the place's release manager role. */
 const holdsRole = (place, sessionId) => Boolean(place.role && sessionId && place.role.sessionId === sessionId);
 
-/** Whether only the release manager ships from this place, and this session does not hold the role. */
-const guardedHere = (place, sessionId) => place.settings?.level === 'managed' && !holdsRole(place, sessionId);
+/** Whether the place's project works as Architect, builders and Integrator: it has no release role. */
+const isSplit = (place) => place.settings?.roles === 'split';
 
-/** The reason a session without the role is stopped in a place. */
-function refusal(place) {
+/**
+ * Whether pushes, merges and guarded commands are stopped for this session in
+ * this place: in a managed project for every session but the release manager;
+ * in a split one, which has no release role, for every session.
+ */
+const guardedHere = (place, sessionId) => place.settings?.level === 'managed' && (isSplit(place) || !holdsRole(place, sessionId));
+
+/** A list of names as text: `main`, `main or develop`, `main, develop or production`. */
+const eitherOf = (names) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} or ${names.at(-1)}`);
+
+/**
+ * The reason a session is stopped in a place, for a push, a pull request
+ * merge (`merge`) or one of the project's guarded commands (`command`).
+ * @param {Place} place
+ * @param {'push' | 'merge' | 'command'} [what]
+ */
+function refusal(place, what = 'push') {
   const { settings, role } = place;
-  // A project that works as Architect, builders and Integrator: whoever does not hold the release role is stopped,
-  // whatever else it is (one session may hold every role).
-  if (settings?.roles === 'split') {
-    return role
-      ? `Only the session holding the release role ships here: "${role.title}" holds it since ${role.since}. `
-        + 'Hand your branch over with /devkit:hand-over. The holder runs the toolkit\'s scripts with --as <its id>.'
-      : `No session holds the release role for ${settings.project}. The session that merges and ships takes it first `
-        + 'with role.mjs take <id> "<title>"; any other hands its branch over with /devkit:hand-over.';
+  if (isSplit(place)) {
+    const { project } = settings;
+    if (what === 'merge') {
+      return `In ${project} a pull request is merged with finish.mjs, on Jason's "merge it", never with gh pr merge: `
+        + 'finish.mjs checks what the branch brings, then merges it through GitHub.';
+    }
+    if (what === 'command') return `In ${project} the project's guarded commands run inside ship.mjs, on Jason's yes, never by hand.`;
+    return `${project} has no release role: no session pushes ${eitherOf(liveIn(settings))} by hand. `
+      + 'A work session merges its own pull request with finish.mjs, on Jason\'s "merge it"; only ship.mjs pushes main. Push your own branch instead.';
   }
   return role
     ? `Only the release manager ships here: "${role.title}" has held the role since ${role.since}. `
@@ -944,7 +962,7 @@ function guardedCommands(settings) {
     .filter((steps) => steps.length);
 }
 
-/** The toolkit's scripts only the release manager runs in a managed project: they push develop and main. */
+/** The toolkit's scripts only the release manager runs in a managed project; in a split one any session runs them. */
 const RELEASE_SCRIPTS = new Set(['finish.mjs', 'ship.mjs']);
 
 /**
@@ -1018,10 +1036,11 @@ export function decide({ command, sessionId, settings, role, currentBranch, shel
       const reason = pushRefusal(action.place, action.targets, sessionId);
       if (reason) return { allow: false, reason };
     } else if (action.kind === 'release') {
-      if (guardedHere(action.place, sessionId)) return { allow: false, reason: refusal(action.place) };
-    } else if (guardedHere(action.place, sessionId)
-      && (mergesPullRequest(action.words) || runsGuarded(action.place.settings, action, structured))) {
-      return { allow: false, reason: refusal(action.place) };
+      // finish.mjs and ship.mjs run for any session in a split project: there is no release role.
+      if (!isSplit(action.place) && guardedHere(action.place, sessionId)) return { allow: false, reason: refusal(action.place) };
+    } else if (guardedHere(action.place, sessionId)) {
+      if (mergesPullRequest(action.words)) return { allow: false, reason: refusal(action.place, 'merge') };
+      if (runsGuarded(action.place.settings, action, structured)) return { allow: false, reason: refusal(action.place, 'command') };
     }
   }
   return { allow: true };
@@ -1118,9 +1137,10 @@ function placeAt(folder, data) {
   if (split(ahead)) settings = ahead;
   // A worktree cut before its project named develop, or the other way round, stops every name any copy gives.
   const live = [...new Set([...liveIn(settings), ...liveIn(own.settings), ...liveIn(main.settings), ...liveIn(ahead)])];
+  // A split project has no release role: its role file is not read.
   let role = null;
   try {
-    role = settings ? readRole(data, settings.repo) : null;
+    role = settings && !split(settings) ? readRole(data, settings.repo) : null;
   } catch {
     // a role file that cannot be read: no holder
   }

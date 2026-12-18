@@ -1024,31 +1024,59 @@ test('a release script is judged by the project its --cwd names', () => {
   assert.equal(from(other, 'mgr', 'node C:/devkit/scripts/ship.mjs --cwd "$WHERE" --data x'), false);
 });
 
-// A project that works as Architect, builders and Integrator.
+// A project that works as Architect, builders and Integrator: there is no release role.
 const split = { ...settings, roles: 'split', acronym: 'P', branches: { main: 'main', develop: 'develop', production: 'production' } };
+/** A role record an older toolkit left: it grants nothing now. */
 const integrator = { sessionId: 'int', title: 'P Integrator · v0.2.0', since: '2026-12-17T10:00:00.000Z', agent: 'claude' };
 
-test('in a split project the release role holder pushes and ships; every other session is stopped, in the release role\'s words', () => {
-  for (const command of ['git push origin develop', 'git push origin main', 'node ship.mjs --as int --data d', 'gh pr merge 12']) {
-    assert.equal(decide({ command, sessionId: 'int', settings: split, role: integrator, currentBranch: 'develop' }).allow, true, command);
-    const verdict = decide({ command, sessionId: 'arch', settings: split, role: integrator, currentBranch: 'feat/1-x' });
-    assert.equal(verdict.allow, false, command);
-    assert.match(verdict.reason, /Only the session holding the release role ships here: "P Integrator · v0\.2\.0" holds it/);
-    assert.match(verdict.reason, /\/devkit:hand-over/);
-    assert.doesNotMatch(verdict.reason, /release manager|Jason|Architect/);
+test('in a split project no session pushes main, develop or production by hand, whatever role record is left', () => {
+  for (const sessionId of ['int', 'arch', 'b1']) {
+    for (const command of ['git push origin develop', 'git push origin main', 'git push origin HEAD:production',
+      'DEVKIT_PUSH=ship.mjs git push origin main', 'DEVKIT_ROLE=int git push origin develop']) {
+      const verdict = decide({ command, sessionId, settings: split, role: integrator, currentBranch: 'feat/1-x' });
+      assert.equal(verdict.allow, false, `${sessionId}: ${command}`);
+      assert.equal(verdict.reason, 'Portal has no release role: no session pushes main, develop or production by hand. '
+        + 'A work session merges its own pull request with finish.mjs, on Jason\'s "merge it"; only ship.mjs pushes main. Push your own branch instead.');
+    }
+    assert.equal(decide({ command: 'git push origin feat/1-x', sessionId, settings: split, role: integrator, currentBranch: 'feat/1-x' }).allow, true);
   }
-  assert.equal(decide({ command: 'git push origin feat/1-x', sessionId: 'arch', settings: split, role: integrator, currentBranch: 'feat/1-x' }).allow, true);
 });
 
-test('in a split project with no holder, the refusal says how the role is taken, and asks no one', () => {
-  const verdict = decide({ command: 'git push origin develop', sessionId: 'arch', settings: split, role: null, currentBranch: 'develop' });
-  assert.equal(verdict.allow, false);
-  assert.match(verdict.reason, /No session holds the release role for Portal/);
-  assert.match(verdict.reason, /role\.mjs take/);
-  assert.doesNotMatch(verdict.reason, /Jason/);
+test('in a split project a raw gh pr merge is refused for every session, saying to run finish.mjs', () => {
+  for (const sessionId of ['int', 'arch']) {
+    for (const command of ['gh pr merge 12', 'gh pr merge 12 --squash', 'gh -R o/n pr merge 12 --merge']) {
+      const verdict = decide({ command, sessionId, settings: split, role: integrator, currentBranch: 'feat/1-x' });
+      assert.equal(verdict.allow, false, command);
+      assert.equal(verdict.reason, 'In Portal a pull request is merged with finish.mjs, on Jason\'s "merge it", never with gh pr merge: '
+        + 'finish.mjs checks what the branch brings, then merges it through GitHub.');
+    }
+  }
+  assert.equal(decide({ command: 'gh pr create --title x', sessionId: 'b1', settings: split, role: null, currentBranch: 'feat/1-x' }).allow, true);
 });
 
-test('a project moved on develop, its main checkout still basics: the hook guards it from the main checkout', () => {
+test('in a split project the project\'s guarded commands are refused when run by hand, saying they run inside ship.mjs', () => {
+  const withShip = { ...split, commands: { ...split.commands, ship: 'npm run deploy' } };
+  for (const command of ['npm run release', 'npm run deploy']) {
+    const verdict = decide({ command, sessionId: 'int', settings: withShip, role: integrator, currentBranch: 'feat/1-x' });
+    assert.equal(verdict.allow, false, command);
+    assert.equal(verdict.reason, 'In Portal the project\'s guarded commands run inside ship.mjs, on Jason\'s yes, never by hand.');
+  }
+});
+
+test('in a split project finish.mjs and ship.mjs run for any session, with --as or without', () => {
+  for (const command of ['node "C:/devkit/scripts/finish.mjs" --cwd . --data d', 'node C:/devkit/scripts/finish.mjs 12 --as x --data d',
+    'node "C:/devkit/scripts/ship.mjs" --data d', 'node ship.mjs --as int --data d', 'node "C:/devkit/scripts/hand-over.mjs" --test none --data d']) {
+    for (const role of [null, integrator]) {
+      assert.equal(decide({ command, sessionId: 'b1', settings: split, role, currentBranch: 'feat/1-x' }).allow, true, command);
+    }
+  }
+  const lookup = (folder) => (/split$/.test(folder) ? { settings: split, role: null, currentBranch: 'main' } : { settings: basics, role: null, currentBranch: 'main' });
+  const here = { settings: basics, role: null, currentBranch: 'main' };
+  assert.equal(decide({ command: 'node C:/devkit/scripts/finish.mjs --cwd C:/work/split --data x', sessionId: 'b1', here, cwd: 'C:/here', lookup }).allow, true,
+    'judged by the project its --cwd names');
+});
+
+test('a project moved on develop, its main checkout still basics: the hook guards it from the main checkout, for every session', () => {
   const repo = tempRepo();
   const data = mkdtempSync(join(tmpdir(), 'devkit data '));
   dataDirs.push(data);
@@ -1059,11 +1087,13 @@ test('a project moved on develop, its main checkout still basics: the hook guard
   writeFileSync(join(repo.dir, '.claude', 'dev-toolkit.json'), JSON.stringify({
     project: 'Portal', repo: 'o/n', level: 'basics', commands: { check: 'npm test' },
   }));
-  const stopped = hook(data, bash(repo.dir, 'git push origin main', 'arch'));
-  assert.equal(stopped.status, 2);
-  assert.match(stopped.stderr, /No session holds the release role for Portal/);
   takeRole(data, 'o/n', { sessionId: 'int', title: 'P Integrator · v0.2.0' });
-  assert.equal(hook(data, bash(repo.dir, 'git push origin main', 'int')).status, 0, 'the holder pushes');
-  assert.equal(hook(data, bash(repo.dir, 'git push origin main', 'arch')).status, 2);
+  for (const sessionId of ['arch', 'int']) {
+    const stopped = hook(data, bash(repo.dir, 'git push origin main', sessionId));
+    assert.equal(stopped.status, 2, sessionId);
+    assert.match(stopped.stderr, /Portal has no release role.*finish\.mjs/s);
+    assert.equal(hook(data, bash(repo.dir, 'gh pr merge 3', sessionId)).status, 2);
+  }
   assert.equal(hook(data, bash(repo.dir, 'git push origin feat/1-x', 'arch')).status, 0, 'its own branch goes');
+  assert.equal(hook(data, bash(repo.dir, 'node "C:/devkit/scripts/finish.mjs" --cwd . --data x', 'arch')).status, 0);
 });
