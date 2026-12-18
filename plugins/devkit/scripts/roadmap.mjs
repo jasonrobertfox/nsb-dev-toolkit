@@ -1,19 +1,38 @@
 #!/usr/bin/env node
 // Where a project's roadmap is: one private artifact page in Jason's Claude
 // account, its address kept in the toolkit's data folder, so no project
-// carries a commit for it. The release manager reads it when it plans a
-// release and updates the page when a piece is finished and when a release ships.
-// `check` reads a page a session wrote from templates/roadmap.html and names
-// every way it has left the form; it changes nothing.
+// carries a commit for it. The Architect keeps it, numbered by issue.
+// `status` gives each open issue's status for the page's chips, from the
+// board, the issues' labels and the open pull requests. `check` reads a page
+// a session wrote from templates/roadmap.html and names every way it has left
+// the form; it changes nothing.
 // Usage: node roadmap.mjs show|set <address> --cwd <projectDir> --data <dir>
+//        node roadmap.mjs status [--json] --cwd <projectDir> --data <dir>
 //        node roadmap.mjs check <file>
 
 import { readFileSync } from 'node:fs';
 import { addressCli, addressFile, readAddress, setAddress } from './lib/address.mjs';
 import { isMain } from './lib/main.mjs';
+import { projectSettings } from './lib/project.mjs';
+import { run } from './lib/run.mjs';
+import { readWork } from './lib/work.mjs';
+import { reportedIssues } from './release-notes.mjs';
 
 const FOLDER = 'roadmaps';
-const USAGE = 'Usage: roadmap.mjs show|set <address> --cwd <projectDir> --data <dir>, or roadmap.mjs check <file>';
+const USAGE = 'Usage: roadmap.mjs show|set <address>|status [--json] --cwd <projectDir> --data <dir>, or roadmap.mjs check <file>';
+
+/** The `status [--json]` command: one line per open issue, or the list as JSON. */
+function statusCli(argv) {
+  const at = (flag) => {
+    const i = argv.indexOf(flag);
+    return i === -1 ? undefined : argv[i + 1];
+  };
+  const data = at('--data');
+  if (!data || data.startsWith('--')) throw new Error(`--data is required. ${USAGE}`);
+  const list = issueStatuses(at('--cwd') ?? process.cwd(), data);
+  if (argv.includes('--json')) console.log(JSON.stringify(list, null, 2));
+  else for (const i of list) console.log(`#${i.number}  ${i.status}${i.pullRequest ? ` (pull request #${i.pullRequest})` : ''}  ${i.title}`);
+}
 
 /** The file that holds a repo's roadmap address: `<dataDir>/roadmaps/<owner>__<name>.json`. */
 export const roadmapFile = (dataDir, repo) => addressFile(dataDir, repo, FOLDER);
@@ -24,24 +43,76 @@ export const readRoadmap = (dataDir, repo) => readAddress(dataDir, repo, FOLDER)
 /** Record the roadmap's address. */
 export const setRoadmap = (dataDir, repo, url) => setAddress(dataDir, repo, FOLDER, url, 'roadmap');
 
-/** The numbered items of a page: each one's number and its markup, up to the next item's number. */
-function itemsOf(html) {
-  const marks = [...html.matchAll(/<span class="num">\s*(\d+)\s*<\/span>/g)];
-  return marks.map((mark, i) => ({
-    n: Number(mark[1]),
-    at: mark.index,
-    text: html.slice(mark.index, marks[i + 1]?.index ?? html.length),
-  }));
+/** The status chips a page's items carry, by the status `status` gives. */
+export const CHIPS = Object.freeze({
+  building: 'st-building', 'waiting on you': 'st-waiting', finished: 'st-finished', stale: 'st-stale', 'not started': 'st-not-started',
+});
+
+/**
+ * Each open issue's status, from the board, its labels and the open pull
+ * requests: `finished` (labelled finished: on develop, shipping next),
+ * `building` (on the board), `waiting on you` (labelled to-look, with its
+ * pull request's number where one reports it or is its branch), `stale`
+ * (labelled building with no board entry), `not started` (anything else).
+ * @param {string} projectDir
+ * @param {string} dataDir
+ * @param {import('./lib/run.mjs').Exec} [exec]
+ * @returns {{ number: number, title: string, status: string, chip: string, pullRequest: number | null }[]}
+ */
+export function issueStatuses(projectDir, dataDir, exec = run) {
+  const { repo } = projectSettings(topOf(projectDir, exec), exec).settings;
+  const onBoard = new Set(readWork(dataDir, repo).flatMap((e) => e.issues));
+  let issues;
+  let prs;
+  try {
+    issues = JSON.parse(exec('gh', ['issue', 'list', '--repo', repo, '--state', 'open', '--limit', '500', '--json', 'number,title,labels']) || '[]');
+    prs = JSON.parse(exec('gh', ['pr', 'list', '--repo', repo, '--state', 'open', '--json', 'number,headRefName,body']) || '[]');
+  } catch (err) {
+    throw new Error(`could not read the open issues and pull requests of ${repo}: ${err.message.split('\n')[0]}`);
+  }
+  const prOf = (n) => prs.find((pr) => new RegExp(`^[a-z]+/${n}-`).test(pr.headRefName ?? '') || reportedIssues(pr.body ?? '').includes(n))?.number ?? null;
+  return issues.map(({ number, title, labels }) => {
+    const has = new Set((labels ?? []).map((l) => l.name));
+    let status = 'not started';
+    if (has.has('finished')) status = 'finished';
+    else if (has.has('to-look')) status = 'waiting on you';
+    else if (onBoard.has(number)) status = 'building';
+    else if (has.has('building')) status = 'stale';
+    return { number, title, status, chip: CHIPS[status], pullRequest: status === 'waiting on you' ? prOf(number) : null };
+  });
 }
+
+/** The top of the checkout holding `dir`, or `dir` itself outside one. */
+function topOf(dir, exec) {
+  try {
+    return exec('git', ['rev-parse', '--show-toplevel'], { cwd: dir });
+  } catch {
+    return dir;
+  }
+}
+
+/** The numbered items of a page: each one's number as written and its markup, up to the next item's number. */
+function itemsOf(html) {
+  const marks = [...html.matchAll(/<span class="num">\s*([^<]*?)\s*<\/span>/g)];
+  return marks.map((mark, i) => {
+    // An item's markup runs from the start of its <li> (its tick comes before its number) to the next item's.
+    const from = html.lastIndexOf('<li', mark.index);
+    const nextMark = marks[i + 1];
+    const to = nextMark ? html.lastIndexOf('<li', nextMark.index) : html.length;
+    return { label: mark[1], n: /^#\d+$/.test(mark[1]) ? Number(mark[1].slice(1)) : null, at: mark.index, text: html.slice(from, to) };
+  });
+}
+
+const STATUS_CLASSES = Object.values(CHIPS);
 
 /**
  * Every way a roadmap page has left the form of templates/roadmap.html, one
- * plain line each; none when it keeps it. Comments are not content.
+ * plain line each; none when it keeps it. Comments and scripts are not content.
  * @param {string} source the page's HTML
  * @returns {string[]}
  */
 export function checkPage(source) {
-  const html = source.replace(/<!--[\s\S]*?-->/g, '');
+  const html = source.replace(/<!--[\s\S]*?-->/g, '').replace(/<script\b[\s\S]*?<\/script>/gi, '');
   const faults = [];
   if (/<html\b[^>]*\bdata-template\b/i.test(html)) {
     faults.push("the page still carries the template's sample mark: replace every sample word, then take data-template off <html>");
@@ -55,26 +126,53 @@ export function checkPage(source) {
   if (/<pre\b/i.test(html)) faults.push('a <pre> block: draw it as an inline SVG, never ASCII art');
   if (/<(?:img|image)\b/i.test(html)) faults.push('a picture file (<img> or <image>): a drawing is an inline SVG of shapes');
 
-  const items = itemsOf(html);
-  // With nothing open a page has no item lists at all; a list without numbers has lost the form.
-  if (!items.length && /<ol class="n">|<li\b/.test(html)) faults.push('the page has no numbered items');
-  for (const { n, text } of items) {
-    const svg = /<svg\b[^>]*>/.exec(text);
-    if (!svg) faults.push(`item ${n} has no drawing`);
-    else if (!/\baria-label="[^"]*[^"\s][^"]*"/.test(svg[0])) faults.push(`item ${n}'s drawing has no aria-label saying what it shows`);
-    if (!/<span class="t">\s*[^<\s]/.test(text)) faults.push(`item ${n} has no title`);
-  }
-  const numbers = items.map((i) => i.n);
-  if (numbers.some((n, i) => n !== i + 1)) {
-    faults.push(`the numbers do not run 1 to ${numbers.length} in order: ${numbers.join(', ')}`);
-  }
-
   const groups = [...html.matchAll(/<h2\b[^>]*>/g)];
-  const last = groups[groups.length - 1];
-  if (!last || !/\bid="next"/.test(last[0])) {
-    faults.push('the last group is not the proposal for the next release (an h2 with id="next")');
-  } else if (items.length && !items.some((i) => i.at > last.index)) {
-    faults.push('the proposal has no numbered steps');
+  const idOf = (g) => /\bid="([^"]*)"/.exec(g[0])?.[1] ?? '';
+  const last = groups.at(-1);
+  const done = last && idOf(last) === 'done' ? last : null;
+  const next = done ? groups.at(-2) : last;
+  if (!next || idOf(next) !== 'next') {
+    faults.push('the last group is not the proposal for the next release (an h2 with id="next"), alone or followed by the finished one (id="done")');
+  }
+  const inDone = (at) => done !== null && at > done.index;
+  const inNext = (at) => next !== undefined && idOf(next) === 'next' && at > next.index && !inDone(at);
+
+  const items = itemsOf(html).filter((i) => !inNext(i.at));
+  if (!items.length && /<ol class="n">/.test(html)) faults.push('the page has no numbered items');
+  const seen = new Set();
+  for (const { label, n, at, text } of items) {
+    if (n === null) {
+      faults.push(`"${label}" is not an issue number: write it #<digits>, the issue's own number`);
+      continue;
+    }
+    if (seen.has(n)) faults.push(`#${n} is on the page twice: an item is numbered by its issue, once`);
+    seen.add(n);
+    const svg = /<svg\b[^>]*>/.exec(text);
+    if (!svg) faults.push(`item #${n} has no drawing`);
+    else if (!/\baria-label="[^"]*[^"\s][^"]*"/.test(svg[0])) faults.push(`item #${n}'s drawing has no aria-label saying what it shows`);
+    if (!/<span class="t">\s*[^<\s]/.test(text)) faults.push(`item #${n} has no title`);
+    const chip = /<span class="st (st-[\w-]+)"/.exec(text)?.[1];
+    if (!chip) faults.push(`item #${n} has no status chip (<span class="st st-…">)`);
+    else if (!STATUS_CLASSES.includes(chip)) faults.push(`item #${n}'s status chip ${chip} is not one of ${STATUS_CLASSES.join(', ')}`);
+    const finished = chip === 'st-finished';
+    if (finished && !inDone(at)) faults.push(`finished item #${n} is not in the finished group after the proposal`);
+    if (!finished && inDone(at)) faults.push(`item #${n} in the finished group is not finished`);
+    const tick = /<input\b[^>]*\bclass="tick"[^>]*>/.exec(text)?.[0];
+    if (!finished && !tick) faults.push(`open item #${n} has no tick (<input type="checkbox" class="tick" data-issue="${n}">)`);
+    const ticked = tick ? /\bdata-issue="(\d+)"/.exec(tick)?.[1] : null;
+    if (tick && ticked !== String(n)) faults.push(`item #${n}'s tick names #${ticked ?? '?'}`);
+  }
+  if (/\bclass="tick"/.test(html) && !/<div class="sendbar"/.test(html)) faults.push('the page has ticks but no send bar (<div class="sendbar">)');
+
+  if (next && idOf(next) === 'next' && items.some((i) => !/st-finished/.test(i.text))) {
+    const proposal = html.slice(next.index, done ? done.index : html.length);
+    const steps = [...proposal.matchAll(/<li>\s*<span class="step">([^<]*)<\/span>([\s\S]*?)<\/li>/g)];
+    if (!steps.length) faults.push('the proposal has no lettered steps (<span class="step">A</span>)');
+    const letters = steps.map((s) => s[1].trim());
+    if (letters.some((l, i) => l !== String.fromCharCode(65 + i))) faults.push(`the steps are not lettered A, B, C in order: ${letters.join(', ')}`);
+    for (const [, letter, words] of steps) {
+      if (!/#\d+/.test(words)) faults.push(`step ${letter.trim()} names no item by its issue number`);
+    }
   }
   return faults;
 }
@@ -90,14 +188,17 @@ function checkCli(file) {
   }
   const faults = checkPage(html);
   if (faults.length) throw new Error(faults.join('\n'));
-  const count = itemsOf(html.replace(/<!--[\s\S]*?-->/g, '')).length;
-  console.log(count ? `The page keeps the form: ${count} items, numbered 1 to ${count}.` : 'The page keeps the form: nothing is open.');
+  const plain = html.replace(/<!--[\s\S]*?-->/g, '').replace(/<script\b[\s\S]*?<\/script>/gi, '');
+  const items = itemsOf(plain).filter((i) => /<span class="st /.test(i.text));
+  const open = items.filter((i) => !/st-finished/.test(i.text)).length;
+  console.log(items.length ? `The page keeps the form: ${items.length} items, ${open} of them open.` : 'The page keeps the form: nothing is open.');
 }
 
 if (isMain(import.meta.url)) {
   try {
     const argv = process.argv.slice(2);
     if (argv[0] === 'check') checkCli(argv[1]);
+    else if (argv[0] === 'status') statusCli(argv.slice(1));
     else addressCli(argv, { folder: FOLDER, what: 'roadmap', usage: USAGE });
   } catch (err) {
     console.error(err.message);
