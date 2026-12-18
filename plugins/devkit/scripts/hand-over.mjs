@@ -1,37 +1,85 @@
 #!/usr/bin/env node
-// A work session's hand-over in one command: rebase the branch on the base it
-// was cut from (the board's: origin's develop, origin's main for a patch, or
-// the piece it builds on), refuse a commit without its own `Reports: #n` line
-// or with GitHub's closing words, run the session's own tests once, push the
-// branch, mark it handed over on the board, set its issues back to
-// `building`, and print the facts of the note to the Architect (the
-// release manager in a project that has not moved). It
-// stops, having pushed nothing, at the first thing that is not right.
-// Usage: node hand-over.mjs --test "<command>" [--test …] [--base <branch>] [--dry-run] --cwd <worktree> --data <dir>
+// A work session's hand-over in one command: bring the branch up to the base
+// it was cut from (the board's: origin's develop, origin's main for a patch,
+// or the piece it builds on) by a rebase while it has never been pushed, and
+// once pushed by merging that base in, so nothing ever needs force; run the
+// own-issue check (lib/own-issue.mjs) on its commits; run the session's own
+// tests once; push the branch; open its pull request against the project's
+// develop (main where it has none), or keep the one already open; mark it
+// handed over on the board, set its issues to `to-look` (it waits on Jason's
+// look and his "merge it", which finish.mjs carries out), and print the pull
+// request and the facts. It stops, having pushed nothing, at the first thing
+// that is not right before the push.
+// Usage: node hand-over.mjs --test "<command>" [--test …] [--base <branch>] [--title "<title>"]
+//        [--walkthrough <url>] [--follow-up "<text or #n>" …] [--dry-run] --cwd <worktree> --data <dir>
 //        (--test none for a change no test covers)
 
 import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { setStatus } from './labels.mjs';
 import { baseName } from './lib/base.mjs';
 import { isMain } from './lib/main.mjs';
+import { answeredIssues, checkOwnIssues } from './lib/own-issue.mjs';
 import { projectSettings } from './lib/project.mjs';
-import { readArchitect, readRole } from './lib/role.mjs';
 import { run } from './lib/run.mjs';
 import { readWork, setState } from './lib/work.mjs';
 import { reportedIssues } from './release-notes.mjs';
 
+export { closingWords } from './lib/own-issue.mjs';
+
 /** @typedef {import('./lib/run.mjs').Exec} Exec */
-
-/** GitHub's words that close an issue when the commit reaches the default branch. */
-const CLOSING = /\b(close[sd]?|fix(e[sd])?|resolve[sd]?)\b:?\s+#\d+/i;
-
-/** Whether a commit message uses one of GitHub's closing words on an issue. */
-export function closingWords(message) {
-  return CLOSING.test(message);
-}
 
 /** A piece's own scratch folder, superpowers' progress, kept until the sweep: never work to commit (as in cleanup.mjs). */
 const SCRATCH = /^\?\? "?\.superpowers\//;
+
+/**
+ * The lines of `git status --porcelain` in a checkout that are work not
+ * committed, the piece's own .superpowers scratch folder left out.
+ * @param {(...args: string[]) => string} git
+ * @returns {string[]}
+ */
+export function uncommittedWork(git) {
+  return git('status', '--porcelain').split(/\r?\n/).filter((line) => line && !SCRATCH.test(line));
+}
+
+/**
+ * A pull request's body: one `Reports: #n` line per issue, the walkthrough
+ * link when there is one, and the follow-ups, one line each ("None." when there are none).
+ * @param {{ issues: number[], walkthrough?: string | null, followUps?: string[] }} input
+ * @returns {string}
+ */
+export function pullRequestBody({ issues, walkthrough, followUps = [] }) {
+  return [
+    ...issues.map((n) => `Reports: #${n}`),
+    '',
+    ...(walkthrough ? [`Walkthrough: ${walkthrough}`, ''] : []),
+    '## Follow-ups',
+    '',
+    ...(followUps.length ? followUps.map((f) => `- ${f}`) : ['None.']),
+    '',
+  ].join('\n');
+}
+
+/**
+ * The branch's open pull request, kept as it is, or a new one against `base`.
+ * @returns {{ number: number | null, url: string, opened: boolean }}
+ */
+function pullRequest({ repo, base, branch, title, body, exec }) {
+  const open = JSON.parse(exec('gh', ['pr', 'list', '--repo', repo, '--head', branch, '--state', 'open', '--json', 'number,url']) || '[]');
+  if (open.length) return { number: open[0].number, url: open[0].url, opened: false };
+  const folder = mkdtempSync(join(tmpdir(), 'devkit pull request '));
+  try {
+    const file = join(folder, 'body.md');
+    writeFileSync(file, body);
+    const out = exec('gh', ['pr', 'create', '--repo', repo, '--base', base, '--head', branch, '--title', title, '--body-file', file]);
+    const url = out.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).at(-1) ?? '';
+    return { number: Number(/\/pull\/(\d+)/.exec(url)?.[1]) || null, url, opened: true };
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+}
 
 /** Run one test command in `cwd` through the shell, its output shown. */
 function shellTest(command, cwd) {
@@ -40,24 +88,28 @@ function shellTest(command, cwd) {
 }
 
 /**
- * Hand a work session's branch over. Throws, having pushed nothing, with a
- * message that says what to do, when anything is not right.
+ * Hand a work session's branch over. Throws, with a message that says what
+ * to do, when anything is not right: having pushed nothing, up to the push;
+ * after it, only when its pull request cannot be opened.
  * @param {string} projectDir the piece's worktree
  * @param {string} dataDir
- * @param {{ tests: string[], base?: string, dryRun?: boolean, exec?: Exec,
+ * @param {{ tests: string[], base?: string, title?: string, walkthrough?: string, followUps?: string[], dryRun?: boolean, exec?: Exec,
  *   runTest?: (command: string, cwd: string) => { ok: boolean } }} opts
  *   `tests` are the commands for the tests of what the session touched, each run once; `['none']` runs none.
- * @returns {{ branch: string, base: string, patch: boolean, kind: string, issues: number[],
+ *   `title` is the pull request's, the lead issue's title when not given.
+ * @returns {{ branch: string, base: string, patch: boolean, kind: string, issues: number[], merged: boolean,
  *   commits: { sha: string, subject: string }[], design: string[], plan: string[], tests: string[],
- *   level: string, split: boolean, manager: string | null, architect: string | null, jobs: { agent: string, task: string, result: string | null, log: string | null,
- *   ref: string | null }[], problems: string[] }}
+ *   level: string, pullRequest: { number: number | null, url: string, opened: boolean } | null,
+ *   jobs: { agent: string, task: string, result: string | null, log: string | null, ref: string | null }[], problems: string[] }}
+ *   `merged`: the base was merged in, the branch having been pushed before, rather than the branch rebased on it.
  *   `jobs` are every job the board has for the branch, ended or running: work handed to another agent, such as Codex.
  */
-export function handOver(projectDir, dataDir, { tests = [], base, dryRun = false, exec = run, runTest = shellTest }) {
+export function handOver(projectDir, dataDir, {
+  tests = [], base, title, walkthrough, followUps = [], dryRun = false, exec = run, runTest = shellTest,
+}) {
   const git = (...args) => exec('git', args, { cwd: projectDir });
   const top = git('rev-parse', '--show-toplevel');
-  const { repo, level, branches, roles } = projectSettings(top, exec).settings;
-  const split = roles === 'split';
+  const { repo, level, branches } = projectSettings(top, exec).settings;
   let branch;
   try {
     branch = git('symbolic-ref', '--quiet', '--short', 'HEAD');
@@ -69,21 +121,18 @@ export function handOver(projectDir, dataDir, { tests = [], base, dryRun = false
   }
   const toRun = tests.filter((t) => t && t !== 'none');
   if (!tests.length) throw new Error('name the tests for what you touched with --test "<command>" (or --test none when no test covers the change)');
-  const uncommitted = git('status', '--porcelain').split(/\r?\n/).filter((line) => line && !SCRATCH.test(line));
-  if (uncommitted.length) throw new Error('there are uncommitted changes: commit everything first, each commit ending with its own Reports: #n line');
+  if (uncommittedWork(git).length) throw new Error('there are uncommitted changes: commit everything first, each commit ending with its own Reports: #n line');
 
   const entry = readWork(dataDir, repo).find((e) => e.branch === branch) ?? null;
+  const answers = answeredIssues(branch, entry);
   let onto = base ?? entry?.base ?? baseName(branches);
   const patch = Boolean(branches.develop) && onto === branches.main;
   const kind = branch.split('/')[0];
-  const facts = { branch, base: onto, patch, kind, level, split, tests: toRun, problems: [] };
-  const manager = level === 'managed' && !split ? (readRole(dataDir, repo)?.title ?? null) : null;
-  // In a moved project a builder's note goes to the Architect, whoever holds the release role.
-  const architect = split ? (readArchitect(dataDir, repo)?.title ?? null) : null;
+  const facts = { branch, base: onto, patch, kind, level, tests: toRun, merged: false, problems: [] };
   const jobs = (entry?.jobs ?? []).map(({ agent, task, result, log, ref }) => ({ agent, task, result, log, ref }));
 
   if (dryRun) {
-    return { ...facts, issues: entry?.issues ?? [], commits: [], design: [], plan: [], manager, architect, jobs };
+    return { ...facts, issues: answers, commits: [], design: [], plan: [], pullRequest: null, jobs };
   }
 
   git('fetch', '-q', 'origin');
@@ -95,8 +144,17 @@ export function handOver(projectDir, dataDir, { tests = [], base, dryRun = false
     onto = baseName(branches);
     facts.base = onto;
   }
+  let pushed = false;
   try {
-    git('rebase', '-q', `origin/${onto}`);
+    pushed = Boolean(git('ls-remote', '--heads', 'origin', `refs/heads/${branch}`));
+  } catch {
+    // origin cannot say: taken as never pushed
+  }
+  // Once pushed, the branch's commits stay as they are: the base is merged in, so nothing needs force (#43).
+  const way = pushed ? 'merge' : 'rebase';
+  try {
+    if (pushed) git('merge', '-q', '--no-edit', `origin/${onto}`);
+    else git('rebase', '-q', `origin/${onto}`);
   } catch (err) {
     let files = '';
     try {
@@ -105,55 +163,45 @@ export function handOver(projectDir, dataDir, { tests = [], base, dryRun = false
       // no list of files
     }
     try {
-      git('rebase', '--abort');
+      git(way, '--abort');
     } catch {
       // nothing to abort
     }
     const named = files ? ` in ${files.split(/\r?\n/).join(', ')}` : '';
-    throw new Error(`the rebase on origin/${onto} stopped on a conflict${named}; it is undone and nothing was pushed: `
-      + `resolve it with a rebase of your own if the conflict is plainly yours, else tell Jason (${err.message.split('\n')[0]})`);
+    const what = pushed ? `the merge of origin/${onto}` : `the rebase on origin/${onto}`;
+    throw new Error(`${what} stopped on a conflict${named}; it is undone and nothing was pushed: `
+      + `resolve it with a ${way} of your own if the conflict is plainly yours, else tell Jason (${err.message.split('\n')[0]})`);
   }
+  facts.merged = pushed;
 
   const range = `origin/${onto}..HEAD`;
-  const log = git('log', '--reverse', '--format=%h%x1f%s%x1f%B%x1e', range);
-  const commits = log.split('\x1e').map((c) => c.trim()).filter(Boolean).map((c) => {
-    const [sha, subject, body] = c.split('\x1f');
-    return { sha, subject, body: body ?? '' };
-  });
+  const commits = checkOwnIssues(git, range, answers, 'nothing was pushed');
   if (!commits.length) throw new Error(`the branch has no commits on top of origin/${onto}: nothing to hand over`);
-  const bad = commits.flatMap((c) => {
-    const why = [];
-    if (!reportedIssues(c.body).length) why.push('it has no line of its own Reports: #n');
-    if (closingWords(c.body)) why.push("it uses one of GitHub's closing words");
-    return why.length ? [`${c.sha} "${c.subject}": ${why.join(', and ')}`] : [];
-  });
-  if (bad.length) {
-    throw new Error(`nothing was pushed: fix these commits (git commit --amend for the last, a rebase for older ones), then run this again:\n  ${bad.join('\n  ')}`);
-  }
 
   for (const command of toRun) {
     if (!runTest(command, top).ok) throw new Error(`the tests failed (${command}): nothing was pushed. Fix them, commit, and run this again`);
   }
 
-  let pushed = false;
-  try {
-    pushed = Boolean(git('ls-remote', '--heads', 'origin', `refs/heads/${branch}`));
-  } catch {
-    // origin cannot say: a plain push
-  }
-  git('push', '-q', ...(pushed ? ['--force-with-lease'] : []), '-u', 'origin', branch);
+  git('push', '-q', '-u', 'origin', branch);
 
+  const issues = [...new Set([...answers, ...commits.flatMap((c) => reportedIssues(c.body))])].sort((a, b) => a - b);
+  let pr;
+  try {
+    const named = title ?? exec('gh', ['issue', 'view', String(issues[0]), '--repo', repo, '--json', 'title', '--jq', '.title']);
+    pr = pullRequest({ repo, base: baseName(branches), branch, title: named, body: pullRequestBody({ issues, walkthrough, followUps }), exec });
+  } catch (err) {
+    throw new Error(`${branch} is pushed, but its pull request could not be opened (${err.message.split('\n')[0]}): run this again`);
+  }
   try {
     setState(dataDir, repo, branch, 'handed-over');
   } catch (err) {
     facts.problems.push(`could not mark ${branch} handed over on the board: ${err.message}`);
   }
-  const issues = [...new Set([...(entry?.issues ?? []), ...commits.flatMap((c) => reportedIssues(c.body))])].sort((a, b) => a - b);
   for (const n of issues) {
     try {
-      setStatus(repo, n, 'building', exec);
+      setStatus(repo, n, 'to-look', exec);
     } catch (err) {
-      facts.problems.push(`could not set #${n} to building: ${err.message}`);
+      facts.problems.push(`could not set #${n} to to-look: ${err.message}`);
     }
   }
   const added = (folder) => {
@@ -166,23 +214,9 @@ export function handOver(projectDir, dataDir, { tests = [], base, dryRun = false
     commits: commits.map(({ sha, subject }) => ({ sha, subject })),
     design: added('docs/superpowers/specs'),
     plan: added('docs/superpowers/plans'),
-    manager,
-    architect,
+    pullRequest: pr,
     jobs,
   };
-}
-
-/**
- * Who the note goes to, as the line that says so: the Architect in a moved
- * project, else the release manager.
- * @param {{ split?: boolean, architect?: string | null, manager?: string | null }} done
- * @returns {string}
- */
-export function sendTo(done) {
-  const who = done.split
-    ? (done.architect ? `the Architect, "${done.architect}"` : 'the Architect (none is recorded: role.mjs show names it once it is)')
-    : (done.manager ?? 'the release manager (no session holds the role: ask Jason which one does)');
-  return `Send this note to ${who}, with what each issue does and anything you found and did not finish, with why:`;
 }
 
 /** One job as the note's line: `codex: task 3, ok, log <file>, ref <id>`. */
@@ -190,14 +224,16 @@ const jobLine = (job) => [`${job.agent}: ${job.task}`, job.result ?? 'running', 
   .filter(Boolean).join(', ');
 
 /**
- * The note's facts, as lines.
+ * The hand-over's facts, as lines, the pull request first.
  * @param {ReturnType<typeof handOver>} done
  * @returns {string[]}
  */
 export function noteLines(done) {
   const kind = done.patch ? 'a patch' : { feat: 'a feature', fix: 'a fix', chore: 'a chore' }[done.kind] ?? done.kind;
+  const brought = done.merged ? `origin/${done.base} merged in` : `rebased on origin/${done.base}`;
   const lines = [
-    `Branch: ${done.branch}, rebased on origin/${done.base}${done.patch ? ' (a patch: it ships from main)' : ''}`,
+    ...(done.pullRequest ? [`Pull request: ${done.pullRequest.url}`] : []),
+    `Branch: ${done.branch}, ${brought}${done.patch ? ' (a patch: it ships from main)' : ''}`,
     `Issues: ${done.issues.map((n) => `#${n}`).join(', ') || 'none'} (${kind})`,
     'Commits:',
     ...done.commits.map((c) => `  ${c.sha} ${c.subject}`),
@@ -210,14 +246,15 @@ export function noteLines(done) {
 }
 
 function parse(argv) {
-  const flags = { test: [] };
+  const flags = { test: [], followUp: [] };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--dry-run') flags.dryRun = true;
-    else if (['--test', '--base', '--cwd', '--data'].includes(arg)) {
+    else if (['--test', '--base', '--title', '--walkthrough', '--follow-up', '--cwd', '--data'].includes(arg)) {
       const v = argv[i + 1];
       if (v === undefined || v.startsWith('--')) throw new Error(`${arg} needs a value`);
       if (arg === '--test') flags.test.push(v);
+      else if (arg === '--follow-up') flags.followUp.push(v);
       else flags[arg.slice(2)] = v;
       i += 1;
     } else throw new Error(`"${arg}" is not an option`);
@@ -228,16 +265,20 @@ function parse(argv) {
 
 function main(argv) {
   const flags = parse(argv);
-  const done = handOver(flags.cwd ?? process.cwd(), flags.data, { tests: flags.test, base: flags.base, dryRun: flags.dryRun });
+  const done = handOver(flags.cwd ?? process.cwd(), flags.data, {
+    tests: flags.test, base: flags.base, title: flags.title, walkthrough: flags.walkthrough, followUps: flags.followUp, dryRun: flags.dryRun,
+  });
   if (flags.dryRun) {
-    console.log(`Would rebase ${done.branch} on origin/${done.base}${done.patch ? ' (a patch)' : ''}, check its commits, run ${done.tests.join('; ') || 'no tests'}, push it and mark it handed over.`);
+    console.log(`Would bring ${done.branch} up to origin/${done.base}${done.patch ? ' (a patch)' : ''} (a rebase while it has never been pushed, else a merge), `
+      + `check its commits, run ${done.tests.join('; ') || 'no tests'}, push it, open its pull request and mark it handed over.`);
     return;
   }
-  console.log(`${done.branch} is handed over.`);
+  const pr = done.pullRequest;
+  console.log(`${done.branch} is handed over: its pull request is ${pr.url}${pr.opened ? '' : ' (already open)'}.`);
   if (done.level === 'managed') {
-    console.log(sendTo(done));
+    console.log('It waits on Jason\'s look and his "merge it"; then this session merges it with finish.mjs. The facts:');
   } else {
-    console.log('A basics project: this session ships it, on Jason\'s yes. The facts:');
+    console.log('A basics project: this session ships it with ship.mjs --branch, on Jason\'s yes. The facts:');
   }
   for (const line of noteLines(done)) console.log(`  ${line}`);
   for (const problem of done.problems) console.error(problem);

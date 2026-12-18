@@ -1,13 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { closingWords, handOver, noteLines, sendTo } from '../plugins/devkit/scripts/hand-over.mjs';
+import { closingWords, handOver, noteLines, pullRequestBody } from '../plugins/devkit/scripts/hand-over.mjs';
 import { endJob, readWork, startJob } from '../plugins/devkit/scripts/lib/work.mjs';
 import { run } from '../plugins/devkit/scripts/lib/run.mjs';
-import { dropRole, recordArchitect, takeRole } from '../plugins/devkit/scripts/lib/role.mjs';
 import { claimPiece, commitOn, ghFake, moveOver, piece, project } from './helpers.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'devkit', 'scripts', 'hand-over.mjs');
@@ -32,25 +31,81 @@ const onOrigin = (p, branch) => {
 };
 const entry = (p, branch) => readWork(p.data, 'o/n').find((e) => e.branch === branch);
 
-test('hands over: rebases on origin/develop, runs the tests once, pushes, marks the board and sets building', () => {
+/**
+ * gh as a hand-over meets it: `open` the pull requests already open for the
+ * branch, a new one made at #7, the lead issue titled `title`. The body file
+ * of each `gh pr create` is kept in `.bodies`, read while it is there.
+ */
+function gh({ open = [], title = 'The bills list' } = {}) {
+  const fake = ghFake({
+    gh: '', 'gh pr list': JSON.stringify(open), 'gh pr create': 'https://github.com/o/n/pull/7', 'gh issue view': title,
+  });
+  const bodies = [];
+  const exec = (cmd, args, opts) => {
+    if (cmd === 'gh' && args[0] === 'pr' && args[1] === 'create') bodies.push(readFileSync(args[args.indexOf('--body-file') + 1], 'utf8'));
+    return fake(cmd, args, opts);
+  };
+  exec.calls = fake.calls;
+  exec.bodies = bodies;
+  return exec;
+}
+
+test('hands over: rebases on origin/develop, runs the tests once, pushes, opens its pull request, marks the board and sets to-look', () => {
   const p = project();
-  takeRole(p.data, 'o/n', { sessionId: 'rm', title: 'Release manager (v0.2.0)' });
   const w = piece(p, 'feat/12-bills', { issues: [12] });
   commitOn(p.dir, 'develop', { 'other.txt': 'more\n' }, 'Another piece.\n\nReports: #2');
   p.git('push', '-q', 'origin', 'develop');
-  const exec = ghFake();
+  const exec = gh();
   const runTest = tests();
   const done = handOver(w.tree, p.data, { tests: ['node --test test/bills.test.mjs'], exec, runTest });
   assert.deepEqual(runTest.ran, ['node --test test/bills.test.mjs']);
   assert.equal(onOrigin(p, 'feat/12-bills'), w.git('rev-parse', 'HEAD'));
   assert.equal(w.git('rev-parse', 'HEAD~1'), run('git', ['rev-parse', 'refs/heads/develop'], { cwd: p.bare }), 'rebased on the latest develop');
   assert.equal(entry(p, 'feat/12-bills').state, 'handed-over');
-  assert.ok(exec.calls.some((c) => c.startsWith('gh issue edit 12 --repo o/n --add-label building')), exec.calls.join('\n'));
+  assert.ok(exec.calls.some((c) => c.startsWith('gh issue edit 12 --repo o/n --add-label to-look')), exec.calls.join('\n'));
+  assert.ok(exec.calls.some((c) => c.startsWith('gh pr create --repo o/n --base develop --head feat/12-bills --title The bills list --body-file ')),
+    exec.calls.join('\n'));
+  assert.ok(exec.calls.some((c) => c.startsWith('gh issue view 12 --repo o/n')), 'the title is the lead issue\'s');
+  assert.deepEqual(done.pullRequest, { number: 7, url: 'https://github.com/o/n/pull/7', opened: true });
   assert.equal(done.base, 'develop');
   assert.equal(done.patch, false);
-  assert.equal(done.manager, 'Release manager (v0.2.0)');
+  assert.equal('manager' in done || 'architect' in done, false, 'the note names no one to send it to: the pull request is the record');
   assert.deepEqual(done.issues, [12]);
   assert.equal(done.commits.length, 1);
+  assert.match(noteLines(done)[0], /^Pull request: https:\/\/github\.com\/o\/n\/pull\/7$/);
+});
+
+test('the pull request\'s title and body: --title, one Reports line per issue, the walkthrough and the follow-ups', () => {
+  const p = project();
+  const w = piece(p, 'feat/12-bills', { issues: [12, 13], message: 'The bills list.\n\nReports: #12, #13' });
+  const exec = gh();
+  handOver(w.tree, p.data, {
+    tests: ['none'], title: 'Bills and due dates', walkthrough: 'https://claude.ai/code/artifact/abc', followUps: ['#20', 'The empty list needs a picture'],
+    exec, runTest: tests(),
+  });
+  assert.ok(exec.calls.some((c) => c.startsWith('gh pr create --repo o/n --base develop --head feat/12-bills --title Bills and due dates --body-file')));
+  assert.equal(exec.calls.some((c) => c.startsWith('gh issue view')), false, 'a title given is not looked up');
+  assert.deepEqual(exec.bodies, ['Reports: #12\nReports: #13\n\nWalkthrough: https://claude.ai/code/artifact/abc\n\n## Follow-ups\n\n- #20\n- The empty list needs a picture\n']);
+  assert.equal(pullRequestBody({ issues: [12], followUps: [] }), 'Reports: #12\n\n## Follow-ups\n\nNone.\n');
+  for (const n of [12, 13]) assert.ok(exec.calls.some((c) => c.startsWith(`gh issue edit ${n} --repo o/n --add-label to-look`)));
+});
+
+test('a pull request already open is kept, its body not rewritten', () => {
+  const p = project();
+  const w = piece(p, 'feat/12-bills', { issues: [12] });
+  const exec = gh({ open: [{ number: 5, url: 'https://github.com/o/n/pull/5' }] });
+  const done = handOver(w.tree, p.data, { tests: ['none'], exec, runTest: tests() });
+  assert.deepEqual(done.pullRequest, { number: 5, url: 'https://github.com/o/n/pull/5', opened: false });
+  assert.equal(exec.calls.some((c) => c.startsWith('gh pr create') || c.startsWith('gh pr edit')), false, exec.calls.join('\n'));
+  assert.ok(exec.calls.some((c) => c.startsWith('gh pr list --repo o/n --head feat/12-bills --state open')));
+});
+
+test('a pull request that cannot be opened stops the hand-over after the push, saying to run it again', () => {
+  const p = project();
+  const w = piece(p, 'feat/12-bills', { issues: [12] });
+  const exec = ghFake({ gh: '', 'gh pr list': '[]', 'gh issue view': 'The bills list', 'gh pr create': new Error('HTTP 502') });
+  assert.throws(() => handOver(w.tree, p.data, { tests: ['none'], exec, runTest: tests() }), /feat\/12-bills is pushed, but its pull request could not be opened.*HTTP 502.*run this again/s);
+  assert.equal(entry(p, 'feat/12-bills').state, 'building', 'not handed over yet');
 });
 
 test('the hand-back names every job on the branch, ended or running, and the note lists them', () => {
@@ -59,7 +114,7 @@ test('the hand-back names every job on the branch, ended or running, and the not
   startJob(p.data, 'o/n', 'feat/12-bills', { agent: 'codex', task: 'task 3', log: 'C:/logs/run 3.log', ref: 'thread-3' });
   endJob(p.data, 'o/n', 'feat/12-bills', { ref: 'thread-3', result: 'ok' });
   startJob(p.data, 'o/n', 'feat/12-bills', { agent: 'codex', task: 'task 4' });
-  const done = handOver(w.tree, p.data, { tests: ['none'], exec: ghFake(), runTest: tests() });
+  const done = handOver(w.tree, p.data, { tests: ['none'], exec: gh(), runTest: tests() });
   assert.deepEqual(done.jobs, [
     { agent: 'codex', task: 'task 3', result: 'ok', log: 'C:/logs/run 3.log', ref: 'thread-3' },
     { agent: 'codex', task: 'task 4', result: null, log: null, ref: null },
@@ -74,7 +129,7 @@ test('the hand-back names every job on the branch, ended or running, and the not
 test('a hand-back with no jobs says so in the note', () => {
   const p = project();
   const w = piece(p, 'feat/12-bills', { issues: [12] });
-  const done = handOver(w.tree, p.data, { tests: ['none'], exec: ghFake(), runTest: tests() });
+  const done = handOver(w.tree, p.data, { tests: ['none'], exec: gh(), runTest: tests() });
   assert.deepEqual(done.jobs, []);
   assert.ok(noteLines(done).includes('Jobs: none'));
 });
@@ -82,7 +137,7 @@ test('a hand-back with no jobs says so in the note', () => {
 test('a patch rebases on origin/main and says it is a patch', () => {
   const p = project();
   const w = piece(p, 'fix/14-total', { base: 'main', issues: [14] });
-  const done = handOver(w.tree, p.data, { tests: ['none'], exec: ghFake(), runTest: tests() });
+  const done = handOver(w.tree, p.data, { tests: ['none'], exec: gh(), runTest: tests() });
   assert.equal(done.patch, true);
   assert.equal(done.base, 'main');
   assert.equal(existsSync(join(w.tree, 'finished.txt')), false, 'no unreleased work from develop');
@@ -94,6 +149,19 @@ test('refuses a commit with no Reports line, naming it, and pushes nothing', () 
   const w = piece(p, 'feat/12-bills', { message: 'The bills list.' });
   assert.throws(() => handOver(w.tree, p.data, { tests: ['none'], exec: ghFake(), runTest: tests() }),
     (err) => /Reports: #n/.test(err.message) && err.message.includes(w.git('rev-parse', '--short', 'HEAD')) && /The bills list\./.test(err.message));
+  assert.equal(onOrigin(p, 'feat/12-bills'), null);
+  assert.equal(entry(p, 'feat/12-bills').state, 'building');
+});
+
+test('refuses a commit that reports an issue the branch does not answer, naming it, and pushes nothing', () => {
+  const p = project();
+  const w = piece(p, 'feat/12-bills', { issues: [12] });
+  writeFileSync(join(w.tree, 'menu.txt'), 'menu\n');
+  w.git('add', '-A');
+  w.git('commit', '-q', '-m', 'The menu fix.\n\nReports: #30');
+  assert.throws(() => handOver(w.tree, p.data, { tests: ['none'], exec: gh(), runTest: tests() }),
+    (err) => err.message.includes(`${w.git('rev-parse', '--short', 'HEAD')} "The menu fix."`)
+      && /reports #30, which this branch does not answer \(it answers #12\): move that work to its own branch/.test(err.message));
   assert.equal(onOrigin(p, 'feat/12-bills'), null);
   assert.equal(entry(p, 'feat/12-bills').state, 'building');
 });
@@ -145,19 +213,40 @@ test('without --test it refuses, and --test none hands over saying no tests ran'
   assert.equal(r.status, 1);
   assert.match(r.stderr, /--test/);
   const runTest = tests();
-  const done = handOver(w.tree, p.data, { tests: ['none'], exec: ghFake(), runTest });
+  const done = handOver(w.tree, p.data, { tests: ['none'], exec: gh(), runTest });
   assert.deepEqual(runTest.ran, []);
   assert.deepEqual(done.tests, []);
 });
 
-test('a branch already pushed is pushed again after its rebase', () => {
+test('a branch already pushed has origin/develop merged in, not a rebase, and is pushed again with no force', () => {
   const p = project();
   const w = piece(p, 'feat/12-bills');
   w.git('push', '-q', '-u', 'origin', 'feat/12-bills');
+  const pushed = w.git('rev-parse', 'HEAD');
   commitOn(p.dir, 'develop', { 'other.txt': 'more\n' }, 'Another piece.\n\nReports: #2');
   p.git('push', '-q', 'origin', 'develop');
-  handOver(w.tree, p.data, { tests: ['none'], exec: ghFake(), runTest: tests() });
+  const exec = gh();
+  const done = handOver(w.tree, p.data, { tests: ['none'], exec, runTest: tests() });
   assert.equal(onOrigin(p, 'feat/12-bills'), w.git('rev-parse', 'HEAD'));
+  assert.equal(w.git('rev-parse', 'HEAD^1'), pushed, 'the pushed commits are kept as they were');
+  assert.equal(w.git('rev-parse', 'HEAD^2'), run('git', ['rev-parse', 'refs/heads/develop'], { cwd: p.bare }), 'develop merged in');
+  assert.deepEqual(done.commits.map((c) => c.subject), ['The work on feat/12-bills.'], 'the merge commit is skipped by the check');
+  assert.equal(done.merged, true);
+  assert.match(noteLines(done)[1], /^Branch: feat\/12-bills, origin\/develop merged in$/);
+});
+
+test('a merge of origin/develop that stops on a conflict is undone and nothing is pushed', () => {
+  const p = project();
+  const w = piece(p, 'feat/12-bills', { files: { 'shared.txt': 'mine\n' } });
+  w.git('push', '-q', '-u', 'origin', 'feat/12-bills');
+  const pushed = w.git('rev-parse', 'HEAD');
+  commitOn(p.dir, 'develop', { 'shared.txt': 'theirs\n' }, 'Theirs.\n\nReports: #2');
+  p.git('push', '-q', 'origin', 'develop');
+  assert.throws(() => handOver(w.tree, p.data, { tests: ['none'], exec: gh(), runTest: tests() }),
+    (err) => /merge of origin\/develop stopped on a conflict/.test(err.message) && /shared\.txt/.test(err.message));
+  assert.equal(w.git('rev-parse', 'HEAD'), pushed, 'the merge is undone');
+  assert.equal(w.git('status', '--porcelain'), '');
+  assert.equal(entry(p, 'feat/12-bills').state, 'building');
 });
 
 test('--dry-run moves nothing and says what it would do', () => {
@@ -176,39 +265,33 @@ test("the piece's untracked .superpowers folder does not stop a hand-over, and o
   const w = piece(p, 'feat/12-bills', { issues: [12] });
   mkdirSync(join(w.tree, '.superpowers', 'sdd'), { recursive: true });
   writeFileSync(join(w.tree, '.superpowers', 'sdd', 'ledger.md'), 'Task 1 done\n');
-  const done = handOver(w.tree, p.data, { tests: ['none'], exec: ghFake(), runTest: tests() });
+  const done = handOver(w.tree, p.data, { tests: ['none'], exec: gh(), runTest: tests() });
   assert.equal(done.branch, 'feat/12-bills');
   assert.equal(onOrigin(p, 'feat/12-bills'), w.git('rev-parse', 'HEAD'));
 
   const v = piece(p, 'feat/13-totals', { issues: [13] });
   writeFileSync(join(v.tree, 'left-out.txt'), 'not committed\n');
-  assert.throws(() => handOver(v.tree, p.data, { tests: ['none'], exec: ghFake(), runTest: tests() }), /uncommitted changes/);
+  assert.throws(() => handOver(v.tree, p.data, { tests: ['none'], exec: gh(), runTest: tests() }), /uncommitted changes/);
 });
 
 test('a piece built on a finished piece whose branch is gone from origin rebases on develop', () => {
   const p = project();
   const w = piece(p, 'feat/15-on-top', { issues: [15] });
   claimPiece(p, 'feat/15-on-top', { issues: [15], base: 'feat/10-under', tree: w.tree });
-  const done = handOver(w.tree, p.data, { tests: ['none'], exec: ghFake(), runTest: tests() });
+  const done = handOver(w.tree, p.data, { tests: ['none'], exec: gh(), runTest: tests() });
   assert.equal(done.base, 'develop');
   assert.equal(done.patch, false);
   assert.equal(onOrigin(p, 'feat/15-on-top'), w.git('rev-parse', 'HEAD'));
 });
 
-test('in a moved project the hand-back goes to the Architect, whoever holds the release role', () => {
+test('in a moved project the hand-over is the same, and the command line names no one to send the note to', () => {
   const p = project();
   moveOver(p);
-  recordArchitect(p.data, 'o/n', { sessionId: 'arch-1', title: 'EP Architect · RC v0.2.0' });
-  dropRole(p.data, 'o/n');
   const w = piece(p, 'feat/12-bills', { issues: [12] });
-  const done = handOver(w.tree, p.data, { tests: ['none'], dryRun: true, exec: ghFake() });
-  assert.equal(done.architect, 'EP Architect · RC v0.2.0');
+  const done = handOver(w.tree, p.data, { tests: ['none'], dryRun: true, exec: gh() });
+  assert.equal(done.pullRequest, null);
   const cli = spawnSync(process.execPath, [SCRIPT, '--test', 'none', '--dry-run', '--cwd', w.tree, '--data', p.data], { encoding: 'utf8' });
   assert.equal(cli.status, 0, cli.stderr);
-});
-
-test('a hand-over line names the Architect in a moved project, and says so when none is recorded', () => {
-  assert.match(sendTo({ split: true, architect: 'EP Architect · RC v0.2.0', manager: 'X' }), /^Send this note to the Architect, "EP Architect · RC v0\.2\.0"/);
-  assert.match(sendTo({ split: true, architect: null, manager: 'X' }), /^Send this note to the Architect \(none is recorded/);
-  assert.match(sendTo({ split: false, manager: 'Release manager (v0.2.0)' }), /^Send this note to Release manager \(v0\.2\.0\)/);
+  assert.match(cli.stdout, /open its pull request/);
+  assert.doesNotMatch(cli.stdout, /Architect|release manager|Send this note/);
 });
