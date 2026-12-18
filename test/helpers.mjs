@@ -2,7 +2,6 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { move } from '../plugins/devkit/scripts/refresh.mjs';
-import { takeRole } from '../plugins/devkit/scripts/lib/role.mjs';
 import { run } from '../plugins/devkit/scripts/lib/run.mjs';
 import { claim, cloneOf } from '../plugins/devkit/scripts/lib/work.mjs';
 
@@ -164,15 +163,12 @@ export function ghFake(table = { gh: '' }) {
 }
 
 /**
- * Move project `p` over with the move itself (refresh.mjs --move), as the
- * release role's holder `holder`: roles split and the acronym in its
- * settings, both sections, committed on develop (in the worktree that has it
- * checked out, if one does) and pushed to origin's develop through the push
- * guard's git hook, which is installed; `holder` recorded as the Architect
- * and still holding the role. Main is left as it was, as a moved project's
- * main lags until its next release.
+ * Move project `p` over with the move itself (refresh.mjs --move): roles
+ * split and the acronym in its settings, both sections, committed on develop
+ * (in the worktree that has it checked out, if one does) and pushed to
+ * origin's develop through the push guard's git hook, which is installed.
+ * Main is left as it was, as a moved project's main lags until its next release.
  */
-export function moveOver(p, { holder = 'integrator-1', title = 'Portal Integrator · v0.2.0' } = {}) {
-  takeRole(p.data, 'o/n', { sessionId: holder, title });
-  move(p.dir, { as: holder, data: p.data, apply: true });
+export function moveOver(p) {
+  move(p.dir, { data: p.data, apply: true });
 }

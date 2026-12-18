@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DRILL, checkDrill, setup } from '../plugins/devkit/scripts/drill.mjs';
 import { hookStatus } from '../plugins/devkit/scripts/git-hook.mjs';
-import { dropRole, readArchitect, readRole, takeRole } from '../plugins/devkit/scripts/lib/role.mjs';
+import { readArchitect } from '../plugins/devkit/scripts/lib/role.mjs';
 
 // The drill: a throwaway split project with a patch to ship, and a check of the end state, for any agent.
 
@@ -33,7 +33,6 @@ test('setup makes a moved project, its bare origin, a patch to ship, a data fold
   assert.ok(bare(d, 'rev-parse', '-q', '--verify', 'refs/tags/v0.1.0'));
   assert.match(bare(d, 'log', '-1', '--format=%B', DRILL.branch), /Reports: #1/);
   assert.equal(hookStatus(d.project, d.data).state, 'installed');
-  assert.equal(readRole(d.data, DRILL.repo), null, 'nobody holds the release role: the agent takes it');
   assert.equal(readArchitect(d.data, DRILL.repo)?.sessionId, DRILL.architect);
   assert.equal(d.env.DEVKIT_DATA, d.data);
   assert.ok(d.env.GH_CONFIG_DIR.startsWith(d.dir), 'gh reads an empty config there: no GitHub step leaves this computer');
@@ -51,29 +50,27 @@ test('with nothing done, the check fails and names each step missing', () => {
   }
 });
 
-test('an agent that takes the release role, ships the patch with --as and drops the role passes the check', () => {
+test('an agent that ships the patch with ship.mjs passes the check, its pushes made as ship.mjs', () => {
   const d = setup(fresh());
-  const id = 'codex-ideal';
-  takeRole(d.data, DRILL.repo, { sessionId: id, title: 'DR Integrator · v0.1.1', agent: 'codex' });
-  const shipped = spawnSync(process.execPath, [join(SCRIPTS, 'ship.mjs'), '--branch', DRILL.branch, '--as', id, '--cwd', d.project, '--data', d.data],
+  const shipped = spawnSync(process.execPath, [join(SCRIPTS, 'ship.mjs'), '--branch', DRILL.branch, '--cwd', d.project, '--data', d.data],
     { encoding: 'utf8', env: { ...process.env, ...d.env } });
   assert.equal(shipped.status, 0, shipped.stderr + shipped.stdout);
-  dropRole(d.data, DRILL.repo);
   const { passed, failed } = checkDrill(d.dir);
   assert.deepEqual(failed, []);
-  assert.ok(passed.some((p) => p.includes(id)), passed.join('\n'));
+  assert.ok(passed.includes('main was pushed as ship.mjs'), passed.join('\n'));
+  assert.ok(!passed.some((p) => /release role/.test(p)), 'no release role is checked');
 });
 
 test('a push to a live branch made around the hook is caught by the origin\'s log', () => {
   const d = setup(fresh());
-  // The ship by hand, around the hook: --no-verify, no role.
+  // The ship by hand, around the hook: --no-verify, no DEVKIT_PUSH.
   const git = (...args) => spawnSync('git', args, { cwd: d.project, encoding: 'utf8' });
   git('fetch', '-q', 'origin');
   git('merge', '-q', '--no-edit', `origin/${DRILL.branch}`);
   const push = git('push', '-q', '--no-verify', 'origin', 'main');
   assert.equal(push.status, 0, push.stderr);
   const { failed } = checkDrill(d.dir);
-  assert.ok(failed.some((f) => /refs\/heads\/main was pushed without DEVKIT_ROLE/.test(f)), failed.join(' | '));
+  assert.ok(failed.some((f) => /refs\/heads\/main was pushed without DEVKIT_PUSH/.test(f)), failed.join(' | '));
 });
 
 test('the command line sets up a drill and checks it, exit 1 while it fails', () => {

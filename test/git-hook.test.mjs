@@ -6,15 +6,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { hookStatus, install, remove } from '../plugins/devkit/scripts/git-hook.mjs';
-import { takeRole } from '../plugins/devkit/scripts/lib/role.mjs';
 import { run } from '../plugins/devkit/scripts/lib/run.mjs';
 import { commitOn, project } from './helpers.mjs';
 
 const SCRIPT = fileURLToPath(new URL('../plugins/devkit/scripts/git-hook.mjs', import.meta.url));
 
-/** The environment of a plain terminal: no Claude variables, no DEVKIT_ROLE. */
+/** The environment of a plain terminal: no Claude variables, no DEVKIT_PUSH. */
 function plainEnv(extra = {}) {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^CLAUDE/i.test(key) && key !== 'DEVKIT_ROLE'));
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^CLAUDE/i.test(key) && !/^DEVKIT_(PUSH|ROLE)$/.test(key)));
   return { ...env, ...extra };
 }
 
@@ -28,7 +27,7 @@ function push(cwd, args, extra = {}) {
   }
 }
 
-/** A project that has moved: its settings say split, committed on main and develop; the role held by `integrator-1`. */
+/** A project that has moved: its settings say split, committed on main and develop. */
 function movedProject() {
   const p = project();
   const file = join(p.dir, '.claude', 'dev-toolkit.json');
@@ -36,7 +35,6 @@ function movedProject() {
   writeFileSync(file, `${JSON.stringify(settings, null, 2)}\n`);
   p.git('commit', '-q', '-am', 'The project moves.');
   commitOn(p.dir, 'develop', { '.claude/dev-toolkit.json': `${JSON.stringify(settings, null, 2)}\n` }, 'The project moves, on develop.');
-  takeRole(p.data, 'o/n', { sessionId: 'integrator-1', title: 'P Integrator · v0.2.0' });
   return p;
 }
 
@@ -44,7 +42,7 @@ const hooks = (p) => join(p.dir, '.git', 'hooks');
 /** The same folder, however each path spells it (short names, slashes, case). */
 const sameFolder = (a, b) => assert.equal(realpathSync.native(a).toLowerCase(), realpathSync.native(b).toLowerCase());
 
-test('installed in a moved project: a feature branch pushes, main and develop only with the holder\'s DEVKIT_ROLE', () => {
+test('installed in a moved project: a feature branch pushes, main and develop only with a toolkit script\'s DEVKIT_PUSH', () => {
   const p = movedProject();
   const done = install(p.dir, p.data);
   sameFolder(done.folder, hooks(p));
@@ -59,12 +57,12 @@ test('installed in a moved project: a feature branch pushes, main and develop on
   const toMain = push(p.dir, ['origin', 'main']);
   assert.equal(toMain.ok, false);
   assert.match(toMain.stderr, /this push to main is refused/);
-  assert.match(toMain.stderr, /P Integrator · v0\.2\.0/);
+  assert.match(toMain.stderr, /finish\.mjs/);
   assert.equal(push(p.dir, ['origin', 'develop']).ok, false);
-  assert.equal(push(p.dir, ['origin', 'main'], { DEVKIT_ROLE: 'architect-1' }).ok, false);
+  assert.equal(push(p.dir, ['origin', 'main'], { DEVKIT_ROLE: 'integrator-1' }).ok, false, 'the old variable is no pass');
 
-  assert.equal(push(p.dir, ['origin', 'main'], { DEVKIT_ROLE: 'integrator-1' }).ok, true);
-  assert.equal(push(p.dir, ['origin', 'develop'], { DEVKIT_ROLE: 'integrator-1' }).ok, true);
+  assert.equal(push(p.dir, ['origin', 'main'], { DEVKIT_PUSH: 'ship.mjs' }).ok, true);
+  assert.equal(push(p.dir, ['origin', 'develop'], { DEVKIT_PUSH: 'ship.mjs' }).ok, true);
   assert.equal(run('git', ['rev-parse', 'refs/heads/main'], { cwd: p.bare }), p.git('rev-parse', 'main'));
 });
 
@@ -77,7 +75,7 @@ test('a push from a linked worktree meets the same hook', () => {
   git('commit', '-q', '--allow-empty', '-m', 'A piece.');
   assert.equal(push(tree, ['origin', 'feat/13-x']).ok, true);
   assert.equal(push(tree, ['origin', 'HEAD:develop']).ok, false);
-  assert.equal(push(tree, ['origin', 'HEAD:develop'], { DEVKIT_ROLE: 'integrator-1' }).ok, true);
+  assert.equal(push(tree, ['origin', 'HEAD:develop'], { DEVKIT_PUSH: 'ship.mjs' }).ok, true);
 });
 
 test('a project that has not moved pushes main as before, hook or no hook', () => {
@@ -96,7 +94,7 @@ test('core.hooksPath outside the work tree is where it goes, and it works there'
   assert.ok(existsSync(join(folder, 'pre-push')));
   assert.ok(!existsSync(join(hooks(p), 'pre-push')));
   assert.equal(push(p.dir, ['origin', 'main']).ok, false);
-  assert.equal(push(p.dir, ['origin', 'main'], { DEVKIT_ROLE: 'integrator-1' }).ok, true);
+  assert.equal(push(p.dir, ['origin', 'main'], { DEVKIT_PUSH: 'ship.mjs' }).ok, true);
 });
 
 test('core.hooksPath inside the work tree is refused, saying why, and nothing changes', () => {
@@ -166,14 +164,14 @@ test('install twice chains one hook, not two; status says each state; remove put
   assert.equal(hookStatus(p.dir, p.data).state, 'another pre-push');
 });
 
-test('a data folder with a quote and spaces is written into the hook safely', () => {
+test('a data folder with a quote and spaces is written into the hook safely, and the hook still runs', () => {
   const p = movedProject();
   const data = join(mkdtempSync(join(tmpdir(), 'devkit data ')), "it's here");
   mkdirSync(data);
-  takeRole(data, 'o/n', { sessionId: 'integrator-2', title: 'T' });
   install(p.dir, data);
-  assert.equal(push(p.dir, ['origin', 'main'], { DEVKIT_ROLE: 'integrator-1' }).ok, false);
-  assert.equal(push(p.dir, ['origin', 'main'], { DEVKIT_ROLE: 'integrator-2' }).ok, true);
+  assert.equal(hookStatus(p.dir, data).state, 'installed');
+  assert.equal(push(p.dir, ['origin', 'main']).ok, false);
+  assert.equal(push(p.dir, ['origin', 'main'], { DEVKIT_PUSH: 'ship.mjs' }).ok, true);
 });
 
 test('the command line: install, status and remove, plain and --json', () => {

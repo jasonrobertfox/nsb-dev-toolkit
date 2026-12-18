@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// The release role's git hook, for any agent: put it into a clone, say
+// The push guard's git hook, for any agent: put it into a clone, say
 // whether it is there and current, or take it out. The hook (hooks/pre-push.mjs,
 // copied in as devkit-pre-push.mjs beside a small sh `pre-push` holding the
-// data folder) stops a push to a live branch in a moved project unless
-// DEVKIT_ROLE names the release role's holder.
+// data folder) stops a push to a live branch in a moved project unless it
+// carries DEVKIT_PUSH, which only the toolkit's own scripts set.
 // - The hooks folder is git's own: core.hooksPath where it is set, else the
 //   common .git/hooks, which every worktree of the clone shares.
 // - A pre-push the toolkit did not write is kept as pre-push.before-devkit

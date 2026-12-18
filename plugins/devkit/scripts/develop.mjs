@@ -2,20 +2,18 @@
 // Make a project's develop branch and the release manager's checkout of it,
 // `.claude/worktrees/develop` under the main checkout. It takes the local
 // develop where there is one, else origin's (tracking it), else makes it from
-// --from (default origin's main). It never pushes: the release manager pushes
-// develop by hand, and only once the whole check has passed on it. In a moved
-// project (`roles: "split"`) only the session holding the release role makes
-// it, naming itself with --as <id>, and the checkout is the Integrator's own,
+// --from (default origin's main). It never pushes. In a moved project
+// (`roles: "split"`) the checkout is the one ship.mjs works in,
 // `.claude/worktrees/integrate`, on no branch, at origin's develop (else the
 // local one): develop may stay checked out elsewhere, such as an old develop
-// checkout or the live folder, which this leaves as they are.
-// Usage: node develop.mjs --cwd <dir> [--from <ref>] [--as <id> --data <dir>] [--json]
+// checkout or the live folder, which this leaves as they are. Any session
+// makes it: there is no release role, and --as is accepted and ignored.
+// Usage: node develop.mjs --cwd <dir> [--from <ref>] [--data <dir>] [--json]
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { isMain } from './lib/main.mjs';
 import { projectSettings } from './lib/project.mjs';
-import { requireReleaseRole } from './lib/release-role.mjs';
 import { run } from './lib/run.mjs';
 import { SettingsError } from './lib/settings.mjs';
 
@@ -61,13 +59,13 @@ function isWorktree(exec, cwd, folder) {
  * Make the develop branch and its checkout, where they are not already there.
  * @param {string} projectDir any folder in the project, a worktree included
  * @param {{ from?: string, as?: string, dataDir?: string }} opts `from`: the commit a new develop starts at; refused when
- *   origin already has develop. `as` and `dataDir`: in a moved project, the release role holder's id and the data folder
+ *   origin already has develop. `as` and `dataDir` are accepted and not needed: there is no release role
  * @param {Exec} exec
  * @returns {{ branch: string, worktree: string, made: boolean, onOrigin: boolean, problems: string[],
  *   integrate: boolean, oldDevelop: string | null }}
  *   `integrate`: the checkout is the Integrator's, on no branch (split roles); `oldDevelop`: then, the old develop checkout left as it is, if there is one
  */
-export function develop(projectDir, { from, as, dataDir } = {}, exec = run) {
+export function develop(projectDir, { from } = {}, exec = run) {
   const { root, common } = mainCheckout(projectDir, exec);
   let settings = null;
   try {
@@ -75,7 +73,6 @@ export function develop(projectDir, { from, as, dataDir } = {}, exec = run) {
   } catch (err) {
     if (!(err instanceof SettingsError && err.code === 'missing')) throw err;
   }
-  requireReleaseRole(settings, dataDir, as);
   const main = settings?.branches.main ?? 'main';
   const branch = settings?.branches.develop ?? 'develop';
   const git = (...args) => exec('git', args, { cwd: root });
@@ -151,7 +148,7 @@ export function develop(projectDir, { from, as, dataDir } = {}, exec = run) {
 
 // The command line.
 
-const USAGE = 'Usage: develop.mjs --cwd <dir> [--from <ref>] [--as <id> --data <dir>] [--json]';
+const USAGE = 'Usage: develop.mjs --cwd <dir> [--from <ref>] [--data <dir>] [--json]';
 
 function parse(argv) {
   const flags = {};
@@ -173,7 +170,8 @@ function parse(argv) {
 
 function main(argv) {
   const flags = parse(argv);
-  const done = develop(flags.cwd ?? process.cwd(), { from: flags.from, as: flags.as, dataDir: flags.data }, run);
+  // --as and --data are accepted and not needed: there is no release role.
+  const done = develop(flags.cwd ?? process.cwd(), { from: flags.from }, run);
   if (flags.json) {
     console.log(JSON.stringify(done, null, 2));
     return;

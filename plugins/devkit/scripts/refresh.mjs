@@ -7,18 +7,18 @@
 // works on what it has: it is never given a develop. It never drops a line
 // unnamed: while a section holds lines its template lacks (a project's own,
 // or a rule the toolkit has since changed or let go), it names them and
-// writes nothing, until --drop lets them go. The session holding the release
-// role runs it on develop at the start of a release, and the sections ride
-// with that release.
+// writes nothing, until --drop lets them go. It runs on develop at the start
+// of a release, and the sections ride with that release.
 //
-// With --move, the session holding the release role (the Architect, on its
-// first run in a project that has not moved) moves the project to Architect,
-// builders and Integrator in one step: roles "split" and the acronym in the
-// settings, both sections, the push guard's git hook, itself recorded as the
-// Architect, and one commit on develop (main where origin has no develop)
-// that it pushes itself through the hook, as the role holder.
+// With --move, the Architect, on its first run in a project that has not
+// moved, moves the project to Architect, builders and Integrator in one step:
+// roles "split" and the acronym in the settings, both sections, the push
+// guard's git hook, and one commit on develop (main where origin has no
+// develop) that it pushes itself through the hook, with DEVKIT_PUSH
+// (lib/protected-push.mjs). It records no one: the Architect records itself
+// with role.mjs architect. There is no release role: --as is accepted and ignored.
 // Usage: node refresh.mjs --cwd <dir> [--dry-run] [--drop]
-//        node refresh.mjs --move --as <id> --cwd <dir> --data <dir> [--dry-run] [--drop]
+//        node refresh.mjs --move --cwd <dir> --data <dir> [--dry-run] [--drop]
 // Prints each change, or "nothing to change"; named lines or a refusal exit 1.
 
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -29,8 +29,7 @@ import { hookStatus, install } from './git-hook.mjs';
 import { isMain } from './lib/main.mjs';
 import { run } from './lib/run.mjs';
 import { projectFile, projectSettings } from './lib/project.mjs';
-import { asRoleHolder, requireReleaseRole } from './lib/release-role.mjs';
-import { readArchitect, readRole, recordArchitect } from './lib/role.mjs';
+import { asToolkitPush } from './lib/protected-push.mjs';
 import { SECTION_END, SECTION_START, extraLines, sectionFor, sectionOf } from './lib/section.mjs';
 import { SETTINGS_FILE, SettingsError, settingsFrom } from './lib/settings.mjs';
 
@@ -264,19 +263,19 @@ function checkoutFor(top, branch, exec) {
 }
 
 /**
- * Move a project to Architect, builders and Integrator, as the session
- * holding its release role (`as`). Everything is read from origin's develop,
- * or main where origin has no develop, and worked out before anything
- * changes: a section holding lines its template lacks stops the move, named,
- * until `drop`. Then, with `apply`: the push guard's git hook is installed,
- * the settings and both sections are committed in one sentence on that
- * branch and pushed with DEVKIT_ROLE set to `as`, and `as` is recorded as
- * the Architect. The role stays with `as`, to drop. No checkout is switched.
+ * Move a project to Architect, builders and Integrator. Everything is read
+ * from origin's develop, or main where origin has no develop, and worked out
+ * before anything changes: a section holding lines its template lacks stops
+ * the move, named, until `drop`. Then, with `apply`: the push guard's git
+ * hook is installed, and the settings and both sections are committed in one
+ * sentence on that branch and pushed with DEVKIT_PUSH. No one is recorded and
+ * no checkout is switched. `as` is accepted and ignored: there is no release role.
  * @param {string} projectDir
  * @param {{ as?: string, data?: string, apply: boolean, drop?: boolean, exec?: import('./lib/run.mjs').Exec }} opts
+ *   `data`: the plugin's data folder, which the git hook is installed with
  * @returns {{ steps: { would: string, did: string }[], extra: { file: string, line: number, text: string }[], branch: string, main: string, project: string }}
  */
-export function move(projectDir, { as, data, apply, drop = false, exec = run }) {
+export function move(projectDir, { data, apply, drop = false, exec = run }) {
   const top = exec('git', ['rev-parse', '--show-toplevel'], { cwd: projectDir });
   let settings;
   try {
@@ -285,8 +284,7 @@ export function move(projectDir, { as, data, apply, drop = false, exec = run }) 
     if (err instanceof SettingsError && err.code === 'missing') throw new Error(`${projectDir} is not on the toolkit: /devkit:adopt brings it on`);
     throw err;
   }
-  // Moving is the release role's work, whatever the project says today.
-  requireReleaseRole({ ...settings, roles: 'split' }, data, as);
+  if (!data) throw new Error(`moving ${settings.project} needs --data, the plugin's data folder: the push guard's git hook is installed with it`);
   exec('git', ['fetch', '-q', 'origin'], { cwd: top });
   const has = (ref) => {
     try {
@@ -314,18 +312,15 @@ export function move(projectDir, { as, data, apply, drop = false, exec = run }) 
     return { ...sections, writes, settingsChange, after };
   };
   const seen = plan((file) => projectFile(top, ref, file, exec));
-  const role = readRole(data, settings.repo);
   const hook = hookStatus(top, data, exec).state;
-  const architect = readArchitect(data, settings.repo);
   const steps = [];
   for (const change of [seen.settingsChange, ...seen.changes].filter(Boolean)) steps.push({ would: `would change ${change}`, did: `changed ${change}` });
   if (hook !== 'installed') {
     const kept = hook === 'another pre-push' ? ', the pre-push already there kept and run after it' : '';
     steps.push({ would: `would install the push guard's git hook${kept}`, did: `installed the push guard's git hook${kept}` });
   }
-  if (architect?.sessionId !== as) steps.push({ would: `would record the Architect: ${role.title}`, did: `recorded the Architect: ${role.title}` });
   if (seen.writes.length) {
-    steps.push({ would: `would commit on ${branch} and push it to origin as ${as}`, did: `committed on ${branch} and pushed it to origin as ${as}` });
+    steps.push({ would: `would commit on ${branch} and push it to origin`, did: `committed on ${branch} and pushed it to origin` });
   }
   const result = { steps, extra: seen.extra, branch, main: settings.branches.main, project: settings.project };
   if (!apply || (seen.extra.length && !drop)) return result;
@@ -341,7 +336,7 @@ export function move(projectDir, { as, data, apply, drop = false, exec = run }) 
       for (const [file, text] of real.writes) writeFileSync(join(tree, file), text);
       exec('git', ['add', '--', ...real.writes.map(([file]) => file)], { cwd: tree });
       exec('git', ['commit', '-q', '-m', `The project moves to an Architect, builders and an Integrator, as ${real.after.acronym}, with the toolkit's sections in CLAUDE.md and AGENTS.md.`], { cwd: tree });
-      exec('git', ['push', '-q', 'origin', `HEAD:refs/heads/${branch}`], { cwd: tree, ...asRoleHolder(as) });
+      exec('git', ['push', '-q', 'origin', `HEAD:refs/heads/${branch}`], { cwd: tree, ...asToolkitPush('refresh.mjs') });
       exec('git', ['fetch', '-q', 'origin'], { cwd: top });
     } finally {
       checkout.done();
@@ -349,7 +344,6 @@ export function move(projectDir, { as, data, apply, drop = false, exec = run }) 
   } else if (hook !== 'installed') {
     install(top, data, exec);
   }
-  if (architect?.sessionId !== as) recordArchitect(data, settings.repo, { sessionId: as, title: role.title, agent: role.agent });
   return result;
 }
 
@@ -364,7 +358,8 @@ function mainMove(cwd, argv) {
   };
   const dry = argv.includes('--dry-run');
   const drop = argv.includes('--drop');
-  const { steps, extra, project, branch, main } = move(cwd, { as: value('--as'), data: value('--data'), apply: !dry, drop });
+  value('--as'); // accepted and ignored: there is no release role
+  const { steps, extra, project, branch, main } = move(cwd, { data: value('--data'), apply: !dry, drop });
   if (extra.length && !drop) {
     printExtra(extra);
     process.exitCode = 1;

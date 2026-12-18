@@ -7,28 +7,24 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { move } from '../plugins/devkit/scripts/refresh.mjs';
 import { hookStatus } from '../plugins/devkit/scripts/git-hook.mjs';
-import { readArchitect, readRole, takeRole } from '../plugins/devkit/scripts/lib/role.mjs';
+import { readArchitect, readRole } from '../plugins/devkit/scripts/lib/role.mjs';
 import { SECTION_END, filledAgentsSection, filledSection } from '../plugins/devkit/scripts/lib/section.mjs';
 import { settingsFrom } from '../plugins/devkit/scripts/lib/settings.mjs';
 import { commitOn, project } from './helpers.mjs';
 
-// refresh.mjs --move: the Architect, holding the release role, moves its project to Architect, builders and Integrator.
+// refresh.mjs --move: the Architect moves its project to Architect, builders and Integrator. There is no release role:
+// --as is accepted and ignored, and the move records no one; the Architect records itself with role.mjs architect.
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'devkit', 'scripts', 'refresh.mjs');
 const HOLDER = 'arch-1';
-const TITLE = 'P Architect · RC v0.2.0';
 
 const dirs = [];
 process.on('exit', () => {
   for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
 });
 
-/** A project (`o/n`, "Portal") whose release role `HOLDER` holds. */
-function held(opts) {
-  const p = project(opts);
-  takeRole(p.data, opts?.extra?.repo ?? 'o/n', { sessionId: HOLDER, title: TITLE });
-  return p;
-}
+/** A project (`o/n`, "Portal") on the toolkit, not moved yet. */
+const held = (opts) => project(opts);
 const originSha = (p, branch) => spawnSync('git', ['rev-parse', '-q', '--verify', `refs/heads/${branch}`], { cwd: p.bare, encoding: 'utf8' }).stdout.trim();
 const originFile = (p, branch, file) => {
   const r = spawnSync('git', ['show', `${branch}:${file}`], { cwd: p.bare, encoding: 'utf8' });
@@ -43,38 +39,40 @@ const state = (p) => ({
 });
 const cli = (p, ...args) => spawnSync(process.execPath, [SCRIPT, '--move', '--cwd', p.dir, ...args], { encoding: 'utf8' });
 
-test('a move is refused without --as or --data, and when --as does not hold the release role; nothing is changed', () => {
+test('a move is refused without --data, which the git hook is installed with; --as is accepted and ignored; nothing is changed', () => {
   const p = held();
   const before = state(p);
-  assert.throws(() => move(p.dir, { data: p.data, apply: true }), /--as <id>/);
-  assert.throws(() => move(p.dir, { as: 'someone-else', data: p.data, apply: true }), /someone-else does not hold the release role/);
   assert.throws(() => move(p.dir, { as: HOLDER, apply: true }), /--data/);
-  const run = cli(p, '--as', 'someone-else', '--data', p.data);
+  const run = cli(p, '--as', HOLDER);
   assert.equal(run.status, 1);
-  assert.match(run.stderr, /does not hold the release role/);
+  assert.match(run.stderr, /--data/);
   assert.deepEqual(state(p), before);
+  const dry = cli(p, '--as', 'someone-else', '--data', p.data, '--dry-run');
+  assert.equal(dry.status, 0, dry.stderr);
+  assert.doesNotMatch(dry.stdout, /release role|someone-else|Architect/);
 });
 
 test('a dry run lists every step of the move and changes nothing', () => {
   const p = held();
   const before = state(p);
-  const run = cli(p, '--as', HOLDER, '--data', p.data, '--dry-run');
+  const run = cli(p, '--data', p.data, '--dry-run');
   assert.equal(run.status, 0, run.stderr);
   const out = run.stdout;
   for (const step of [/would change \.claude\/dev-toolkit\.json: roles "split", acronym "P"/, /would change CLAUDE\.md, made with the toolkit's section/,
-    /would change AGENTS\.md, made with the toolkit's section/, /would install the push guard's git hook/, /would record the Architect: P Architect · RC v0\.2\.0/,
-    /would commit on develop and push it to origin as arch-1/]) {
+    /would change AGENTS\.md, made with the toolkit's section/, /would install the push guard's git hook/,
+    /would commit on develop and push it to origin$/m]) {
     assert.match(out, step);
   }
+  assert.doesNotMatch(out, /record the Architect/);
   assert.equal(out.trim().split('\n').at(-1),
     'The sections reach main with the next release: until then, in a checkout whose AGENTS.md lacks the section, the rules are on origin/develop.');
   assert.deepEqual(state(p), before);
 });
 
-test('a project with develop moves in one commit on origin/develop, pushed through the hook as the role holder', () => {
+test('a project with develop moves in one commit on origin/develop, pushed through the hook with DEVKIT_PUSH', () => {
   const p = held();
   const before = state(p);
-  const done = move(p.dir, { as: HOLDER, data: p.data, apply: true });
+  const done = move(p.dir, { data: p.data, apply: true });
   assert.equal(done.branch, 'develop');
   assert.equal(p.git('rev-list', '--count', `${before.develop}..origin/develop`), '1', 'one commit');
   assert.equal(p.git('log', '-1', '--format=%s', 'origin/develop').split('\n').length, 1, 'one sentence');
@@ -87,16 +85,16 @@ test('a project with develop moves in one commit on origin/develop, pushed throu
   assert.equal(originFile(p, 'develop', 'CLAUDE.md'), filledSection(settings));
   assert.equal(originFile(p, 'develop', 'AGENTS.md'), filledAgentsSection(settings));
   assert.equal(hookStatus(p.dir, p.data).state, 'installed');
-  assert.deepEqual([readArchitect(p.data, 'o/n')?.sessionId, readArchitect(p.data, 'o/n')?.title], [HOLDER, TITLE]);
-  assert.equal(readRole(p.data, 'o/n')?.sessionId, HOLDER, 'the role is the caller\'s to drop');
+  assert.equal(readArchitect(p.data, 'o/n'), null, 'the move records no one: the Architect records itself');
+  assert.equal(readRole(p.data, 'o/n'), null, 'and takes no role');
   assert.deepEqual([p.git('rev-parse', 'HEAD'), p.git('status', '--porcelain'), worktrees(p)], [before.head, before.status, before.worktrees],
     'the checkout it ran in is untouched and no worktree is left');
   assert.equal(p.git('rev-parse', 'develop'), p.git('rev-parse', 'origin/develop'), 'the local develop is current');
   assert.equal(originSha(p, 'main'), before.main, 'main lags until the next release');
   // The hook now guards develop: a plain push of it is refused.
   commitOn(p.dir, 'develop', { 'more.txt': 'more\n' }, 'More.');
-  const push = spawnSync('git', ['push', '-q', 'origin', 'develop'], { cwd: p.dir, encoding: 'utf8', env: { ...process.env, DEVKIT_ROLE: '' } });
-  assert.notEqual(push.status, 0, 'a push without the role is refused');
+  const push = spawnSync('git', ['push', '-q', 'origin', 'develop'], { cwd: p.dir, encoding: 'utf8', env: { ...process.env, DEVKIT_PUSH: '' } });
+  assert.notEqual(push.status, 0, 'a push not made by a toolkit script is refused');
 });
 
 test("where develop is checked out, the move commits there; a checkout with changes, or a develop ahead of origin's, stops it", () => {
@@ -106,24 +104,24 @@ test("where develop is checked out, the move commits there; a checkout with chan
   p.git('worktree', 'add', '-q', tree, 'develop');
   writeFileSync(join(tree, 'finished.txt'), 'changed\n');
   const before = state(p);
-  assert.throws(() => move(p.dir, { as: HOLDER, data: p.data, apply: true }), /has changes/);
+  assert.throws(() => move(p.dir, { data: p.data, apply: true }), /has changes/);
   assert.deepEqual(state(p), before);
   spawnSync('git', ['checkout', '--', 'finished.txt'], { cwd: tree });
-  move(p.dir, { as: HOLDER, data: p.data, apply: true });
+  move(p.dir, { data: p.data, apply: true });
   assert.equal(spawnSync('git', ['rev-parse', 'HEAD'], { cwd: tree, encoding: 'utf8' }).stdout.trim(), originSha(p, 'develop'));
   assert.ok(existsSync(join(tree, 'AGENTS.md')));
 
   const ahead = held();
   commitOn(ahead.dir, 'develop', { 'mine.txt': 'unpushed\n' }, 'Unpushed.');
   const was = state(ahead);
-  assert.throws(() => move(ahead.dir, { as: HOLDER, data: ahead.data, apply: true }), /develop has commits origin\/develop lacks/);
+  assert.throws(() => move(ahead.dir, { data: ahead.data, apply: true }), /develop has commits origin\/develop lacks/);
   assert.deepEqual(state(ahead), was);
 });
 
 test('a project with only main moves on main, in the checkout it runs in, and gets no develop', () => {
   const p = held({ develop: false, level: 'basics' });
   const before = state(p);
-  const run = cli(p, '--as', HOLDER, '--data', p.data);
+  const run = cli(p, '--data', p.data);
   assert.equal(run.status, 0, run.stderr);
   assert.doesNotMatch(run.stdout, /reach main with the next release/, 'moved on main, it is there already');
   assert.equal(p.git('rev-list', '--count', `${before.main}..origin/main`), '1');
@@ -136,7 +134,7 @@ test('a project with only main moves on main, in the checkout it runs in, and ge
 
 test("the toolkit's own repo is told its toolkit is plugins/devkit", () => {
   const p = held({ extra: { repo: 'o/nsb-dev-toolkit', project: 'NSB dev toolkit', acronym: 'Devkit' } });
-  move(p.dir, { as: HOLDER, data: p.data, apply: true });
+  move(p.dir, { data: p.data, apply: true });
   const agents = originFile(p, 'develop', 'AGENTS.md');
   assert.ok(agents.includes('`plugins/devkit`'), agents);
   assert.match(agents, /## How NSB dev toolkit is worked on/);
@@ -150,22 +148,22 @@ test("a section holding the project's own line stops the move before anything ch
   p.git('push', '-q', 'origin', 'develop');
   p.git('fetch', '-q', 'origin');
   const before = state(p);
-  const stopped = move(p.dir, { as: HOLDER, data: p.data, apply: true });
+  const stopped = move(p.dir, { data: p.data, apply: true });
   assert.deepEqual(stopped.extra.map((e) => [e.file, e.text]), [['CLAUDE.md', '- Our own rule.']]);
-  assert.deepEqual(state(p), before, 'nothing changed: no commit, no hook, no Architect');
-  const run = cli(p, '--as', HOLDER, '--data', p.data);
+  assert.deepEqual(state(p), before, 'nothing changed: no commit, no hook');
+  const run = cli(p, '--data', p.data);
   assert.equal(run.status, 1);
   assert.match(run.stdout, /CLAUDE\.md's section has lines the toolkit's template does not have; nothing written:/);
-  move(p.dir, { as: HOLDER, data: p.data, apply: true, drop: true });
+  move(p.dir, { data: p.data, apply: true, drop: true });
   assert.doesNotMatch(originFile(p, 'develop', 'CLAUDE.md'), /Our own rule/);
   assert.match(originFile(p, 'develop', 'CLAUDE.md'), /^# Portal\n/, 'the rest of the file kept');
 });
 
 test('a second move has nothing to do and commits nothing', () => {
   const p = held();
-  move(p.dir, { as: HOLDER, data: p.data, apply: true });
+  move(p.dir, { data: p.data, apply: true });
   const sha = originSha(p, 'develop');
-  const again = cli(p, '--as', HOLDER, '--data', p.data);
+  const again = cli(p, '--data', p.data);
   assert.equal(again.status, 0, again.stderr);
   assert.equal(again.stdout.trim(), 'nothing to move: Portal has moved');
   assert.equal(originSha(p, 'develop'), sha);

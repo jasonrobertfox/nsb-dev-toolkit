@@ -57,9 +57,10 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       scripts/lib/lanes.mjs             how far along a piece being built is, by its plan's lanes
       scripts/lib/main.mjs              whether a module is run as a command
       scripts/lib/names.mjs             the naming rules the scripts share
+      scripts/lib/own-issue.mjs         the own-issue check: each commit a branch brings reports only the issues it answers
       scripts/lib/ports.mjs             the book of dev server ports, under a lock
       scripts/lib/project.mjs           a project's settings wherever a script runs: origin's develop's copy while main's name no develop
-      scripts/lib/release-role.mjs      in a moved project, only the release role's holder (--as) merges and ships; DEVKIT_ROLE for its pushes
+      scripts/lib/protected-push.mjs    DEVKIT_PUSH on a push of main, develop or production made by one of the toolkit's scripts
       scripts/lib/role.mjs              reading and writing the release role and the Architect
       scripts/lib/run.mjs               runs a command and returns its output
       scripts/lib/section.mjs           the toolkit's CLAUDE.md and AGENTS.md sections, and the lines a project's lack of them

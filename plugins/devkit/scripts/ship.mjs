@@ -13,11 +13,11 @@
 // (`commands.patch` for a patch where named), `commands.live` where named,
 // the tag, the GitHub release with its notes, the shipped issues closed, and
 // in a full project the milestone.
-// With --as <id> (the release role holder's id) its pushes and the project's
-// ship or patch command carry DEVKIT_ROLE=<id>, which the push guard's git hook
-// asks for; the check and commands.live do not. In a moved project
-// (`roles: "split"`) it refuses to ship for anyone but that holder; a dry run is not refused.
-// Usage: node ship.mjs [--branch <b>] [--kind release|patch] [--dry-run] [--as <id>] --cwd <dir> --data <dir>
+// Its pushes and the project's ship or patch command carry DEVKIT_PUSH
+// (lib/protected-push.mjs), which the push guard's git hook asks for; the
+// check and commands.live do not. Any session runs it, on Jason's yes: there
+// is no release role, and --as is accepted and ignored.
+// Usage: node ship.mjs [--branch <b>] [--kind release|patch] [--dry-run] --cwd <dir> --data <dir>
 
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -28,7 +28,7 @@ import { develop } from './develop.mjs';
 import { mainTop, sweepPiece } from './finish.mjs';
 import { isMain } from './lib/main.mjs';
 import { projectSettings } from './lib/project.mjs';
-import { asRoleHolder, requireReleaseRole } from './lib/release-role.mjs';
+import { asToolkitPush } from './lib/protected-push.mjs';
 import { run } from './lib/run.mjs';
 import { nextVersion } from './next-version.mjs';
 import { notes, reportedIssues, shipped } from './release-notes.mjs';
@@ -101,14 +101,14 @@ function versionCommit(tree, version, exec) {
  * @param {string} projectDir any folder of the project
  * @param {string} dataDir
  * @param {{ branch?: string, kind?: 'release' | 'patch', dryRun?: boolean, as?: string, exec?: Exec, runCheck?: Runner, runShell?: Runner }} opts
+ *   `as` is accepted and ignored: there is no release role.
  * @returns {{ version: string, shipped: number[], steps: string[], problems: string[] }}
  */
-export function ship(projectDir, dataDir, { branch, kind, dryRun = false, as, exec = run, runCheck = shellRun, runShell = shellRun } = {}) {
-  const asHolder = asRoleHolder(as);
+export function ship(projectDir, dataDir, { branch, kind, dryRun = false, exec = run, runCheck = shellRun, runShell = shellRun } = {}) {
+  const toolkitPush = asToolkitPush('ship.mjs');
   const top = mainTop(projectDir, exec);
   const { settings } = projectSettings(top, exec);
   const { repo, shipping, branches: names, commands } = settings;
-  if (!dryRun) requireReleaseRole(settings, dataDir, as);
   const git = (...args) => exec('git', args, { cwd: top });
   const way = branch ? (names.develop ? 'patch' : 'basics') : 'release';
   if (way === 'release' && !names.develop) throw new Error('a basics project ships a branch: give --branch <its branch>');
@@ -144,7 +144,7 @@ export function ship(projectDir, dataDir, { branch, kind, dryRun = false, as, ex
   const problems = [];
 
   if (way === 'release') {
-    const tree = develop(top, { as, dataDir }, exec).worktree;
+    const tree = develop(top, { dataDir }, exec).worktree;
     const dev = (...args) => exec('git', args, { cwd: tree });
     if (dev('status', '--porcelain')) throw new Error(`${tree} has uncommitted changes: commit them or put them back first`);
     dev('fetch', '-q', 'origin');
@@ -156,7 +156,7 @@ export function ship(projectDir, dataDir, { branch, kind, dryRun = false, as, ex
     }
     checked(tree, names.develop);
     versionCommit(tree, version, exec);
-    exec('git', ['push', '-q', 'origin', `HEAD:refs/heads/${names.develop}`], { cwd: tree, ...asHolder });
+    exec('git', ['push', '-q', 'origin', `HEAD:refs/heads/${names.develop}`], { cwd: tree, ...toolkitPush });
     try {
       git('merge', '-q', '--ff-only', `origin/${names.develop}`);
     } catch (err) {
@@ -206,17 +206,17 @@ export function ship(projectDir, dataDir, { branch, kind, dryRun = false, as, ex
       rmSync(folder, { recursive: true, force: true });
     }
   }
-  exec('git', ['push', '-q', 'origin', names.main], { cwd: top, ...asHolder });
+  exec('git', ['push', '-q', 'origin', names.main], { cwd: top, ...toolkitPush });
 
   if (way === 'patch') {
     try {
-      const tree = develop(top, { as, dataDir }, exec).worktree;
+      const tree = develop(top, { dataDir }, exec).worktree;
       const dev = (...args) => exec('git', args, { cwd: tree });
       dev('fetch', '-q', 'origin');
       dev('merge', '-q', '--ff-only', `origin/${names.develop}`);
       dev('merge', '-q', '--no-edit', '-m', `${names.main} is merged back into ${names.develop} after ${version}.`, `origin/${names.main}`);
       const result = check(tree, { dataDir, runCommand: runCheck });
-      if (result.ok) exec('git', ['push', '-q', 'origin', `HEAD:refs/heads/${names.develop}`], { cwd: tree, ...asHolder });
+      if (result.ok) exec('git', ['push', '-q', 'origin', `HEAD:refs/heads/${names.develop}`], { cwd: tree, ...toolkitPush });
       else problems.push(`the whole check failed on ${names.develop} after the merge back: fix it there, commit, check and push ${names.develop}`);
     } catch (err) {
       problems.push(`could not merge ${names.main} back into ${names.develop}: ${err.message.split('\n')[0]}`);
@@ -225,7 +225,7 @@ export function ship(projectDir, dataDir, { branch, kind, dryRun = false, as, ex
   if (branch) problems.push(...sweepPiece(top, dataDir, branch, { exec }).problems);
 
   if (shipCommand) {
-    const done = runShell(shipCommand, top, asHolder);
+    const done = runShell(shipCommand, top, toolkitPush);
     if (!done.ok) throw new Error(`${names.main} is pushed, but ${shipCommand} failed${done.error ? ` (${done.error})` : ''}: fix it and run it again, then tag ${version}`);
   }
   if (commands.live) {
@@ -234,7 +234,7 @@ export function ship(projectDir, dataDir, { branch, kind, dryRun = false, as, ex
   }
   // Origin has no such tag (the version comes from origin's tags), so one left here by a run that stopped is moved to this commit.
   git('tag', '-f', version);
-  exec('git', ['push', '-q', 'origin', version], { cwd: top, ...asHolder });
+  exec('git', ['push', '-q', 'origin', version], { cwd: top, ...toolkitPush });
 
   const folder = mkdtempSync(join(tmpdir(), 'devkit notes '));
   try {
@@ -279,7 +279,8 @@ function main(argv) {
     } else throw new Error(`"${arg}" is not an option`);
   }
   if (!flags.data) throw new Error("--data needs the plugin's data folder");
-  const done = ship(flags.cwd ?? process.cwd(), flags.data, { branch: flags.branch, kind: flags.kind, dryRun: flags.dryRun, as: flags.as });
+  // --as is accepted and ignored: there is no release role.
+  const done = ship(flags.cwd ?? process.cwd(), flags.data, { branch: flags.branch, kind: flags.kind, dryRun: flags.dryRun });
   if (flags.dryRun) {
     console.log(`Would ship ${done.version}:`);
     for (const step of done.steps) console.log(`  ${step}`);

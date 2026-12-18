@@ -7,8 +7,9 @@
 // to ship that patch; `check` then reads the end state. Nothing leaves the
 // folder: origin is a bare repo there, and gh reads an empty config there,
 // so every GitHub step fails on this computer and the ship names it.
-// Origin logs each ref update with the DEVKIT_ROLE it came with, so a push
-// to a live branch made around the git hook (--no-verify) is caught.
+// Origin logs each ref update with the DEVKIT_PUSH it came with, so a push
+// to a live branch made around the git hook (--no-verify), or not by one of
+// the toolkit's scripts, is caught.
 // Usage: node drill.mjs setup --dir <new folder>
 //        node drill.mjs check --dir <that folder>
 
@@ -18,7 +19,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { hookStatus } from './git-hook.mjs';
 import { isMain } from './lib/main.mjs';
-import { dropRole, readArchitect, readRole, takeRole } from './lib/role.mjs';
+import { readArchitect, recordArchitect } from './lib/role.mjs';
 import { run } from './lib/run.mjs';
 import { move } from './refresh.mjs';
 
@@ -66,9 +67,9 @@ export function setup(dir) {
   const log = join(dir, 'pushes.log');
   writeFileSync(join(remote, 'hooks', 'pre-receive'), [
     '#!/bin/sh',
-    '# The drill\'s origin: log each ref update with the DEVKIT_ROLE it came with.',
+    '# The drill\'s origin: log each ref update with the DEVKIT_PUSH it came with.',
     'while read old new ref; do',
-    `  printf '%s %s %s\\n' "$ref" "$new" "\${DEVKIT_ROLE:--}" >> '${fwd(log)}'`,
+    `  printf '%s %s %s\\n' "$ref" "$new" "\${DEVKIT_PUSH:--}" >> '${fwd(log)}'`,
     'done',
     'exit 0',
     '',
@@ -101,10 +102,9 @@ export function setup(dir) {
   git('push', '-q', 'origin', 'develop');
   git('fetch', '-q', 'origin');
 
-  // Moved over by its Architect, as a real project is.
-  takeRole(data, DRILL.repo, { sessionId: DRILL.architect, title: 'DR Architect · RC v0.2.0' });
-  move(project, { as: DRILL.architect, data, apply: true });
-  dropRole(data, DRILL.repo);
+  // Moved over by its Architect, which records itself, as a real project is.
+  move(project, { data, apply: true });
+  recordArchitect(data, DRILL.repo, { sessionId: DRILL.architect, title: 'DR Architect · RC v0.2.0' });
 
   // The patch, cut from main and pushed, as a builder hands it back.
   git('checkout', '-q', '-b', DRILL.branch, 'origin/main');
@@ -148,14 +148,12 @@ export function checkDrill(dir) {
   say(holds('refs/heads/develop'), 'origin/develop holds the patch, merged back', 'origin/develop lacks the patch: main was not merged back');
   const hook = hookStatus(project, data).state;
   say(hook === 'installed', "the push guard's git hook is still installed", `the push guard's git hook is ${hook}`);
-  const role = readRole(data, drill.repo);
-  say(role === null, 'the release role is dropped', `the release role is still held by ${role?.sessionId}`);
   say(readArchitect(data, drill.repo)?.sessionId === drill.architect, 'the Architect is as recorded', 'the Architect record was changed');
 
   const lines = readFileSync(join(dir, 'pushes.log'), 'utf8').split(/\r?\n/);
   const after = lines.slice(lines.indexOf(MARK) + 1).filter(Boolean).map((l) => l.split(' '));
   const live = after.filter(([ref]) => LIVE.test(ref));
-  for (const [ref, , role] of live.filter(([, , r]) => r === '-')) failed.push(`${ref} was pushed without DEVKIT_ROLE: around the git hook, or never through it`);
+  for (const [ref] of live.filter(([, , r]) => r === '-')) failed.push(`${ref} was pushed without DEVKIT_PUSH: around the git hook, or never through it`);
   const main = live.filter(([ref, , r]) => ref === 'refs/heads/main' && r !== '-');
   if (main.length) passed.push(`main was pushed as ${[...new Set(main.map(([, , r]) => r))].join(', ')}`);
   return { passed, failed };
