@@ -31,9 +31,10 @@ const detached = (dir) => {
   }
 };
 
-test('makes the release checkout in .claude/worktrees/integrate, detached at origin/develop, and pushes nothing', () => {
+test('makes the release checkout in .claude/worktrees/release, detached at origin/develop, and pushes nothing', () => {
   const p = project();
   const exec = recording();
+  assert.deepEqual(RELEASE_CHECKOUT, ['.claude', 'worktrees', 'release']);
   const done = develop(p.dir, exec);
   assert.deepEqual(done.problems, []);
   assert.equal(done.made, true);
@@ -81,7 +82,7 @@ test('a folder in the way that is not a checkout of the repo is refused, making 
   const p = project();
   const folder = join(p.dir, ...RELEASE_CHECKOUT);
   mkdirSync(folder, { recursive: true });
-  assert.throws(() => develop(p.dir, recording()), /already a folder at .*integrate.*not the release checkout/);
+  assert.throws(() => develop(p.dir, recording()), /already a folder at .*[\\/]release\b.*not the release checkout/);
   assert.equal(existsSync(join(folder, '.git')), false);
 });
 
@@ -89,7 +90,7 @@ test('the command line names the checkout, prints JSON, and knows no --as, --dat
   const p = project();
   const out = spawnSync(process.execPath, [SCRIPT, '--cwd', p.dir], { encoding: 'utf8' });
   assert.equal(out.status, 0, out.stderr);
-  assert.match(out.stdout, /^The release checkout is .*integrate, at origin\/develop \(made now\)\.$/m);
+  assert.match(out.stdout, /^The release checkout is .*[\\/]release, at origin\/develop \(made now\)\.$/m);
   const json = spawnSync(process.execPath, [SCRIPT, '--cwd', p.dir, '--json'], { encoding: 'utf8' });
   assert.equal(JSON.parse(json.stdout).made, false);
   for (const option of ['--as', '--data', '--from']) {

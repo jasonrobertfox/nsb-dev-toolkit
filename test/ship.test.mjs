@@ -240,8 +240,8 @@ test('a release ships from the release checkout, on no branch, and a patch merge
   const p = releaseReady();
   install(p.dir);
   const done = ship(p.dir, p.data, { exec: ghFake(), runShell: shell(), runCheck: shell() });
-  const integrate = join(p.dir, '.claude', 'worktrees', 'integrate');
-  assert.throws(() => run('git', ['symbolic-ref', '-q', 'HEAD'], { cwd: integrate }), 'the release checkout holds no branch');
+  const release = join(p.dir, '.claude', 'worktrees', 'release');
+  assert.throws(() => run('git', ['symbolic-ref', '-q', 'HEAD'], { cwd: release }), 'the release checkout holds no branch');
   assert.equal(done.version, 'v0.2.0');
   assert.equal(originRef(p, 'refs/heads/main'), originRef(p, 'refs/heads/develop'), 'main is develop');
   assert.match(originFile(p, 'refs/heads/develop', 'package.json'), /"version": "0.2.0"/);

@@ -483,7 +483,7 @@ test('each waiting session is drawn in its project, or under Other sessions; a s
     // The project's main folder, with no title: named for the folder.
     'waiting:d': at(`${portal}/`, 'input needed'),
     // The release checkout ship.mjs works in: named for its folder, as any worktree.
-    'waiting:g': at(`${portal}/.claude/worktrees/integrate`, 'permission prompt'),
+    'waiting:g': at(`${portal}/.claude/worktrees/release`, 'permission prompt'),
     // A session in the project's folder with a title and no role record: named by its title, the acronym off.
     'waiting:h': { ...at(`${portal}`, 'answer', 'Which first?'), title: 'NP Architect · RC v0.48.0' },
     // A worktree named some other way.
@@ -519,7 +519,7 @@ test('each waiting session is drawn in its project, or under Other sessions; a s
     expect(await line('Waiting on your approval')).toBeDefined()
     expect(await line('Main session')).toBeUndefined()
     expect(await line('nsb-portal')).toBeDefined()
-    expect(await line('integrate')).toBeDefined()
+    expect(await line('release')).toBeDefined()
     expect(await line('Integrator')).toBeUndefined()
     expect(await line('Architect · RC v0.48.0')).toBeDefined()
     expect(await line('Which first?')).toBeDefined()

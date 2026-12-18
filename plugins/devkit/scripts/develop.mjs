@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The release checkout ship.mjs works in: `.claude/worktrees/integrate` under
+// The release checkout ship.mjs works in: `.claude/worktrees/release` under
 // the main checkout, on no branch, at origin's develop. Detached, so develop
 // may stay checked out elsewhere, such as the live folder. It never pushes,
 // and makes no develop: every project has one on origin, and where it has
@@ -17,7 +17,7 @@ import { run } from './lib/run.mjs';
 const WORKTREES = '.claude/worktrees/';
 
 /** Where the release checkout is, under the main checkout. */
-export const RELEASE_CHECKOUT = ['.claude', 'worktrees', 'integrate'];
+export const RELEASE_CHECKOUT = ['.claude', 'worktrees', 'release'];
 
 const firstLine = (text) => String(text).split('\n')[0];
 

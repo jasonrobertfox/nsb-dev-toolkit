@@ -581,10 +581,10 @@ test('the develop checkout is never removed, even detached', () => {
 
 test('the release checkout, detached at develop, is never removed', () => {
   const repo = projectWithDevelop();
-  const integrate = join(repo.dir, '.claude', 'worktrees', 'integrate');
-  repo.git('worktree', 'add', '-q', '--detach', integrate, 'origin/develop');
+  const release = join(repo.dir, '.claude', 'worktrees', 'release');
+  repo.git('worktree', 'add', '-q', '--detach', release, 'origin/develop');
   const plan = planCleanup(repo.dir, { dataDir: repo.data }, recording());
-  assert.ok(![...plan.remove, ...plan.kept].some((e) => e.worktree && realpathSync.native(e.worktree).toLowerCase() === realpathSync.native(integrate).toLowerCase()),
+  assert.ok(![...plan.remove, ...plan.kept].some((e) => e.worktree && realpathSync.native(e.worktree).toLowerCase() === realpathSync.native(release).toLowerCase()),
     JSON.stringify(plan, null, 2));
 });
 

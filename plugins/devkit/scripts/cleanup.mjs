@@ -135,9 +135,9 @@ function lookAround(projectDir, dataDir, exec) {
   // A develop checkout, such as the live folder, kept whatever it holds.
   const developTree = join(root, '.claude', 'worktrees', 'develop');
   // The release checkout ship.mjs works in, on no branch at develop (develop.mjs): kept the same way.
-  const integrateTree = join(root, ...RELEASE_CHECKOUT);
+  const releaseTree = join(root, ...RELEASE_CHECKOUT);
   // The main checkout, the develop and release checkouts, the worktree named by --cwd, and any worktree this process stands in.
-  const protectedTree = (path) => [root, here, developTree, integrateTree].some((p) => folderKey(p) === folderKey(path)) || within(cwd, path);
+  const protectedTree = (path) => [root, here, developTree, releaseTree].some((p) => folderKey(p) === folderKey(path)) || within(cwd, path);
   return { here, trees, root, git, exists, names, repo, board, problems, protectedBranches, protectedTree };
 }
 
