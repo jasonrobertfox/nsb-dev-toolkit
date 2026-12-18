@@ -1,13 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { planWork } from '../plugins/devkit/scripts/start-work.mjs';
-import { recordArchitect } from '../plugins/devkit/scripts/lib/role.mjs';
 import { validateSettings } from '../plugins/devkit/scripts/lib/settings.mjs';
-import { ghFake, project } from './helpers.mjs';
 
 // The rules are pinned by their size, the commands they name and a few words
 // that must never come back, not by their phrases: a change of wording
@@ -26,9 +22,8 @@ const FIRST_SKILLS = ['start-feature', 'hand-over', 'release-manager', 'adopt', 
 const SKILLS = [...FIRST_SKILLS, 'ask', 'refresh', 'roadmap', 'architect', 'integrator'];
 const PAGES = ['STANDARD.md', 'BUILDER.md', 'ARCHITECT.md', 'INTEGRATOR.md'];
 const SECTION = 'templates/claude-md-section.md';
-const BRIEF = 'templates/work-brief.md';
 /** Every file a session reads as rules. */
-const RULE_FILES = [...PAGES, ...SKILLS.map((s) => `skills/${s}/SKILL.md`), 'skills/ask/mockups.md', BRIEF, SECTION];
+const RULE_FILES = [...PAGES, ...SKILLS.map((s) => `skills/${s}/SKILL.md`), 'skills/ask/mockups.md', SECTION];
 
 /** Words, as `wc -w` counts them. */
 const words = (text) => text.split(/\s+/).filter(Boolean).length;
@@ -52,33 +47,15 @@ function frontmatter(text) {
   return fields;
 }
 
-/** A brief as start-work prints it for a managed piece, in a temp project. */
-function renderedBrief({ split = false } = {}) {
-  const p = project(split ? { extra: { roles: 'split' } } : {});
-  const folder = mkdtempSync(join(tmpdir(), 'devkit design '));
-  const design = join(folder, '2026-12-11-bills-list-design.md');
-  writeFileSync(design, '# Bills list\n');
-  try {
-    const ask = { type: 'feat', issue: 12, title: 'Bills list', paths: ['src/bills'], design, exec: ghFake() };
-    if (!split) return planWork(p.dir, p.data, ask).brief;
-    // Where the roles are split: the intent, when Jason looks, and the Architect by title and id.
-    recordArchitect(p.data, 'o/n', { sessionId: '0b1c295c-9cdb-4885-92ea-1da297d6fe1b', title: 'Portal Architect · RC v0.2.0' });
-    return planWork(p.dir, p.data, { ...ask, design: undefined, intent: design, looks: 'before-merge' }).brief;
-  } finally {
-    rmSync(folder, { recursive: true, force: true });
-  }
-}
-
 test('a builder reads at most 3,150 words of the toolkit, half of the 6,303 a work session read before', () => {
-  for (const split of [false, true]) {
-    const reading = [renderedBrief({ split }), read('STANDARD.md'), read('BUILDER.md'), read(SECTION), read('skills/hand-over/SKILL.md')];
-    const total = reading.reduce((sum, text) => sum + words(text), 0);
-    assert.ok(total <= 3150, `a builder reads ${total} words${split ? ' where the roles are split' : ''}`);
-  }
+  // start-work.mjs prints no brief: a builder reads the pages and the hand-over skill.
+  const reading = [read('STANDARD.md'), read('BUILDER.md'), read(SECTION), read('skills/hand-over/SKILL.md')];
+  const total = reading.reduce((sum, text) => sum + words(text), 0);
+  assert.ok(total <= 3150, `a builder reads ${total} words`);
 });
 
 test('each page and skill stays under its cap', () => {
-  const caps = { 'STANDARD.md': 70, 'BUILDER.md': 60, 'ARCHITECT.md': 70, 'INTEGRATOR.md': 70, [SECTION]: 20, [BRIEF]: 15 };
+  const caps = { 'STANDARD.md': 70, 'BUILDER.md': 60, 'ARCHITECT.md': 70, 'INTEGRATOR.md': 70, [SECTION]: 20 };
   for (const [file, cap] of Object.entries(caps)) assert.ok(lines(read(file)) <= cap, `${file} is over ${cap} lines`);
   for (const name of SKILLS) {
     const cap = { 'release-manager': 60, adopt: 55, architect: 60, integrator: 60 }[name] ?? 45; // adopt is many one-off steps, read once per project

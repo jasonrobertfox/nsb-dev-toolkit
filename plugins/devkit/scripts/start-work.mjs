@@ -1,146 +1,50 @@
 #!/usr/bin/env node
-// Set up a batch of work in one step: the branch off the project's base, its
-// worktree under the main checkout, the approved design (and its mockup)
-// committed on the branch and linked from the issue, the entry on the board,
-// the issues' status labels, and the brief that starts the work session.
-// Usage: node start-work.mjs --type <feat|fix|chore> --issue <n> --title "<t>" [--issues 12,13]
-//          [--paths <a> <b> …] [--design <file.md>] [--mockup <file> …] [--from <branch> | --patch]
-//          [--force] [--dry-run] [--json] --cwd <dir> --data <dir>
-//        where the roles are split: [--intent <file.md> | --design <file.md>] [--looks before-merge|on-develop]
-//          [--architect <id>] [--session <id>] [--over-cap]
-// Where the roles are split, a piece starts from the Architect's short intent
-// (or a finished design), committed and linked as a design is; the brief names
-// whether Jason looks before merge or on develop (the default) and the
-// Architect (--architect, else the role record's); --session claims the piece
-// for the session starting it, as the Architect does for its own; past the
-// `builders` cap of open pieces it is refused unless --over-cap; and the
-// session is titled by names' builder title.
-// New work is cut from origin's develop where the project has one, else from
-// origin's main; --patch cuts a fix from origin's main, and --from from the
-// piece it builds on. A managed project's piece needs --design. Work that shares files with other
-// work in flight is named on stderr and made anyway: the release manager resolves it at merge.
-// --force is still accepted and changes nothing.
+// Start a piece of work in one step. Two ways:
+// - here (--here), run by a session the app started in its own worktree: the
+//   app's branch, cut from origin's develop, is renamed in place to the
+//   piece's name (never a second worktree), claimed on the board with the
+//   session's id and its issues, and the issues labelled `building`;
+// - a new worktree, for a patch (--patch, cut from origin's main) or for an
+//   agent with no app worktree (Codex): the branch off origin's develop (or
+//   the piece it builds on, --from, once that is off the board) and its
+//   worktree under the main checkout, claimed and labelled the same way.
+// Either way it prints the session's title, and what else is under way: each
+// piece building on the board and each open pull request into develop, and,
+// where --paths is given, which of them touch the same paths. Past the
+// `builders` count it says so in one line. It never refuses for either.
+// Usage: node start-work.mjs --here --issue <n> --title "<few words>" [--type feat|fix|chore] [--issues 12,13]
+//          [--paths <a> <b> …] --session <id> [--json] --cwd . --data <dir>
+//        node start-work.mjs --issue <n> --title "<few words>" [--type feat|fix|chore] [--issues 12,13]
+//          [--paths <a> <b> …] [--from <branch> | --patch] [--session <id>] [--dry-run] [--json] --cwd <dir> --data <dir>
+// A project with no develop is refused: refresh.mjs --pr makes it.
 
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, statSync, unlinkSync } from 'node:fs';
-import { basename, dirname, extname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { setStatus } from './labels.mjs';
-import { baseName } from './lib/base.mjs';
 import { isMain } from './lib/main.mjs';
-import { branchName, builderTitle, sessionTitle } from './lib/names.mjs';
+import { branchName, builderTitle } from './lib/names.mjs';
 import { projectSettings } from './lib/project.mjs';
-import { readArchitect } from './lib/role.mjs';
 import { run } from './lib/run.mjs';
 import { board, claim, readWork } from './lib/work.mjs';
 import { overlap, touches } from './overlap.mjs';
 
 /** @typedef {import('./lib/run.mjs').Exec} Exec */
-/** @typedef {{ source: string, target: string }} DesignFile a file to copy from `source` to `target`, in the worktree */
 /**
- * @typedef {{ branch: string, worktree: string, title: string, sessionTitle: string, brief: string,
- *   issues: number[], paths: string[], clashes: { branch: string, shared: string[] }[],
- *   design: DesignFile | null, mockups: DesignFile[], from: string | null, patch: boolean, base: string,
- *   intent: DesignFile | null, looks: Looks | null, architect: { sessionId: string, title: string | null } | null,
- *   session: string | null }} Plan
- *   `base` is the branch the work is cut from: the piece it builds on, `main` for a patch, else the project's base.
- *   `intent`, `looks`, `architect` and `session` are set only where the roles are split.
- * @typedef {'before-merge' | 'on-develop'} Looks
+ * @typedef {{ what: string, branch: string, shared: string[] }} UnderWay
+ *   another piece or open pull request: `what` names it (`#51 The joinery`, or the branch on the board),
+ *   `shared` the paths it touches that this piece names
+ * @typedef {{ branch: string, worktree: string, title: string, sessionTitle: string, issues: number[], paths: string[],
+ *   from: string | null, patch: boolean, base: string, underWay: UnderWay[], overCount: string | null }} Plan
+ *   `base` is the branch the work is cut from: the piece it builds on, `main` for a patch, else develop.
  */
-
-const LOOKS = ['before-merge', 'on-develop'];
-const DEFAULT_BUILDERS = 3;
 
 const TYPES = ['feat', 'fix', 'chore'];
-const PLUGIN = join(dirname(fileURLToPath(import.meta.url)), '..');
-const TEMPLATE = join(PLUGIN, 'templates', 'work-brief.md');
 const WORKTREES = '.claude/worktrees/';
-const SPECS = 'docs/superpowers/specs';
-/** A branch name the brief can print inside a code span and git can take as one argument. */
+const DEFAULT_BUILDERS = 3;
+/** A branch name git can take as one argument. */
 const BRANCH = /^[A-Za-z0-9._][A-Za-z0-9._/-]*$/;
-/** A design or mockup file name the brief can print inside a code span. */
-const FILE_NAME = /^[A-Za-z0-9._-]+$/;
-
-/**
- * The approved design and the picked mockup's files, checked, with where each
- * goes on the branch. A managed piece must have a design; throws on the first
- * file that will not do.
- * @returns {{ design: DesignFile | null, mockups: DesignFile[] }}
- */
-function designFiles(level, design, mockups, { split = false, intent, what = 'design' } = {}) {
-  const given = (v) => !(v === undefined || v === null || v === '');
-  if (split && given(intent)) {
-    if (given(design)) throw new Error('a piece starts from --intent or --design, not both');
-    if (mockups.length) throw new Error('a mockup goes with its design: give --design <file> in place of --intent');
-    const { design: doc } = designFiles(level, intent, [], { what: 'intent' });
-    return { design: null, mockups: [], intent: doc };
-  }
-  if (!given(design)) {
-    if (mockups.length) throw new Error('a mockup goes with its design: give --design <file> too');
-    if (split) throw new Error('a piece starts with its intent, or a finished design: give it with --intent <file> or --design <file>');
-    if (level === 'managed') throw new Error('a piece in a managed project starts with its approved design: give it with --design <file>');
-    return { design: null, mockups: [], intent: null };
-  }
-  if (extname(design).toLowerCase() !== '.md') throw new Error(`the ${what} must be a .md file, not ${basename(design)}`);
-  const file = (source) => {
-    const name = basename(String(source));
-    if (!FILE_NAME.test(name)) throw new Error(`a design or mockup file name must be only letters, digits, dots, hyphens and underscores, not "${name}"`);
-    if (!existsSync(source) || !statSync(source).isFile()) throw new Error(`the file ${source} is not there`);
-    return { source: resolve(source), target: `${SPECS}/${name}` };
-  };
-  const all = [file(design), ...mockups.map(file)];
-  const seen = new Set();
-  for (const { target } of all) {
-    if (seen.has(target)) throw new Error(`two files are both named ${basename(target)}, and the design and its mockup go side by side in one folder`);
-    seen.add(target);
-  }
-  return { design: all[0], mockups: all.slice(1), intent: null };
-}
-
-/** The brief's first sentence about the design. */
-function designLine({ design, mockups, intent }) {
-  if (intent) {
-    return `Your intent is \`${intent.target}\`, committed on this branch.`;
-  }
-  if (!design) return 'Your design is not written yet: write it with Jason by `superpowers:brainstorming`, and commit it under `docs/superpowers/specs/` once he approves it.';
-  const beside = mockups.length ? `, with its mockup beside it (${mockups.map((m) => `\`${basename(m.target)}\``).join(', ')})` : '';
-  return `Your approved design is \`${design.target}\`, committed on this branch${beside}; read it first, whole.`;
-}
-
-/** Copy the design and its mockup into the new worktree and commit them, for the lead issue. */
-function commitDesign(plan, exec) {
-  const files = [plan.design ?? plan.intent, ...plan.mockups];
-  for (const { source, target } of files) {
-    mkdirSync(dirname(join(plan.worktree, target)), { recursive: true });
-    copyFileSync(source, join(plan.worktree, target));
-  }
-  exec('git', ['add', '--', ...files.map((f) => f.target)], { cwd: plan.worktree });
-  const what = plan.design ? 'The approved design' : 'The intent';
-  exec('git', ['commit', '-q', '-m', `${what} for ${plan.title}.`, '-m', `Reports: #${plan.issues[0]}`], { cwd: plan.worktree });
-}
-
-/** Folders compared as this machine compares them. */
-const samePath = (a, b) => (process.platform === 'win32' ? resolve(a).toLowerCase() === resolve(b).toLowerCase() : resolve(a) === resolve(b));
-
-/**
- * Whether `file` is an untracked file in a checkout of the repo whose git
- * folder is `common`: a draft that would trip the release merge if left there.
- */
-function isDraftIn(common, file, exec) {
-  const cwd = dirname(file);
-  let theirs;
-  try {
-    theirs = exec('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd });
-  } catch {
-    return false; // not in any repo
-  }
-  if (!samePath(theirs, common)) return false;
-  try {
-    exec('git', ['ls-files', '--error-unmatch', '--', basename(file)], { cwd });
-    return false; // tracked: never removed
-  } catch {
-    return true;
-  }
-}
+/** The app's own branch in its worktree: `<prefix>/<name>`, any prefix. */
+const APP_BRANCH = /^[^/\s]+\/[^/\s]+$/;
 
 /** The main checkout's root and its git folder, also from inside a linked worktree. */
 function mainCheckout(projectDir, exec) {
@@ -158,6 +62,16 @@ function refExists(exec, cwd, ref) {
   }
 }
 
+/** Whether `a` is an ancestor of `b` (or the same commit). */
+function isAncestor(exec, cwd, a, b) {
+  try {
+    exec('git', ['merge-base', '--is-ancestor', a, b], { cwd });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** The folder of the worktree that has `branch` checked out, or null. */
 function worktreeOf(exec, cwd, branch) {
   let path = null;
@@ -168,86 +82,213 @@ function worktreeOf(exec, cwd, branch) {
   return null;
 }
 
-/** How to take away a half-made batch, as text for Jason: nothing here runs it. */
+/** How to take away a half-made piece, as text for Jason: nothing here runs it. */
 function removeHint(root, branch, worktree) {
   return `to remove them, in ${root} run: git worktree remove --force "${worktree}" and then: git branch -D ${branch}`;
-}
-
-/**
- * A real path as a printed command needs it: absolute, forward slashes. A
- * session's shell has no plugin variables, so a script prints the path itself.
- */
-const printed = (p) => resolve(p).replace(/\\/g, '/');
-
-/** The command that puts a session id on a branch's board entry, with real paths. */
-function claimCommand(dataDir, branch, rest = '') {
-  return `node "${printed(join(PLUGIN, 'scripts', 'work.mjs'))}" claim ${branch} --session <your session id>${rest} --cwd . --data "${printed(dataDir)}"`;
 }
 
 /** Paths as git shows them: forward slashes, no leading `./`, no trailing slash. */
 const normal = (p) => p.replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '');
 
-/** Which of `area` shares a file or folder with `paths`. */
+/** Which of this piece's `area` shares a file or folder with another's `paths`. */
 const sharedWith = (area, paths) => area.filter((a) => paths.some((p) => touches(a, p) || touches(p, a)));
 
+/** Keep the worktrees folder out of the main checkout's status: a local exclude, never committed. */
+function excludeWorktrees(common) {
+  try {
+    const exclude = join(common, 'info', 'exclude');
+    mkdirSync(dirname(exclude), { recursive: true });
+    const text = existsSync(exclude) ? readFileSync(exclude, 'utf8') : '';
+    if (!text.split(/\r?\n/).includes(WORKTREES)) appendFileSync(exclude, `${text && !text.endsWith('\n') ? '\n' : ''}${WORKTREES}\n`);
+  } catch {
+    // the status only shows the folder
+  }
+}
+
 /**
- * Work out a batch: its branch, worktree, session title, brief, its design
- * and mockup files, and the board entries and unfinished branches that share
- * files or folders with `paths`. It makes nothing in the repository; reading
- * the board may tidy it (see `board`). A path with a line break or control
- * character is refused, and so is a managed piece with no design, and a
- * piece built on another that is still building, and a patch that is not a
- * fix or builds on another piece.
- * @param {string} projectDir
- * @param {string} dataDir
- * @param {{ type: string, issue: number, title: string, issues?: number[], paths?: string[],
- *   design?: string, mockups?: string[], from?: string, patch?: boolean, exec: Exec }} ask
- *   `design` is the approved design doc and `mockups` the picked mockup's files, wherever they are now.
- *   `from` is the branch of the piece this one builds on, cut from in place of the base; never a clash.
- *   `patch` cuts a fix from origin's main, never develop, so it carries no unreleased work.
- * @returns {Plan}
+ * What else is under way: each piece on the board but `branch`, and each open
+ * pull request into `base` whose branch is not on the board; with `area`,
+ * the paths each shares with it. Unfinished branches not on either touching
+ * the same paths are named too. A pull request list that cannot be read is a
+ * problem, never a refusal.
+ * @returns {{ underWay: UnderWay[], problems: string[] }}
  */
-export function planWork(projectDir, dataDir, {
-  type, issue, title, issues = [], paths = [], design, mockups = [], from, patch = false,
-  intent, looks, architect, session, overCap = false, exec,
-}) {
+function underWayOf({ root, repo, rows, branch, from, base, area, exec }) {
+  const underWay = [];
+  const problems = [];
+  const named = new Set([branch]);
+  for (const row of rows) {
+    if (row.branch === branch) continue;
+    named.add(row.branch);
+    const shared = area.length ? sharedWith(area, [...row.paths.map(normal), ...row.files]) : [];
+    underWay.push({ what: `${row.branch} (${row.state === 'handed-over' ? 'handed over' : 'building'})`, branch: row.branch, shared });
+  }
+  try {
+    const prs = JSON.parse(exec('gh', ['pr', 'list', '--repo', repo, '--base', base, '--state', 'open', '--json', 'number,title,headRefName,files']) || '[]');
+    for (const pr of prs) {
+      if (named.has(pr.headRefName)) {
+        const row = underWay.find((u) => u.branch === pr.headRefName);
+        if (row) row.what = `#${pr.number} ${pr.title} (${pr.headRefName})`;
+        continue;
+      }
+      named.add(pr.headRefName);
+      const files = (pr.files ?? []).map((f) => normal(String(f.path ?? '')));
+      underWay.push({ what: `#${pr.number} ${pr.title} (${pr.headRefName})`, branch: pr.headRefName, shared: area.length ? sharedWith(area, files) : [] });
+    }
+  } catch (err) {
+    problems.push(`could not list the open pull requests into ${base}: ${err.message.split('\n')[0]}`);
+  }
+  if (area.length) {
+    for (const other of overlap(root, { paths: area })) {
+      const name = other.branch.replace(/^origin\//, '');
+      if (named.has(name) || name === from) continue;
+      named.add(name);
+      const shared = sharedWith(area, other.files);
+      if (shared.length) underWay.push({ what: `${name} (not on the board)`, branch: name, shared });
+    }
+  }
+  return { underWay, problems };
+}
+
+/** The lines that say what else is under way, and the builders line. */
+export function underWayLines(underWay, overCount) {
+  const lines = underWay.map((u) => (u.shared.length
+    ? `${u.what} touches ${u.shared.join(', ')}: wait behind it, or say go`
+    : u.what));
+  if (overCount) lines.push(overCount);
+  return lines;
+}
+
+/** The checked arguments every way shares, and the project's settings. */
+function asked(projectDir, { type = 'feat', issue, title, issues = [], paths = [] }, exec) {
   if (!TYPES.includes(type)) throw new Error(`the type must be feat, fix or chore, not "${type}"`);
   if (!Number.isInteger(issue) || issue <= 0) throw new Error(`the issue must be a positive whole number, not "${issue}"`);
   if (typeof title !== 'string' || !title.trim()) throw new Error('the work needs a title');
   // eslint-disable-next-line no-control-regex
   const bad = paths.find((p) => typeof p !== 'string' || p === '' || /[\u0000-\u001f\u007f]/.test(p));
   if (bad !== undefined) throw new Error(`a path must be text, not empty, with no line breaks or control characters, not ${JSON.stringify(bad)}`);
+  const { root, common } = mainCheckout(projectDir, exec);
+  const { settings } = projectSettings(root, exec);
+  if (!settings.branches.develop) throw new Error('this project has no develop branch: run refresh.mjs --pr, which makes it');
+  return {
+    root, common, settings,
+    branch: branchName(type, issue, title),
+    sessionTitle: builderTitle(settings.acronym, issue, title),
+    issues: [...new Set([issue, ...issues])],
+    area: paths.map(normal).filter(Boolean),
+  };
+}
 
-  const { root } = mainCheckout(projectDir, exec);
-  // Settings that are missing or broken are refused here, once the arguments are checked and the main checkout found.
-  // They are origin's develop's where the main checkout's own name no develop and that copy does (lib/project.mjs).
-  const settings = projectSettings(root, exec).settings;
-  const { repo, level, branches } = settings;
-  const split = settings.roles === 'split';
-  if (!split) {
-    for (const [flag, v] of [['--intent', intent], ['--looks', looks], ['--architect', architect], ['--session', session], ['--over-cap', overCap || undefined]]) {
-      if (v !== undefined && v !== null && v !== '') throw new Error(`${flag} is for a project whose roles are split`);
+/** The board's rows, or a refusal saying it could not be read. */
+function rowsOf(root, dataDir) {
+  try {
+    return board(root, dataDir);
+  } catch (err) {
+    throw new Error(`could not read the board: ${err.message}`);
+  }
+}
+
+/** The one line said past the `builders` count, or null. */
+function overCountLine(rows, settings) {
+  const cap = settings.builders ?? DEFAULT_BUILDERS;
+  const building = rows.length + 1;
+  return building > cap ? `${building} pieces are open with this one, past the ${cap} the settings name: it goes ahead.` : null;
+}
+
+/** Label each issue `building`; a failure is a problem. */
+function labelBuilding(repo, issues, exec, problems) {
+  for (const n of issues) {
+    try {
+      setStatus(repo, n, 'building', exec);
+    } catch (err) {
+      problems.push(`could not set #${n} to building: ${err.message}`);
     }
   }
-  const files = designFiles(level, design, mockups, { split, intent });
-  const looked = split ? (looks ?? 'on-develop') : null;
-  if (split && !LOOKS.includes(looked)) throw new Error(`--looks must be before-merge or on-develop, not "${looks}"`);
-  let lead = null;
-  if (split) {
-    const recorded = readArchitect(dataDir, repo);
-    if (architect) lead = { sessionId: String(architect), title: recorded?.sessionId === String(architect) ? recorded.title : null };
-    else if (recorded) lead = { sessionId: recorded.sessionId, title: recorded.title };
-    else throw new Error('no Architect is recorded: give --architect <id>');
+}
+
+/**
+ * Start the piece in the app's own worktree, the checkout `projectDir` names.
+ * Refused, with nothing changed, unless it is a linked worktree on the app's
+ * branch (`<prefix>/<name>`) or already on the piece's, cut from origin's
+ * develop. On the piece's branch already, it only claims.
+ * @param {string} projectDir
+ * @param {string} dataDir
+ * @param {{ type?: string, issue: number, title: string, issues?: number[], paths?: string[], session: string, exec?: Exec }} ask
+ * @returns {{ branch: string, worktree: string, sessionTitle: string, renamed: boolean, issues: number[],
+ *   underWay: UnderWay[], overCount: string | null, problems: string[] }}
+ */
+export function startHere(projectDir, dataDir, { session, exec = run, ...ask }) {
+  if (typeof session !== 'string' || !session.trim()) throw new Error('--here needs --session <your session id>: the piece is claimed for it');
+  const a = asked(projectDir, ask, exec);
+  const { root, common, settings, branch } = a;
+  const { repo, branches } = settings;
+  const git = (...args) => exec('git', args, { cwd: projectDir });
+  const top = resolve(git('rev-parse', '--show-toplevel'));
+  const samePath = (x, y) => (process.platform === 'win32' ? resolve(x).toLowerCase() === resolve(y).toLowerCase() : resolve(x) === resolve(y));
+  if (samePath(top, root)) throw new Error('--here runs in the app\'s own worktree, not in the main checkout: start the session in a worktree, or leave out --here');
+  let current;
+  try {
+    current = git('symbolic-ref', '--quiet', '--short', 'HEAD');
+  } catch {
+    throw new Error('this worktree is on no branch: --here renames the app\'s branch, so start from it');
   }
-  const own = split && session ? String(session) : null;
+  const already = current === branch;
+  if (!already && !APP_BRANCH.test(current)) throw new Error(`this worktree is on ${current}, not the app's own branch (<prefix>/<name>) nor ${branch}`);
+  if (!already && [branches.main, branches.develop, branches.production].includes(current)) {
+    throw new Error(`this worktree is on ${current}: --here renames only the app's own branch`);
+  }
+  const problems = [];
+  try {
+    git('fetch', '-q', 'origin', branches.develop);
+  } catch (err) {
+    problems.push(`could not fetch origin/${branches.develop}, so the one fetched before is used: ${err.message.split('\n')[0]}`);
+  }
+  if (!refExists(exec, root, `refs/remotes/origin/${branches.develop}`)) throw new Error(`origin has no ${branches.develop}: run refresh.mjs --pr, which makes it`);
+  if (!isAncestor(exec, projectDir, `origin/${branches.develop}`, 'HEAD')) {
+    throw new Error(`${current} is not cut from origin/${branches.develop}: with nothing committed on it yet, bring it there with `
+      + `\`git merge --ff-only origin/${branches.develop}\` (else \`git rebase origin/${branches.develop}\`), then run this again`);
+  }
+  if (!already && (refExists(exec, root, `refs/heads/${branch}`) || refExists(exec, root, `refs/remotes/origin/${branch}`))) {
+    const tree = worktreeOf(exec, root, branch);
+    throw new Error(`a branch named ${branch} already exists${tree ? `, checked out at ${tree}` : ''}: pick another title, or work there`);
+  }
+  const rows = rowsOf(root, dataDir);
+  const { underWay, problems: listed } = underWayOf({ root, repo, rows, branch, from: null, base: branches.develop, area: a.area, exec });
+  problems.push(...listed);
+  const overCount = already ? null : overCountLine(rows.filter((r) => r.branch !== branch), settings);
+
+  if (!already) git('branch', '-m', current, branch);
+  excludeWorktrees(common);
+  claim(dataDir, repo, {
+    branch, sessionId: session.trim(), title: a.sessionTitle, issues: a.issues, paths: a.area, clone: common, base: branches.develop,
+  });
+  labelBuilding(repo, a.issues, exec, problems);
+  return { branch, worktree: top, sessionTitle: a.sessionTitle, renamed: !already, issues: a.issues, underWay, overCount, problems };
+}
+
+/**
+ * Work out a piece in a new worktree: its branch, worktree, title, and what
+ * else is under way. It makes nothing in the repository; reading the board
+ * may tidy it (see `board`). Refused: a branch or worktree that exists, a
+ * patch that is not a fix or builds on another piece, and --from naming a
+ * piece still on the board (#46: build on it once it is on develop).
+ * @param {string} projectDir
+ * @param {string} dataDir
+ * @param {{ type?: string, issue: number, title: string, issues?: number[], paths?: string[],
+ *   from?: string, patch?: boolean, exec?: Exec }} ask
+ * @returns {Plan}
+ */
+export function planWork(projectDir, dataDir, { from, patch = false, exec = run, ...ask }) {
+  const a = asked(projectDir, ask, exec);
+  const { root, settings, branch } = a;
+  const { repo, branches } = settings;
   const builtOn = from === undefined || from === null || from === '' ? null : String(from);
   if (builtOn !== null && (!BRANCH.test(builtOn) || [branches.main, branches.develop, branches.production].includes(builtOn))) {
     throw new Error(`--from must name another piece's branch, not "${builtOn}"`);
   }
-  if (patch && type !== 'fix') throw new Error('a patch is a fix: give --type fix');
+  if (patch && (ask.type ?? 'feat') !== 'fix') throw new Error('a patch is a fix: give --type fix');
   if (patch && builtOn !== null) throw new Error(`a patch starts from main, so it cannot also build on ${builtOn}`);
-  const base = builtOn ?? (patch ? branches.main : baseName(branches));
-  const branch = branchName(type, issue, title);
+  const base = builtOn ?? (patch ? branches.main : branches.develop);
   const worktree = join(root, '.claude', 'worktrees', branch.replace(/\//g, '-'));
 
   if (refExists(exec, root, `refs/heads/${branch}`) || refExists(exec, root, `refs/remotes/origin/${branch}`)) {
@@ -269,144 +310,46 @@ export function planWork(projectDir, dataDir, {
   }
   if (existsSync(worktree)) throw new Error(`a worktree folder ${worktree} already exists`);
 
-  const area = paths.map(normal).filter(Boolean);
-  const allIssues = [...new Set([issue, ...issues])];
-  const titled = split ? builderTitle(settings.acronym, issue, title) : sessionTitle(issue, title);
-
-  let rows;
-  try {
-    rows = board(root, dataDir);
-  } catch (err) {
-    throw new Error(`could not read the board: ${err.message}`);
+  const rows = rowsOf(root, dataDir);
+  if (builtOn !== null && rows.some((row) => row.branch === builtOn)) {
+    throw new Error(`${builtOn} is still on the board, not finished: build on it once it is on ${branches.develop}, from origin/${branches.develop}`);
   }
-  if (split && !overCap) {
-    const cap = settings.builders ?? DEFAULT_BUILDERS;
-    if (rows.length >= cap) {
-      throw new Error(`${rows.length} pieces are open (${rows.map((r) => r.branch).join(', ')}) and the cap is ${cap}: give --over-cap to start one more`);
-    }
-  }
-  const under = builtOn === null ? undefined : rows.find((row) => row.branch === builtOn);
-  if (under && under.state !== 'handed-over') {
-    throw new Error(`${builtOn} is still building: a piece that builds on it waits until it is handed over`);
-  }
-
-  const clashes = [];
-  if (area.length) {
-    const onBoard = new Set();
-    for (const row of rows) {
-      onBoard.add(row.branch);
-      if (row.branch === builtOn) continue;
-      const shared = [...new Set(sharedWith([...row.paths.map(normal), ...row.files], area))];
-      if (shared.length) clashes.push({ branch: row.branch, shared });
-    }
-    for (const other of overlap(root, { paths: area })) {
-      const name = other.branch.replace(/^origin\//, '');
-      if (onBoard.has(name) || name === builtOn) continue;
-      const shared = sharedWith(other.files, area);
-      if (shared.length) clashes.push({ branch: other.branch, shared });
-    }
-  }
-
-  const fill = {
-    title: titled,
-    branch,
-    issues: allIssues.map((n) => `#${n}`).join(', '),
-    paths: area.length
-      ? area.join(', ')
-      : `not named yet: before your first edit, claim it on the board instead of step 1's command: \`${claimCommand(dataDir, branch, ' --paths <folder> <folder>')}\``,
-    rules: printed(join(PLUGIN, 'BUILDER.md')),
-    standard: printed(join(PLUGIN, 'STANDARD.md')),
-    claim: claimCommand(dataDir, branch),
-    design: designLine(files),
-    base: baseLine(builtOn, Boolean(patch), branches),
-    looks: looksLine(looked),
-    architect: architectLine(lead, own),
-  };
-  const brief = readFileSync(TEMPLATE, 'utf8').replace(/\{\{(\w+)\}\}/g, (all, key) => fill[key] ?? all);
-
+  const { underWay, problems } = underWayOf({ root, repo, rows, branch, from: builtOn, base: branches.develop, area: a.area, exec });
   return {
-    branch, worktree, title: title.trim(), sessionTitle: titled, brief, issues: allIssues, paths: area, clashes, ...files,
-    from: builtOn, patch: Boolean(patch), base, looks: looked, architect: lead, session: own,
+    branch, worktree, title: ask.title.trim(), sessionTitle: a.sessionTitle, issues: a.issues, paths: a.area,
+    from: builtOn, patch: Boolean(patch), base, underWay, overCount: overCountLine(rows, settings), problems,
   };
-}
-
-/** The brief's sentence on when Jason looks at the piece; '' where the roles are not split. */
-function looksLine(looks) {
-  if (looks === 'before-merge') return ' Jason looks at the finished piece before it is merged.';
-  if (looks === 'on-develop') return ' Jason looks at the finished piece on `develop`.';
-  return '';
-}
-
-/** The brief's sentence on the Architect; '' where the roles are not split. */
-function architectLine(lead, own) {
-  if (!lead) return '';
-  if (own !== null && own === lead.sessionId) return ` This piece is the Architect's own, on the board under ${own}.`;
-  return ` Your Architect is ${lead.title ? `"${lead.title}" (${lead.sessionId})` : `session ${lead.sessionId}`}.`;
-}
-
-/** The brief's sentence on where the branch starts and what it rebases on; '' for work cut from main in a project with no develop. */
-function baseLine(builtOn, patch, branches) {
-  if (builtOn !== null) {
-    return ` Your piece builds on \`${builtOn}\`: your branch starts from it, `
-      + `and when you hand over you rebase on \`origin/${builtOn}\`, not \`origin/${baseName(branches)}\`.`;
-  }
-  if (patch) {
-    const never = branches.develop ? `, never on \`origin/${branches.develop}\`, so it carries no unreleased work` : '';
-    return ` This is a patch: your branch starts from \`origin/${branches.main}\` and you rebase on it when you hand over${never}.`;
-  }
-  if (branches.develop) {
-    return ` Your branch starts from \`origin/${branches.develop}\`, and when you hand over you rebase on \`origin/${branches.develop}\`.`;
-  }
-  return '';
 }
 
 /**
- * Make a planned batch: fetch the branch it is cut from (`plan.base`: the
- * main branch, or the project's develop or the piece it builds on, either of
- * which origin must have), add the worktree on the new branch there, commit the design and its mockup on it, put it on
- * the board as `building`, push it, link the design from the lead issue, take
- * the design's draft out of its checkout, and set each issue's status label to
- * `building`. A failed fetch, push, link, draft removal or label call is named
- * in `problems` and the rest goes on; a failed worktree or design step stops everything.
+ * Make a planned piece: fetch the branch it is cut from (`plan.base`, which
+ * origin must have), add the worktree on the new branch there, put it on the
+ * board as `building` (for `session` where given), and set each issue's
+ * status label to `building`. A failed fetch or label call is named in
+ * `problems` and the rest goes on; a failed worktree or board step stops everything.
  * @param {Plan} plan
- * Shared files never stop it (`plan.clashes` is for telling): the release manager resolves them at merge.
- * @param {{ projectDir: string, dataDir: string, exec: Exec }} opts
- * @returns {{ branch: string, worktree: string, sessionTitle: string, brief: string, problems: string[] }}
+ * @param {{ projectDir: string, dataDir: string, session?: string, exec?: Exec }} opts
+ * @returns {{ branch: string, worktree: string, sessionTitle: string, underWay: UnderWay[], overCount: string | null, problems: string[] }}
  */
-export function startWork(plan, { projectDir, dataDir, exec }) {
+export function startWork(plan, { projectDir, dataDir, session, exec = run }) {
   const { root, common } = mainCheckout(projectDir, exec);
-  const { repo, branches } = projectSettings(root, exec).settings;
-  const main = branches.main;
-  const problems = [];
-
-  const start = plan.from ?? plan.base ?? main;
+  const { repo } = projectSettings(root, exec).settings;
+  const problems = [...(plan.problems ?? [])];
   let fetched = null;
   try {
-    exec('git', ['fetch', 'origin', start], { cwd: root });
+    exec('git', ['fetch', 'origin', plan.base], { cwd: root });
   } catch (err) {
     fetched = err;
   }
-  let base;
-  if (plan.from) {
-    if (!refExists(exec, root, `refs/remotes/origin/${plan.from}`)) {
-      throw new Error(`origin has no ${plan.from}: a piece is cut only from a pushed, handed-over branch${fetched ? ` (${fetched.message})` : ''}`);
-    }
-    if (fetched) problems.push(`could not fetch origin/${plan.from}, so the work starts from the one fetched before: ${fetched.message}`);
-    base = `origin/${plan.from}`;
-  } else if (start !== main) {
-    if (!refExists(exec, root, `refs/remotes/origin/${start}`)) {
-      throw new Error(`origin has no ${start} yet: the release manager makes it with develop.mjs and pushes it once the whole check has passed on it${fetched ? ` (${fetched.message})` : ''}`);
-    }
-    if (fetched) problems.push(`could not fetch origin/${start}, so the work starts from the one fetched before: ${fetched.message}`);
-    base = `origin/${start}`;
-  } else {
-    if (fetched) problems.push(`could not fetch origin/${main}, so the work starts from the local ref: ${fetched.message}`);
-    base = refExists(exec, root, `refs/remotes/origin/${main}`) ? `origin/${main}` : main;
+  if (!refExists(exec, root, `refs/remotes/origin/${plan.base}`)) {
+    const why = plan.from ? 'a piece is cut only from a pushed branch' : 'run refresh.mjs --pr, which makes develop';
+    throw new Error(`origin has no ${plan.base}: ${why}${fetched ? ` (${fetched.message})` : ''}`);
   }
+  if (fetched) problems.push(`could not fetch origin/${plan.base}, so the work starts from the one fetched before: ${fetched.message}`);
 
   const branchBefore = refExists(exec, root, `refs/heads/${plan.branch}`);
   try {
-    exec('git', ['worktree', 'add', '--no-track', '-b', plan.branch, plan.worktree, base], { cwd: root });
+    exec('git', ['worktree', 'add', '--no-track', '-b', plan.branch, plan.worktree, `origin/${plan.base}`], { cwd: root });
   } catch (err) {
     const made = [];
     if (!branchBefore && refExists(exec, root, `refs/heads/${plan.branch}`)) made.push(`the branch ${plan.branch}`);
@@ -416,83 +359,37 @@ export function startWork(plan, { projectDir, dataDir, exec }) {
       : '';
     throw new Error(`could not make the worktree: ${err.message}${half}`);
   }
-
-  // Keep the new folder out of the main checkout's status: a local exclude, never committed.
-  try {
-    const exclude = join(common, 'info', 'exclude');
-    mkdirSync(dirname(exclude), { recursive: true });
-    const text = existsSync(exclude) ? readFileSync(exclude, 'utf8') : '';
-    if (!text.split(/\r?\n/).includes(WORKTREES)) appendFileSync(exclude, `${text && !text.endsWith('\n') ? '\n' : ''}${WORKTREES}\n`);
-  } catch {
-    // the status only shows the folder
-  }
-
-  const doc = plan.design ?? plan.intent ?? null;
-  if (doc) {
-    try {
-      commitDesign(plan, exec);
-    } catch (err) {
-      throw new Error(`the branch ${plan.branch} and the worktree ${plan.worktree} now exist, but the design could not be committed on it (${err.message}), `
-        + `and nothing is on the board; ${removeHint(root, plan.branch, plan.worktree)}`);
-    }
-  }
+  excludeWorktrees(common);
 
   try {
     claim(dataDir, repo, {
-      branch: plan.branch, sessionId: plan.session ?? null, title: plan.sessionTitle, issues: plan.issues, paths: plan.paths, clone: common, base: plan.base,
-      looks: plan.looks ?? undefined,
+      branch: plan.branch, sessionId: session ?? null, title: plan.sessionTitle, issues: plan.issues, paths: plan.paths, clone: common, base: plan.base,
     });
   } catch (err) {
     throw new Error(`the branch ${plan.branch} and the worktree ${plan.worktree} now exist, but the board entry could not be written (${err.message}); `
-      + `to finish, run in the worktree: ${claimCommand(dataDir, plan.branch).replace('<your session id>', '<session id>')}; `
-      + `or ${removeHint(root, plan.branch, plan.worktree)}`);
+      + `${removeHint(root, plan.branch, plan.worktree)}, then run this again`);
   }
-
-  if (doc) {
-    // Pushed, so the issue's link to the design works; the draft leaves its checkout, so the release merge cannot trip on it.
-    try {
-      exec('git', ['push', '-u', 'origin', plan.branch], { cwd: plan.worktree });
-    } catch (err) {
-      problems.push(`could not push ${plan.branch}, so the issue's link to its design works only once the branch is pushed: ${err.message}`);
-    }
-    const link = `https://github.com/${repo}/blob/${plan.branch}/${doc.target}`;
-    const what = plan.design ? 'The approved design' : "The piece's intent";
-    try {
-      exec('gh', ['issue', 'comment', String(plan.issues[0]), '--repo', repo, '--body', `${what}: ${link}`]);
-    } catch (err) {
-      problems.push(`could not link the ${plan.design ? 'design' : 'intent'} from #${plan.issues[0]}: ${err.message}`);
-    }
-    for (const { source } of [doc, ...plan.mockups]) {
-      try {
-        if (isDraftIn(common, source, exec)) unlinkSync(source);
-      } catch (err) {
-        problems.push(`could not take the draft ${source} out of its checkout: ${err.message}`);
-      }
-    }
-  }
-
-  for (const n of plan.issues) {
-    try {
-      setStatus(repo, n, 'building', exec);
-    } catch (err) {
-      problems.push(`could not set #${n} to building: ${err.message}`);
-    }
-  }
-  return { branch: plan.branch, worktree: plan.worktree, sessionTitle: plan.sessionTitle, brief: plan.brief, problems };
+  labelBuilding(repo, plan.issues, exec, problems);
+  return { branch: plan.branch, worktree: plan.worktree, sessionTitle: plan.sessionTitle, underWay: plan.underWay, overCount: plan.overCount, problems };
 }
 
 // The command line.
+
+const FLAGS = new Set(['here', 'type', 'issue', 'title', 'issues', 'paths', 'from', 'patch', 'session', 'dry-run', 'json', 'cwd', 'data']);
+const SWITCHES = new Set(['here', 'patch', 'dry-run', 'json']);
 
 function parse(argv) {
   const flags = {};
   let current = null;
   for (const arg of argv) {
     if (arg.startsWith('--')) {
-      current = arg.slice(2);
-      flags[current] = [];
+      const name = arg.slice(2);
+      if (!FLAGS.has(name)) throw new Error(`"${arg}" is not an option`);
+      flags[name] = [];
+      current = SWITCHES.has(name) ? null : name;
     } else if (current) {
       flags[current].push(arg);
-      if (current !== 'paths' && current !== 'mockup') current = null;
+      if (current !== 'paths') current = null;
     } else {
       throw new Error(`"${arg}" is not an option`);
     }
@@ -518,35 +415,34 @@ function main(argv) {
       return Number(s);
     })
     : [];
-  const plan = planWork(cwd, dataDir, {
-    type: value(flags, 'type'),
+  const ask = {
+    type: flags.type ? value(flags, 'type') : 'feat',
     issue: asNumber(value(flags, 'issue')),
     title: value(flags, 'title'),
     issues,
     paths: flags.paths ?? [],
-    design: flags.design ? value(flags, 'design') : undefined,
-    intent: flags.intent ? value(flags, 'intent') : undefined,
-    looks: flags.looks ? value(flags, 'looks') : undefined,
-    architect: flags.architect ? value(flags, 'architect') : undefined,
-    session: flags.session ? value(flags, 'session') : undefined,
-    overCap: Boolean(flags['over-cap']),
-    mockups: flags.mockup ?? [],
-    from: flags.from ? value(flags, 'from') : undefined,
-    patch: Boolean(flags.patch),
     exec: run,
-  });
-
-  if (plan.clashes.length) {
-    console.error(`Shares files with other work in flight (the release manager resolves it at merge):`);
-    for (const c of plan.clashes) console.error(`  ${c.branch}: ${c.shared.join(', ')}`);
+  };
+  const session = flags.session ? value(flags, 'session') : undefined;
+  let done;
+  if (flags.here) {
+    for (const name of ['from', 'patch', 'dry-run']) if (flags[name]) throw new Error(`--${name} does not go with --here`);
+    done = startHere(cwd, dataDir, { ...ask, session });
+  } else {
+    const plan = planWork(cwd, dataDir, { ...ask, from: flags.from ? value(flags, 'from') : undefined, patch: Boolean(flags.patch) });
+    done = flags['dry-run'] ? plan : startWork(plan, { projectDir: cwd, dataDir, session, exec: run });
   }
-
-  const done = flags['dry-run'] ? { ...plan, problems: [] } : startWork(plan, { projectDir: cwd, dataDir, exec: run });
   if (flags.json) {
     console.log(JSON.stringify(done, null, 2));
     return;
   }
-  console.log([done.worktree, done.branch, done.sessionTitle, '', done.brief.trimEnd()].join('\n'));
+  console.log(`${done.branch} in ${done.worktree}`);
+  console.log(`Title: ${done.sessionTitle}`);
+  const lines = underWayLines(done.underWay, done.overCount);
+  if (lines.length) {
+    console.log('Under way:');
+    for (const line of lines) console.log(`  ${line}`);
+  }
   for (const problem of done.problems) console.error(problem);
 }
 
