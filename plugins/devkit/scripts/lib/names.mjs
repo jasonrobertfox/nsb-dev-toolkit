@@ -101,14 +101,6 @@ export function releaseBranch(version) {
 }
 
 /**
- * @param {string} version like `v0.47.0`
- * @returns {string} like `Release manager (v0.47.0)`
- */
-export function managerTitle(version) {
-  return `Release manager (${version})`;
-}
-
-/**
  * The issue number in a branch name such as `feat/143-work-in-hand` or
  * `claude/feat-143-work-in-hand-6fdd2c`, or null when it holds none.
  * @param {string} branch

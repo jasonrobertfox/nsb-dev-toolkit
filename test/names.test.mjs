@@ -6,7 +6,6 @@ import {
   branchName,
   builderTitle,
   issueOfBranch,
-  managerTitle,
   releaseBranch,
   sessionTitle,
   slug,
@@ -31,9 +30,8 @@ test('sessionTitle is #issue title, at most 60 characters', () => {
   assert.ok(long.startsWith('#12 A very long title'));
 });
 
-test('release branch and release manager title', () => {
+test('release branch', () => {
   assert.equal(releaseBranch('v0.47.0'), 'release/v0.47.0');
-  assert.equal(managerTitle('v0.47.0'), 'Release manager (v0.47.0)');
 });
 
 test('issueOfBranch finds the issue in a branch name, or null', () => {
