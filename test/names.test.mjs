@@ -5,7 +5,6 @@ import {
   architectTitle,
   branchName,
   builderTitle,
-  integratorTitle,
   issueOfBranch,
   managerTitle,
   releaseBranch,
@@ -59,9 +58,8 @@ test('acronymOf takes the initials, small words left out, upper case', () => {
   }
 });
 
-test('the Architect, a builder and the Integrator are titled by role and acronym', () => {
+test('the Architect and a builder are titled by role and acronym', () => {
   assert.equal(architectTitle('Devkit', 'v0.10.0'), 'Devkit Architect · RC v0.10.0');
-  assert.equal(integratorTitle('Devkit', 'v0.10.0'), 'Devkit Integrator · v0.10.0');
   assert.equal(builderTitle('ABC', 12, '  topic  '), 'ABC Builder #12 · topic');
 });
 

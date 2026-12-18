@@ -93,15 +93,6 @@ export function builderTitle(acronym, issue, topic) {
 }
 
 /**
- * @param {string} acronym
- * @param {string} version like `v0.10.0`
- * @returns {string} like `ABC Integrator · v0.10.0`
- */
-export function integratorTitle(acronym, version) {
-  return `${acronym} Integrator · ${version}`;
-}
-
-/**
  * @param {string} version like `v0.47.0`
  * @returns {string} like `release/v0.47.0`
  */
