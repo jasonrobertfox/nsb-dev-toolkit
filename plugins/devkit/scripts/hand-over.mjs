@@ -5,11 +5,12 @@
 // once pushed by merging that base in, so nothing ever needs force; run the
 // own-issue check (lib/own-issue.mjs) on its commits; run the session's own
 // tests once; push the branch; open its pull request against the project's
-// develop (main where it has none), or keep the one already open; mark it
+// develop, or keep the one already open; mark it
 // handed over on the board, set its issues to `to-look` (it waits on Jason's
 // look and his "merge it", which finish.mjs carries out), and print the pull
 // request and the facts. It stops, having pushed nothing, at the first thing
-// that is not right before the push.
+// that is not right before the push. A project with no develop is refused:
+// refresh.mjs --pr makes it.
 // Usage: node hand-over.mjs --test "<command>" [--test …] [--base <branch>] [--title "<title>"]
 //        [--walkthrough <url>] [--follow-up "<text or #n>" …] [--dry-run] --cwd <worktree> --data <dir>
 //        (--test none for a change no test covers)
@@ -99,7 +100,7 @@ function shellTest(command, cwd) {
  *   `title` is the pull request's, the lead issue's title when not given.
  * @returns {{ branch: string, base: string, patch: boolean, kind: string, issues: number[], merged: boolean,
  *   commits: { sha: string, subject: string }[], design: string[], plan: string[], tests: string[],
- *   level: string, pullRequest: { number: number | null, url: string, opened: boolean } | null,
+ *   pullRequest: { number: number | null, url: string, opened: boolean } | null,
  *   jobs: { agent: string, task: string, result: string | null, log: string | null, ref: string | null }[], problems: string[] }}
  *   `merged`: the base was merged in, the branch having been pushed before, rather than the branch rebased on it.
  *   `jobs` are every job the board has for the branch, ended or running: work handed to another agent, such as Codex.
@@ -109,7 +110,8 @@ export function handOver(projectDir, dataDir, {
 }) {
   const git = (...args) => exec('git', args, { cwd: projectDir });
   const top = git('rev-parse', '--show-toplevel');
-  const { repo, level, branches } = projectSettings(top, exec).settings;
+  const { repo, branches } = projectSettings(top, exec).settings;
+  if (!branches.develop) throw new Error('this project has no develop branch: run refresh.mjs --pr, which makes it; nothing was pushed');
   let branch;
   try {
     branch = git('symbolic-ref', '--quiet', '--short', 'HEAD');
@@ -126,9 +128,9 @@ export function handOver(projectDir, dataDir, {
   const entry = readWork(dataDir, repo).find((e) => e.branch === branch) ?? null;
   const answers = answeredIssues(branch, entry);
   let onto = base ?? entry?.base ?? baseName(branches);
-  const patch = Boolean(branches.develop) && onto === branches.main;
+  const patch = onto === branches.main;
   const kind = branch.split('/')[0];
-  const facts = { branch, base: onto, patch, kind, level, tests: toRun, merged: false, problems: [] };
+  const facts = { branch, base: onto, patch, kind, tests: toRun, merged: false, problems: [] };
   const jobs = (entry?.jobs ?? []).map(({ agent, task, result, log, ref }) => ({ agent, task, result, log, ref }));
 
   if (dryRun) {
@@ -275,11 +277,7 @@ function main(argv) {
   }
   const pr = done.pullRequest;
   console.log(`${done.branch} is handed over: its pull request is ${pr.url}${pr.opened ? '' : ' (already open)'}.`);
-  if (done.level === 'managed') {
-    console.log('It waits on Jason\'s look and his "merge it"; then this session merges it with finish.mjs. The facts:');
-  } else {
-    console.log('A basics project: this session ships it with ship.mjs --branch, on Jason\'s yes. The facts:');
-  }
+  console.log('It waits on Jason\'s look and his "merge it"; then this session merges it with finish.mjs. The facts:');
   for (const line of noteLines(done)) console.log(`  ${line}`);
   for (const problem of done.problems) console.error(problem);
 }

@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { closingWords, handOver, noteLines, pullRequestBody } from '../plugins/devkit/scripts/hand-over.mjs';
 import { endJob, readWork, startJob } from '../plugins/devkit/scripts/lib/work.mjs';
 import { run } from '../plugins/devkit/scripts/lib/run.mjs';
-import { claimPiece, commitOn, ghFake, moveOver, piece, project } from './helpers.mjs';
+import { claimPiece, commitOn, ghFake, piece, project } from './helpers.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'devkit', 'scripts', 'hand-over.mjs');
 
@@ -284,9 +284,8 @@ test('a piece built on a finished piece whose branch is gone from origin rebases
   assert.equal(onOrigin(p, 'feat/15-on-top'), w.git('rev-parse', 'HEAD'));
 });
 
-test('in a moved project the hand-over is the same, and the command line names no one to send the note to', () => {
+test('the command line names no one to send the note to', () => {
   const p = project();
-  moveOver(p);
   const w = piece(p, 'feat/12-bills', { issues: [12] });
   const done = handOver(w.tree, p.data, { tests: ['none'], dryRun: true, exec: gh() });
   assert.equal(done.pullRequest, null);
@@ -294,4 +293,18 @@ test('in a moved project the hand-over is the same, and the command line names n
   assert.equal(cli.status, 0, cli.stderr);
   assert.match(cli.stdout, /open its pull request/);
   assert.doesNotMatch(cli.stdout, /Architect|release manager|Send this note/);
+});
+
+test('a project with no develop is sent to refresh.mjs --pr, and nothing is pushed', () => {
+  const q = project({ develop: false });
+  const w = piece(q, 'feat/12-bills', { base: 'main', issues: [12] });
+  assert.throws(() => handOver(w.tree, q.data, { tests: ['none'], exec: gh() }), /no develop branch: run refresh\.mjs --pr/);
+  assert.equal(onOrigin(q, 'feat/12-bills'), null);
+});
+
+test('the hand-over says it waits on Jason\'s look and his "merge it", and names no level', () => {
+  const p = project();
+  const w = piece(p, 'feat/12-bills', { issues: [12] });
+  const done = handOver(w.tree, p.data, { tests: ['none'], dryRun: true, exec: gh() });
+  assert.equal('level' in done, false);
 });
