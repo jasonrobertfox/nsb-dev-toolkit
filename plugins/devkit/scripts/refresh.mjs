@@ -20,6 +20,7 @@
 // It also says what the rules check (rules.mjs) names in the project's rules
 // files; with --drop-rules the tracked lines go in the same pull request, and
 // an untracked file (CLAUDE.local.md, a memory note) is never changed.
+// The dry run lists the audit's deploy findings for a separate project issue.
 // Usage: node refresh.mjs --pr --cwd <dir> [--drop] [--drop-rules]
 //        node refresh.mjs --dry-run --cwd <dir> [--drop] [--drop-rules]
 //        node refresh.mjs --pr|--dry-run --cwd <dir> --project "<name>" --repo <owner/name> --acronym <ACR> --check "<command>"
@@ -33,6 +34,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { mainTop, mergeOnGitHub } from './finish.mjs';
 import { hookStatus, install } from './git-hook.mjs';
 import { setStatus } from './labels.mjs';
+import { deployFindings } from './lib/deploy.mjs';
 import { isMain } from './lib/main.mjs';
 import { branchName } from './lib/names.mjs';
 import { projectFile, projectSettings } from './lib/project.mjs';
@@ -52,8 +54,7 @@ const TEMPLATE = join(dirname(fileURLToPath(import.meta.url)), '..', 'templates'
 
 /**
  * The settings file of a project brought onto the toolkit: the template with
- * the values given, `develop` named, and no example of the template's own (its
- * production branch and dev server) taken for the project's.
+ * the values given, `develop` named and the example dev server left out.
  * @param {{ project: string, repo: string, acronym: string, check: string }} values
  * @returns {string}
  * @throws {SettingsError} when the values do not make valid settings
@@ -157,7 +158,8 @@ export function currentSettings(text) {
  * @param {(file: string) => string | null} read
  * @param {boolean} drop
  * @param {string | null} adopted
- * @returns {{ writes: [string, string][], changes: string[], extra: { file: string, line: number, text: string }[] }}
+ * @returns {{ settings: import('./lib/settings.mjs').Settings, writes: [string, string][], changes: string[],
+ *   extra: { file: string, line: number, text: string }[] }}
  */
 function plan(read, drop, adopted) {
   const there = read(SETTINGS_FILE);
@@ -171,6 +173,7 @@ function plan(read, drop, adopted) {
   const settingsChanges = there === null ? [`${SETTINGS_FILE}, written from the toolkit's template`] : settingsNow.changes;
   if (there === null || settingsNow.changes.length) writes.unshift([SETTINGS_FILE, settingsNow.next]);
   return {
+    settings: after,
     writes,
     changes: [...settingsChanges, ...sections.map(([, c]) => c.change)],
     extra: sections.flatMap(([, c]) => c.extra),
@@ -209,6 +212,7 @@ export function localChanges(dir, { home, exec = run } = {}) {
  *   home?: string, exec?: Exec }} opts  adopt: the values that bring a project not on the toolkit yet onto it;
  *   dropRules: take the tracked lines the rules check names out in the pull request; home: the Claude home the memory notes are under
  * @returns {{ steps: string[], extra: { file: string, line: number, text: string }[],
+ *   deploy: ReturnType<typeof deployFindings>,
  *   pullRequest: { number: number, url: string } | null, issue: number | null, problems: string[] }}
  */
 export function refresh(projectDir, { apply = false, drop = false, dropRules = false, adopt = null, home, exec = run } = {}) {
@@ -273,7 +277,8 @@ export function refresh(projectDir, { apply = false, drop = false, dropRules = f
       + `open its pull request into ${develop} and merge it`);
   }
   if (hook.state !== 'installed' && !hook.inWorkTree) steps.push("install the push guard's git hook in this clone");
-  const result = { steps, extra: seen.extra, rules, pullRequest: null, issue: null, problems: [] };
+  const deploy = apply ? [] : deployFindings(top, { ref: base, settings: seen.settings, exec }).filter((f) => !f.ok);
+  const result = { steps, extra: seen.extra, rules, deploy, pullRequest: null, issue: null, problems: [] };
   if (!apply || (seen.extra.length && !drop)) return result;
 
   if (hook.state !== 'installed' && !hook.inWorkTree) {
@@ -417,12 +422,16 @@ export function main(argv, { exec = run, out = console.log, err = console.error 
     out('The rules check names these lines:');
     for (const f of done.rules) out(`  ${findingLine(f)}${f.tracked ? '' : " (not tracked: change it by hand on Jason's yes)"}`);
   }
+  if (done.deploy.length) {
+    out('Deploy findings belong in a separate project issue.');
+    for (const { found, change } of done.deploy) out(`  ${found} — ${change}`);
+  }
   if (done.extra.length && !flags.drop) {
     printExtra(done.extra, out);
     return 1;
   }
   if (!done.steps.length) {
-    out("nothing to change: the project matches the toolkit's current form");
+    if (!done.deploy.length) out("nothing to change: the project matches the toolkit's current form");
     return 0;
   }
   if (flags['dry-run']) {

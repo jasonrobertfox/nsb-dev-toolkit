@@ -8,6 +8,7 @@ import {
   SETTINGS_FILE,
   SettingsError,
   readSettings,
+  settingsFrom,
   validateSettings,
 } from '../plugins/devkit/scripts/lib/settings.mjs';
 import { acronymOf } from '../plugins/devkit/scripts/lib/names.mjs';
@@ -87,7 +88,14 @@ test('the template is itself a valid settings file, with none of the dropped set
   assert.equal(template.builders, 3);
   assert.equal(template.liveFolder, null);
   assert.ok(!('shipRunsCheck' in template.commands), 'no setting skips the whole check before the push');
-  assert.deepEqual(template.branches, { main: 'main', develop: 'develop', production: 'production' }, 'every project has develop');
+  assert.deepEqual(template.branches, { main: 'main', develop: 'develop', production: null }, 'main is live');
+});
+
+test('the example whole check includes the production build after the local checks', () => {
+  const { commands } = settingsFrom(readFileSync(TEMPLATE, 'utf8'));
+  assert.deepEqual(commands.check.split(/\s*&&\s*/), [
+    'npm run typecheck', 'npm run lint', 'npm test', 'npm run build',
+  ]);
 });
 
 test('a commands.shipRunsCheck left in a project\'s file is read past: nothing skips the check before the push', () => {

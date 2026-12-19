@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { audit, main } from '../plugins/devkit/scripts/audit.mjs';
+import { deployFindings } from '../plugins/devkit/scripts/lib/deploy.mjs';
 import { filledAgentsSection } from '../plugins/devkit/scripts/lib/section.mjs';
 import { STATUS_LABELS } from '../plugins/devkit/scripts/labels.mjs';
 import { developAhead, fakeExec, tempRepo } from './helpers.mjs';
@@ -20,7 +21,7 @@ const section = (project = 'Portal', check = 'npm test', base = 'develop') => SE
   .replaceAll('{{live}}', () => (base === 'main' ? '`main` or `production`' : '`main`, `develop` or `production`'));
 
 const IDS = [
-  'github-remote', 'settings', 'production-branch', 'version-tag', 'status-labels', 'milestone',
+  'github-remote', 'settings', 'production-branch', 'deploy-workflow', 'check-build', 'version-tag', 'status-labels', 'milestone',
   'branch-names', 'develop-branch', 'claude-md', 'rules-files', 'feedback', 'shared-packages', 'keep-efforts', 'plugins', 'remote-control',
 ];
 
@@ -38,7 +39,7 @@ const NO_USER_SETTINGS = join(userDir, 'not-there.json');
 
 const settings = {
   project: 'Portal', repo: 'o/n', keepEfforts: ['Portal'],
-  branches: { main: 'main', develop: 'develop', production: 'production' },
+  branches: { main: 'main', develop: 'develop', production: null },
   commands: { check: 'npm test' },
 };
 
@@ -74,7 +75,6 @@ function goodProject() {
   repo.git('add', '.');
   repo.git('commit', '-m', 'The project');
   repo.git('tag', 'v0.3.0');
-  repo.git('branch', 'production');
   repo.git('branch', 'feat/12-main-menu');
   repo.git('branch', 'release/v0.4.0');
   repo.git('branch', 'develop');
@@ -86,7 +86,7 @@ function goodProject() {
   return { repo, exec };
 }
 
-test('a project that meets the standard passes all fifteen, in order', () => {
+test('a project with no build or deploy passes every check, in order', () => {
   const { repo, exec } = goodProject();
   const findings = auditReadOnly(repo, { exec, userSettingsPath: userSettings({ remoteControlAtStartup: true }) });
   assert.deepEqual(findings.map((f) => f.id), IDS);
@@ -97,11 +97,11 @@ test('a project that meets the standard passes all fifteen, in order', () => {
   }
 });
 
-test('a bare repo fails every check it can and still returns all fifteen', () => {
+test('a bare repo fails every check it can and still returns all findings', () => {
   const repo = tempRepo();
   const exec = fakeExec({});
   const findings = auditReadOnly(repo, { exec });
-  assert.equal(findings.length, 15);
+  assert.equal(findings.length, IDS.length);
   assert.deepEqual(findings.map((f) => f.id), IDS);
   for (const id of ['github-remote', 'settings', 'version-tag', 'status-labels', 'milestone', 'claude-md', 'keep-efforts']) {
     assert.equal(byId(findings, id).ok, false, id);
@@ -131,13 +131,170 @@ test('a branch named release is found', () => {
   const f = byId(auditReadOnly(repo), 'production-branch');
   assert.equal(f.ok, false);
   assert.match(f.found, /release/);
-  assert.match(f.change, /production/);
+  assert.match(f.change, /main/);
 });
 
 test('a remote branch named release is found too', () => {
   const repo = tempRepo();
   repo.git('update-ref', 'refs/remotes/origin/release', 'HEAD');
   assert.equal(byId(auditReadOnly(repo), 'production-branch').ok, false);
+});
+
+test('a separate production branch is a project decision to review when moving deployment to main', () => {
+  const repo = tempRepo();
+  repo.git('update-ref', 'refs/remotes/origin/production', 'HEAD');
+  const branch = byId(auditReadOnly(repo), 'production-branch');
+  assert.equal(branch.ok, false);
+  assert.match(branch.found, /production/);
+  assert.match(branch.change, /main/);
+});
+
+const deploy = (on = 'on:\n  push:\n    branches: [main]', extra = '') => `name: Deploy
+${on}
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+      - run: npm ci
+      - run: npm run build
+${extra}
+      - run: npm run db:migrate
+      - run: npm run deploy
+`;
+
+test('a deploy that repeats checks is named with each gap, including a missing local build', () => {
+  const repo = tempRepo();
+  write(repo.dir, '.claude/dev-toolkit.json', settings);
+  write(repo.dir, '.github/workflows/live.yaml', deploy('on:\n  push:\n    branches: [main, production]', `      - name: Validate
+        run: |
+          npm run typecheck && npm run lint
+          npm test -- --shard 1/4
+      - run: npm run docs
+      - uses: org/coverage@v1`));
+  const findings = auditReadOnly(repo);
+  const workflow = byId(findings, 'deploy-workflow');
+  assert.equal(workflow?.ok, false);
+  for (const word of ['live.yaml', 'production', 'typecheck', 'lint', 'test', 'docs', 'coverage']) {
+    assert.ok(workflow.found.includes(word), workflow.found);
+  }
+  assert.match(workflow.change, /main/);
+  const check = byId(findings, 'check-build');
+  assert.equal(check.ok, false);
+  assert.match(check.change, /commands\.check/);
+  assert.match(check.change, /build/);
+});
+
+test('only pushes to main trigger a deploy, including when several workflows coexist', () => {
+  const repo = tempRepo();
+  for (const [file, on] of Object.entries({
+    'deploy-any.yml': 'on: push',
+    'deploy-pr.yml': 'on:\n  push:\n    branches: [main]\n  pull_request:',
+    'deploy-tag.yml': 'on: {push: {branches: [main], tags: [v*]}}',
+    'deploy-ok.yml': '"on":\n  push:\n    branches:\n      - "main" # no tests',
+  })) write(repo.dir, `.github/workflows/${file}`, deploy(on));
+  const workflow = byId(auditReadOnly(repo), 'deploy-workflow');
+  assert.equal(workflow?.ok, false);
+  for (const name of ['deploy-any', 'deploy-pr', 'deploy-tag']) assert.ok(workflow.found.includes(name), workflow.found);
+  assert.doesNotMatch(workflow.found, /deploy-ok/);
+});
+
+test('a declared build must run through commands.check, even without a host workflow', () => {
+  const repo = tempRepo();
+  write(repo.dir, '.claude/dev-toolkit.json', { ...settings, commands: { check: 'npm run check' } });
+  write(repo.dir, 'package.json', { scripts: { check: 'npm test && npm run check', build: 'vite build' } });
+  assert.equal(byId(auditReadOnly(repo), 'check-build')?.ok, false);
+});
+
+test('the check can reach the build through package scripts, leaving build checks inside it', () => {
+  const repo = tempRepo();
+  write(repo.dir, '.claude/dev-toolkit.json', { ...settings, commands: { check: 'npm run check' } });
+  write(repo.dir, 'package.json', { scripts: {
+    check: 'npm run lint && npm test && npm run bundle', bundle: 'npm run build', build: 'vite build && node privacy-check.js',
+  } });
+  write(repo.dir, '.github/workflows/deploy.yml', deploy('on: { push: { branches: [main] } }', '      # - run: npm test'));
+  write(repo.dir, '.github/workflows/other.yml', 'on: pull_request\njobs:\n  tests:\n    steps:\n      - run: npm test');
+  const findings = auditReadOnly(repo);
+  for (const id of ['deploy-workflow', 'check-build']) assert.equal(byId(findings, id)?.ok, true, byId(findings, id)?.found);
+});
+
+test('the deploy and settings examples pass the same audit as a project', () => {
+  const repo = tempRepo();
+  const template = (name) => readFileSync(join(dirname(SCRIPT), '..', 'templates', name), 'utf8');
+  write(repo.dir, '.claude/dev-toolkit.json', template('dev-toolkit.json'));
+  write(repo.dir, '.github/workflows/deploy.yml', template('deploy.yml'));
+  const findings = auditReadOnly(repo);
+  for (const id of ['production-branch', 'deploy-workflow', 'check-build']) {
+    const f = byId(findings, id);
+    assert.equal(f?.ok, true, f?.found);
+  }
+  assert.match(byId(findings, 'deploy-workflow').found, /deploy\.yml/);
+});
+
+test('a bare bundler command misses checks inside the production build used by the deploy', () => {
+  const repo = tempRepo();
+  write(repo.dir, '.claude/dev-toolkit.json', { ...settings, commands: { check: 'npm test && vite build' } });
+  write(repo.dir, 'package.json', { scripts: { build: 'vite build && node privacy-check.js' } });
+  write(repo.dir, '.github/workflows/deploy.yml', deploy());
+  const f = byId(auditReadOnly(repo), 'check-build');
+  assert.equal(f.ok, false, f.found);
+  assert.match(f.change, /npm run build/);
+});
+
+test('deploy steps cannot hide checks in inline mappings, shards or package scripts', () => {
+  const repo = tempRepo();
+  write(repo.dir, 'package.json', { scripts: { deploy: 'npm run verify && host deploy', verify: 'npm test' } });
+  write(repo.dir, '.github/workflows/deploy.yml', deploy(undefined, `      - { run: npm run lint }
+      - run: npm run ci
+      - run: npx vitest --shard=1/3
+      - run: TOKEN=private node scripts/analyse.js --token=private`));
+  const f = byId(auditReadOnly(repo), 'deploy-workflow');
+  assert.equal(f.ok, false);
+  for (const name of ['lint', 'npm run ci', 'vitest', 'npm test', 'analyse.js']) assert.ok(f.found.includes(name), f.found);
+  assert.doesNotMatch(f.found, /private/);
+});
+
+test('a deploy missing its fresh install or host build is flagged, even if it runs no tests', () => {
+  const repo = tempRepo();
+  write(repo.dir, '.github/workflows/deploy.yml', deploy().replace('npm ci', 'npm install').replace('npm run build', 'npm run deploy'));
+  const f = byId(auditReadOnly(repo), 'deploy-workflow');
+  assert.equal(f.ok, false);
+  assert.match(f.found, /clean install/);
+  assert.match(f.found, /build/);
+});
+
+test('workflow defaults and build-time checks are not extra deploy steps', () => {
+  const repo = tempRepo();
+  write(repo.dir, '.github/workflows/deploy.yml', deploy()
+    .replace('jobs:', 'defaults:\n  run:\n    shell: bash\njobs:')
+    .replace('npm run build', 'npm --prefix web run build')
+    .replace('npm run deploy', 'npx tool deploy'));
+  const f = byId(auditReadOnly(repo), 'deploy-workflow');
+  assert.equal(f.ok, true, f.found);
+});
+
+test('a build only on failure or a missing npm script cannot cover a deploy', () => {
+  const repo = tempRepo();
+  write(repo.dir, '.github/workflows/deploy.yml', deploy());
+  for (const [check, scripts] of [['npm test || npm run build', { build: 'vite build' }], ['npm test && npm run build', { test: 'jest' }]]) {
+    write(repo.dir, 'package.json', { scripts });
+    const findings = deployFindings(repo.dir, { ref: null, settings: { ...settings, commands: { check } }, refs: [] });
+    assert.equal(byId(findings, 'check-build').ok, false, check);
+  }
+});
+
+test('an unreadable workflow at the fetched ref needs review without hiding other findings', () => {
+  const ref = 'refs/remotes/origin/develop';
+  const exec = fakeExec({
+    'git ls-tree': '.github/workflows/deploy.yml',
+    'git show': new Error('cannot read blob'),
+  });
+  const findings = deployFindings('.', { ref, settings, exec, refs: ['refs/heads/release'] });
+  assert.equal(byId(findings, 'production-branch').ok, false);
+  const f = byId(findings, 'deploy-workflow');
+  assert.equal(f.ok, false);
+  assert.match(f.found, /deploy\.yml.*read/);
 });
 
 test('a project with no package.json passes version-tag on a tag alone', () => {
@@ -242,7 +399,7 @@ test('gh failing marks status-labels and milestone "could not reach GitHub" and 
   assert.equal(byId(f, 'status-labels').found, 'could not reach GitHub');
   assert.equal(byId(f, 'milestone').found, 'could not reach GitHub');
   assert.equal(byId(f, 'status-labels').ok, false);
-  assert.equal(f.length, 15);
+  assert.equal(f.length, IDS.length);
   assert.equal(byId(f, 'github-remote').ok, true);
   assert.equal(byId(f, 'settings').ok, true);
 });
@@ -284,7 +441,7 @@ test('a project with no open version milestone is told which to open', () => {
   write(repo.dir, '.claude/dev-toolkit.json', settings);
   const exec = fakeExec({ 'gh label list': '[]', 'gh api repos/o/n/milestones': JSON.stringify([{ title: 'Someday' }]) });
   const findings = auditReadOnly(repo, { exec });
-  assert.equal(findings.length, 15);
+  assert.equal(findings.length, IDS.length);
   const f = byId(findings, 'milestone');
   assert.equal(f.ok, false);
   assert.match(f.change, /v0\.4\.0/);
@@ -469,7 +626,7 @@ test('a check that throws is reported for its id and the others still run', () =
   mkdirSync(join(repo.dir, 'CLAUDE.md'));
   write(repo.dir, 'package.json', '{ not json');
   const findings = auditReadOnly(repo);
-  assert.equal(findings.length, 15);
+  assert.equal(findings.length, IDS.length);
   for (const id of ['claude-md', 'version-tag']) {
     assert.equal(byId(findings, id).ok, false);
     assert.match(byId(findings, id).found, /^could not check: /, id);
@@ -477,7 +634,7 @@ test('a check that throws is reported for its id and the others still run', () =
   assert.equal(byId(findings, 'production-branch').ok, true);
 });
 
-test('a folder that is not a git repo still gets fifteen findings', () => {
+test('a folder that is not a git repo still gets every finding', () => {
   const dir = mkdtempSync(join(tmpdir(), 'devkit not a repo '));
   try {
     const findings = audit(dir, { exec: fakeExec({}), userSettingsPath: NO_USER_SETTINGS });
@@ -511,7 +668,7 @@ test('the table has three columns, a mark on each row, and fits 100 columns', ()
   assert.match(text, /The change/);
   for (const line of text.split('\n')) assert.ok(line.length <= 100, `too wide: "${line}"`);
   const marks = text.split('\n').filter((line) => /^[✓✗] /.test(line));
-  assert.equal(marks.length, 15);
+  assert.equal(marks.length, IDS.length);
   assert.ok(marks.some((line) => line.startsWith('✓')));
   assert.ok(marks.some((line) => line.startsWith('✗')));
   assert.match(text, /claude\/app-rename-/);

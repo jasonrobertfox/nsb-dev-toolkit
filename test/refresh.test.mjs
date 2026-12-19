@@ -39,7 +39,7 @@ const OLD_SETTINGS = `{
   "roles": "split",
   "level": "managed",
   "acronym": "P",
-  "branches": { "main": "main", "develop": "develop", "production": "production" },
+  "branches": { "main": "main", "develop": "develop", "production": null },
   "commands": {
     "check": "npm test",
     "ship": null
@@ -51,7 +51,7 @@ const NOW_SETTINGS = `{
   "project": "Portal",
   "repo": "o/n",
   "acronym": "P",
-  "branches": { "main": "main", "develop": "develop", "production": "production" },
+  "branches": { "main": "main", "develop": "develop", "production": null },
   "commands": {
     "check": "npm test",
     "ship": null
@@ -87,6 +87,56 @@ test('a project in the current form has nothing to change, and asks GitHub only 
   const said = cli(['--dry-run', '--cwd', p.dir]);
   assert.equal(said.status, 0);
   assert.equal(said.stdout.trim(), "nothing to change: the project matches the toolkit's current form");
+});
+
+test('a dry run reports deploy gaps on origin/develop even with no refresh steps, leaving them to a project issue', () => {
+  const p = portal({
+    ...CURRENT,
+    '.claude/dev-toolkit.json': NOW_SETTINGS.replace('"production": null', '"production": "production"'),
+    '.github/workflows/deploy.yml': `on:
+  push:
+    branches: [main, develop]
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: npm run deploy
+`,
+  });
+  // The checkout has no workflow and its local check already builds.
+  writeFileSync(join(p.dir, '.claude/dev-toolkit.json'), NOW_SETTINGS.replace('npm test', 'npm test && npm run build'));
+  const before = p.git('diff');
+  const status = p.git('status', '--porcelain');
+  const exec = gh();
+  const said = cli(['--dry-run', '--cwd', p.dir], exec);
+  assert.equal(said.status, 0);
+  assert.match(said.stdout, /separate project issue/i);
+  assert.match(said.stdout, /deploy\.yml/);
+  assert.match(said.stdout, /npm test/);
+  assert.match(said.stdout, /commands\.check/);
+  assert.match(said.stdout, /production/);
+  assert.doesNotMatch(said.stdout, /Would:|project matches/);
+  assert.deepEqual(exec.calls, [DEFAULT_READ]);
+  assert.equal(p.git('diff'), before);
+  assert.equal(p.git('status', '--porcelain'), status);
+  assert.deepEqual(refresh(p.dir, { apply: true, exec }).steps, []);
+  assert.deepEqual(exec.calls, [DEFAULT_READ, DEFAULT_READ], 'applying a refresh never takes on the deploy issue');
+});
+
+test('a section that stops refresh still shows the missing build from the package on origin/develop', () => {
+  const p = portal({
+    ...CURRENT,
+    'CLAUDE.md': CURRENT['CLAUDE.md'].replace('<!-- devkit:end -->', `${OWN}\n<!-- devkit:end -->`),
+    'package.json': JSON.stringify({ scripts: { build: 'vite build' } }),
+  });
+  const said = cli(['--dry-run', '--cwd', p.dir]);
+  assert.equal(said.status, 1);
+  assert.match(said.stdout, /commands\.check/);
+  assert.match(said.stdout, /build/);
+  assert.ok(said.stdout.includes(OWN));
 });
 
 test('lagging sections and dropped settings go as one pull request: an issue, a commit on chore/60-toolkit-sections, the pull request, merged at once', () => {
@@ -221,6 +271,22 @@ function bare() {
   p.git('fetch', '-q', 'origin');
   return p;
 }
+
+test('a dry run of adoption checks the proposed command against the build on origin/main', () => {
+  const p = bare();
+  writeFileSync(join(p.dir, 'package.json'), JSON.stringify({ scripts: { build: 'vite build' } }));
+  p.git('add', 'package.json');
+  p.git('commit', '-q', '-m', 'Add a build.');
+  p.git('push', '-q', 'origin', 'main');
+  const args = ['--dry-run', '--cwd', p.dir, '--project', 'Portal', '--repo', 'o/n', '--acronym', 'P', '--check'];
+  const missing = cli([...args, 'npm test'], gh('main'));
+  assert.equal(missing.status, 0);
+  assert.match(missing.stdout, /commands\.check/);
+  assert.match(missing.stdout, /^Would:/m);
+  const complete = cli([...args, 'npm test && npm run build'], gh('main'));
+  assert.equal(complete.status, 0);
+  assert.doesNotMatch(complete.stdout, /separate project issue/i);
+});
 
 test('a project not on the toolkit is brought on by the same pull request: settings from the template with the values given, develop made and the default, both sections', () => {
   const p = bare();

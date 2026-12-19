@@ -5,7 +5,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
 - Every one of Jason's projects works the same way: the same branch, version, label and session names, an issue per change, and the rules in pages: `plugins/devkit/STANDARD.md` for every session, `BUILDER.md` for a work session, `ARCHITECT.md` for the Architect.
 - Two kinds of session, and no release role. Jason starts a work session for each change he asks for; it finds or files the issue, works in its own worktree off `develop`, opens one pull request, and Jason merges it with the app's Merge button; its after-steps run by themselves (`finish.mjs --after-merge`, from the side panel). The Architect is one standing session he starts when he wants the roadmap, a release, "start #n" or a toolkit rollout; work never waits for it.
 - A project ships as it does today, never heavier: a release starts only on Jason's "release", and only `ship.mjs` pushes `main`. A git hook guards the live branches for Claude and Codex alike, and the rules reach Codex through the project's `AGENTS.md`.
-- Testing is local: a work session runs only the tests for what it touched and `/code-review` on its diff; the whole check runs once, at the release, through `check.mjs`, which keeps a receipt so nobody runs it again on the same code.
+- Testing is local. A work session runs only the tests for what it touched and `/code-review` on its diff. At release, `check.mjs` runs the whole check including the production build once and keeps a receipt. On a push to `main`, the host installs cleanly, builds, runs any migrations and deploys.
 - A board of work in flight (`work.mjs`) shows every session who is working on what, and the roadmap page, numbered by issue, lets Jason tick work and send it.
 
 ## Layout
@@ -53,6 +53,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       scripts/work.mjs                  the board of work in flight: claim, hand-over, drop, list
       scripts/lib/address.mjs           one page address per project in the data folder: the roadmap's and the look's
       scripts/lib/base.mjs              a project's base: origin's develop where it has one, else origin's main
+      scripts/lib/deploy.mjs            the deploy and build findings shared by audit and refresh --dry-run
       scripts/lib/lanes.mjs             how far along a piece being built is, by its plan's lanes
       scripts/lib/main.mjs              whether a module is run as a command
       scripts/lib/names.mjs             the naming rules the scripts share
@@ -79,6 +80,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       skills/ask/                       how a question to Jason is made: a card, a mockup or a page of decisions
       skills/refresh/                   a running session re-reads the rules, and brings the project's sections up as a pull request
       templates/dev-toolkit.json        a project's settings file
+      templates/deploy.yml              a deploy-only workflow to copy and adapt
       templates/claude-md-section.md    the rules written into a project's CLAUDE.md, for cloud sessions
       templates/agents-md-section.md    the rules written into a project's AGENTS.md, for Codex and any other agent
       templates/roadmap.html            the roadmap page's form: a whole sample page with its styles, drawing kit, ticks and send bar
