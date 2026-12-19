@@ -438,3 +438,19 @@ test("an issue waiting on his merge carries its pull request's draft and checks,
   const s = read(r.dir, ghIssues([issue(1, ['to-look']), issue(2, ['to-look']), issue(3, ['to-look'])], prs));
   assert.deepEqual(s.items.map((i) => [i.number, i.pullRequest, i.draft, i.checks]), [[1, 61, true, 'failing'], [2, 62, false, 'pending'], [3, null, null, null]]);
 });
+
+test("the pieces the app's Merge button merged, waiting on finish.mjs --after-merge, are read from GitHub; none without a board", () => {
+  const r = tempRepo();
+  write(r.dir, '.claude/dev-toolkit.json', { ...settings, branches: { develop: 'develop' } });
+  r.git('add', '.');
+  r.git('commit', '-m', 'Settings');
+  const merged = [{ number: 7, title: 'Bills', url: 'u', headRefName: 'feat/12-bills', baseRefName: 'develop', body: 'Reports: #12', mergedAt: '2026-12-10T00:00:00Z' }];
+  const exec = execWith({ 'gh issue list': JSON.stringify([issue(12, ['to-look'])]), 'gh pr list --repo o/portal --state merged': JSON.stringify(merged) });
+  const s = read(r.dir, exec, [entry('feat/12-bills', [12], 'handed-over'), entry('feat/13-due', [13])]);
+  assert.deepEqual(s.afterMerge, [{ branch: 'feat/12-bills', pullRequest: 7 }]);
+  assert.deepEqual(read(r.dir, execWith({ 'gh issue list': '[]' })).afterMerge, []);
+  const down = execWith({ 'gh issue list': '[]', 'gh pr list --repo o/portal --state merged': new Error('offline') });
+  const failed = read(r.dir, down, [entry('feat/12-bills', [12], 'handed-over')]);
+  assert.deepEqual(failed.afterMerge, []);
+  assert.match(failed.problems.join('\n'), /could not read the merged pull requests: offline/);
+});

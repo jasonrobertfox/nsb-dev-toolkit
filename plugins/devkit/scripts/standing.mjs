@@ -4,12 +4,14 @@
 // (roadmap.mjs's statusesOf, from the board, the labels and the open pull
 // requests): there is no second reading of them. It only reads: the
 // project's settings, its local version tags, through gh its open issues and
-// pull requests, and the board of work in flight in the toolkit's data folder.
+// pull requests, and the board of work in flight in the toolkit's data folder;
+// and the board's pieces whose pull request the app's Merge button merged.
 // Usage: node standing.mjs --cwd <dir> --data <dir> [--json]
 
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { mergedPieces } from './finish.mjs';
 import { readLanes, worktreesOf } from './lib/lanes.mjs';
 import { isMain } from './lib/main.mjs';
 import { run } from './lib/run.mjs';
@@ -31,6 +33,7 @@ import { ISSUE_LIMIT, statusesOf } from './roadmap.mjs';
  *   batches: Batch[],
  *   plans: Plan[],
  *   jobs: RunningJob[],
+ *   afterMerge: { branch: string, pullRequest: number }[],
  *   lastWork: string | null,
  *   readAt: string,
  *   problems: string[],
@@ -296,6 +299,15 @@ export function standing(projectDir, exec, now = new Date(), { dataDir, settings
     items.find((item) => item.number === lead).work = work;
   }
 
+  // The pieces the app's Merge button merged, whose after-steps finish.mjs --after-merge runs.
+  let afterMerge = [];
+  try {
+    const names = { main: settings.branches?.main ?? 'main', develop: settings.branches?.develop ?? null };
+    afterMerge = mergedPieces(settings.repo, entries, names, exec).map(({ entry, pr }) => ({ branch: entry.branch, pullRequest: pr.number }));
+  } catch (err) {
+    problems.push(problemLine('could not read the merged pull requests', err));
+  }
+
   return {
     project: settings.project,
     // The project's folder, so a reader can tell which project a session's folder is in.
@@ -310,6 +322,7 @@ export function standing(projectDir, exec, now = new Date(), { dataDir, settings
     batches,
     plans,
     jobs,
+    afterMerge,
     lastWork,
     readAt: now.toISOString(),
     problems,
