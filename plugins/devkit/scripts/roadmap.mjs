@@ -45,7 +45,7 @@ export const setRoadmap = (dataDir, repo, url) => setAddress(dataDir, repo, FOLD
 
 /** The status chips a page's items carry, by the status `status` gives. */
 export const CHIPS = Object.freeze({
-  building: 'st-building', 'waiting on you': 'st-waiting', finished: 'st-finished', stale: 'st-stale', 'not started': 'st-not-started',
+  building: 'st-building', 'waiting on you': 'st-waiting', merged: 'st-merged', stale: 'st-stale', 'not started': 'st-not-started',
 });
 
 /** The most open issues read at once; gh stops there without saying so. */
@@ -65,7 +65,7 @@ export function issueStatuses(projectDir, dataDir, exec = run) {
 
 /**
  * Each open issue of `repo` and its status, from `board` (the board's
- * entries), its labels and the open pull requests: `finished` (labelled
+ * entries), its labels and the open pull requests: `merged` (labelled
  * finished: on develop, shipping next), `waiting on you` (labelled to-look,
  * with its pull request's number where one reports it or is its branch),
  * `building` (on the board), `stale` (labelled building with no board entry),
@@ -93,7 +93,7 @@ export function statusesOf(repo, board, exec = run) {
   return issues.map(({ number, title, labels, url }) => {
     const has = new Set((labels ?? []).map((l) => l.name));
     let status = 'not started';
-    if (has.has('finished')) status = 'finished';
+    if (has.has('finished')) status = 'merged';
     else if (has.has('to-look')) status = 'waiting on you';
     else if (onBoard.has(number)) status = 'building';
     else if (has.has('building')) status = 'stale';
@@ -165,7 +165,7 @@ export function checkPage(source) {
   const done = last && idOf(last) === 'done' ? last : null;
   const next = done ? groups.at(-2) : last;
   if (!next || idOf(next) !== 'next') {
-    faults.push('the last group is not the proposal for the next release (an h2 with id="next"), alone or followed by the finished one (id="done")');
+    faults.push('the last group is not the proposal for the next release (an h2 with id="next"), alone or followed by the merged one (id="done")');
   }
   const inDone = (at) => done !== null && at > done.index;
   const inNext = (at) => next !== undefined && idOf(next) === 'next' && at > next.index && !inDone(at);
@@ -187,17 +187,17 @@ export function checkPage(source) {
     const chip = /<span class="st (st-[\w-]+)"/.exec(text)?.[1];
     if (!chip) faults.push(`item #${n} has no status chip (<span class="st st-…">)`);
     else if (!STATUS_CLASSES.includes(chip)) faults.push(`item #${n}'s status chip ${chip} is not one of ${STATUS_CLASSES.join(', ')}`);
-    const finished = chip === 'st-finished';
-    if (finished && !inDone(at)) faults.push(`finished item #${n} is not in the finished group after the proposal`);
-    if (!finished && inDone(at)) faults.push(`item #${n} in the finished group is not finished`);
+    const merged = chip === 'st-merged';
+    if (merged && !inDone(at)) faults.push(`merged item #${n} is not in the merged group after the proposal`);
+    if (!merged && inDone(at)) faults.push(`item #${n} in the merged group is not merged`);
     const tick = /<input\b[^>]*\bclass="tick"[^>]*>/.exec(text)?.[0];
-    if (!finished && !tick) faults.push(`open item #${n} has no tick (<input type="checkbox" class="tick" data-issue="${n}">)`);
+    if (!merged && !tick) faults.push(`open item #${n} has no tick (<input type="checkbox" class="tick" data-issue="${n}">)`);
     const ticked = tick ? /\bdata-issue="(\d+)"/.exec(tick)?.[1] : null;
     if (tick && ticked !== String(n)) faults.push(`item #${n}'s tick names #${ticked ?? '?'}`);
   }
   if (/\bclass="tick"/.test(html) && !/<div class="sendbar"/.test(html)) faults.push('the page has ticks but no send bar (<div class="sendbar">)');
 
-  if (next && idOf(next) === 'next' && items.some((i) => !/st-finished/.test(i.text))) {
+  if (next && idOf(next) === 'next' && items.some((i) => !/st-merged/.test(i.text))) {
     const proposal = html.slice(next.index, done ? done.index : html.length);
     const steps = [...proposal.matchAll(/<li>\s*<span class="step">([^<]*)<\/span>([\s\S]*?)<\/li>/g)];
     if (!steps.length) faults.push('the proposal has no lettered steps (<span class="step">A</span>)');
@@ -223,7 +223,7 @@ function checkCli(file) {
   if (faults.length) throw new Error(faults.join('\n'));
   const plain = html.replace(/<!--[\s\S]*?-->/g, '').replace(/<script\b[\s\S]*?<\/script>/gi, '');
   const items = itemsOf(plain).filter((i) => /<span class="st /.test(i.text));
-  const open = items.filter((i) => !/st-finished/.test(i.text)).length;
+  const open = items.filter((i) => !/st-merged/.test(i.text)).length;
   console.log(items.length ? `The page keeps the form: ${items.length} items, ${open} of them open.` : 'The page keeps the form: nothing is open.');
 }
 

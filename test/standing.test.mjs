@@ -59,8 +59,8 @@ const ghIssues = (issues, prs = []) => execWith({ 'gh issue list': JSON.stringif
 /** Where the project stands, read against a board holding `entries` (none: an empty one). */
 const read = (dir, exec, entries) => standing(dir, exec, new Date(), { dataDir: dataFolder(entries) });
 
-test('the items are listed waiting on you first, then building, stale, finished, and not started last', () => {
-  assert.deepEqual(LISTED, ['waiting on you', 'building', 'stale', 'finished', 'not started']);
+test('the items are listed waiting on you first, then building, stale, merged, and not started last', () => {
+  assert.deepEqual(LISTED, ['waiting on you', 'building', 'stale', 'merged', 'not started']);
 });
 
 test("each item takes the roadmap's status, from the board, its labels and the open pull requests, with no second reading", () => {
@@ -71,12 +71,12 @@ test("each item takes the roadmap's status, from the board, its labels and the o
   ], [{ number: 61, headRefName: 'feat/1-look', body: 'Reports: #1' }]), [entry('feat/5-on-board', [5])]);
   // An old label is no status: #2 and #3 are not started. #6 is labelled building with no board entry: stale.
   assert.deepEqual(s.items.map((i) => [i.number, i.status, i.pullRequest]), [
-    [1, 'waiting on you', 61], [5, 'building', null], [6, 'stale', null], [4, 'finished', null],
+    [1, 'waiting on you', 61], [5, 'building', null], [6, 'stale', null], [4, 'merged', null],
     [2, 'not started', null], [3, 'not started', null], [7, 'not started', null],
   ]);
 });
 
-test('a project: live version and date, next release, items waiting on him first and finished last, later', () => {
+test('a project: live version and date, next release, items waiting on him first and merged last, later', () => {
   const r = project(['v0.45.0', 'v0.46.0', 'not-a-version']);
   const exec = ghIssues([
     issue(150, ['planned']),
@@ -103,11 +103,11 @@ test('a project: live version and date, next release, items waiting on him first
   assert.deepEqual(s.live, { version: 'v0.46.0', date: '2026-12-08' });
   assert.equal(s.next, 'v0.47.0');
   assert.deepEqual(s.items.map((i) => [i.number, i.status]), [
-    [143, 'waiting on you'], [146, 'building'], [151, 'building'], [149, 'stale'], [147, 'finished'],
+    [143, 'waiting on you'], [146, 'building'], [151, 'building'], [149, 'stale'], [147, 'merged'],
     [150, 'not started'], [160, 'not started'], [161, 'not started'],
   ]);
   assert.deepEqual(s.items[4], {
-    number: 147, title: 'Waiting sheets', status: 'finished', url: 'https://github.com/o/portal/issues/147', pullRequest: null, draft: null, checks: null, work: null,
+    number: 147, title: 'Waiting sheets', status: 'merged', url: 'https://github.com/o/portal/issues/147', pullRequest: null, draft: null, checks: null, work: null,
   });
   assert.equal(s.later, 3, 'planned and unlabelled issues are not started, counted as later');
   assert.deepEqual(s.needsYou, [{ number: 143, title: 'Work in hand', why: 'waiting on you', url: 'https://github.com/o/portal/issues/143' }]);
@@ -129,20 +129,20 @@ test('lastWork is the newest commit on any local branch, for putting active proj
   assert.equal(none.lastWork, null);
 });
 
-test('progress counts the pieces in progress: building, waiting on a look, stale, finished', () => {
+test('progress counts the pieces in progress: building, waiting on a look, stale, merged', () => {
   const r = project(['v0.46.0']);
   const s = read(r.dir, ghIssues([
     issue(1, ['finished']), issue(2, ['building']), issue(3, ['finished']),
     issue(4, ['to-look']), issue(5, ['building']), issue(6, ['planned']), issue(7, []),
   ]), [entry('feat/5-on', [5])]);
-  assert.deepEqual(s.progress, { building: 1, waiting: 1, stale: 1, finished: 2, total: 5 });
-  assert.deepEqual(read(r.dir, ghIssues([issue(6, ['planned'])])).progress, { building: 0, waiting: 0, stale: 0, finished: 0, total: 0 });
+  assert.deepEqual(s.progress, { building: 1, waiting: 1, stale: 1, merged: 2, total: 5 });
+  assert.deepEqual(read(r.dir, ghIssues([issue(6, ['planned'])])).progress, { building: 0, waiting: 0, stale: 0, merged: 0, total: 0 });
 });
 
-test('everything finished and nothing building or waiting on his look: ready to ship on his yes', () => {
+test('everything merged and nothing building or waiting on his look: ready to ship on his yes', () => {
   const r = project(['v0.46.0']);
   const s = read(r.dir, ghIssues([issue(146, ['finished']), issue(150, ['planned']), issue(147, ['finished'])]));
-  assert.equal(READY_TO_SHIP, 'everything is finished: ready to ship on your yes');
+  assert.equal(READY_TO_SHIP, 'everything is merged: ready to ship on your yes');
   assert.deepEqual(s.needsYou, [{ number: null, title: 'v0.47.0', why: READY_TO_SHIP, url: null }]);
 });
 
@@ -170,7 +170,7 @@ test('exactly 500 issues back: a problem line, and no guess that the release is 
   const r = project(['v0.46.0']);
   const issues = Array.from({ length: 500 }, (_, i) => issue(i + 1, i === 0 ? ['finished'] : []));
   const s = read(r.dir, ghIssues(issues));
-  assert.equal(s.progress.finished, 1);
+  assert.equal(s.progress.merged, 1);
   assert.equal(s.later, 499);
   assert.deepEqual(s.problems, ['showing the 500 newest open issues; older ones are not counted']);
   assert.deepEqual(s.needsYou, []);
@@ -248,7 +248,7 @@ test('a project carries its batches from the board', () => {
   // #8 is labelled planned, so waiting on you wins over nothing: on the board it is building, and in the batch.
   assert.deepEqual(s.batches, [{ branch: 'feat/12-overhaul', title: '#12 feat/12-overhaul', state: 'building', issues: [12, 9, 8] }]);
   assert.deepEqual(s.problems, []);
-  // A finished issue is no part of a batch: with #9 finished, #12 is alone.
+  // A merged issue is no part of a batch: with #9 merged, #12 is alone.
   const done = ghIssues([issue(12, ['building']), issue(9, ['finished']), issue(11, ['to-look'])]);
   assert.deepEqual(standing(r.dir, done, new Date(), { dataDir: dataFolder([entry('feat/12-overhaul', [12, 9])]) }).batches, []);
   assert.deepEqual(standing(r.dir, done, new Date(), { dataDir: dataFolder([entry('feat/12-overhaul', [12, 9, 11])]) }).batches,

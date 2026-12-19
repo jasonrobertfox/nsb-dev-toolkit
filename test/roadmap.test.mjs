@@ -77,7 +77,7 @@ test('each open issue\'s status comes from the board, its labels and the open pu
   assert.deepEqual(issueStatuses(p.dir, p.data, exec), [
     { number: 48, title: 'The lighter workflow', url: url(48), status: 'building', chip: 'st-building', pullRequest: null, draft: null, checks: null },
     { number: 49, title: 'Ticks on the roadmap', url: url(49), status: 'waiting on you', chip: 'st-waiting', pullRequest: 61, draft: false, checks: null },
-    { number: 50, title: 'Deploy steps', url: url(50), status: 'finished', chip: 'st-finished', pullRequest: null, draft: null, checks: null },
+    { number: 50, title: 'Deploy steps', url: url(50), status: 'merged', chip: 'st-merged', pullRequest: null, draft: null, checks: null },
     { number: 51, title: 'An old start', url: url(51), status: 'stale', chip: 'st-stale', pullRequest: null, draft: null, checks: null },
     { number: 52, title: 'Not begun', url: url(52), status: 'not started', chip: 'st-not-started', pullRequest: null, draft: null, checks: null },
     { number: 53, title: 'Waiting, no pull request', url: url(53), status: 'waiting on you', chip: 'st-waiting', pullRequest: null, draft: null, checks: null },
@@ -88,7 +88,7 @@ test('statusesOf reads a repo against the board it is given, the one status logi
   const exec = fakeExec({ 'gh issue list': JSON.stringify(ISSUES), 'gh pr list': JSON.stringify(PRS) });
   const board = [{ branch: 'feat/48-lighter', issues: [48] }];
   assert.deepEqual(statusesOf('o/n', board, exec).map((i) => [i.number, i.status, i.pullRequest]), [
-    [48, 'building', null], [49, 'waiting on you', 61], [50, 'finished', null], [51, 'stale', null], [52, 'not started', null], [53, 'waiting on you', null],
+    [48, 'building', null], [49, 'waiting on you', 61], [50, 'merged', null], [51, 'stale', null], [52, 'not started', null], [53, 'waiting on you', null],
   ]);
   assert.equal(ISSUE_LIMIT, 500);
   assert.ok(exec.calls[0].includes(`--limit ${ISSUE_LIMIT}`));
@@ -101,7 +101,7 @@ test('a finished label wins over a board entry, and a to-look label over a build
     'gh issue list': JSON.stringify([ISSUES[2], { number: 54, title: 'Both', labels: [{ name: 'building' }, { name: 'to-look' }] }]),
     'gh pr list': '[]',
   });
-  assert.deepEqual(issueStatuses(p.dir, p.data, exec).map((i) => i.status), ['finished', 'waiting on you']);
+  assert.deepEqual(issueStatuses(p.dir, p.data, exec).map((i) => i.status), ['merged', 'waiting on you']);
 });
 
 test('status --json on the command line needs --data, and says plainly when GitHub cannot be read', () => {
@@ -120,17 +120,17 @@ test('status --json on the command line needs --data, and says plainly when GitH
 // The page check: `roadmap.mjs check <file>` and `checkPage`, against the form of templates/roadmap.html.
 
 const drawing = '<div class="pic"><svg viewBox="0 0 120 80" role="img" aria-label="A box"><rect class="f" x="10" y="10" width="40" height="40"/></svg></div>';
-const CHIPS = { building: 'building', waiting: 'waiting on you', finished: 'finished', stale: 'stale', 'not-started': 'not started' };
+const CHIPS = { building: 'building', waiting: 'waiting on you', merged: 'merged', stale: 'stale', 'not-started': 'not started' };
 /** An item for issue `n`, with its status chip and, while open, its tick. */
-const item = (n, { status = 'not-started', tick = status !== 'finished', body = '' } = {}) => `<li>${tick ? `<input type="checkbox" class="tick" data-issue="${n}" aria-label="Tick #${n}">` : ''}<span class="num">#${n}</span>
+const item = (n, { status = 'not-started', tick = status !== 'merged', body = '' } = {}) => `<li>${tick ? `<input type="checkbox" class="tick" data-issue="${n}" aria-label="Tick #${n}">` : ''}<span class="num">#${n}</span>
 ${drawing}
 <div class="body"><span class="t">Item ${n}</span> <span class="st st-${status}">${CHIPS[status] ?? status}</span>${body}<p>What it is.</p></div></li>`;
 const STEPS = '<ol class="plan"><li><span class="step">A</span> First #12.</li><li><span class="step">B</span> Then #14.</li></ol>';
 const SENDBAR = '<div class="sendbar" id="sendbar"><span id="ticked">Ticked: none</span><button type="button" id="send">Send to Claude</button></div>';
 
-/** A small page in the template's form: three tiles, a card, a group of items, the proposal, then the finished ones. */
+/** A small page in the template's form: three tiles, a card, a group of items, the proposal, then the merged ones. */
 function page({ html = '<html lang="en">', tiles = 3, card = true, items = [item(12, { status: 'building' }), item(14, { status: 'waiting' })],
-  steps = STEPS, nextId = 'next', done = [item(9, { status: 'finished' })], bar = SENDBAR, extra = '' } = {}) {
+  steps = STEPS, nextId = 'next', done = [item(9, { status: 'merged' })], bar = SENDBAR, extra = '' } = {}) {
   return `<!DOCTYPE html>\n${html}\n<body><main>
 <h1>Outstanding work after v0.3.0</h1>
 <div class="status">\n${'<div><b>v0.3.0</b><span>live</span></div>\n'.repeat(tiles)}</div>
@@ -140,12 +140,12 @@ ${card ? '<div class="card"><p><span class="t">What went out.</span> Things.</p>
 ${extra}
 <h2 id="${nextId}">A proposal for v0.4.0</h2>
 ${steps}
-${done === null ? '' : `<h2 id="done">Finished</h2>\n<ol class="n">\n${done.join('\n')}\n</ol>`}
+${done === null ? '' : `<h2 id="done">Merged</h2>\n<ol class="n">\n${done.join('\n')}\n</ol>`}
 ${bar}
 </main></body></html>\n`;
 }
 
-test('a page in the form has no faults, with the finished group after the proposal or without it', () => {
+test('a page in the form has no faults, with the merged group after the proposal or without it', () => {
   assert.deepEqual(checkPage(page()), []);
   assert.deepEqual(checkPage(page({ done: null })), []);
 });
@@ -187,23 +187,23 @@ test('an item with no status chip, or one the form does not know, is a fault', (
   assert.match(checkPage(page({ items: [item(12), odd] })).join('\n'), /item #14's status chip st-maybe is not one of/);
 });
 
-test('an open item with no tick, or a tick naming another issue, is a fault; a finished item needs none', () => {
+test('an open item with no tick, or a tick naming another issue, is a fault; a merged item needs none', () => {
   assert.match(checkPage(page({ items: [item(12), item(14, { tick: false })] })).join('\n'), /open item #14 has no tick/);
   const wrong = item(14).replace('data-issue="14"', 'data-issue="15"');
   assert.match(checkPage(page({ items: [item(12), wrong] })).join('\n'), /item #14's tick names #15/);
-  assert.deepEqual(checkPage(page({ done: [item(9, { status: 'finished', tick: false })] })), []);
+  assert.deepEqual(checkPage(page({ done: [item(9, { status: 'merged', tick: false })] })), []);
 });
 
 test('a page with ticks and no send bar is a fault', () => {
   assert.match(checkPage(page({ bar: '' })).join('\n'), /ticks but no send bar/);
 });
 
-test('finished items sit only in the finished group after the proposal, and it holds nothing else', () => {
-  assert.match(checkPage(page({ items: [item(12), item(9, { status: 'finished' })] })).join('\n'), /finished item #9 is not in the finished group/);
-  assert.match(checkPage(page({ done: [item(9, { status: 'building' })] })).join('\n'), /item #9 in the finished group is not finished/);
+test('merged items sit only in the merged group after the proposal, and it holds nothing else', () => {
+  assert.match(checkPage(page({ items: [item(12), item(9, { status: 'merged' })] })).join('\n'), /merged item #9 is not in the merged group/);
+  assert.match(checkPage(page({ done: [item(9, { status: 'building' })] })).join('\n'), /item #9 in the merged group is not merged/);
 });
 
-test('the last group is the proposal, or the proposal then the finished group; its steps are lettered A, B, C and name items', () => {
+test('the last group is the proposal, or the proposal then the merged group; its steps are lettered A, B, C and name items', () => {
   assert.match(checkPage(page({ nextId: 'later' })).join('\n'), /proposal for the next release/);
   assert.match(checkPage(page({ steps: '<p>Later.</p>' })).join('\n'), /proposal has no lettered steps/);
   const skipped = STEPS.replace('<span class="step">B</span>', '<span class="step">C</span>');
@@ -275,9 +275,9 @@ test('the template has both color schemes and the whole drawing kit', () => {
   for (const [, svg] of text.matchAll(/(<svg\b[^>]*>)/g)) assert.match(svg, /viewBox="0 0 120 80" role="img" aria-label="[^"]+"/);
 });
 
-test('the template shows each status chip, an item waiting on Jason with its first question, and the finished group', () => {
+test('the template shows each status chip, an item waiting on Jason with its first question, and the merged group', () => {
   const text = template();
-  for (const chip of ['st-building', 'st-waiting', 'st-finished', 'st-stale', 'st-not-started']) assert.match(text, new RegExp(`class="st ${chip}"`), chip);
+  for (const chip of ['st-building', 'st-waiting', 'st-merged', 'st-stale', 'st-not-started']) assert.match(text, new RegExp(`class="st ${chip}"`), chip);
   assert.match(text, /<p class="q">First question:/);
   assert.match(text, /<h2 id="next">A proposal for /);
   assert.match(text, /<h2 id="done">/);

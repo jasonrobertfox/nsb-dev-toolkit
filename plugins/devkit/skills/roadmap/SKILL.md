@@ -20,7 +20,7 @@ One private page per project, in the one form Jason approved for every roadmap. 
    - **An item:** its tick, its issue number (`#12`), its title, its status chip from step 1, its issue link, its tags and one short plain paragraph on what it is for someone who has not read the issue. One waiting on Jason gives its pull request and its first question.
    - **Its drawing:** a small inline SVG of what the item is, made from the template's drawing kit, never ASCII art, a picture file or the same drawing twice.
    - **The proposal:** the last group of open work, a suggested order for the next release, its steps lettered A, B, C, each naming its items by number, what unblocks the most for the least of his time first; then a line naming what is held for later.
-   - **Finished:** after the proposal, the items on `develop` shipping next, crossed off, with no tick.
+   - **Merged:** after the proposal, the items on `develop` shipping next, crossed off, with no tick.
    - **Nothing open:** make up no items. Keep the tiles, the card and the proposal's heading, and say under it in one line that nothing is waiting.
 4. Check it, and fix what it names: `node "${CLAUDE_PLUGIN_ROOT}/scripts/roadmap.mjs" check "<file>"`. Then look at the page once, rendered, where this session can.
 5. Publish it with the tool that publishes an artifact from files on disk, or the one that takes the page as text:

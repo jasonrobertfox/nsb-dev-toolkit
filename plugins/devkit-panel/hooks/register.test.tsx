@@ -29,10 +29,10 @@ const READING = {
       items: [
         { number: 143, title: 'Work in hand', status: 'waiting on you', url: 'https://evil.example/143', pullRequest: null },
         { number: 151, title: 'Crew calendar', status: 'building', url: 'https://github.com/o/portal/issues/151', pullRequest: null },
-        { number: 147, title: 'Waiting sheets', status: 'finished', url: 'https://github.com/o/portal/issues/147', pullRequest: null },
+        { number: 147, title: 'Waiting sheets', status: 'merged', url: 'https://github.com/o/portal/issues/147', pullRequest: null },
         { number: 150, title: 'Crew rota', status: 'not started', url: 'https://github.com/o/portal/issues/150', pullRequest: null },
       ],
-      progress: { total: 2, building: 1, waiting: 1, stale: 0, finished: 1 },
+      progress: { total: 2, building: 1, waiting: 1, stale: 0, merged: 1 },
       problems: [],
     },
     {
@@ -41,13 +41,13 @@ const READING = {
       next: 'v0.53.0',
       live: null,
       items: [{ number: 12, title: 'App rename', status: 'building', url: 'https://github.com/o/timber/issues/12', pullRequest: null }],
-      progress: { total: 1, building: 1, waiting: 0, stale: 0, finished: 0 },
+      progress: { total: 1, building: 1, waiting: 0, stale: 0, merged: 0 },
       problems: ['could not read GitHub issues'],
     },
   ],
   needsYou: [
     { project: 'NSB portal', number: 143, title: 'Work in hand', why: 'waiting on you', url: 'https://github.com/o/portal/issues/143' },
-    { project: 'Timber Frame Analyzer', number: null, title: 'v0.53.0', why: 'everything is finished: ready to ship on your yes', url: null },
+    { project: 'Timber Frame Analyzer', number: null, title: 'v0.53.0', why: 'everything is merged: ready to ship on your yes', url: null },
   ],
 }
 
@@ -171,15 +171,15 @@ test('a project in progress leads with its name, big, then its next release and 
   }
 })
 
-/** READING with Timber's one piece finished; `ready` gives it standing's ready-to-ship entry. */
-const finishedTimber = (ready: boolean) => ({
+/** READING with Timber's one piece merged; `ready` gives it standing's ready-to-ship entry. */
+const mergedTimber = (ready: boolean) => ({
   ...READING,
   projects: [
     READING.projects[0],
     {
       ...READING.projects[1],
       repo: 'o/timber',
-      items: [{ number: 12, title: 'App rename', status: 'finished', url: 'https://github.com/o/timber/issues/12', pullRequest: null }],
+      items: [{ number: 12, title: 'App rename', status: 'merged', url: 'https://github.com/o/timber/issues/12', pullRequest: null }],
       problems: [],
     },
   ],
@@ -210,9 +210,9 @@ test('with some merged the line reads next, the merged count in green, then what
   }
 })
 
-test("the merged count opens the project's finished issues on GitHub; with no repo it is words only", async ($, on) => {
+test("the merged count opens the project's merged issues on GitHub; with no repo it is words only", async ($, on) => {
   mock.env(on, { OS: 'Windows_NT' })
-  const reading = finishedTimber(true)
+  const reading = mergedTimber(true)
   const noRepo = { ...reading, projects: [{ ...reading.projects[0], repo: undefined }, reading.projects[1]] }
   const { time, opened } = sessions(on, READ_AT + 5_000, { 'standing-8': { at: READING.at, standing: noRepo } }, NOWHERE)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
@@ -228,7 +228,7 @@ test("the merged count opens the project's finished issues on GitHub; with no re
 })
 
 test('nothing out and some merged, ready: the line says ready to ship on your yes, with no bar and no cards', async ($, on) => {
-  const reading = finishedTimber(true)
+  const reading = mergedTimber(true)
   const { time } = sessions(on, READ_AT + 5_000, { 'standing-8': { at: READING.at, standing: reading } }, NOWHERE)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
@@ -253,7 +253,7 @@ test('nothing out and some merged, ready: the line says ready to ship on your ye
 })
 
 test('merged but not called ready (some issues unread): the line keeps next and what is live, and stays in progress', async ($, on) => {
-  const reading = finishedTimber(false)
+  const reading = mergedTimber(false)
   const { time } = sessions(on, READ_AT + 5_000, { 'standing-8': { at: READING.at, standing: reading } }, NOWHERE)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
@@ -556,7 +556,7 @@ test('each waiting session is drawn in its project, or under Other sessions; a s
   // Two from the reading and seven waiting sessions.
   const widget = await $.ui.mount({ ...PANE, surface: 'desktop', props: { ...PANE.props, placement: 'widget' } })
   expect((await widget.find({ type: 'Text' }))?.text).toBe('11 waiting on you')
-  // Each project's line counts what is out and what is finished.
+  // Each project's line counts what is out and what is merged.
   const lines = (await widget.findAll({ type: 'Text' })).map(t => t.text)
   expect(lines).toContain('v0.48.0 1 building · 1 on you · ◆ 1 merged')
   expect(lines).toContain('v0.53.0 1 building')
@@ -687,7 +687,7 @@ const BATCHED = {
       next: 'v0.9.0',
       live: { version: 'v0.8.0', date: '2026-12-08' },
       items: [
-        piece(20, 'Feedback link', 'finished'),
+        piece(20, 'Feedback link', 'merged'),
         piece(9, 'Worker thread', 'building'),
         piece(15, 'Joinery cards', 'waiting on you'),
         piece(16, 'Old greys', 'building'),
@@ -696,7 +696,7 @@ const BATCHED = {
         piece(13, 'Daimochi of two depths', 'stale'),
         piece(31, 'Someday', 'not started'),
       ],
-      progress: { total: 6, building: 4, waiting: 1, stale: 1, finished: 1 },
+      progress: { total: 6, building: 4, waiting: 1, stale: 1, merged: 1 },
       problems: [],
       builders: [
         { branch: 'fix/15-joinery-cards', title: 'JC Builder #15 · joinery cards', sessionId: 'b15', issues: [15, 16], state: 'building' },
@@ -850,7 +850,7 @@ const LANED = {
       next: 'v0.7.0',
       live: { version: 'v0.6.0', date: '2026-12-10' },
       items: [
-        { number: 17, title: 'Keep effort named in settings', status: 'finished', url: tk(17), pullRequest: null },
+        { number: 17, title: 'Keep effort named in settings', status: 'merged', url: tk(17), pullRequest: null },
         { number: 20, title: 'Looked at', status: 'waiting on you', url: tk(20), pullRequest: null },
         { number: 15, title: 'Progress lanes in the panel', status: 'building', url: tk(15), pullRequest: null },
         { number: 14, title: "Refresh keeps a project's own lines", status: 'building', url: tk(14), pullRequest: null },
@@ -858,7 +858,7 @@ const LANED = {
         { number: 18, title: 'Plain plan', status: 'building', url: tk(18), pullRequest: null },
         { number: 19, title: 'Mixed plan', status: 'building', url: tk(19), pullRequest: null },
       ],
-      progress: { total: 6, building: 5, waiting: 1, stale: 0, finished: 1 },
+      progress: { total: 6, building: 5, waiting: 1, stale: 0, merged: 1 },
       problems: [],
       builders: [{ branch: 'fix/14-refresh', title: 'Refresh fixes', sessionId: 's14', issues: [14, 16], state: 'building' }],
       plans: [
@@ -1083,7 +1083,7 @@ const quiet = (project: string, folder: string, live: { version: string; date: s
   next: null,
   live,
   items: [],
-  progress: { total: 0, building: 0, waiting: 0, stale: 0, finished: 0 },
+  progress: { total: 0, building: 0, waiting: 0, stale: 0, merged: 0 },
   problems,
 })
 
@@ -1336,7 +1336,7 @@ test("a waiting session whose id is a builder's marks its lead issue's line, whe
 })
 
 test('a release called ready whose next version is a patch does not say ready to ship on your yes: a patch ships when green', async ($, on) => {
-  const ready = finishedTimber(true)
+  const ready = mergedTimber(true)
   const patch = {
     ...ready,
     projects: [ready.projects[0], { ...ready.projects[1], next: 'v0.53.1' }],
@@ -1457,8 +1457,8 @@ test('the lines sort: waiting on you first, looks then pull requests ready for "
           { ...piece(22, 'Oldest pull request', 'waiting on you'), pullRequest: 71 },
           piece(50, 'Newer building', 'building'),
           piece(11, 'Older building', 'building'),
-          piece(60, 'Newer merged', 'finished'),
-          piece(19, 'Older merged', 'finished'),
+          piece(60, 'Newer merged', 'merged'),
+          piece(19, 'Older merged', 'merged'),
         ],
         builders: [],
       },

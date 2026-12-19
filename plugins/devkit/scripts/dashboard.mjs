@@ -36,12 +36,12 @@ import { homeAsTilde, problemLine, standing } from './standing.mjs';
 const CONFIG = join(dirname(fileURLToPath(import.meta.url)), '..', 'config.json');
 const TITLE_WIDTH = 48;
 
-/** The statuses of the pieces still out, as the roadmap's statusesOf gives them; finished and not started are not out. */
+/** The statuses of the pieces still out, as the roadmap's statusesOf gives them; merged and not started are not out. */
 const OUT = ['waiting on you', 'building', 'stale'];
 /** A project's items still out: waiting on his look, being built, or stale. */
 const outOf = (p) => (p.items ?? []).filter((i) => OUT.includes(i.status));
-/** A project's finished items. */
-const finishedOf = (p) => (p.items ?? []).filter((i) => i.status === 'finished');
+/** A project's merged items. */
+const mergedOf = (p) => (p.items ?? []).filter((i) => i.status === 'merged');
 
 /** The projects folder named in the toolkit's config.json. */
 export function defaultRoot() {
@@ -288,8 +288,8 @@ function progressOf(p) {
   if (p.progress) return p.progress;
   const items = p.items ?? [];
   const count = (status) => items.filter((i) => i.status === status).length;
-  const progress = { building: count('building'), waiting: count('waiting on you'), stale: count('stale'), finished: count('finished') };
-  return { ...progress, total: progress.building + progress.waiting + progress.stale + progress.finished };
+  const progress = { building: count('building'), waiting: count('waiting on you'), stale: count('stale'), merged: count('merged') };
+  return { ...progress, total: progress.building + progress.waiting + progress.stale + progress.merged };
 }
 
 /**
@@ -316,11 +316,11 @@ export function renderText(d) {
   const numW = widest(items.map((i) => `#${i.number}`));
   const tw = widest(items.map((i) => cut(i.title)));
 
-  // Each header is columns: name, next release, how many are finished, building
+  // Each header is columns: name, next release, how many are merged, building
   // and waiting on him, what is live. A column no project fills is left out; an empty cell is padded.
   const headers = new Map(read.map((p) => {
-    const { building, waiting, finished } = progressOf(p);
-    return [p, [p.project, `next ${p.next}`, finished ? `◆ ${finished} finished` : '',
+    const { building, waiting, merged } = progressOf(p);
+    return [p, [p.project, `next ${p.next}`, merged ? `◆ ${merged} merged` : '',
       building ? `${building} building` : '', waiting ? `${waiting} waiting on you` : '', liveText(p)]];
   }));
   const COUNTED = [0, 1, 2, 3, 4];
@@ -336,7 +336,7 @@ export function renderText(d) {
         .map((col) => cells[col].padEnd(widths[col]))
         .concat(cells[5])
         .join('  '));
-      // The finished pieces are counted in the header, not listed.
+      // The merged pieces are counted in the header, not listed.
       for (const i of outOf(p)) {
         lines.push(`  ${`#${i.number}`.padEnd(numW)} ${cut(i.title).padEnd(tw)}  ${i.status}`);
       }
@@ -396,21 +396,21 @@ const SEARCH = 'A standing page for software projects. For each project it shows
 const FONTS = 'https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600&family=Barlow:wght@400;500;600&display=swap';
 
 // Neutrals lean slightly toward the pine accent. The three status colours:
-// finished (deep pine), waiting on his look (ochre), building (slate).
+// merged (deep pine), waiting on his look (ochre), building (slate).
 const LIGHT = {
   bg: '#f4f6f5', ink: '#18211d', muted: '#536059', rule: '#d5ddd8', accent: '#1c6a4e',
-  'st-finished': '#237a55', 'st-look': '#c98418', 'st-building': '#8592a3',
+  'st-merged': '#237a55', 'st-look': '#c98418', 'st-building': '#8592a3',
 };
 const DARK = {
   bg: '#121816', ink: '#e4ebe7', muted: '#9aa8a1', rule: '#2b3531', accent: '#7fcfa8',
-  'st-finished': '#56c08f', 'st-look': '#e0a03c', 'st-building': '#66748a',
+  'st-merged': '#56c08f', 'st-look': '#e0a03c', 'st-building': '#66748a',
 };
 const tokens = (palette) => Object.entries(palette).map(([name, value]) => `--${name}: ${value};`).join(' ');
 
 /** Each status's class, and the token it colours with: stale in the building grey. */
-const STATUS_TOKENS = { finished: 'finished', 'to-look': 'look', building: 'building', stale: 'building' };
+const STATUS_TOKENS = { merged: 'merged', 'to-look': 'look', building: 'building', stale: 'building' };
 /** Each status's class: waiting on you is the to-look one. */
-const STATUS_CLASS = { finished: 'finished', 'waiting on you': 'to-look', building: 'building', stale: 'stale' };
+const STATUS_CLASS = { merged: 'merged', 'waiting on you': 'to-look', building: 'building', stale: 'stale' };
 
 const STYLE = `
 :root { color-scheme: light; ${tokens(LIGHT)}
@@ -489,18 +489,18 @@ const statusClass = (status) => (Object.hasOwn(STATUS_CLASS, status) ? STATUS_CL
 
 /**
  * The release's bar and its caption, the caption also being the bar's label.
- * The bar is the pieces still out; a finished piece has no segment, only the count.
+ * The bar is the pieces still out; a merged piece has no segment, only the count.
  */
 function progressBlock(p) {
-  const { building, waiting, finished } = progressOf(p);
+  const { building, waiting, merged } = progressOf(p);
   const out = outOf(p);
-  if (out.length === 0 && finished === 0) {
+  if (out.length === 0 && merged === 0) {
     return '<div class="progress"><div class="bar empty" role="img" aria-label="Nothing in progress"></div>'
       + '<p class="caption">Nothing in progress</p></div>';
   }
-  const done = finished ? `◆ ${finished} finished` : '';
+  const done = merged ? `◆ ${merged} merged` : '';
   if (out.length === 0) {
-    // Everything is finished: no bar; ready only when standing called it so.
+    // Everything is merged: no bar; ready only when standing called it so.
     const ready = (p.needsYou ?? []).some((n) => n.number === null);
     return `<div class="progress"><p class="caption${ready ? ' ready' : ''}">${esc(ready ? `${done}: ready to ship on your yes` : done)}</p></div>`;
   }
@@ -544,8 +544,8 @@ function projectSection(p, year) {
       : '<p class="live">Nothing shipped yet</p>');
     parts.push(progressBlock(p));
     if (p.items.length > 0) {
-      // The pieces still out, then the finished ones under them.
-      parts.push(`<ul class="rows">\n${[...outOf(p), ...finishedOf(p)].map((i) => `<li class="row"><span class="num">${issueRef(i.number, i.url)}</span>`
+      // The pieces still out, then the merged ones under them.
+      parts.push(`<ul class="rows">\n${[...outOf(p), ...mergedOf(p)].map((i) => `<li class="row"><span class="num">${issueRef(i.number, i.url)}</span>`
         + `<span class="title">${esc(i.title)}</span>`
         + `<span class="chip st-${statusClass(i.status)}">${esc(i.status)}</span></li>`).join('\n')}\n</ul>`);
     }

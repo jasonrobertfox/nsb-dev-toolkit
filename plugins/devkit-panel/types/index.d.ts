@@ -1,6 +1,6 @@
 /**
  * An open issue at the roadmap's status: `waiting on you`, `building`, `stale`,
- * `finished` (drawn as merged) or `not started`. Its pull request, where one
+ * `merged` or `not started`. Its pull request, where one
  * waits on his "merge it", with its address on GitHub.
  */
 export type Item = {
@@ -16,8 +16,8 @@ export type Item = {
 
 export type Work = { commits: number; at: string | null; subject: string | null; plan: { done: number; total: number } | null }
 
-/** The pieces still out (total): building, waiting on his look or stale; and how many are merged, as `finished`. */
-export type Progress = { total: number; building: number; waiting: number; stale: number; finished: number }
+/** The pieces still out (total): building, waiting on his look or stale; and how many are merged. */
+export type Progress = { total: number; building: number; waiting: number; stale: number; merged: number }
 
 /** Where one task of a plan stands: its tests passed, it is begun, or not yet. */
 export type TaskState = 'done' | 'started' | 'todo'
@@ -47,7 +47,7 @@ export type Project = {
   items: Item[]
   progress: Progress
   /** Its open issues labelled finished (merged, shipping next) on GitHub; null when the reading names no repo. */
-  finishedAt: string | null
+  mergedAt: string | null
   problems: string[]
   /** The plans of its pieces being built, each drawn as a bar for each lane under its card. */
   plans: Plan[]

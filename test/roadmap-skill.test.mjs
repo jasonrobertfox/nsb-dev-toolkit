@@ -71,7 +71,7 @@ test('every item is numbered by its issue, with its status chip, its tick and a 
   assert.match(text, /roadmap\.mjs" status --json/);
   assert.match(text, /inline SVG[^\n]*never ASCII art/);
   assert.match(text, /lettered A, B, C/);
-  assert.match(text, /\*\*Finished:\*\*[^\n]*crossed off/);
+  assert.match(text, /\*\*Merged:\*\*[^\n]*crossed off/);
 });
 
 test('the page is declared with its capabilities, and the ticks Jason sends are read and started by the Architect', () => {

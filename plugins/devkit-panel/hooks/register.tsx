@@ -53,16 +53,15 @@ const WAIT_WORDS: Record<string, string> = {
 
 // The stages of an open issue, as the roadmap's status gives them (roadmap.mjs's
 // statusesOf, through the dashboard's reading), in the order the lines are drawn.
-// Finished is on develop, shipping next: drawn as merged. Live is not drawn: a
+// Merged is on develop, shipping next. Live is not drawn: a
 // shipped issue is closed, and the line under the project's name says what is live.
-const STAGES = ['waiting on you', 'building', 'stale', 'finished', 'not started']
+const STAGES = ['waiting on you', 'building', 'stale', 'merged', 'not started']
 // The stages still out: each a card, in the bar. Merged and not started are one dim line each.
 const OUT = ['waiting on you', 'building', 'stale']
-const STATUS_WORDS: Record<string, string> = { finished: 'merged' }
 // The bar is a picture, so its colours are fixed ones that read on a light
-// and on a dark window alike. Finished is the green of the ◆ count and of a lane's done tasks.
+// and on a dark window alike. Merged is the green of the ◆ count and of a lane's done tasks.
 const STATUS_FILL: Record<string, string> = {
-  finished: '#2f9566',
+  merged: '#2f9566',
   'waiting on you': '#d99a26',
   building: '#8a96a8',
   stale: '#b9c0cb',
@@ -72,7 +71,7 @@ const STATUS_ICON: Record<string, { glyph: string; color?: string; dim?: boolean
   'waiting on you': { glyph: '●', color: 'warning' },
   building: { glyph: '◔', dim: true },
   stale: { glyph: '◌', dim: true },
-  finished: { glyph: '◆', color: '#2f9566' },
+  merged: { glyph: '◆', color: '#2f9566' },
   'not started': { glyph: '○', dim: true },
 }
 const STATUS_GLYPH: Record<string, string> = {
@@ -86,7 +85,7 @@ const isOut = (item: Item) => OUT.includes(item.status)
 // A lane's bar, a picture too: a task done in the project bar's green, one
 // begun in a blue that reads on a light and a dark window, the rest in the building grey.
 const TASK_FILL: Record<TaskState, string> = {
-  done: STATUS_FILL.finished as string,
+  done: STATUS_FILL.merged as string,
   started: '#378add',
   todo: STATUS_FILL.building as string,
 }
@@ -100,7 +99,6 @@ const READY = /ready to ship/i
 // A minor release, the one kind that waits on his yes to ship.
 const MINOR = /^v\d+\.\d+\.0$/
 
-const words = (status: string) => STATUS_WORDS[status] ?? status
 const stageOf = (status: string) => Math.max(0, STAGES.indexOf(status))
 
 // A terminal's escape sequence, taken out whole: CSI (`ESC [` … a final
@@ -270,7 +268,7 @@ function pick(raw: unknown): Standing {
       building: out.filter(i => i.status === 'building').length,
       waiting: out.filter(i => i.status === 'waiting on you').length,
       stale: out.filter(i => i.status === 'stale').length,
-      finished: items.filter(i => i.status === 'finished').length,
+      merged: items.filter(i => i.status === 'merged').length,
     }
 
     return {
@@ -280,7 +278,7 @@ function pick(raw: unknown): Standing {
       live: live ? { version: text(live.version), date: text(live.date) } : null,
       items,
       progress,
-      finishedAt: repo === null ? null : `https://github.com/${repo}/issues?q=is%3Aissue+is%3Aopen+label%3Afinished`,
+      mergedAt: repo === null ? null : `https://github.com/${repo}/issues?q=is%3Aissue+is%3Aopen+label%3Afinished`,
       problems: (Array.isArray(p.problems) ? p.problems : []).map(one => text(one)).filter(Boolean),
       plans,
       architect,
@@ -1036,7 +1034,7 @@ export const register: Register = on => {
                 [
                   p.progress.building > 0 ? `${p.progress.building} building` : '',
                   p.progress.waiting > 0 ? `${p.progress.waiting} on you` : '',
-                  p.progress.finished > 0 ? `◆ ${p.progress.finished} merged` : '',
+                  p.progress.merged > 0 ? `◆ ${p.progress.merged} merged` : '',
                 ]
                   .filter(Boolean)
                   .join(' · '),
@@ -1050,7 +1048,7 @@ export const register: Register = on => {
     }
 
     // In progress: an issue still out or merged, or a session of its own waiting on him. The rest are quiet.
-    const inProgress = (p: Project) => outIn(p).length > 0 || p.progress.finished > 0 || hasSession(p)
+    const inProgress = (p: Project) => outIn(p).length > 0 || p.progress.merged > 0 || hasSession(p)
     /**
      * Whether standing called this project's release ready to ship, with nothing
      * still out. Only a minor release waits on his yes: a patch ships when it is green.
@@ -1062,7 +1060,7 @@ export const register: Register = on => {
     /**
      * The dim line under a project's name: its next release and what is live,
      * as today; with some merged, the ◆ count between them, which opens its
-     * merged (finished) issues on GitHub; with nothing out and the release called ready, that.
+     * merged (merged) issues on GitHub; with nothing out and the release called ready, that.
      */
     const releaseLine = (p: Project, at: number) => {
       const dim = (words: string, more: Record<string, unknown> = {}) => (
@@ -1070,19 +1068,19 @@ export const register: Register = on => {
           {words}
         </Text>
       )
-      const n = p.progress.finished
+      const n = p.progress.merged
       if (n === 0) return dim(`${p.next === null ? 'next release unknown' : `${p.next} next`} · ${liveWords(p)}`)
       const ready = isReady(p)
       const before = ready ? `${p.next ?? 'next release unknown'} ·` : `${p.next === null ? 'next release unknown' : `${p.next} next`} ·`
       const count = (
         <Box flexDirection="row" gap={1} flexShrink={0}>
-          <Text color={STATUS_FILL.finished} size="footnote">
+          <Text color={STATUS_FILL.merged} size="footnote">
             ◆
           </Text>
           {dim(`${n} merged`)}
         </Box>
       )
-      const address = p.finishedAt
+      const address = p.mergedAt
 
       return (
         <Box flexDirection="row" gap={1} minWidth={0}>
@@ -1168,7 +1166,7 @@ export const register: Register = on => {
       const riding = foldedIn(p).get(item.number) ?? []
       const withThem = riding.length ? `with ${riding.map(n => `#${n}`).join(' ')}` : null
       const label = withLanes(
-        [`#${item.number} ${cut(item.title)}, ${words(item.status)}`, withThem, pr === null ? null : `pull request #${pr.number}`, progress?.label ?? null]
+        [`#${item.number} ${cut(item.title)}, ${item.status}`, withThem, pr === null ? null : `pull request #${pr.number}`, progress?.label ?? null]
           .filter(Boolean)
           .join(', '),
         lanes,

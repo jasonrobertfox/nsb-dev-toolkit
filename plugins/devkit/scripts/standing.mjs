@@ -25,7 +25,7 @@ import { ISSUE_LIMIT, statusesOf } from './roadmap.mjs';
  *   live: { version: string, date: string } | null,
  *   next: string,
  *   items: Item[],
- *   progress: { total: number, building: number, waiting: number, stale: number, finished: number },
+ *   progress: { total: number, building: number, waiting: number, stale: number, merged: number },
  *   later: number,
  *   needsYou: { number: number | null, title: string, why: string, url: string | null }[],
  *   batches: Batch[],
@@ -37,7 +37,7 @@ import { ISSUE_LIMIT, statusesOf } from './roadmap.mjs';
  * }} Standing
  * @typedef {{ number: number, title: string, status: string, url: string, pullRequest: number | null,
  *   draft: boolean | null, checks: string | null, work: Work | null }} Item
- *   an open issue at the roadmap's status: waiting on you, building, stale, finished or not started; its
+ *   an open issue at the roadmap's status: waiting on you, building, stale, merged or not started; its
  *   pull request's draft and checks where one waits on him; `work` on a piece's lead issue while it is built
  * @typedef {{ commits: number, at: string | null, subject: string | null, plan: { done: number, total: number } | null }} Work
  *   how far a piece being built has come: its commits past origin's develop, the last one's time and subject,
@@ -51,11 +51,11 @@ import { ISSUE_LIMIT, statusesOf } from './roadmap.mjs';
 const VERSION_TAG = /^v?(\d+)\.(\d+)\.(\d+)$/;
 
 /** The roadmap's statuses, in the order the items are listed: waiting on you first, not started last. */
-export const LISTED = Object.freeze(['waiting on you', 'building', 'stale', 'finished', 'not started']);
-const [WAITING, BUILDING, STALE, FINISHED, NOT_STARTED] = LISTED;
+export const LISTED = Object.freeze(['waiting on you', 'building', 'stale', 'merged', 'not started']);
+const [WAITING, BUILDING, STALE, MERGED, NOT_STARTED] = LISTED;
 
 export const WAITING_ON_LOOK = 'waiting on you';
-export const READY_TO_SHIP = 'everything is finished: ready to ship on your yes';
+export const READY_TO_SHIP = 'everything is merged: ready to ship on your yes';
 
 const DETAIL_WIDTH = 120;
 
@@ -276,20 +276,20 @@ export function standing(projectDir, exec, now = new Date(), { dataDir, settings
   const needsYou = items
     .filter((item) => item.status === WAITING)
     .map(({ number, title, url }) => ({ number, title, why: WAITING_ON_LOOK, url }));
-  const progress = { building: count(BUILDING), waiting: count(WAITING), stale: count(STALE), finished: count(FINISHED) };
-  progress.total = progress.building + progress.waiting + progress.stale + progress.finished;
-  // Jason's call: once something is finished and nothing is still being built,
+  const progress = { building: count(BUILDING), waiting: count(WAITING), stale: count(STALE), merged: count(MERGED) };
+  progress.total = progress.building + progress.waiting + progress.stale + progress.merged;
+  // Jason's call: once something is merged and nothing is still being built,
   // stale or waiting on his look, the release is his to say yes to.
   // Never a guess: not when some issues went unread, nor when the next version is unknown.
   const known = allIssues && next !== 'unknown';
-  if (known && progress.finished > 0 && progress.total === progress.finished) {
+  if (known && progress.merged > 0 && progress.total === progress.merged) {
     needsYou.push({ number: null, title: next, why: READY_TO_SHIP, url: null });
   }
 
   // The sessions working on several of its items, so a reader can show each
   // as one, how far along each piece being built is by its plan's lanes, and its jobs.
-  // A finished or not started issue is no session's work: only those still out make a batch.
-  const batches = batchesOf(entries, items.filter((item) => item.status !== FINISHED && item.status !== NOT_STARTED));
+  // A merged or not started issue is no session's work: only those still out make a batch.
+  const batches = batchesOf(entries, items.filter((item) => item.status !== MERGED && item.status !== NOT_STARTED));
   const plans = plansOf(entries, projectDir, exec);
   const jobs = jobsOf(entries);
   for (const { lead, work } of workOf(entries, items, projectDir, settings.branches?.develop ?? 'develop', exec)) {
