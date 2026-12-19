@@ -12,12 +12,16 @@ const CHECK_MS = 30_000
 // When a turn of this session ends, a reading older than this is taken again.
 const AFTER_TURN_MS = 15_000
 // Change the name when the kept reading gains a field the panel needs (here,
-// every open issue at the roadmap's status, with its pull request): a session still running an earlier
+// each piece the app's Merge button merged, waiting on its after-steps): a session still running an earlier
 // version keeps writing the old shape under the old name, and would overwrite this one.
-const STORE_KEY = 'standing-8'
+const STORE_KEY = 'standing-9'
 // Where the toolkit is cloned, for when this panel is not installed from it.
 const TOOLKIT = 'C:/Software Development/nsb-dev-toolkit'
-const SCRIPT = 'plugins/devkit/scripts/dashboard.mjs'
+const SCRIPTS = 'plugins/devkit/scripts'
+// One record per merged pull request whose after-steps a session has run, so each runs once.
+const AFTER_PREFIX = 'after-merge:'
+// The last lines saying what the after-steps did.
+const AFTER_LINES = 3
 // The devkit plugin's data folder under Claude's own folder: it holds the
 // toolkit's board of work in flight, which names the issues each session works on.
 const DEVKIT_DATA = 'plugins/data/devkit-nsb'
@@ -34,11 +38,11 @@ const SESSION_PREFIX = 'session:'
 const HOST_ID = /^local_[0-9a-f-]+$/i
 const SESSION_LINK = /^claude:\/\/claude\.ai\/epitaxy\/local_[0-9a-f-]+$/i
 
-const EMPTY: View = { standing: null, isReading: false, problem: null, waiting: [], links: {} }
-// Change the tag when View's fields change, or what they may hold (here, every open issue
-// at the roadmap's status): it declines what an earlier version stored, which outlives a reload.
+const EMPTY: View = { standing: null, isReading: false, problem: null, waiting: [], links: {}, afterMerge: [] }
+// Change the tag when View's fields change, or what they may hold (here, the lines
+// saying what the after-steps of a merge did): it declines what an earlier version stored, which outlives a reload.
 const view = atom({ plugin: 'devkit-panel', key: 'view' } as const, EMPTY, {
-  shape: 'view-11',
+  shape: 'view-12',
 })
 
 const WAIT_WORDS: Record<string, string> = {
@@ -278,7 +282,11 @@ function pick(raw: unknown): Standing {
       live: live ? { version: text(live.version), date: text(live.date) } : null,
       items,
       progress,
-      mergedAt: repo === null ? null : `https://github.com/${repo}/issues?q=is%3Aissue+is%3Aopen+label%3Afinished`,
+      mergedList: repo === null ? null : `https://github.com/${repo}/issues?q=is%3Aissue+is%3Aopen+label%3Afinished`,
+      // The pieces the app's Merge button merged, waiting on their after-steps.
+      afterMerge: list(p.afterMerge)
+        .filter(m => m !== null && typeof m === 'object' && count(m.pullRequest) > 0)
+        .map(m => ({ branch: text(m.branch), pullRequest: count(m.pullRequest) })),
       problems: (Array.isArray(p.problems) ? p.problems : []).map(one => text(one)).filter(Boolean),
       plans,
       architect,
@@ -399,8 +407,8 @@ function laneGlyphs(tasks: readonly TaskState[]) {
 
 let isBusy = false
 
-async function findScript($: EngineInterface) {
-  for (const path of [`${$.plugin.root}/../devkit/scripts/dashboard.mjs`, `${TOOLKIT}/${SCRIPT}`]) {
+async function findScript($: EngineInterface, name: string) {
+  for (const path of [`${$.plugin.root}/../devkit/scripts/${name}`, `${TOOLKIT}/${SCRIPTS}/${name}`]) {
     try {
       await $.fs.stat(path)
       return path
@@ -408,7 +416,7 @@ async function findScript($: EngineInterface) {
       // not there: try the next place
     }
   }
-  throw new Error(`The toolkit's dashboard script was not found under ${TOOLKIT}.`)
+  throw new Error(`The toolkit's ${name} was not found under ${TOOLKIT}.`)
 }
 
 /**
@@ -451,7 +459,7 @@ async function refresh($: EngineInterface, maxAgeMs = FRESH_MS) {
       return
     }
     await update($, view, v => ({ ...v, isReading: true }))
-    const script = await findScript($)
+    const script = await findScript($, 'dashboard.mjs')
     // With --json the script only reads: the data folder is where it finds the board.
     const ran = await $.process.run(['node', script, '--data', await dataFolder($), '--json'], {
       timeoutMs: 120_000,
@@ -462,12 +470,46 @@ async function refresh($: EngineInterface, maxAgeMs = FRESH_MS) {
     const standing = pick(JSON.parse(ran.stdout))
     await $.store.set(STORE_KEY, { at: standing.at, standing })
     await update($, view, v => ({ ...v, standing, isReading: false, problem: null }))
+    await runAfterMerge($, standing)
   } catch (err) {
     const problem = text(err instanceof Error ? err.message : String(err)).slice(0, 200)
     await update($, view, v => ({ ...v, isReading: false, problem }))
   } finally {
     isBusy = false
   }
+}
+
+/**
+ * Runs `finish.mjs --after-merge` in each project whose reading names a piece
+ * the app's Merge button merged, once per merged pull request across every
+ * session (each is recorded before it runs), and keeps a line of what it did.
+ */
+async function runAfterMerge($: EngineInterface, standing: Standing) {
+  const lines: string[] = []
+  for (const p of standing.projects) {
+    if (p.folder === null || p.afterMerge.length === 0) continue
+    const fresh = []
+    for (const piece of p.afterMerge) {
+      const key = `${AFTER_PREFIX}${p.folder}#${piece.pullRequest}`
+      if ((await $.store.get(key)) !== undefined) continue
+      await $.store.set(key, { at: new Date(await $.clock.now()).toISOString() })
+      fresh.push(piece)
+    }
+    if (fresh.length === 0) continue
+    try {
+      const script = await findScript($, 'finish.mjs')
+      const ran = await $.process.run(['node', script, '--after-merge', '--cwd', p.folder, '--data', await dataFolder($)], {
+        timeoutMs: 120_000,
+      })
+      const said = ran.stdout.split('\n').map(line => text(line).trim()).filter(line => line.startsWith('Merged:'))
+      const trouble = text(ran.stderr.trim().split('\n')[0] ?? '')
+      if (ran.exitCode !== 0) lines.push(`${p.project}: the after-steps of a merge failed: ${trouble || 'no reason given'}`)
+      else lines.push(...said.map(line => `${p.project}: ${line}`), ...(trouble ? [`${p.project}: ${trouble}`] : []))
+    } catch (err) {
+      lines.push(`${p.project}: the after-steps of a merge could not run: ${text(err instanceof Error ? err.message : String(err))}`)
+    }
+  }
+  if (lines.length > 0) await update($, view, v => ({ ...v, afterMerge: [...v.afterMerge, ...lines].slice(-AFTER_LINES) }))
 }
 
 /** Words from another session, as one short line of text. */
@@ -1080,7 +1122,7 @@ export const register: Register = on => {
           {dim(`${n} merged`)}
         </Box>
       )
-      const address = p.mergedAt
+      const address = p.mergedList
 
       return (
         <Box flexDirection="row" gap={1} minWidth={0}>
@@ -1386,6 +1428,11 @@ export const register: Register = on => {
             The last reading failed: {v.problem}
           </Text>
         )}
+        {v.afterMerge.map(line => (
+          <Text dimColor size="footnote" wrap="truncate-end">
+            {line}
+          </Text>
+        ))}
       </Box>
     )
   })

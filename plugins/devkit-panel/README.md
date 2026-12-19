@@ -25,6 +25,10 @@ Under that line:
 
 A thin rule divides projects in progress. The quiet ones are gathered at the bottom under "Nothing in progress", one dim line each. Sessions in no project's folder are listed under "Other sessions".
 
+## After a merge
+
+You merge a pull request with the app's Merge button. When a reading shows a piece's pull request merged, the panel runs the toolkit's `finish.mjs --after-merge` in that project's folder, once per pull request across every session: the issues are labelled `finished`, the piece leaves the board, the live folder moves to develop and its dev preview restarts where the merge needs it, and the branch is deleted on GitHub. A dim line at the bottom says what it did: `NSB portal: Merged: #143, labelled finished and off the board.`
+
 ## What a click opens
 
 - The Architect's row opens its session in the app. Each session saves its link under its own id.

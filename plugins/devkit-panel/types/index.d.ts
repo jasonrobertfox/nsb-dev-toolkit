@@ -47,7 +47,9 @@ export type Project = {
   items: Item[]
   progress: Progress
   /** Its open issues labelled finished (merged, shipping next) on GitHub; null when the reading names no repo. */
-  mergedAt: string | null
+  mergedList: string | null
+  /** The pieces the app's Merge button merged whose after-steps (finish.mjs --after-merge) may not have run yet. */
+  afterMerge: { branch: string; pullRequest: number }[]
   problems: string[]
   /** The plans of its pieces being built, each drawn as a bar for each lane under its card. */
   plans: Plan[]
@@ -85,6 +87,8 @@ export type View = {
   waiting: Waiting[]
   /** Each session's saved link in the app, by `session:<id>`. */
   links: Record<string, SavedLink>
+  /** The last lines saying what the after-steps of a merge did. */
+  afterMerge: string[]
 }
 
 declare module 'claude-code' {
