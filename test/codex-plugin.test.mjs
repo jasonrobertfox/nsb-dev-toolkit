@@ -35,9 +35,13 @@ test('Codex registers just the shared board and guard, leaving the reply judge i
   const start = hooks.SessionStart[0].hooks[0];
   assert.equal(start.type, 'command');
   assert.equal(start.command, 'node "${PLUGIN_ROOT}/hooks/session-start.mjs" --codex');
-  const guard = claude.PreToolUse[0].hooks[0];
-  guard.command = guard.command.replace('${CLAUDE_PLUGIN_ROOT}', '${PLUGIN_ROOT}');
-  assert.deepEqual(hooks.PreToolUse, claude.PreToolUse);
+  const [guard] = hooks.PreToolUse;
+  assert.equal(hooks.PreToolUse.length, 1);
+  assert.ok(guard.matcher.split('|').includes('apply_patch'));
+  const expected = claude.PreToolUse[0];
+  assert.ok(expected.matcher.split('|').every((tool) => guard.matcher.split('|').includes(tool)));
+  expected.hooks[0].command = expected.hooks[0].command.replace('${CLAUDE_PLUGIN_ROOT}', '${PLUGIN_ROOT}');
+  assert.deepEqual(guard.hooks, expected.hooks);
 });
 
 test('every skill Codex loads has a SKILL.md naming itself, with a description', () => {

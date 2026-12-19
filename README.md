@@ -23,7 +23,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       hooks/hooks.json                  Claude Code startup, command guard and reply judge
       hooks/codex.json                  Codex startup and the same command guard
       hooks/session-start.mjs           the line every session starts with: the Architect, the open release, work in flight, session id, and old toolkit rules
-      hooks/guard.mjs                   checks shell commands in both clients and blocks Claude Code edits in the main checkout
+      hooks/guard.mjs                   checks shell commands and blocks edits in the main checkout from Claude Code and Codex
       hooks/pre-push.mjs                the git hook any agent meets: a push of main, develop or production goes only with DEVKIT_PUSH, which the toolkit's scripts set
       hooks/commit-msg.mjs              the git hook that refuses a commit message out of the one form: one plain sentence, its own Reports: #n
       scripts/audit.mjs                 where a project stands against the standard; only reads
@@ -133,3 +133,5 @@ The same skills, for Codex: the marketplace `nsb` in `.agents/plugins/marketplac
 Codex keeps a copy of the plugin by version (`plugins/cache/nsb/devkit/<version>` in its home), which does not follow the clone. After each toolkit release, `codex plugin add devkit@nsb` again brings it up; `codex plugin marketplace upgrade` is only for marketplaces in git.
 
 Review and trust the plugin hooks in Codex after installation or a hook change. At startup Codex reads the Architect and active work from `DEVKIT_DATA` if set, otherwise from `~/.claude/plugins/data/devkit-nsb`. It uses the same `codex-<thread id>` as the work board. Both clients run the command guard. Only Claude Code runs the reply judge.
+
+For Codex patches the guard checks every file, including both paths of a move. If any path would edit a managed project's main checkout, the guard stops the entire patch and names the file.

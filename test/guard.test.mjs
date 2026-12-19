@@ -427,10 +427,10 @@ function managedProject() {
   return { ...repo, data };
 }
 
-/** The hook as Claude Code runs it; `_data` is unused, the guard reads only the project. */
-function hook(_data, input) {
+/** The hook as either client runs it. The guard reads only the project. */
+function hook(_data, input, env = process.env) {
   const stdin = typeof input === 'string' ? input : JSON.stringify(input);
-  return spawnSync(process.execPath, [GUARD], { input: stdin, encoding: 'utf8' });
+  return spawnSync(process.execPath, [GUARD], { input: stdin, encoding: 'utf8', env });
 }
 
 const bash = (cwd, command, tool_name = 'Bash') =>
@@ -962,6 +962,64 @@ const edit = (cwd, tool_name, path) => ({
   tool_input: tool_name === 'NotebookEdit' ? { notebook_path: path, new_source: 'x' } : { file_path: path, content: 'x', old_string: 'a', new_string: 'b' },
 });
 const MOVE = /move to a worktree on develop first \(EnterWorktree\)/;
+
+const patch = (cwd, ...lines) => ({
+  session_id: 'other', cwd, hook_event_name: 'PreToolUse', tool_name: 'apply_patch',
+  tool_input: { command: ['*** Begin Patch', ...lines, '*** End Patch'].join('\r\n') },
+});
+
+test('Codex patches cannot add, update or delete files in a managed main checkout', () => {
+  const { dir, data } = managedProject();
+  for (const [file, ...lines] of [
+    ['new file.js', '*** Add File: src/new folder/new file.js', '+content'],
+    ['README.md', '*** Update File: ../README.md', '@@', '-before', '+after'],
+    ['old file.md', `*** Delete File: ${join(dir, 'old file.md')}`],
+  ]) {
+    const result = hook(data, patch(join(dir, '.claude'), ...lines));
+    assert.equal(result.status, 2, lines[0]);
+    assert.ok(result.stderr.includes(file), result.stderr);
+    assert.match(result.stderr, /move to a worktree on develop first/);
+    assert.doesNotMatch(result.stderr, /EnterWorktree/, 'Claude-only tool');
+  }
+});
+
+test('Codex patches check later files and both ends of a move across checkouts', () => {
+  const { dir, tree, data } = projectWithWorktree({ mainSettings: managedFile });
+  const main = join(dir, 'not here.md');
+  for (const lines of [
+    ['*** Add File: safe.txt', '+ok', `*** Delete File: ${main}`],
+    ['*** Update File: safe.txt', `*** Move to: ${main}`],
+    [`*** Update File: ${main}`, '*** Move to: safe.txt'],
+  ]) {
+    const result = hook(data, patch(tree, ...lines));
+    assert.equal(result.status, 2, lines.join('\n'));
+    assert.ok(result.stderr.includes(main), result.stderr);
+  }
+});
+
+test('Codex patches check a common parent once for multiple new subdirectories', () => {
+  const { tree, data } = projectWithWorktree({ mainSettings: managedFile });
+  const trace = join(data, 'patch trace.txt');
+  const result = hook(data, patch(tree, '*** Add File: first/a.js', '+a', '*** Add File: second/b.js', '+b'),
+    { ...process.env, GIT_TRACE: trace });
+  assert.equal(result.status, 0, result.stderr);
+  const calls = readFileSync(trace, 'utf8').match(/git rev-parse --show-toplevel/g);
+  assert.equal(calls?.length, 1);
+});
+
+test('Codex patches allow worktree and unmanaged paths, ignoring header examples in file contents', () => {
+  const { dir, tree, data } = projectWithWorktree({ mainSettings: managedFile });
+  const other = tempRepo();
+  const main = join(dir, 'README.md');
+  const ok = patch(tree,
+    '*** Update File: docs/example.md', '*** Move to: docs/guide.md', '@@',
+    ` *** Update File: ${main}`, `-*** Delete File: ${main}`, `+*** Add File: ${main}`,
+    `*** Add File: ${join(other.dir, 'notes.md')}`, '+hello',
+    '*** Delete File: old.md');
+  assert.equal(hook(data, ok).status, 0);
+  assert.equal(hook(data, patch(dir, `*** Add File: ${join(tree, 'new.txt')}`, '+ok')).status, 0);
+  assert.equal(hook(data, { cwd: dir, tool_name: 'apply_patch', tool_input: {} }).status, 0);
+});
 
 test("an edit inside the main checkout of a project on the toolkit is refused, sent to a worktree on develop", () => {
   const { dir, data } = managedProject();
