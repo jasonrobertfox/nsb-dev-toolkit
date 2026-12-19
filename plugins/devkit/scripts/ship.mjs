@@ -124,9 +124,9 @@ export function ship(projectDir, dataDir, { branch, kind, dryRun = false, exec =
   const steps = [
     way === 'release' ? `bring develop up to origin/${names.develop}, checked` : `take origin/${branch} onto origin/${names.main}, checked`,
     `the version commit for ${version}, then ${names.main} pushed`,
-    ...(way === 'patch' ? [`its pull request closed, saying ${version}; ${names.main} merged back into ${names.develop}, checked and pushed; ${branch} swept`] : []),
     shipCommand ? `run ${shipCommand}` : 'no ship command: pushing main is the ship',
-    ...(commands.live ? [`see it live with ${commands.live}`] : []),
+    ...(commands.live ? [`confirm the pushed commit is live with ${commands.live}`] : []),
+    ...(way === 'patch' ? [`its pull request closed, saying ${version}; ${names.main} merged back into ${names.develop}, checked and pushed; ${branch} swept`] : []),
     `tag ${version} and push the tag`,
     `publish the GitHub release ${version} with its notes`,
     'close the issues the shipped commits name',
@@ -180,6 +180,10 @@ export function ship(projectDir, dataDir, { branch, kind, dryRun = false, exec =
       } catch {
         throw new Error(`${branch} is not on origin/${names.main}: a patch rebases on origin/${names.main} when it hands over`);
       }
+      if (existsSync(join(tree, 'package-lock.json')) || existsSync(join(tree, 'npm-shrinkwrap.json'))) {
+        const install = runShell('npm ci', tree);
+        if (!install.ok) throw new Error(`npm ci failed on ${branch}${install.error ? ` (${install.error})` : ''}: nothing was pushed`);
+      }
       checked(tree, branch);
       versionCommit(tree, version, exec);
       git('merge', '-q', '--ff-only', tmp('rev-parse', 'HEAD'));
@@ -193,7 +197,21 @@ export function ship(projectDir, dataDir, { branch, kind, dryRun = false, exec =
       rmSync(folder, { recursive: true, force: true });
     }
   }
-  exec('git', ['push', '-q', 'origin', names.main], { cwd: top, ...toolkitPush });
+  const sha = git('rev-parse', 'HEAD');
+  exec('git', ['push', '-q', 'origin', `${sha}:refs/heads/${names.main}`], { cwd: top, ...toolkitPush });
+
+  const stopped = 'nothing was tagged, published or closed';
+  if (shipCommand) {
+    const done = runShell(shipCommand, top, toolkitPush);
+    if (!done.ok) throw new Error(`${names.main} is pushed, but ${shipCommand} failed${done.error ? ` (${done.error})` : ''}: ${stopped}`);
+  }
+  if (commands.live) {
+    const deployBranch = (shipCommand && names.production) || names.main;
+    const env = { ...process.env, DEVKIT_SHIP_SHA: sha, DEVKIT_SHIP_BRANCH: deployBranch };
+    delete env.DEVKIT_PUSH;
+    const live = runShell(commands.live, top, { env });
+    if (!live.ok) throw new Error(`${commands.live} did not confirm ${sha} live on ${deployBranch}${live.error ? ` (${live.error})` : ''}: ${stopped}`);
+  }
 
   // A patch's pull request, a draft into main, is closed saying the version, before its branch is swept;
   // GitHub has marked it merged already where main holds its head.
@@ -222,16 +240,8 @@ export function ship(projectDir, dataDir, { branch, kind, dryRun = false, exec =
   }
   if (way === 'patch') problems.push(...sweepPiece(top, dataDir, branch, { exec }).problems);
 
-  if (shipCommand) {
-    const done = runShell(shipCommand, top, toolkitPush);
-    if (!done.ok) throw new Error(`${names.main} is pushed, but ${shipCommand} failed${done.error ? ` (${done.error})` : ''}: fix it and run it again, then tag ${version}`);
-  }
-  if (commands.live) {
-    const live = runShell(commands.live, top);
-    if (!live.ok) throw new Error(`${commands.live} does not show this commit live: nothing is tagged. Find out why with Jason`);
-  }
   // Origin has no such tag (the version comes from origin's tags), so one left here by a run that stopped is moved to this commit.
-  git('tag', '-f', version);
+  git('tag', '-f', version, sha);
   exec('git', ['push', '-q', 'origin', version], { cwd: top, ...toolkitPush });
 
   const folder = mkdtempSync(join(tmpdir(), 'devkit notes '));

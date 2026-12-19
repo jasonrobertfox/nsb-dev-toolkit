@@ -125,6 +125,31 @@ test('a settings file with problems says so in the checks that need it', () => {
   }
 });
 
+test('settings flag live checks that take the latest GitHub run without filtering by commit', () => {
+  const repo = tempRepo();
+  const liveFinding = (live) => {
+    write(repo.dir, '.claude/dev-toolkit.json', { ...settings, commands: { ...settings.commands, live } });
+    return byId(auditReadOnly(repo), 'settings');
+  };
+  for (const live of [
+    'gh run list --workflow deploy.yml --branch production --event push --limit 1',
+    'gh run list --limit=1 --json headSha,conclusion',
+    'gh run list -L1 && gh run list --commit abc',
+  ]) {
+    const finding = liveFinding(live);
+    assert.equal(finding.ok, false, live);
+    assert.match(finding.found, /commands\.live.*commit/);
+    assert.match(finding.change, /live\.mjs"? workflow/);
+  }
+  for (const live of [
+    'gh run list --limit 1 --commit %DEVKIT_SHIP_SHA%',
+    'gh run list -c "$DEVKIT_SHIP_SHA" -L 1',
+    'node tools/live.mjs workflow deploy.yml',
+    'npm run live',
+    null,
+  ]) assert.equal(liveFinding(live).ok, true, live);
+});
+
 test('a branch named release is found', () => {
   const repo = tempRepo();
   repo.git('branch', 'release');

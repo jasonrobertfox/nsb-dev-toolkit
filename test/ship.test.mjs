@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { check } from '../plugins/devkit/scripts/check.mjs';
 import { develop } from '../plugins/devkit/scripts/develop.mjs';
@@ -130,7 +130,7 @@ test('a patch ships from main and is merged back into develop and checked', () =
   assert.equal(originRef(p, 'refs/heads/fix/14-total'), null, 'the patch is swept');
 });
 
-test("a patch's pull request into main, a draft, is closed once main is pushed, saying the version, unless GitHub marked it merged", () => {
+test("a patch's draft pull request is closed after deployment unless GitHub marked it merged", () => {
   const p = releaseReady();
   const w = piece(p, 'fix/14-total', { base: 'main', issues: [14] });
   run('git', ['push', '-q', '-u', 'origin', 'fix/14-total'], { cwd: w.tree, ...asToolkitPush('hand-over.mjs') });
@@ -169,10 +169,72 @@ test('a project with no develop is sent to refresh.mjs --pr, with or without --b
   assert.equal(originRef(p, 'refs/heads/main'), main);
 });
 
-test('a failing commands.live stops before the tag', () => {
+test('live gets the pushed version commit and deployment branch without push permission', () => {
+  const p = releaseReady({ extra: { branches: { develop: 'develop', production: 'production' } } });
+  const runShell = (command, cwd, opts) => {
+    if (command === 'npm run live') {
+      assert.equal(opts?.env?.DEVKIT_SHIP_SHA, originRef(p, 'refs/heads/main'));
+      assert.equal(opts.env.DEVKIT_SHIP_BRANCH, 'production');
+      assert.equal(opts.env.DEVKIT_PUSH, undefined);
+      const path = Object.keys(process.env).find((key) => key.toUpperCase() === 'PATH');
+      assert.equal(opts.env[path], process.env[path]);
+      assert.equal(originRef(p, 'refs/tags/v0.2.0'), null);
+    }
+    return { ok: true };
+  };
+  ship(p.dir, p.data, { exec: ghFake(), runShell, runCheck: shell() });
+});
+
+test('a failing commands.live stops before the tag, release and closures', () => {
   const p = releaseReady();
-  assert.throws(() => ship(p.dir, p.data, { exec: ghFake(), runShell: shell({ 'npm run live': false }), runCheck: shell() }), /npm run live/);
+  const exec = ghFake();
+  assert.throws(() => ship(p.dir, p.data, { exec, runShell: shell({ 'npm run live': false }), runCheck: shell() }),
+    /npm run live.*nothing.*tagged.*published.*closed/i);
   assert.equal(originRef(p, 'refs/tags/v0.2.0'), null);
+  assert.deepEqual(exec.calls, []);
+});
+
+function patchReady(files) {
+  const p = releaseReady({ extra: { commands: { check: 'npm test', patch: 'npm run patch', live: 'npm run live' } } });
+  const branch = 'fix/14-total';
+  const w = piece(p, branch, { base: 'main', issues: [14], files });
+  run('git', ['push', '-q', '-u', 'origin', branch], { cwd: w.tree, ...asToolkitPush('hand-over.mjs') });
+  setState(p.data, 'o/n', branch, 'handed-over');
+  return { ...p, branch };
+}
+
+test('a failed patch deploy leaves its pull request, branch, issues and milestone alone', () => {
+  const p = patchReady();
+  const exec = ghFake({ gh: '', 'gh pr list': '[{"number":9}]' });
+  const runShell = shell({ 'npm run live': false });
+  assert.throws(() => ship(p.dir, p.data, { branch: p.branch, exec, runShell, runCheck: shell() }), /npm run live/);
+  assert.deepEqual(runShell.calls, ['npm run patch', 'npm run live']);
+  assert.deepEqual(exec.calls, []);
+  assert.ok(originRef(p, 'refs/heads/fix/14-total'));
+  assert.equal(originRef(p, 'refs/tags/v0.1.1'), null);
+});
+
+test('a fresh patch checkout installs locked dependencies before its check', () => {
+  const p = patchReady({ 'package-lock.json': '{}\n' });
+  const calls = [];
+  const record = (command, cwd, opts) => {
+    calls.push({ command, cwd: realpathSync.native(cwd), push: opts?.env?.DEVKIT_PUSH });
+    return { ok: true };
+  };
+  ship(p.dir, p.data, { branch: p.branch, exec: ghFake(), runShell: record, runCheck: record });
+  assert.deepEqual(calls.slice(0, 2).map((c) => c.command), ['npm ci', 'npm test']);
+  assert.equal(calls[0].cwd, calls[1].cwd);
+  assert.equal(calls[0].push, undefined);
+});
+
+test('a failed patch install stops before a check or a push', () => {
+  const p = patchReady({ 'package-lock.json': '{}\n' });
+  const before = originRef(p, 'refs/heads/main');
+  const runCheck = shell();
+  const runShell = shell({ 'npm ci': false });
+  assert.throws(() => ship(p.dir, p.data, { branch: p.branch, exec: ghFake(), runShell, runCheck }), /npm ci.*nothing was pushed/);
+  assert.deepEqual(runCheck.calls, []);
+  assert.equal(originRef(p, 'refs/heads/main'), before);
 });
 
 test('--dry-run changes nothing and lists the steps', () => {
