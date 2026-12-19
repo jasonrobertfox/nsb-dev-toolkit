@@ -2,12 +2,14 @@
 // The push guard: a PreToolUse hook on Bash and PowerShell, and on file edits
 // (Edit, Write, NotebookEdit, apply_patch). In a project on the toolkit no session pushes
 // the live and integration branches (main, develop and production) by hand,
+// skips the git hook (`--no-verify`, core.hooksPath) or sets DEVKIT_PUSH,
 // runs a raw `gh pr merge`, or runs the project's guarded commands by hand.
-// Any session runs finish.mjs (which merges its own pull request) and
-// ship.mjs (which pushes main): their pushes carry DEVKIT_PUSH, which the git
-// pre-push hook (pre-push.mjs) asks for, and any agent meets that hook as
-// well. No session edits a file in the project's main checkout: work happens
-// in a worktree on develop; an edit there, or outside the repo, goes through.
+// The toolkit's own finish.mjs (which merges a pull request) and ship.mjs
+// (which pushes main) are not stopped here: their pushes carry DEVKIT_PUSH,
+// which the git pre-push hook (pre-push.mjs) asks for, and any agent meets
+// that hook as well. That they run only on Jason's word is a rule. No
+// session edits a file in the project's main checkout: work happens in a
+// worktree on develop; an edit there, or outside the repo, goes through.
 // Usage (as a hook, the hook's JSON on stdin): node guard.mjs
 // A deny writes the reason to stderr and exits 2. Any error exits 0: the
 // guard never stops work by breaking.
@@ -110,9 +112,13 @@ import { SettingsError, readSettings } from '../scripts/lib/settings.mjs';
 // - The guarded commands are `guard.commands` and the settings' ship, patch
 //   and rollback commands, when set; `npm.cmd`, `npx.cmd`, `pnpm.cmd` and
 //   `yarn.cmd` match as npm, npx, pnpm and yarn.
-// - The toolkit's finish.mjs and ship.mjs, run with node by any path, are
-//   guarded the same way: they push develop and main. They are judged by the
-//   project their --cwd names, as a push is by git -C.
+// - A push target is live when it is a live branch's name or ends in
+//   `/<name>`: git reads `heads/main` and `refs/heads/main` as main.
+// - A push with `--no-verify` (or a prefix git takes for it) or with
+//   core.hooksPath set by `-c`, and a command that sets DEVKIT_PUSH (`VAR=`
+//   before a command, export, set, setx, `$env:` in PowerShell, Set-Item,
+//   New-Item, SetEnvironmentVariable), is refused whatever it pushes: the git
+//   hook is the one guard every agent meets, and only the toolkit's scripts set it.
 // - A settings file that exists but cannot be used stops a push of main,
 //   master or production, or one with no refspec, for every session, saying
 //   what to fix. A missing settings file allows everything.
