@@ -6,8 +6,9 @@
 // own-issue check (lib/own-issue.mjs) on its commits; run the session's own
 // tests once; push the branch; open its pull request against the project's
 // develop, or keep the one already open; mark it
-// handed over on the board, file each follow-up said in words as a plain
-// issue (no milestone, no label) and list it in the pull request by number,
+// handed over on the board; once the pull request is open, file each
+// follow-up said in words as a plain issue (no milestone, no label) unless it
+// lists it already, and list it there by number,
 // set its issues to `to-look` (it waits on Jason's
 // look and his "merge it", which finish.mjs carries out), and print the pull
 // request and the facts. It stops, having pushed nothing, at the first thing
@@ -65,23 +66,65 @@ export function pullRequestBody({ issues, walkthrough, followUps = [] }) {
   ].join('\n');
 }
 
+/** The follow-ups section's heading in a pull request's body. */
+const FOLLOW_UPS = /^## Follow-ups\s*$/;
+
 /**
- * The branch's open pull request, kept as it is, or a new one against `base`.
- * @returns {{ number: number | null, url: string, opened: boolean }}
+ * The follow-ups a pull request's body lists, one per `- ` line under its `## Follow-ups` heading.
+ * @param {string | null | undefined} body
+ * @returns {string[]}
  */
-function pullRequest({ repo, base, branch, title, body, exec }) {
-  const open = JSON.parse(exec('gh', ['pr', 'list', '--repo', repo, '--head', branch, '--state', 'open', '--json', 'number,url']) || '[]');
-  if (open.length) return { number: open[0].number, url: open[0].url, opened: false };
+export function listedFollowUps(body) {
+  const lines = String(body ?? '').replace(/\r\n/g, '\n').split('\n');
+  const at = lines.findIndex((line) => FOLLOW_UPS.test(line));
+  if (at < 0) return [];
+  const listed = [];
+  for (const line of lines.slice(at + 1)) {
+    if (/^#{1,2} /.test(line)) break;
+    const item = /^- (.+)$/.exec(line.trim())?.[1];
+    if (item) listed.push(item.trim());
+  }
+  return listed;
+}
+
+/**
+ * The body with its follow-ups section listing `followUps`, the rest kept as it is.
+ * @param {string} body
+ * @param {string[]} followUps
+ * @returns {string}
+ */
+export function withFollowUps(body, followUps) {
+  const lines = String(body ?? '').replace(/\r\n/g, '\n').replace(/\n+$/, '').split('\n');
+  const section = ['## Follow-ups', '', ...(followUps.length ? followUps.map((f) => `- ${f}`) : ['None.'])];
+  const at = lines.findIndex((line) => FOLLOW_UPS.test(line));
+  if (at < 0) return [...lines, '', ...section, ''].join('\n');
+  const next = lines.findIndex((line, i) => i > at && /^#{1,2} /.test(line));
+  const rest = next < 0 ? [] : ['', ...lines.slice(next)];
+  return [...lines.slice(0, at), ...section, ...rest, ''].join('\n');
+}
+
+/** Run `fn` with the path of a file holding `body`, removed after. */
+function withBodyFile(body, fn) {
   const folder = mkdtempSync(join(tmpdir(), 'devkit pull request '));
   try {
     const file = join(folder, 'body.md');
     writeFileSync(file, body);
-    const out = exec('gh', ['pr', 'create', '--repo', repo, '--base', base, '--head', branch, '--title', title, '--body-file', file]);
-    const url = out.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).at(-1) ?? '';
-    return { number: Number(/\/pull\/(\d+)/.exec(url)?.[1]) || null, url, opened: true };
+    return fn(file);
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
+}
+
+/**
+ * The branch's open pull request, kept as it is, or a new one against `base`.
+ * @returns {{ number: number | null, url: string, opened: boolean, body: string }}
+ */
+function pullRequest({ repo, base, branch, title, body, exec }) {
+  const open = JSON.parse(exec('gh', ['pr', 'list', '--repo', repo, '--head', branch, '--state', 'open', '--json', 'number,url,body']) || '[]');
+  if (open.length) return { number: open[0].number, url: open[0].url, opened: false, body: open[0].body ?? '' };
+  const out = withBodyFile(body, (file) => exec('gh', ['pr', 'create', '--repo', repo, '--base', base, '--head', branch, '--title', title, '--body-file', file]));
+  const url = out.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).at(-1) ?? '';
+  return { number: Number(/\/pull\/(\d+)/.exec(url)?.[1]) || null, url, opened: true, body };
 }
 
 /**
@@ -101,6 +144,34 @@ function fileFollowUp(repo, text, lead, exec, problems) {
   } catch (err) {
     problems.push(`could not file the follow-up "${words}" as an issue: ${err.message.split('\n')[0]}`);
     return words;
+  }
+}
+
+/**
+ * List the follow-ups in the open pull request `pr`, filing each in words
+ * that it does not already list as filed (`#n <words>`), so a rerun files
+ * none twice; its body is rewritten only when something is new.
+ */
+function listFollowUps(repo, pr, followUps, lead, exec, problems) {
+  const listed = listedFollowUps(pr.body);
+  let changed = false;
+  for (const text of followUps) {
+    const words = String(text).trim();
+    if (!words) continue;
+    if (/^#\d+$/.test(words) ? listed.includes(words) : listed.some((item) => item.replace(/^#\d+ /, '') === words && item !== words)) continue;
+    const item = fileFollowUp(repo, words, lead, exec, problems);
+    const unfiled = listed.indexOf(words);
+    if (unfiled >= 0) {
+      if (item === words) continue;
+      listed[unfiled] = item;
+    } else listed.push(item);
+    changed = true;
+  }
+  if (!changed) return;
+  try {
+    withBodyFile(withFollowUps(pr.body, listed), (file) => exec('gh', ['pr', 'edit', String(pr.number ?? pr.url), '--repo', repo, '--body-file', file]));
+  } catch (err) {
+    problems.push(`could not list the follow-ups in ${pr.url} (${err.message.split('\n')[0]}): add them by hand: ${listed.join('; ')}`);
   }
 }
 
@@ -208,14 +279,16 @@ export function handOver(projectDir, dataDir, {
   const issues = [...new Set([...answers, ...commits.flatMap((c) => reportedIssues(c.body))])].sort((a, b) => a - b);
   // The lead issue: the board entry's first, else the branch name's number; the pull request is titled after it.
   const lead = answers[0] ?? issues[0];
-  const listed = followUps.map((text) => fileFollowUp(repo, text, lead, exec, facts.problems));
   let pr;
   try {
     const named = title ?? exec('gh', ['issue', 'view', String(lead), '--repo', repo, '--json', 'title', '--jq', '.title']);
-    pr = pullRequest({ repo, base: baseName(branches), branch, title: named, body: pullRequestBody({ issues, walkthrough, followUps: listed }), exec });
+    pr = pullRequest({ repo, base: baseName(branches), branch, title: named, body: pullRequestBody({ issues, walkthrough }), exec });
   } catch (err) {
     throw new Error(`${branch} is pushed, but its pull request could not be opened (${err.message.split('\n')[0]}): run this again`);
   }
+  // Filed only once the pull request is open, so a rerun after a failed open files nothing twice.
+  listFollowUps(repo, pr, followUps, lead, exec, facts.problems);
+  const { body: _body, ...opened } = pr;
   try {
     setState(dataDir, repo, branch, 'handed-over');
   } catch (err) {
@@ -238,7 +311,7 @@ export function handOver(projectDir, dataDir, {
     commits: commits.map(({ sha, subject }) => ({ sha, subject })),
     design: added('docs/superpowers/specs'),
     plan: added('docs/superpowers/plans'),
-    pullRequest: pr,
+    pullRequest: opened,
     jobs,
   };
 }

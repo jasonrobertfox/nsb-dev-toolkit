@@ -36,14 +36,14 @@ const entry = (p, branch) => readWork(p.data, 'o/n').find((e) => e.branch === br
  * branch, a new one made at #7, the lead issue titled `title`. The body file
  * of each `gh pr create` is kept in `.bodies`, read while it is there.
  */
-function gh({ open = [], title = 'The bills list' } = {}) {
+function gh({ open = [], title = 'The bills list', create = 'https://github.com/o/n/pull/7' } = {}) {
   const fake = ghFake({
-    gh: '', 'gh pr list': JSON.stringify(open), 'gh pr create': 'https://github.com/o/n/pull/7', 'gh issue view': title,
+    gh: '', 'gh pr list': JSON.stringify(open), 'gh pr create': create, 'gh pr edit': '', 'gh issue view': title,
     'gh issue create': 'https://github.com/o/n/issues/21\n',
   });
   const bodies = [];
   const exec = (cmd, args, opts) => {
-    if (cmd === 'gh' && args[0] === 'pr' && args[1] === 'create') bodies.push(readFileSync(args[args.indexOf('--body-file') + 1], 'utf8'));
+    if (cmd === 'gh' && args[0] === 'pr' && ['create', 'edit'].includes(args[1])) bodies.push(readFileSync(args[args.indexOf('--body-file') + 1], 'utf8'));
     return fake(cmd, args, opts);
   };
   exec.calls = fake.calls;
@@ -86,11 +86,16 @@ test('the pull request\'s title and body: --title, one Reports line per issue, t
   });
   assert.ok(exec.calls.some((c) => c.startsWith('gh pr create --repo o/n --base develop --head feat/12-bills --title Bills and due dates --body-file')));
   assert.equal(exec.calls.some((c) => c.startsWith('gh issue view')), false, 'a title given is not looked up');
-  assert.deepEqual(exec.bodies, ['Reports: #12\nReports: #13\n\nWalkthrough: https://claude.ai/code/artifact/abc\n\n## Follow-ups\n\n- #20\n- #21 The empty list needs a picture\n']);
+  // The pull request is opened first, then each follow-up is filed and listed in its body.
+  assert.deepEqual(exec.bodies, [
+    'Reports: #12\nReports: #13\n\nWalkthrough: https://claude.ai/code/artifact/abc\n\n## Follow-ups\n\nNone.\n',
+    'Reports: #12\nReports: #13\n\nWalkthrough: https://claude.ai/code/artifact/abc\n\n## Follow-ups\n\n- #20\n- #21 The empty list needs a picture\n',
+  ]);
   // A follow-up in words is filed as a plain issue, with no milestone and no label, linked back; #20 is only linked.
   const filed = exec.calls.filter((c) => c.startsWith('gh issue create'));
   assert.deepEqual(filed, ['gh issue create --repo o/n --title The empty list needs a picture --body A follow-up from #12, left out of its pull request.']);
-  assert.ok(exec.calls.indexOf(filed[0]) < exec.calls.findIndex((c) => c.startsWith('gh pr create')), 'filed before the pull request names it');
+  assert.ok(exec.calls.indexOf(filed[0]) > exec.calls.findIndex((c) => c.startsWith('gh pr create')), 'filed once the pull request is open');
+  assert.ok(exec.calls.some((c) => c.startsWith('gh pr edit 7 --repo o/n --body-file ')), exec.calls.join('\n'));
   assert.equal(pullRequestBody({ issues: [12], followUps: [] }), 'Reports: #12\n\n## Follow-ups\n\nNone.\n');
   for (const n of [12, 13]) assert.ok(exec.calls.some((c) => c.startsWith(`gh issue edit ${n} --repo o/n --add-label to-look`)));
 });
@@ -111,15 +116,31 @@ test('a pull request already open is kept, its body not rewritten', () => {
   const done = handOver(w.tree, p.data, { tests: ['none'], exec, runTest: tests() });
   assert.deepEqual(done.pullRequest, { number: 5, url: 'https://github.com/o/n/pull/5', opened: false });
   assert.equal(exec.calls.some((c) => c.startsWith('gh pr create') || c.startsWith('gh pr edit')), false, exec.calls.join('\n'));
-  assert.ok(exec.calls.some((c) => c.startsWith('gh pr list --repo o/n --head feat/12-bills --state open')));
+  assert.ok(exec.calls.some((c) => c.startsWith('gh pr list --repo o/n --head feat/12-bills --state open --json number,url,body')));
 });
 
-test('a pull request that cannot be opened stops the hand-over after the push, saying to run it again', () => {
+test('a pull request that cannot be opened stops the hand-over after the push, saying to run it again, with no follow-up filed', () => {
   const p = project();
   const w = piece(p, 'feat/12-bills', { issues: [12] });
-  const exec = ghFake({ gh: '', 'gh pr list': '[]', 'gh issue view': 'The bills list', 'gh pr create': new Error('HTTP 502') });
-  assert.throws(() => handOver(w.tree, p.data, { tests: ['none'], exec, runTest: tests() }), /feat\/12-bills is pushed, but its pull request could not be opened.*HTTP 502.*run this again/s);
+  const exec = gh({ create: new Error('HTTP 502') });
+  assert.throws(() => handOver(w.tree, p.data, { tests: ['none'], followUps: ['The empty list needs a picture'], exec, runTest: tests() }),
+    /feat\/12-bills is pushed, but its pull request could not be opened.*HTTP 502.*run this again/s);
   assert.equal(entry(p, 'feat/12-bills').state, 'building', 'not handed over yet');
+  assert.equal(exec.calls.some((c) => c.startsWith('gh issue create')), false, exec.calls.join('\n'));
+});
+
+test('a rerun with the pull request open files no follow-up it already lists, and files and lists a new one', () => {
+  const p = project();
+  const w = piece(p, 'feat/12-bills', { issues: [12] });
+  const body = 'Reports: #12\n\n## Follow-ups\n\n- #21 The empty list needs a picture\n';
+  const again = gh({ open: [{ number: 5, url: 'https://github.com/o/n/pull/5', body }] });
+  handOver(w.tree, p.data, { tests: ['none'], followUps: ['The empty list needs a picture', '#20'], exec: again, runTest: tests() });
+  assert.equal(again.calls.some((c) => c.startsWith('gh issue create')), false, again.calls.join('\n'));
+  assert.deepEqual(again.bodies, ['Reports: #12\n\n## Follow-ups\n\n- #21 The empty list needs a picture\n- #20\n']);
+  // Listed already, in full: nothing is filed and the body is left as it is.
+  const same = gh({ open: [{ number: 5, url: 'https://github.com/o/n/pull/5', body }] });
+  handOver(w.tree, p.data, { tests: ['none'], followUps: ['The empty list needs a picture'], exec: same, runTest: tests() });
+  assert.equal(same.calls.some((c) => c.startsWith('gh issue create') || c.startsWith('gh pr edit')), false, same.calls.join('\n'));
 });
 
 test('the hand-back names every job on the branch, ended or running, and the note lists them', () => {
