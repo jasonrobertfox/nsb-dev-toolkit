@@ -4,7 +4,6 @@
 //        node names.mjs architect <vX.Y.Z> [--cwd <dir>]
 //        node names.mjs builder <issue> "<topic>" [--cwd <dir>]
 // The last two read the project's acronym from its settings at --cwd (default: here).
-// The Integrator is retired: `integrator` says so and exits 1.
 
 import { isMain } from './lib/main.mjs';
 import {
@@ -63,7 +62,6 @@ function nameFor(argv) {
     const version = versionOf(args[0]);
     return architectTitle(acronymAt(cwd), version);
   }
-  if (command === 'integrator') throw new Error(`the Integrator is retired: there is no release role. ${COMMANDS}`);
   if (command === 'builder') {
     const [issue, topic] = args;
     const number = issueNumber(issue);

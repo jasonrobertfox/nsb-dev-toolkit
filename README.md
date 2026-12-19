@@ -26,12 +26,10 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       hooks/guard.mjs                   checks shell commands in both clients and blocks Claude Code edits in the main checkout
       hooks/pre-push.mjs                the git hook any agent meets: a push of main, develop or production goes only with DEVKIT_PUSH, which the toolkit's scripts set
       hooks/commit-msg.mjs              the git hook that refuses a commit message out of the one form: one plain sentence, its own Reports: #n
-      hooks/toolkit-update.mjs          empty: kept for sessions started before 0.8.0, whose hooks still run it
       scripts/audit.mjs                 where a project stands against the standard; only reads
       scripts/check.mjs                 runs the project's check once per state of the code and keeps a receipt
       scripts/cleanup.mjs               sweeps up worktrees and branches already on main or develop, or one finished piece; a dry run unless --apply
       scripts/dashboard.mjs             every project's standing as text and as one private page
-      scripts/drill.mjs                 a throwaway project on the toolkit with a patch to ship, and a check of the end state: proves any agent can ship alone
       scripts/develop.mjs               makes the release checkout, .claude/worktrees/release, at origin's develop
       scripts/git-hook.mjs              puts the push guard's git hook into a clone, says whether it is current, or takes it out
       scripts/finish.mjs                after a merge: live folder, preview, labels, board, branch; --after-merge for the app's Merge button, else it merges on "merge it"
@@ -68,12 +66,11 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       scripts/lib/run.mjs               runs a command and returns its output
       scripts/lib/section.mjs           the toolkit's CLAUDE.md and AGENTS.md sections, and the lines a project's lack of them
       scripts/lib/settings.mjs          reads and checks a project's .claude/dev-toolkit.json
+      scripts/lib/shell.mjs             reads a shell script for the commands it runs, never running it: for the deploy findings
       scripts/lib/work.mjs              reading and writing the board
       skills/start-feature/             a work session's start: the issue, the branch, the title, the claim
       skills/hand-over/                 /code-review, the pull request, Jason's look, and his merge
       skills/architect/                 the Architect's steps: placing issues, "start #n", the release, shipping the toolkit
-      skills/integrator/                says the Integrator is retired, and where its work went
-      skills/release-manager/           says the release manager is retired, and where its work went
       skills/adopt/                     brings a project up to standard, or makes a new one
       skills/improve-toolkit/           files a change to the toolkit with the toolkit's Architect, from any project
       skills/cleanup/                   sweeps up finished worktrees and branches after a dry run and Jason's yes
