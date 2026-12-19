@@ -11,7 +11,8 @@
     "ship": null,
     "patch": null,
     "rollback": null,
-    "live": null
+    "live": null,
+    "related": null
   },
   "guard": { "commands": [] },
   "devServer": { "command": "npm run dev -- --port {port}", "oneAtATime": false },

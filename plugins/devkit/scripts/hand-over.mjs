@@ -4,7 +4,8 @@
 // patch) by a rebase while it has never been pushed, and
 // once pushed by merging that base in, so nothing ever needs force; run the
 // own-issue check (lib/own-issue.mjs) on its commits; run the session's own
-// tests once; push the branch; open its pull request against the project's
+// tests once, or with no --test the project's commands.related on the files
+// the branch changed; push the branch; open its pull request against the project's
 // develop (main for a patch, as a draft: ship.mjs --branch ships it), or keep the one already open; mark it
 // handed over on the board; once the pull request is open, file each
 // follow-up said in words as a plain issue (no milestone, no label) unless it
@@ -14,9 +15,9 @@
 // request and the facts. It stops, having pushed nothing, at the first thing
 // that is not right before the push. A project with no develop is refused:
 // refresh.mjs --pr makes it.
-// Usage: node hand-over.mjs --test "<command>" [--test …] [--base <branch>] [--title "<title>"]
+// Usage: node hand-over.mjs [--test "<command>" …] [--base <branch>] [--title "<title>"]
 //        [--walkthrough <url>] [--follow-up "<text or #n>" …] [--dry-run] --cwd <worktree> --data <dir>
-//        (--test none for a change no test covers)
+//        (--test none for a change no test covers; no --test runs commands.related)
 
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -178,6 +179,18 @@ function listFollowUps(repo, pr, followUps, lead, exec, problems) {
   }
 }
 
+/**
+ * The project's `related` command with the files put where `{files}` stands,
+ * each in double quotes; null when there are no files.
+ * @param {string} related
+ * @param {string[]} files
+ * @returns {string | null}
+ */
+export function relatedCommand(related, files) {
+  if (!files.length) return null;
+  return related.replaceAll('{files}', files.map((f) => `"${f}"`).join(' '));
+}
+
 /** Run one test command in `cwd` through the shell, its output shown. */
 function shellTest(command, cwd) {
   const child = spawnSync(command, { cwd, shell: true, stdio: 'inherit', windowsHide: true });
@@ -192,7 +205,8 @@ function shellTest(command, cwd) {
  * @param {string} dataDir
  * @param {{ tests: string[], base?: string, title?: string, walkthrough?: string, followUps?: string[], dryRun?: boolean, exec?: Exec,
  *   runTest?: (command: string, cwd: string) => { ok: boolean } }} opts
- *   `tests` are the commands for the tests of what the session touched, each run once; `['none']` runs none.
+ *   `tests` are the commands for the tests of what the session touched, each run once; `['none']` runs none;
+ *   none given runs the project's `commands.related` on the files the branch changed.
  *   `title` is the pull request's, the lead issue's title when not given.
  * @returns {{ branch: string, base: string, patch: boolean, kind: string, issues: number[], merged: boolean,
  *   commits: { sha: string, subject: string }[], design: string[], plan: string[], tests: string[],
@@ -206,7 +220,7 @@ export function handOver(projectDir, dataDir, {
 }) {
   const git = (...args) => exec('git', args, { cwd: projectDir });
   const top = git('rev-parse', '--show-toplevel');
-  const { repo, branches } = projectSettings(top, exec).settings;
+  const { repo, branches, commands } = projectSettings(top, exec).settings;
   if (!branches.develop) throw new Error('this project has no develop branch: run refresh.mjs --pr, which makes it; nothing was pushed');
   let branch;
   try {
@@ -217,8 +231,12 @@ export function handOver(projectDir, dataDir, {
   if ([branches.main, branches.develop, branches.production].includes(branch)) {
     throw new Error(`this is ${branch}: a hand-over is made from the piece's own branch, in its worktree`);
   }
-  const toRun = tests.filter((t) => t && t !== 'none');
-  if (!tests.length) throw new Error('name the tests for what you touched with --test "<command>" (or --test none when no test covers the change)');
+  let toRun = tests.filter((t) => t && t !== 'none');
+  const related = tests.length ? null : commands.related;
+  if (!tests.length && !related) {
+    throw new Error('name the tests for what you touched with --test "<command>" (or --test none when no test covers the change), '
+      + 'or name the command that runs the tests for changed files as commands.related in .claude/dev-toolkit.json');
+  }
   if (uncommittedWork(git).length) throw new Error('there are uncommitted changes: commit everything first, each commit ending with its own Reports: #n line');
 
   const entry = readWork(dataDir, repo).find((e) => e.branch === branch) ?? null;
@@ -226,7 +244,7 @@ export function handOver(projectDir, dataDir, {
   const onto = base ?? entry?.base ?? baseName(branches);
   const patch = onto === branches.main;
   const kind = branch.split('/')[0];
-  const facts = { branch, base: onto, patch, kind, tests: toRun, merged: false, problems: [] };
+  const facts = { branch, base: onto, patch, kind, tests: related ? [related] : toRun, merged: false, problems: [] };
   const jobs = (entry?.jobs ?? []).map(({ agent, task, result, log, ref }) => ({ agent, task, result, log, ref }));
 
   if (dryRun) {
@@ -272,6 +290,14 @@ export function handOver(projectDir, dataDir, {
   const range = `origin/${onto}..HEAD`;
   const commits = checkOwnIssues(git, range, answers, 'nothing was pushed');
   if (!commits.length) throw new Error(`the branch has no commits on top of origin/${onto}: nothing to hand over`);
+
+  if (related) {
+    // The files the branch changed and still has: the base is in HEAD by now, so this is the branch's own change.
+    const changed = git('diff', '--name-only', '--diff-filter=d', `origin/${onto}`, 'HEAD');
+    const command = relatedCommand(related, changed ? changed.split(/\r?\n/) : []);
+    toRun = command ? [command] : [];
+    facts.tests = toRun;
+  }
 
   for (const command of toRun) {
     if (!runTest(command, top).ok) throw new Error(`the tests failed (${command}): nothing was pushed. Fix them, commit, and run this again`);
@@ -374,7 +400,7 @@ function main(argv) {
   });
   if (flags.dryRun) {
     console.log(`Would bring ${done.branch} up to origin/${done.base}${done.patch ? ' (a patch)' : ''} (a rebase while it has never been pushed, else a merge), `
-      + `check its commits, run ${done.tests.join('; ') || 'no tests'}, push it, open its pull request and mark it handed over.`);
+      + `check its commits, run ${done.tests.join('; ').replace('{files}', '<the changed files>') || 'no tests'}, push it, open its pull request and mark it handed over.`);
     return;
   }
   const pr = done.pullRequest;
