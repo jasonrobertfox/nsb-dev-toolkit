@@ -10,6 +10,7 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { RETIRED_LABELS, STATUS_LABELS } from './labels.mjs';
+import { DEPLOY_STANDARDS, deployFindings } from './lib/deploy.mjs';
 import { isMain } from './lib/main.mjs';
 import { projectFile, projectSettings } from './lib/project.mjs';
 import { run } from './lib/run.mjs';
@@ -215,16 +216,9 @@ const CHECKS = [
       return notOk(`settings file has problems: ${error.problems.join('; ')}`, `fix ${SETTINGS_FILE}`);
     },
   },
-  {
-    id: 'production-branch',
-    standard: 'the deploy branch is production, never release',
-    check(ctx) {
-      const found = ctx.refs().filter((ref) => /^refs\/(heads|remotes\/[^/]+)\/release$/.test(ref));
-      if (found.length === 0) return ok('no branch named release');
-      const names = found.map((ref) => ref.replace(/^refs\/(heads|remotes)\//, ''));
-      return notOk(`a branch named release: ${names.join(', ')}`, 'rename release to production, and point the deploy at production');
-    },
-  },
+  ...Object.entries(DEPLOY_STANDARDS).map(([id, standard]) => ({
+    id, standard, check: (ctx) => ctx.deploy().find((f) => f.id === id),
+  })),
   {
     id: 'version-tag',
     standard: 'the live commit is tagged vX.Y.Z, matching package.json',
@@ -436,7 +430,7 @@ class GitHubUnreachable extends Error {}
 
 /**
  * Where a project stands against the standard: one finding per check,
- * always all fourteen, in order. It only reads.
+ * always in order. It only reads.
  * @param {string} projectDir
  * @param {{ exec: Exec, userSettingsPath: string, desktopDataDir?: string | null,
  *   shared?: { package: string, repo: string }[] }} opts
@@ -482,6 +476,7 @@ export function audit(projectDir, { exec, userSettingsPath, desktopDataDir = nul
       return url === null ? null : githubRepo(url);
     }),
     refs: once(() => lines(git('for-each-ref', '--format=%(refname)', 'refs/heads', 'refs/remotes'))),
+    deploy: once(() => deployFindings(projectDir, { ...ctx.settings(), refs: ctx.refs() })),
     tags: once(() => lines(git('tag', '--list'))),
     userSettings: once(() => readJsonOrNull(userSettingsPath)),
     desktopPlugins: once(() => desktopPlugins(desktopDataDir)),

@@ -25,7 +25,7 @@ Every one of Jason's projects works this way. This page is for every session; `B
 
 ## Branches and versions
 
-- Every project has `develop`, merged work waiting for a release, and `main`, what is live. A release moves `develop` into `main`.
+- Every project has `develop` for merged work and `main` for live releases. A release moves `develop` into `main`. Retire `production` where the host can deploy from `main`.
 - Work happens on `feat/<issue>-<few-words>`, `fix/…` or `chore/…`, in its own worktree, never in the main checkout, cut from `origin/develop`, or `origin/main` for a patch. A piece builds on another only once that one is on `develop`.
 - A version is `vMAJOR.MINOR.PATCH`: a release takes the next minor, a patch the next patch. A new project starts at `v0.1.0`; only Jason calls it 1.0. Every shipped version is a tag, and `package.json`'s version matches it.
 - A patch is a small fix, not risky: cut from `origin/main`, its pull request into `main` (a draft, which the Merge button cannot merge), shipped on its own by `ship.mjs --branch` on Jason's yes, which closes it, then merged back into `develop`. A database change or a change to how the project deploys is never a patch, unless the project says otherwise.
@@ -50,15 +50,18 @@ Every one of Jason's projects works this way. This page is for every session; `B
 
 ## Checking
 
-- Testing is local, with no CI runner. A work session runs only the tests for what it touched, and `/code-review` on its own diff before its pull request: what is serious is fixed, the rest filed as follow-up issues by `hand-over.mjs --follow-up`.
-- The whole check runs once, at the release, through `node "${CLAUDE_PLUGIN_ROOT}/scripts/check.mjs" --cwd . --data "${CLAUDE_PLUGIN_DATA}"`, never the raw `commands.check`. It keeps a receipt for exactly the code it ran on, so a check that passed on the same code is never run again, by anyone. `/security-review` runs once, at the release.
-- A flaky test, one that fails and then passes, is fixed, or skipped with an issue named in the skip. Never rerun until green, and never `--again` to get a pass.
+- With one developer, tests run locally with no CI runner. Teams may add per-PR checks.
+- A work session runs only the tests for what it touched and `/code-review` on its diff before the pull request. Fix serious findings and file others via `hand-over.mjs --follow-up`.
+- At release, run `/security-review` once. Run the whole check once locally through `node "${CLAUDE_PLUGIN_ROOT}/scripts/check.mjs" --cwd . --data "${CLAUDE_PLUGIN_DATA}"`, never raw `commands.check`. A passing receipt prevents reruns on identical code.
+- `commands.check` covers every deploy check, including typecheck, lint, tests and the full production build with all its checks.
+- Only a push to `main` triggers the deploy workflow (`templates/deploy.yml`). On a fresh Linux machine, install dependencies cleanly, build from committed files, migrate if needed and deploy. No extra checks or test shards.
+- Fix a flaky test (fails, then passes) or skip it naming its issue. Never rerun until green or use `--again` for a pass.
 
 ## What a project has
 
-- A settings file, `.claude/dev-toolkit.json`, naming `commands.check`, and where it has them `commands.ship`, `commands.patch`, `commands.live` and `commands.rollback`; with no ship command, the session asks Jason how the project ships. On Windows these run under `cmd.exe`.
-- It may name its `acronym` (by default its initials), `builders` (3: a start past it says so), a `liveFolder` that follows `develop`, and a `livePreview` restarted after a merge that needs it. It is asked no level or weight: the toolkit sees what it has and does what fits.
-- `scripts/audit.mjs` checks a project against this standard without changing anything.
+- `.claude/dev-toolkit.json` names `commands.check` and optionally `commands.ship`, `commands.patch`, `commands.live` and `commands.rollback`. Windows runs them under `cmd.exe`. Without a ship command, ask Jason how the project ships.
+- Optional settings include `acronym` (default initials), `builders` (warn past 3 by default), `liveFolder` following `develop` and `livePreview` restarted after merges that need it. The toolkit asks no level or weight.
+- `scripts/audit.mjs` checks this standard without changing the project.
 
 ## Sessions without the plugin
 

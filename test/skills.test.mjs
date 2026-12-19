@@ -113,6 +113,7 @@ test('each rule lives in one place', () => {
     'the decision card (D10)': /two to four, lettered/i,
     'no "done" from Jason (D11)': /no "done" from Jason/i,
     'a flaky test (D15)': /\bflaky\b/i,
+    'the local check covers the production build and its checks': /commands\.check[^\n]*production build[^\n]*checks/i,
     'finish what you find (D16)': /not a fence/i,
     'a builder starts its own dev servers (D26)': /starts? (its|your) own dev servers?/i,
     'a leftover filed as a follow-up without asking': /filed as a follow-up[^\n]*without asking/i,
@@ -198,7 +199,8 @@ test('the standard is one way: two kinds of session, no release role, the guard 
   assert.match(text, /never a process question/i);
   assert.match(text, /release planning only, never priority/);
   assert.match(text, /never a reopen, never a sub-issue/);
-  assert.match(text, /no CI runner/);
+  assert.match(text, /one developer[^\n]*no CI runner[^\n]*per-PR/i);
+  assert.match(text, /only a push to `main`[^\n]*templates\/deploy\.yml/i);
   assert.match(text, /the Claude hook refuses[^\n]*an edit in the main checkout/);
   assert.match(text, /first line at most 100 characters[^\n]*`commit-msg` hook refuses one that is not/);
   // Decided 2026-12-17: whatever is built for the toolkit works the same under any agent's harness.
@@ -258,6 +260,14 @@ test('refresh reads the page for its role and brings the sections as a pull requ
   assert.doesNotMatch(adopt, /gh pr merge|git worktree add|names\.mjs" branch|write `\.claude\/dev-toolkit\.json`/);
   assert.match(adopt, /one table/);
 });
+
+for (const name of ['adopt', 'refresh']) {
+  test(`${name} leaves deploy findings to a separate issue in the project`, () => {
+    const skill = read(`skills/${name}/SKILL.md`);
+    assert.match(skill, /deploy findings[^\n]*separate issue/i);
+    assert.doesNotMatch(skill, /lightest check|ask whether to keep it/);
+  });
+}
 
 test('the CLAUDE.md section carries the one way for a session with no plugin', () => {
   const text = read(SECTION);

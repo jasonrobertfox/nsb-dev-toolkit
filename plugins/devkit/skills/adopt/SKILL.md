@@ -12,9 +12,9 @@ If Jason asks for a new project, or this folder is not a git repo yet: run `node
 ## An existing project
 
 1. `git fetch`, `git status -sb`; leave alone changes you did not make. Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/audit.mjs" --cwd .` and read how the project checks and ships today: `package.json` scripts, `DEPLOYMENT.md`, `.github/workflows`, `CLAUDE.md`. Find every place that tells a session to run the tests or how to work: `CLAUDE.md`, `CLAUDE.local.md`, the project's own skills, memory notes, release scripts, workflows.
-2. Show Jason one table: the standard, this project, what would change, what stays. It comes in with its `acronym` and `develop`, and is asked no level or weight: it ships as it does today, never heavier, its staging rules and rollback kept where it has them. `commands.check` is the lightest check it already has.
-3. Below the table: how it ships today, in two lines; what refresh would do, from `node "${CLAUDE_PLUGIN_ROOT}/scripts/refresh.mjs" --dry-run --cwd . --project "<Name>" --repo <owner/name> --acronym <ACR> --check "<command>"` (the settings file from the template, `develop` made from `main` and the default branch, both sections, the git hook); and each duplicate rule found, with the proposal to drop it for the toolkit's sections. Where a workflow repeats the local check, point it out and ask whether to keep it; propose no new workflow.
-4. List apart the changes outside the repo: the labels, and the tag for the live version. Wait for his yes.
+2. Show Jason one table comparing the standard with the project, what changes and what stays. Use its `acronym` and `develop`. Keep its staging rules and rollback. Propose no new workflow. Use its whole local release check for `commands.check` and point out any gaps.
+3. Below the table, show how it ships today in two lines. Show what refresh would do from `node "${CLAUDE_PLUGIN_ROOT}/scripts/refresh.mjs" --dry-run --cwd . --project "<Name>" --repo <owner/name> --acronym <ACR> --check "<command>"` (settings, `develop` made from `main` and set as default, both sections, the git hook). Propose dropping duplicate rules in favour of the sections. Show deploy findings separately.
+4. List the changes outside the repo (labels and the live version tag). Wait for his yes. For deploy findings, open or reuse a separate issue in this project as in `/devkit:refresh`.
 
 ## Outside the repo, each on its own yes
 
