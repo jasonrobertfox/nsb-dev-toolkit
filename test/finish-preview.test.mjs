@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterMerge, finish } from '../plugins/devkit/scripts/finish.mjs';
+import { afterLines, afterMerge, finish } from '../plugins/devkit/scripts/finish.mjs';
 import { readWork } from '../plugins/devkit/scripts/lib/work.mjs';
 import { run } from '../plugins/devkit/scripts/lib/run.mjs';
 import { project } from './helpers.mjs';
@@ -77,6 +77,26 @@ test('a restart that fails is a problem line, never an error; a live folder left
   assert.equal(kept.preview, null);
 });
 
+/** The settings file with `livePreview.restart` set to `command`, as a piece's own change. */
+function settingsWith(p, command) {
+  const file = '.claude/dev-toolkit.json';
+  const settings = JSON.parse(run('git', ['show', `origin/develop:${file}`], { cwd: p.dir }));
+  return { [file]: `${JSON.stringify({ ...settings, livePreview: { ...settings.livePreview, restart: command } }, null, 2)}\n` };
+}
+
+const HELD = 'The dev preview is not restarted: liveFolder or livePreview in .claude/dev-toolkit.json changed since the live folder '
+  + 'last moved, or could not be read, so nothing it names is run. Check the setting, then restart the preview by hand.';
+
+test('a merge that changes livePreview runs nothing it names, nor the old command, and says so', () => {
+  const p = previewProject();
+  const w = handed(p, 'feat/12-bills', { issues: [12], files: { 'server/api.mjs': 'x\n', ...settingsWith(p, 'calc.exe') } });
+  const done = finish(w.tree, p.data, { exec: github(p, 'feat/12-bills'), runShell: p.runShell });
+  assert.equal(done.live.moved, true);
+  assert.deepEqual(p.ran, []);
+  assert.deepEqual(done.preview, { command: RESTART, restarted: false, held: true });
+  assert.deepEqual(done.problems, []);
+});
+
 // After the app's Merge button: finish.mjs --after-merge
 
 /**
@@ -142,6 +162,40 @@ test('--after-merge takes the branch GitHub deleted itself as gone, restarts the
   assert.deepEqual(done.merged[0].preview, { command: RESTART, restarted: true });
   assert.deepEqual(done.merged[0].problems, []);
   assert.deepEqual(readWork(p.data, 'o/n').map((e) => e.branch), ['fix/14-total'], 'a patch ships with ship.mjs --branch, which sweeps it');
+});
+
+test('--after-merge runs nothing a merged change to livePreview names, for that piece or any merged with it', () => {
+  const p = previewProject();
+  handed(p, 'feat/12-bills', { issues: [12], files: settingsWith(p, 'calc.exe') });
+  handed(p, 'feat/13-due', { issues: [13], files: { 'server/due.mjs': 'x\n' } });
+  // the stand-in Merge button makes each merge its branch's tree, so the change to the settings merges last
+  const done = afterMerge(p.dir, p.data, { exec: mergedByApp(p, ['feat/13-due', 'feat/12-bills']), runShell: p.runShell });
+  assert.deepEqual(p.ran, []);
+  assert.deepEqual(done.merged.map((m) => m.preview), [{ command: RESTART, restarted: false, held: true }, { command: RESTART, restarted: false, held: true }]);
+  // the next merge runs the setting as it now stands, merged and seen
+  handed(p, 'feat/14-sum', { issues: [14], files: { 'server/sum.mjs': 'x\n' } });
+  afterMerge(p.dir, p.data, { exec: mergedByApp(p, ['feat/14-sum']), runShell: p.runShell });
+  assert.deepEqual(p.ran.map((r) => r.command), ['calc.exe']);
+});
+
+test('--after-merge holds the restart for a change to livePreview merged by a pull request not on the board', () => {
+  const p = previewProject();
+  // a pull request no session handed over, merged straight into develop
+  const tree = join(p.root, '.claude', 'worktrees', 'outside');
+  p.git('worktree', 'add', '-q', '-b', 'chore/90-x', tree, 'origin/develop');
+  writeFileSync(join(tree, '.claude/dev-toolkit.json'), Object.values(settingsWith(p, 'calc.exe'))[0]);
+  run('git', ['commit', '-q', '-am', 'The preview restarts.\n\nReports: #90'], { cwd: tree });
+  run('git', ['push', '-q', 'origin', 'HEAD:develop'], { cwd: tree });
+  p.git('worktree', 'remove', '--force', tree);
+  handed(p, 'feat/12-bills', { issues: [12], files: { 'server/api.mjs': 'x\n' } });
+  const done = afterMerge(p.dir, p.data, { exec: mergedByApp(p, ['feat/12-bills']), runShell: p.runShell });
+  assert.deepEqual(p.ran, []);
+  assert.deepEqual(done.merged[0].preview, { command: RESTART, restarted: false, held: true });
+});
+
+test('what finish.mjs prints says a held restart in its own words', () => {
+  const lines = afterLines({ issues: [12], live: { folder: 'x', moved: true }, preview: { command: RESTART, restarted: false, held: true } });
+  assert.ok(lines.includes(HELD), lines.join('\n'));
 });
 
 test('--after-merge that cannot read GitHub changes nothing and says so', () => {

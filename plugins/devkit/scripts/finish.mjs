@@ -3,9 +3,11 @@
 // best effort: the settings read again from origin's develop and the live
 // folder fast-forwarded to it, the dev preview restarted there with
 // `livePreview.restart` where the merge changed a path under
-// `livePreview.when`, the issues labelled `finished`, the board entry
-// dropped, the branch deleted on GitHub. The worktree and the local branch
-// are left for the app's archive and /devkit:cleanup.
+// `livePreview.when` (only as the settings stand in the live folder before it
+// moves: a change to liveFolder or livePreview runs no command, and says so), the
+// issues labelled `finished`, the board entry dropped, the branch deleted on
+// GitHub. The worktree and the local branch are left for the app's archive
+// and /devkit:cleanup.
 // - --after-merge, from the main checkout: Jason merges with the app's Merge
 //   button; this finds every piece on the board whose pull request GitHub
 //   shows merged and runs its after-steps once (the side panel and the
@@ -145,6 +147,45 @@ export function mergeOnGitHub(repo, { number, sha, title, issues }, exec = run) 
     '--subject', title, '--body', `Reports: ${issues.map((i) => `#${i}`).join(', ')}`]);
 }
 
+/** @typedef {{ liveFolder: object | null, livePreview: { restart: string, when: string[] } | null }} LiveSettings */
+
+/**
+ * The settings' liveFolder and livePreview in a folder (`ref` null) or at a
+ * ref (both null when there is no settings file), or null when they cannot be read.
+ * @param {string} dir
+ * @param {string | null} ref
+ * @param {Exec} [exec]
+ * @returns {LiveSettings | null}
+ */
+function liveSettings(dir, ref, exec = run) {
+  try {
+    const text = projectFile(dir, ref, SETTINGS_FILE, exec);
+    if (text === null) return { liveFolder: null, livePreview: null };
+    const { liveFolder = null, livePreview = null } = settingsFrom(text);
+    return { liveFolder, livePreview };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The settings the dev preview last ran with: those in the live folder,
+ * read before it moves. It moves only with these after-steps, so a change
+ * merged by any pull request, on the board or not, differs from them until
+ * a run has held the restart for it and said so. Null with no live folder.
+ * @param {string} top
+ * @param {{ path: string } | null | undefined} liveFolder
+ * @returns {LiveSettings | null}
+ */
+function previewSettings(top, liveFolder) {
+  if (!liveFolder) return null;
+  return liveSettings(isAbsolute(liveFolder.path) ? resolve(liveFolder.path) : resolve(top, liveFolder.path), null);
+}
+
+/** Whether two readings of liveFolder and livePreview are the same, both read. */
+const sameLive = (a, b) => Boolean(a && b)
+  && JSON.stringify([a.liveFolder, a.livePreview]) === JSON.stringify([b.liveFolder, b.livePreview]);
+
 /**
  * The steps after a pull request is merged into develop, each best effort,
  * a failure a line in `problems`: the settings read again from origin's
@@ -152,30 +193,39 @@ export function mergeOnGitHub(repo, { number, sha, title, issues }, exec = run) 
  * where `changed` holds a path under `livePreview.when`, the issues labelled
  * `finished`, the board entry dropped, the branch deleted on GitHub (gone
  * already when GitHub deleted it itself).
+ * The restart runs only as the settings stand in the live folder before it
+ * moves (`before`): when liveFolder or livePreview on develop differ from
+ * them, or either cannot be read, no command runs at all, so a pull request
+ * cannot have its own command run on the owner's computer the moment it merges.
  * @param {string} top the main checkout
  * @param {string} dataDir
- * @param {{ settings: import('./lib/settings.mjs').Settings, branch: string, issues: number[], changed: string[], exec: Exec, runShell: Runner }} piece
+ * @param {{ settings: import('./lib/settings.mjs').Settings, before: LiveSettings | null, branch: string, issues: number[],
+ *   changed: string[], exec: Exec, runShell: Runner }} piece
  * @returns {{ live: { folder: string, moved: boolean, why: string | null } | null,
- *   preview: { command: string, restarted: boolean } | null, problems: string[] }}
+ *   preview: { command: string, restarted: boolean, held?: boolean } | null, problems: string[] }}
  */
-function afterSteps(top, dataDir, { settings, branch, issues, changed, exec, runShell }) {
+function afterSteps(top, dataDir, { settings, before, branch, issues, changed, exec, runShell }) {
   const { repo, branches: names } = settings;
   const git = (...args) => exec('git', args, { cwd: top });
   const problems = [];
-  let { liveFolder, livePreview } = settings;
+  let after = null;
   try {
     git('fetch', '-q', 'origin');
-    const text = projectFile(top, `refs/remotes/origin/${names.develop}`, SETTINGS_FILE, exec);
-    if (text !== null) ({ liveFolder, livePreview } = settingsFrom(text));
+    after = liveSettings(top, `refs/remotes/origin/${names.develop}`, exec);
+    if (!after) throw new Error(`the settings on origin/${names.develop} cannot be read`);
   } catch (err) {
     problems.push(`could not read the settings on origin/${names.develop} again, so the ones from before the merge are used: ${err.message.split('\n')[0]}`);
   }
-  const live = liveFolder ? fastForwardLive(top, liveFolder.path, names.develop, exec) : null;
+  const now = after ?? before ?? { liveFolder: settings.liveFolder ?? null, livePreview: settings.livePreview ?? null };
+  const live = now.liveFolder ? fastForwardLive(top, now.liveFolder.path, names.develop, exec) : null;
   let preview = null;
-  if (live?.moved && livePreview && changed.some((file) => livePreview.when.some((start) => file.startsWith(start)))) {
-    const done = runShell(livePreview.restart, live.folder);
-    preview = { command: livePreview.restart, restarted: done.ok };
-    if (!done.ok) problems.push(`the dev preview did not restart with ${livePreview.restart}${done.error ? ` (${done.error})` : ''}: restart it by hand in ${live.folder}`);
+  const named = before?.livePreview ?? now.livePreview;
+  if (live?.moved && named && !sameLive(before, after)) {
+    preview = { command: named.restart, restarted: false, held: true };
+  } else if (live?.moved && named && changed.some((file) => named.when.some((start) => file.startsWith(start)))) {
+    const done = runShell(named.restart, live.folder);
+    preview = { command: named.restart, restarted: done.ok };
+    if (!done.ok) problems.push(`the dev preview did not restart with ${named.restart}${done.error ? ` (${done.error})` : ''}: restart it by hand in ${live.folder}`);
   }
   for (const i of issues) {
     try {
@@ -242,6 +292,8 @@ export function afterMerge(projectDir, dataDir, { exec = run, runShell = shellRu
   } catch (err) {
     return { merged: [], problems: [`could not read the merged pull requests of ${repo}, so nothing was done: ${err.message.split('\n')[0]}`] };
   }
+  // Read once, before the first piece moves the live folder: a change any merge made holds the restart for all.
+  const before = previewSettings(top, settings.liveFolder);
   const merged = pieces.map(({ entry, pr }) => {
     const own = [];
     let changed = [];
@@ -251,7 +303,7 @@ export function afterMerge(projectDir, dataDir, { exec = run, runShell = shellRu
       own.push(`could not read the files #${pr.number} changed, so the dev preview is not restarted for it: ${err.message.split('\n')[0]}`);
     }
     const issues = [...new Set([...answeredIssues(entry.branch, entry), ...reportedIssues(pr.body)])].sort((a, b) => a - b);
-    const steps = afterSteps(top, dataDir, { settings, branch: entry.branch, issues, changed, exec, runShell });
+    const steps = afterSteps(top, dataDir, { settings, before, branch: entry.branch, issues, changed, exec, runShell });
     return { branch: entry.branch, pullRequest: { number: pr.number, title: pr.title, url: pr.url }, issues,
       live: steps.live, preview: steps.preview, problems: [...own, ...steps.problems] };
   });
@@ -327,20 +379,26 @@ export function finish(projectDir, dataDir, { pr, exec = run, runShell = shellRu
   const commits = checkOwnIssues(git, `origin/${names.develop}..origin/${branch}`, answers, 'nothing was merged');
   const finished = [...new Set([...answers, ...commits.flatMap((c) => reportedIssues(c.body))])].sort((a, b) => a - b);
   const changed = git('diff', '--name-only', `origin/${names.develop}...origin/${branch}`).split(/\r?\n/).filter(Boolean);
+  const before = previewSettings(top, settings.liveFolder);
 
   mergeOnGitHub(repo, { number: n, sha, title: view.title, issues: finished }, exec);
 
   // Past the merge, nothing stops: each failure is a line in `problems`.
-  const { live, preview, problems } = afterSteps(top, dataDir, { settings, branch, issues: finished, changed, exec, runShell });
+  const { live, preview, problems } = afterSteps(top, dataDir, { settings, before, branch, issues: finished, changed, exec, runShell });
   return { pullRequest: { number: n, title: view.title, url: view.url }, finished, live, preview, problems };
 }
 
+/** What finish.mjs says when a merge's change to the settings holds the restart. */
+const HELD = 'The dev preview is not restarted: liveFolder or livePreview in .claude/dev-toolkit.json changed since the live folder '
+  + 'last moved, or could not be read, so nothing it names is run. Check the setting, then restart the preview by hand.';
+
 /** The lines that say what the after-steps did for one pull request. */
-function afterLines(done) {
+export function afterLines(done) {
   const lines = [`Merged: ${done.issues.map((i) => `#${i}`).join(', ') || 'no issue named'}, labelled finished and off the board.`];
   if (done.live?.moved) lines.push(`The live folder ${done.live.folder} is fast-forwarded to develop.`);
   else if (done.live) lines.push(`The live folder ${done.live.folder} is left as it is: ${done.live.why}.`);
   if (done.preview?.restarted) lines.push(`The dev preview is restarted with ${done.preview.command}.`);
+  if (done.preview?.held) lines.push(HELD);
   return lines;
 }
 

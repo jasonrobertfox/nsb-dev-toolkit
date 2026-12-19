@@ -2,12 +2,16 @@
 // The push guard: a PreToolUse hook on Bash and PowerShell, and on file edits
 // (Edit, Write, NotebookEdit, apply_patch). In a project on the toolkit no session pushes
 // the live and integration branches (main, develop and production) by hand,
+// skips the git hook (`--no-verify`, core.hooksPath) or sets DEVKIT_PUSH,
 // runs a raw `gh pr merge`, or runs the project's guarded commands by hand.
-// Any session runs finish.mjs (which merges its own pull request) and
-// ship.mjs (which pushes main): their pushes carry DEVKIT_PUSH, which the git
-// pre-push hook (pre-push.mjs) asks for, and any agent meets that hook as
-// well. No session edits a file in the project's main checkout: work happens
-// in a worktree on develop; an edit there, or outside the repo, goes through.
+// The toolkit's own finish.mjs (which merges a pull request) and ship.mjs
+// (which pushes main) are not stopped here: their pushes carry DEVKIT_PUSH,
+// which the git pre-push hook (pre-push.mjs) asks for, and any agent meets
+// that hook as well. A run of ship.mjs is put to Jason instead: the hook
+// answers "ask", and Claude Code asks him to allow it (under Codex, that it
+// waits for his yes stays a rule). That finish.mjs runs on his word is a rule. No
+// session edits a file in the project's main checkout: work happens in a
+// worktree on develop; an edit there, or outside the repo, goes through.
 // Usage (as a hook, the hook's JSON on stdin): node guard.mjs
 // A deny writes the reason to stderr and exits 2. Any error exits 0: the
 // guard never stops work by breaking.
@@ -110,9 +114,16 @@ import { SettingsError, readSettings } from '../scripts/lib/settings.mjs';
 // - The guarded commands are `guard.commands` and the settings' ship, patch
 //   and rollback commands, when set; `npm.cmd`, `npx.cmd`, `pnpm.cmd` and
 //   `yarn.cmd` match as npm, npx, pnpm and yarn.
-// - The toolkit's finish.mjs and ship.mjs, run with node by any path, are
-//   guarded the same way: they push develop and main. They are judged by the
-//   project their --cwd names, as a push is by git -C.
+// - ship.mjs run with node by any path, in a project on the toolkit, comes
+//   back as an ask, judged by the folder it runs in, after every refusal.
+// - A push target is live when it is a live branch's name or ends in
+//   `/<name>`: git reads `heads/main` and `refs/heads/main` as main.
+// - A push with `--no-verify` (or a prefix git takes for it) or with
+//   core.hooksPath set by `-c`, a `git config` that changes core.hooksPath,
+//   and a command that sets DEVKIT_PUSH (`VAR=`
+//   before a command, export, set, setx, `$env:` in PowerShell, Set-Item,
+//   New-Item, SetEnvironmentVariable), is refused whatever it pushes: the git
+//   hook is the one guard every agent meets, and only the toolkit's scripts set it.
 // - A settings file that exists but cannot be used stops a push of main,
 //   master or production, or one with no refspec, for every session, saying
 //   what to fix. A missing settings file allows everything.
@@ -606,14 +617,96 @@ function movedTo(base, command) {
 function gitIn(command, folder) {
   if (!command.length || !isGit(command[0])) return null;
   let at = folder;
+  let hooksMoved = false;
   let i = 1;
   while (i < command.length && command[i].startsWith('-')) {
     if (command[i] === '-C') at = folderOf(at, command[i + 1]);
     else if (GIT_OPTIONS_UNFOLLOWED.test(command[i])) at = null;
+    if (command[i] === '-c' && HOOKS_PATH.test(command[i + 1] ?? '')) hooksMoved = true;
+    if (/^--config-env=/.test(command[i]) && HOOKS_PATH.test(command[i].slice('--config-env='.length))) hooksMoved = true;
     i += GIT_OPTIONS_WITH_VALUE.has(command[i]) ? 2 : 1;
   }
-  return { folder: at, sub: command[i], args: command.slice(i + 1) };
+  return { folder: at, sub: command[i], args: command.slice(i + 1), hooksMoved };
 }
+
+/** A git setting that moves the hooks folder, so the pre-push guard would not run. */
+const HOOKS_PATH = /^core\.hookspath(=|$)/i;
+
+/** `git push --no-verify`, or a prefix of it git takes for it (`--no-veri`). */
+const NO_VERIFY = /^--no-veri(f|fy)?$/;
+
+/**
+ * Whether a push skips the git hook: `--no-verify` among its options, or
+ * core.hooksPath set for it with git's `-c`.
+ * @param {{ args: string[], hooksMoved: boolean }} git
+ */
+function skipsHook({ args, hooksMoved }) {
+  if (hooksMoved) return true;
+  const end = args.indexOf('--');
+  return (end === -1 ? args : args.slice(0, end)).some((arg) => NO_VERIFY.test(arg));
+}
+
+/** Programs that set a variable named among their words: `export DEVKIT_PUSH=x`, `Set-Item env:DEVKIT_PUSH x`. */
+const SETS_VARIABLE = new Set(['export', 'set', 'setx', 'declare', 'typeset', 'local', 'readonly', 'set-item', 'si', 'new-item', 'ni']);
+/** DEVKIT_PUSH as a word that sets it, alone or with its value. */
+const DEVKIT_PUSH_NAMED = /^(env:[\\/]?)?DEVKIT_PUSH(=|$)/i;
+/** A PowerShell variable for DEVKIT_PUSH: `$env:DEVKIT_PUSH` or `${env:DEVKIT_PUSH}`, with its `=` and value when written together. */
+const DEVKIT_PUSH_VARIABLE = /^(\[[^\]]+\])*\$(env:DEVKIT_PUSH|\{env:DEVKIT_PUSH\})(\s*([-+*/%]|\?\?)?=.*)?$/is;
+
+/** `git config` options and subcommands that change a setting rather than read it. */
+const CONFIG_WRITES = new Set(['--unset', '--unset-all', '--add', '--replace-all', '--rename-section', '--remove-section',
+  'set', 'unset', 'rename-section', 'remove-section']);
+
+/**
+ * Whether a `git config` changes core.hooksPath, which would move the git
+ * hook out of every later push's way: a value after the key, or a writing
+ * option or subcommand. Reading it (`--get`, or the key alone) is not.
+ * @param {string[]} args  the words after `config`
+ */
+function setsHooksPath(args) {
+  const key = args.findIndex((arg) => /^core\.hookspath$/i.test(arg));
+  if (key === -1) return false;
+  if (args.some((arg) => CONFIG_WRITES.has(arg.toLowerCase()))) return true;
+  return args.slice(key + 1).some((arg) => !arg.startsWith('-') && !REDIRECTION.test(arg));
+}
+
+/**
+ * Whether a segment sets DEVKIT_PUSH: as a `VAR=value` word before its
+ * command, a PowerShell `$env:DEVKIT_PUSH = ...`, or through export, set,
+ * setx, Set-Item or New-Item. Naming it otherwise (`grep DEVKIT_PUSH=`) is not setting it.
+ * @param {string[]} words
+ */
+function setsDevkitPush(words) {
+  const start = commandStart(words);
+  if (words.slice(0, start).some((word) => /^DEVKIT_PUSH=/i.test(word) || DEVKIT_PUSH_VARIABLE.test(word))) return true;
+  if (start >= words.length) return false;
+  if (DEVKIT_PUSH_VARIABLE.test(words[start]) && (/=/.test(words[start]) || ASSIGNMENT_OPERATOR.test(words[start + 1] ?? ''))) return true;
+  return SETS_VARIABLE.has(programName(words[start])) && words.slice(start + 1).some((word) => DEVKIT_PUSH_NAMED.test(word));
+}
+
+/** node options that take the next word as their value. */
+const NODE_OPTIONS_WITH_VALUE = new Set(['-r', '--require', '--import', '--loader', '--experimental-loader', '-C', '--conditions',
+  '--env-file', '--input-type', '--title', '--inspect-port', '--stack-size']);
+/** node options after which it runs no script file. */
+const NODE_RUNS_NO_FILE = /^(-e|--eval|-p|--print|--test|-c|--check)$/;
+
+/**
+ * Whether a command runs the toolkit's ship.mjs with node, by any path.
+ * @param {string[]} command  words starting at the program
+ */
+function runsShip(command) {
+  if (!command.length || programName(command[0]) !== 'node') return false;
+  for (let i = 1; i < command.length; i++) {
+    const word = command[i];
+    if (NODE_RUNS_NO_FILE.test(word)) return false;
+    if (!word.startsWith('-')) return programName(word) === 'ship.mjs';
+    if (NODE_OPTIONS_WITH_VALUE.has(word)) i++;
+  }
+  return false;
+}
+
+/** .NET's way to set a variable from PowerShell, which the reader cuts at its parentheses: read from the text. */
+const SETS_DEVKIT_PUSH_TEXT = /SetEnvironmentVariable\s*\(\s*['"]?DEVKIT_PUSH\b/i;
 
 /** A branch name as a switch gives it; '' when it cannot be told. */
 const branchWord = (word) =>
@@ -788,6 +881,7 @@ function walk({ segments }, cwd) {
   /** The folders pushd and Push-Location left, for popd and Pop-Location. */
   const stack = [];
   for (const words of segments) {
+    if (setsDevkitPush(words)) runs.push({ words: [], folder, viaXargs: false, net: false, setsPush: true });
     for (const { words: command, viaXargs } of commandsIn(words)) {
       if (!command.length) continue;
       if (!viaXargs && CHANGES_FOLDER.has(programName(command[0]))) {
@@ -828,9 +922,14 @@ function actions(read, cwd, placeOf) {
   const branchesAt = (place, key) => (place.problem || key === null ? [''] : switched.get(key) ?? [place.currentBranch]);
   for (const run of walk(read, cwd)) {
     const place = placeOf(run.folder);
+    if (run.setsPush) {
+      found.push({ kind: 'sets', place });
+      continue;
+    }
     const git = gitIn(run.words, run.folder);
     if (git) {
       const at = git.folder === run.folder ? place : placeOf(git.folder);
+      if (git.sub === 'config' && setsHooksPath(git.args)) found.push({ kind: 'sets', place: at });
       const key = keyOf(at, git.folder);
       const to = run.net || key === null ? undefined : switchedTo(git.sub, git.args);
       if (to !== undefined) switched.set(key, to.maybeFile ? [...new Set([to.name, ...branchesAt(at, key)])] : [to.name]);
@@ -844,7 +943,7 @@ function actions(read, cwd, placeOf) {
           }
           targets.push(...named.filter((t) => !targets.includes(t)));
         }
-        found.push({ kind: 'push', place: at, targets: run.viaXargs ? 'all' : targets });
+        found.push({ kind: 'push', place: at, targets: run.viaXargs ? 'all' : targets, skipsHook: skipsHook(git) });
       }
     }
     found.push({ kind: 'run', place, words: run.words, net: run.net });
@@ -885,6 +984,16 @@ const LIVE_NAMES = ['main', 'master', 'develop', 'production'];
 /** The live and integration branches a settings file names: main, develop and production. */
 const liveIn = (settings) => (settings ? [settings.branches.main, settings.branches.develop, settings.branches.production].filter(Boolean) : []);
 
+/**
+ * Whether a push target is one of the live branches: the name itself, or a
+ * longer way of writing it that git resolves to it (`heads/main`,
+ * `refs/heads/main`). A branch that merely ends in `/main` counts too: erring
+ * toward stopping.
+ * @param {string} target
+ * @param {string[]} live
+ */
+const isLive = (target, live) => live.some((name) => target === name || target.endsWith(`/${name}`));
+
 /** Whether pushes, merges and guarded commands are stopped in this place: in any project on the toolkit. */
 const guardedHere = (place) => Boolean(place.settings);
 
@@ -895,7 +1004,7 @@ const eitherOf = (names) => (names.length < 2 ? names.join('') : `${names.slice(
  * The reason a command is stopped in a place, for a push, a pull request
  * merge (`merge`) or one of the project's guarded commands (`command`).
  * @param {Place} place
- * @param {'push' | 'merge' | 'command'} [what]
+ * @param {'push' | 'merge' | 'command' | 'hook' | 'ship'} [what]
  */
 function refusal(place, what = 'push') {
   const { settings } = place;
@@ -905,6 +1014,11 @@ function refusal(place, what = 'push') {
       + 'its checks run in hand-over.mjs before the pull request opens, and in finish.mjs.';
   }
   if (what === 'command') return `In ${project} the project's guarded commands run inside ship.mjs, on Jason's yes, never by hand.`;
+  if (what === 'ship') return `In ${project} ship.mjs ships only on Jason's yes: Claude Code asks him to allow this run.`;
+  if (what === 'hook') {
+    return `In ${project} no session skips the git hook or sets DEVKIT_PUSH: the hook is the one guard that stops any agent. `
+      + 'Push your own branch with hand-over.mjs; only the toolkit\'s scripts push.';
+  }
   return `In ${project} no session pushes ${eitherOf(place.live ?? liveIn(settings))} by hand. `
     + 'Jason merges a pull request with the app\'s Merge button, or finish.mjs does on his "merge it"; only ship.mjs pushes main. '
     + 'Hand your own branch over with hand-over.mjs instead.';
@@ -917,7 +1031,7 @@ function refusal(place, what = 'push') {
  * @returns {string | null}
  */
 function pushRefusal(place, targets) {
-  const hits = (names) => targets === 'all' || targets.some((target) => names.includes(target));
+  const hits = (names) => targets === 'all' || targets.some((target) => isLive(target, names));
   if (place.problem) return hits(LIVE_NAMES) ? `fix .claude/dev-toolkit.json first: ${place.problem}` : null;
   if (!guardedHere(place)) return null;
   return hits(place.live ?? liveIn(place.settings)) ? refusal(place) : null;
@@ -960,7 +1074,10 @@ function runsGuarded(settings, action, structured) {
  * @param {{ command: string, settings: Settings | null,
  *   currentBranch: string, shell?: Shell, problem?: string, cwd?: string, here?: Place,
  *   lookup?: (folder: string) => Place | null }} input
- * @returns {{ allow: boolean, reason?: string }}
+ * A command that may run but runs ship.mjs in a project on the toolkit comes
+ * back with `ask`: the hook puts it to Jason through Claude Code's own
+ * permission ask, so a release goes out only when he allows it.
+ * @returns {{ allow: boolean, reason?: string, ask?: string }}
  */
 export function decide({ command, settings, currentBranch, shell = 'bash', problem, cwd, here: given, lookup }) {
   /** @type {Place} */
@@ -989,17 +1106,24 @@ export function decide({ command, settings, currentBranch, shell = 'bash', probl
   const read = readCommand(command, shell);
   const found = actions(read, cwd, placeOf);
   if (unreadablePush(read, command)) found.unshift({ kind: 'push', place: here, targets: 'all' });
+  if (SETS_DEVKIT_PUSH_TEXT.test(command)) found.unshift({ kind: 'sets', place: here });
   const structured = found.filter((action) => action.kind === 'run' && !action.net);
+  let ask;
   for (const action of found) {
+    if ((action.kind === 'sets' || action.skipsHook) && guardedHere(action.place)) {
+      return { allow: false, reason: refusal(action.place, 'hook') };
+    }
+    if (action.kind === 'sets') continue;
     if (action.kind === 'push') {
       const reason = pushRefusal(action.place, action.targets);
       if (reason) return { allow: false, reason };
     } else if (guardedHere(action.place)) {
       if (mergesPullRequest(action.words)) return { allow: false, reason: refusal(action.place, 'merge') };
       if (runsGuarded(action.place.settings, action, structured)) return { allow: false, reason: refusal(action.place, 'command') };
+      if (!ask && runsShip(action.words)) ask = refusal(action.place, 'ship');
     }
   }
-  return { allow: true };
+  return ask ? { allow: true, ask } : { allow: true };
 }
 
 /**
@@ -1184,6 +1308,10 @@ async function main() {
   if (!verdict.allow) {
     process.stderr.write(`${verdict.reason}\n`);
     process.exitCode = 2;
+  } else if (verdict.ask) {
+    process.stdout.write(JSON.stringify({
+      hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: verdict.ask },
+    }));
   }
 }
 

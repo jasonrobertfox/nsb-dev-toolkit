@@ -15,9 +15,55 @@ export const words = (text) => escapeHtml(text).replace(/`([^`]+)`/g, '<code>$1<
 /** The elements a drawing is made of: the drawing kit's shapes and words, nothing that runs, links, loads or styles. */
 const SHAPES = new Set(['g', 'rect', 'circle', 'ellipse', 'line', 'path', 'polygon', 'polyline', 'text', 'tspan', 'title']);
 
-/** Whether `shapes` holds only those elements, with no handler or script address. */
-const onlyShapes = (shapes) => [...shapes.matchAll(/<\s*\/?\s*([^\s/>]+)/g)].every((m) => SHAPES.has(m[1].toLowerCase()))
-  && !/\son\w+\s*=|javascript:/i.test(shapes);
+/**
+ * The attributes a drawing's elements may carry: geometry and presentation,
+ * nothing that runs (no `on…`), links (no `href`) or styles (no `style`).
+ */
+const SHAPE_ATTRIBUTES = new Set(['class', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'cx', 'cy', 'r', 'rx', 'ry', 'width', 'height',
+  'd', 'points', 'transform', 'fill', 'stroke', 'stroke-width', 'stroke-dasharray', 'stroke-linecap', 'stroke-linejoin',
+  'opacity', 'fill-opacity', 'stroke-opacity', 'text-anchor', 'dominant-baseline', 'font-size', 'font-weight', 'dx', 'dy']);
+
+/** A value an attribute may hold: plain text with no quote, markup, entity, escape or address. */
+const plainValue = (value) => !/["'<>&`\\]/.test(value) && !/url\s*\(|javascript:|expression\s*\(/i.test(value);
+
+/** One tag: its name, its attributes each after whitespace with a quoted value, an optional `/` right before `>`. */
+const TAG = /^<(\/?)([a-z]+)((?:\s+[a-z][a-z0-9-]*\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>/;
+const ATTRIBUTE = /\s+([a-z][a-z0-9-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+
+/**
+ * Whether `shapes` holds only the kit's elements, properly nested, each with
+ * only the allowed attributes and plain values, and text between them. It is
+ * parsed, not searched: anything the grammar does not name (a comment, a
+ * handler written without a space before it, an attribute with no quotes, a
+ * tag left open) refuses the drawing.
+ * @param {string} shapes
+ * @returns {boolean}
+ */
+function onlyShapes(shapes) {
+  const open = [];
+  let rest = shapes;
+  while (rest) {
+    const at = rest.indexOf('<');
+    if (at === -1) break;
+    rest = rest.slice(at);
+    const tag = TAG.exec(rest);
+    if (!tag) return false;
+    const [whole, closing, name, attributes, selfClosing] = tag;
+    if (!SHAPES.has(name)) return false;
+    if (closing) {
+      if (attributes || selfClosing || open.pop() !== name) return false;
+    } else {
+      const seen = new Set();
+      for (const [, attribute, double, single] of attributes.matchAll(ATTRIBUTE)) {
+        if (!SHAPE_ATTRIBUTES.has(attribute) || seen.has(attribute) || !plainValue(double ?? single)) return false;
+        seen.add(attribute);
+      }
+      if (!selfClosing) open.push(name);
+    }
+    rest = rest.slice(whole.length);
+  }
+  return open.length === 0;
+}
 
 /**
  * A drawing as its inline SVG, or a fault naming `who`.
