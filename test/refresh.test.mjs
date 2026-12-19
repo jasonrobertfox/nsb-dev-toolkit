@@ -191,6 +191,59 @@ test('the git hook is installed where it is missing, as a step of its own', () =
   assert.equal(hookStatus(p.dir).state, 'installed');
 });
 
+const ADOPT = { project: 'Portal', repo: 'o/n', acronym: 'P', check: 'npm run check' };
+/** A project not on the toolkit: origin has main only, with no settings file. */
+function bare() {
+  const p = project({ develop: false });
+  p.git('rm', '-q', '.claude/dev-toolkit.json');
+  p.git('commit', '-q', '-m', 'Not on the toolkit yet.');
+  p.git('push', '-q', 'origin', 'main');
+  p.git('fetch', '-q', 'origin');
+  return p;
+}
+
+test('a project not on the toolkit is brought on by the same pull request: settings from the template with the values given, develop made and the default, both sections', () => {
+  const p = bare();
+  const exec = gh('main');
+  const dry = refresh(p.dir, { exec, adopt: ADOPT });
+  assert.deepEqual(dry.steps.slice(0, 3), [
+    'make develop from origin/main and push it',
+    'make develop the default branch on GitHub, so a new worktree is cut from it',
+    "change .claude/dev-toolkit.json, written from the toolkit's template",
+  ]);
+  const done = refresh(p.dir, { apply: true, exec, adopt: ADOPT });
+  assert.deepEqual(done.problems, []);
+  assert.ok(exec.calls.includes(DEFAULT_SET));
+  assert.ok(exec.calls.some((c) => c.startsWith('gh issue create --repo o/n --title Bring Portal onto the toolkit')), exec.calls.join('\n'));
+  assert.ok(exec.calls.some((c) => c.startsWith('gh pr create --repo o/n --base develop --head chore/60-toolkit-sections')), exec.calls.join('\n'));
+  const sha = mergedSha(exec.calls);
+  const settings = JSON.parse(atOrigin(p, sha, '.claude/dev-toolkit.json'));
+  assert.deepEqual([settings.project, settings.repo, settings.acronym, settings.commands.check], ['Portal', 'o/n', 'P', 'npm run check']);
+  assert.deepEqual(settings.branches, { main: 'main', develop: 'develop', production: null });
+  assert.equal(settings.devServer, null, "the template's example dev server is not the project's");
+  assert.deepEqual(currentSettings(atOrigin(p, sha, '.claude/dev-toolkit.json')).changes, []);
+  assert.match(atOrigin(p, sha, 'CLAUDE.md'), /cut from `origin\/develop`/);
+  assert.match(atOrigin(p, sha, 'AGENTS.md'), /<!-- devkit:start -->/);
+  assert.equal(run('git', ['log', '-1', '--format=%s', sha], { cwd: p.bare }), `Portal is brought onto the toolkit's v${VERSION}.`);
+});
+
+test('the values to bring a project on are refused for one already on the toolkit, and each is needed', () => {
+  assert.throws(() => refresh(portal(CURRENT).dir, { exec: gh(), adopt: ADOPT }), /already on the toolkit/);
+  for (const key of Object.keys(ADOPT)) {
+    const said = (() => {
+      try {
+        main(['--dry-run', '--cwd', bare().dir, ...Object.entries(ADOPT).filter(([k]) => k !== key).flatMap(([k, v]) => [`--${k}`, v])], { exec: gh('main') });
+      } catch (err) {
+        return err.message;
+      }
+      return '';
+    })();
+    assert.match(said, /--project, --repo, --acronym and --check go together/, key);
+  }
+  const cli = main(['--dry-run', '--cwd', bare().dir, ...Object.entries(ADOPT).flatMap(([k, v]) => [`--${k}`, v])], { exec: gh('main'), out: () => {} });
+  assert.equal(cli, 0);
+});
+
 test('a project with no settings is refused and pointed at adopt', () => {
   const p = project();
   p.git('rm', '-q', '.claude/dev-toolkit.json');

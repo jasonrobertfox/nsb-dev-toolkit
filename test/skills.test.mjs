@@ -242,8 +242,11 @@ test('refresh reads the page for its role and brings the sections as a pull requ
   assert.match(refresh, /asks? Jason once[^\n]*default branch/);
   const adopt = read('skills/adopt/SKILL.md');
   assert.doesNotMatch(adopt, /row for `level`/);
-  assert.match(adopt, /refresh\.mjs" --pr/);
+  assert.match(adopt, /refresh\.mjs" --pr[^\n]*--project "<Name>" --repo <owner\/name> --acronym <ACR> --check "<command>"/);
   assert.match(adopt, /`develop`/);
+  // One path on: refresh's own pull request, merged by its own merge. No raw merge, no hand-made branch or settings file.
+  assert.doesNotMatch(adopt, /gh pr merge|git worktree add|names\.mjs" branch|write `\.claude\/dev-toolkit\.json`/);
+  assert.match(adopt, /one table/);
 });
 
 test('the CLAUDE.md section carries the one way for a session with no plugin', () => {

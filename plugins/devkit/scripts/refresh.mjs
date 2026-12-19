@@ -14,12 +14,15 @@
 // into develop and merges it at once through GitHub, as finish.mjs does. It
 // makes develop the repository's default branch on GitHub where it is not, so
 // a worktree Claude Code makes is cut from it, and installs the push guard's
-// git hook in this clone where it is missing.
+// git hook in this clone where it is missing. A project not on the toolkit
+// yet is brought on the same way, given its name, repo, acronym and check:
+// the settings file, written from the template, goes in the same pull request.
 // Usage: node refresh.mjs --pr --cwd <dir> [--drop]
 //        node refresh.mjs --dry-run --cwd <dir> [--drop]
+//        node refresh.mjs --pr|--dry-run --cwd <dir> --project "<name>" --repo <owner/name> --acronym <ACR> --check "<command>"
 // Prints what it did or would do; named lines or a refusal exit 1.
 
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -39,6 +42,29 @@ import { DROPPED_SETTINGS, SETTINGS_FILE, SettingsError, settingsFrom } from './
 
 /** The develop branch every project has. */
 const DEVELOP = 'develop';
+
+/** The settings template a project is brought on with. */
+const TEMPLATE = join(dirname(fileURLToPath(import.meta.url)), '..', 'templates', 'dev-toolkit.json');
+
+/**
+ * The settings file of a project brought onto the toolkit: the template with
+ * the values given, `develop` named, and no example of the template's own (its
+ * production branch and dev server) taken for the project's.
+ * @param {{ project: string, repo: string, acronym: string, check: string }} values
+ * @returns {string}
+ * @throws {SettingsError} when the values do not make valid settings
+ */
+export function adoptedSettings({ project, repo, acronym, check }) {
+  const template = JSON.parse(readFileSync(TEMPLATE, 'utf8'));
+  const text = `${JSON.stringify({
+    ...template, project, repo, acronym,
+    branches: { ...template.branches, develop: DEVELOP, production: null },
+    commands: { ...template.commands, check },
+    devServer: null,
+  }, null, 2)}\n`;
+  settingsFrom(text);
+  return text;
+}
 
 /** The toolkit's version, from its plugin manifest. */
 export function toolkitVersion() {
@@ -122,43 +148,56 @@ export function currentSettings(text) {
 
 /**
  * What bringing the project to the current form would write, read through
- * `read` (a file's text, or null where there is none).
+ * `read` (a file's text, or null where there is none). With `adopted`, the
+ * settings of a project not on the toolkit yet, written where it has none.
  * @param {(file: string) => string | null} read
  * @param {boolean} drop
+ * @param {string | null} adopted
  * @returns {{ writes: [string, string][], changes: string[], extra: { file: string, line: number, text: string }[] }}
  */
-function plan(read, drop) {
-  const text = read(SETTINGS_FILE);
+function plan(read, drop, adopted) {
+  const there = read(SETTINGS_FILE);
+  if (there !== null && adopted !== null) throw new Error(`the project is already on the toolkit: refresh it without ${ADOPT_FLAGS}`);
+  const text = there ?? adopted;
   if (text === null) throw new Error(`${SETTINGS_FILE} is not on origin's ${DEVELOP}: /devkit:adopt brings the project on first`);
   const settingsNow = currentSettings(text);
   const after = settingsFrom(settingsNow.next);
   const sections = SECTIONS.map(([file, which]) => [file, sectionChange(file, which, read(file), after, drop)]).filter(([, c]) => c !== null);
   const writes = sections.map(([file, c]) => [file, c.next]);
-  if (settingsNow.changes.length) writes.unshift([SETTINGS_FILE, settingsNow.next]);
+  const settingsChanges = there === null ? [`${SETTINGS_FILE}, written from the toolkit's template`] : settingsNow.changes;
+  if (there === null || settingsNow.changes.length) writes.unshift([SETTINGS_FILE, settingsNow.next]);
   return {
     writes,
-    changes: [...settingsNow.changes, ...sections.map(([, c]) => c.change)],
+    changes: [...settingsChanges, ...sections.map(([, c]) => c.change)],
     extra: sections.flatMap(([, c]) => c.extra),
   };
 }
+
+/** The flags that bring a project onto the toolkit, together. */
+const ADOPT_FLAGS = '--project, --repo, --acronym and --check';
 
 /**
  * Bring the project to the current form. Without `apply` it only says what it
  * would do. Throws, with what to do, at a refusal.
  * @param {string} projectDir any folder of the project
- * @param {{ apply?: boolean, drop?: boolean, exec?: Exec }} opts
+ * @param {{ apply?: boolean, drop?: boolean, adopt?: { project: string, repo: string, acronym: string, check: string } | null,
+ *   exec?: Exec }} opts  adopt: the values that bring a project not on the toolkit yet onto it
  * @returns {{ steps: string[], extra: { file: string, line: number, text: string }[],
  *   pullRequest: { number: number, url: string } | null, issue: number | null, problems: string[] }}
  */
-export function refresh(projectDir, { apply = false, drop = false, exec = run } = {}) {
+export function refresh(projectDir, { apply = false, drop = false, adopt = null, exec = run } = {}) {
   const top = mainTop(projectDir, exec);
   let settings;
+  let adopted = null;
   try {
     ({ settings } = projectSettings(top, exec));
   } catch (err) {
-    if (err instanceof SettingsError && err.code === 'missing') throw new Error(`${projectDir} is not on the toolkit: /devkit:adopt brings it on`);
-    throw err;
+    if (!(err instanceof SettingsError && err.code === 'missing')) throw err;
+    if (adopt === null) throw new Error(`${projectDir} is not on the toolkit: /devkit:adopt brings it on`);
+    adopted = adoptedSettings(adopt);
+    settings = settingsFrom(adopted);
   }
+  if (adopt !== null && adopted === null) throw new Error(`the project is already on the toolkit: refresh it without ${ADOPT_FLAGS}`);
   const { repo, branches: names } = settings;
   const develop = names.develop ?? DEVELOP;
   const git = (cwd, ...args) => exec('git', args, { cwd });
@@ -174,10 +213,11 @@ export function refresh(projectDir, { apply = false, drop = false, exec = run } 
   const hasDevelop = has(`refs/remotes/origin/${develop}`);
   if (!hasDevelop && !has(`refs/remotes/origin/${names.main}`)) throw new Error(`origin has no ${names.main}: push it first`);
   const base = `refs/remotes/origin/${hasDevelop ? develop : names.main}`;
-
-  const seen = plan((file) => projectFile(top, base, file, exec), drop);
-  const hook = hookStatus(top, exec);
   const version = toolkitVersion();
+
+  const seen = plan((file) => projectFile(top, base, file, exec), drop, adopted);
+  const title = adopted === null ? `Bring the toolkit's sections to v${version}` : `Bring ${settings.project} onto the toolkit, v${version}`;
+  const hook = hookStatus(top, exec);
   let isDefault;
   try {
     isDefault = exec('gh', ['repo', 'view', repo, '--json', 'defaultBranchRef', '--jq', '.defaultBranchRef.name']).trim() === develop;
@@ -189,7 +229,7 @@ export function refresh(projectDir, { apply = false, drop = false, exec = run } 
   if (!isDefault) steps.push(`make ${develop} the default branch on GitHub, so a new worktree is cut from it`);
   steps.push(...seen.changes.map((c) => `change ${c}`));
   if (seen.writes.length) {
-    steps.push(`file the issue "Bring the toolkit's sections to v${version}", commit on chore/<n>-toolkit-sections, `
+    steps.push(`file the issue "${title}", commit on chore/<n>-toolkit-sections, `
       + `open its pull request into ${develop} and merge it`);
   }
   if (hook.state !== 'installed' && !hook.inWorkTree) steps.push("install the push guard's git hook in this clone");
@@ -214,7 +254,6 @@ export function refresh(projectDir, { apply = false, drop = false, exec = run } 
   }
   if (!seen.writes.length) return result;
 
-  const title = `Bring the toolkit's sections to v${version}`;
   const issueUrl = exec('gh', ['issue', 'create', '--repo', repo, '--title', title, '--body',
     `The toolkit's sections in CLAUDE.md and AGENTS.md, and the settings, brought to the toolkit's v${version} by refresh.mjs.`]);
   const issue = Number(/\/issues\/(\d+)\s*$/.exec(issueUrl.trim())?.[1]);
@@ -226,10 +265,14 @@ export function refresh(projectDir, { apply = false, drop = false, exec = run } 
   git(top, 'worktree', 'add', '-q', '--no-track', '-b', branch, tree, `refs/remotes/origin/${develop}`);
   try {
     // Written from the files as they stand at origin's develop, now that it surely exists.
-    const real = plan((file) => projectFile(tree, null, file, exec), drop);
-    for (const [file, text] of real.writes) writeFileSync(join(tree, file), text);
+    const real = plan((file) => projectFile(tree, null, file, exec), drop, adopted);
+    for (const [file, text] of real.writes) {
+      mkdirSync(dirname(join(tree, file)), { recursive: true });
+      writeFileSync(join(tree, file), text);
+    }
     git(tree, 'add', '--', ...real.writes.map(([file]) => file));
-    git(tree, 'commit', '-q', '-m', `The toolkit's sections and settings are brought to v${version}.\n\nReports: #${issue}`);
+    const said = adopted === null ? `The toolkit's sections and settings are brought to v${version}.` : `${settings.project} is brought onto the toolkit's v${version}.`;
+    git(tree, 'commit', '-q', '-m', `${said}\n\nReports: #${issue}`);
     git(tree, 'push', '-q', '-u', 'origin', branch);
     const sha = git(tree, 'rev-parse', 'HEAD');
     const url = exec('gh', ['pr', 'create', '--repo', repo, '--base', develop, '--head', branch, '--title', title, '--body', `Reports: #${issue}`]).trim();
@@ -274,7 +317,9 @@ function printExtra(extra, out) {
   out(`Move the project's own lines to just below ${SECTION_END}, then run again with --drop to let the rest go.`);
 }
 
-const USAGE = 'Usage: refresh.mjs --pr|--dry-run --cwd <dir> [--drop]';
+const USAGE = 'Usage: refresh.mjs --pr|--dry-run --cwd <dir> [--drop] [--project "<name>" --repo <owner/name> --acronym <ACR> --check "<command>"]';
+/** The values that bring a project onto the toolkit. */
+const VALUES = ['--project', '--repo', '--acronym', '--check'];
 
 /**
  * The command line, with what it prints going to `out` and `err`.
@@ -287,15 +332,18 @@ export function main(argv, { exec = run, out = console.log, err = console.error 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (['--pr', '--dry-run', '--drop'].includes(arg)) flags[arg.slice(2)] = true;
-    else if (arg === '--cwd') {
+    else if (['--cwd', ...VALUES].includes(arg)) {
       const v = argv[i + 1];
-      if (v === undefined || v.startsWith('--')) throw new Error(`--cwd needs a folder. ${USAGE}`);
-      flags.cwd = v;
+      if (v === undefined || v.startsWith('--')) throw new Error(`${arg} needs a value. ${USAGE}`);
+      flags[arg.slice(2)] = v;
       i += 1;
     } else throw new Error(`"${arg}" is not an option. ${USAGE}`);
   }
   if (flags.pr === flags['dry-run']) throw new Error(`give --pr to open and merge the pull request, or --dry-run to see what it would do. ${USAGE}`);
-  const done = refresh(flags.cwd ?? process.cwd(), { apply: flags.pr, drop: flags.drop, exec });
+  const given = VALUES.filter((flag) => flags[flag.slice(2)] !== undefined);
+  if (given.length && given.length < VALUES.length) throw new Error(`${ADOPT_FLAGS} go together, to bring a project onto the toolkit. ${USAGE}`);
+  const adopt = given.length ? { project: flags.project, repo: flags.repo, acronym: flags.acronym, check: flags.check } : null;
+  const done = refresh(flags.cwd ?? process.cwd(), { apply: flags.pr, drop: flags.drop, adopt, exec });
   if (done.extra.length && !flags.drop) {
     printExtra(done.extra, out);
     return 1;
