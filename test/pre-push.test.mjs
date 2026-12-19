@@ -59,7 +59,10 @@ test('a push carrying DEVKIT_PUSH, as the toolkit\'s scripts set it, passes; an 
   const refs = lines('refs/heads/develop');
   assert.deepEqual(judge({ refs, copies: [split], env: asToolkitPush('ship.mjs').env }), { allow: true });
   assert.equal(asToolkitPush('ship.mjs').env.DEVKIT_PUSH, 'ship.mjs');
-  assert.equal(asToolkitPush('ship.mjs').env.PATH, process.env.PATH, 'the rest of the environment is kept');
+  // Windows may spell it Path. A plain copy of process.env is case-sensitive.
+  const path = Object.keys(process.env).find((key) => key.toUpperCase() === 'PATH');
+  assert.ok(path);
+  assert.equal(asToolkitPush('ship.mjs').env[path], process.env[path], 'the rest of the environment is kept');
   assert.equal(judge({ refs, copies: [split], env: { DEVKIT_PUSH: '' } }).allow, false);
   assert.equal(judge({ refs, copies: [split], env: { DEVKIT_ROLE: 'integrator-1' } }).allow, false);
 });
