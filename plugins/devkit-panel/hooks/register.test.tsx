@@ -711,7 +711,7 @@ const BATCHED = {
 const batched = (on: On, now: number, entries: Record<string, unknown> = {}, root?: string) =>
   sessions(on, now, { 'standing-8': { at: BATCHED.at, standing: BATCHED }, ...entries }, root)
 
-test('every open issue is its own line, a builder\'s several too, in the order of the stages, each its icon', async ($, on) => {
+test("every open issue is its own line, in the order of the stages, each its icon; a piece's other claimed issues ride on its lead's card", async ($, on) => {
   const { time } = batched(on, READ_AT + 5_000)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
@@ -720,27 +720,28 @@ test('every open issue is its own line, a builder\'s several too, in the order o
     const ui = await $.ui.mount({ ...PANE, surface })
     const labels = (await ui.findAll({ type: 'Button' })).map(b => String(b.props.label ?? '')).filter(l => l.startsWith('#'))
     expect(labels).toEqual([
-      '#15 Joinery cards, waiting on you',
-      '#8 Thumbnail cache, building',
-      '#9 Worker thread, building',
-      '#12 Architecture overhaul plan, building',
-      '#16 Old greys, building',
+      '#15 Joinery cards, waiting on you, with #16',
+      '#12 Architecture overhaul plan, building, with #9 #8',
       '#13 Daimochi of two depths, stale',
       '#20 Feedback link, merged',
       '#31 Someday, not started',
     ])
+    // The issues riding on a card are one dim line on it, never lines of their own.
+    const with12 = await ui.find({ type: 'Text', text: 'with #9 #8' })
+    expect(with12?.props.dimColor).toBe(true)
+    expect(await ui.find({ type: 'Text', text: /Worker thread|Thumbnail cache|Old greys/ })).toBeUndefined()
     // No builder's title leads a card: the builders are only how a waiting session finds its issue.
     expect(await ui.find({ type: 'Text', text: /Builder/ })).toBeUndefined()
-    for (const [glyph, n] of [['●', 1], ['◔', 4], ['◌', 1], ['○', 1]] as const) {
+    for (const [glyph, n] of [['●', 1], ['◔', 1], ['◌', 1], ['○', 1]] as const) {
       expect(await ui.findAll({ type: 'Text', text: glyph })).toHaveLength(n)
     }
     // The ◆ of the merged count and of #20's line, both in the bar's green.
     expect((await ui.findAll({ type: 'Text', text: '◆' })).map(t => t.props.color)).toEqual(['#2f9566', '#2f9566'])
-    // A card for each still out: six, with a border beside the chat; none in a terminal.
+    // A card for each still out: three, with a border beside the chat; none in a terminal.
     const boxes = await ui.findAll({ type: 'Box' })
-    expect(boxes.filter(b => b.props.borderStyle === 'round')).toHaveLength(surface === 'terminal' ? 0 : 6)
-    expect(await ui.find({ type: 'Text', text: '4 building · 1 waiting on you · 1 stale' })).toBeDefined()
-    if (surface === 'terminal') expect((await ui.find({ type: 'Text', text: /^[▣□·]+$/ }))?.text).toBe('▣□□□□·')
+    expect(boxes.filter(b => b.props.borderStyle === 'round')).toHaveLength(surface === 'terminal' ? 0 : 3)
+    expect(await ui.find({ type: 'Text', text: '1 building · 1 waiting on you · 1 stale' })).toBeDefined()
+    if (surface === 'terminal') expect((await ui.find({ type: 'Text', text: /^[▣□·]+$/ }))?.text).toBe('▣□·')
     await ui.unmount()
   }
 })
@@ -750,7 +751,7 @@ test('a status the roadmap does not name reads as not started', async ($, on) =>
     ...BATCHED,
     projects: BATCHED.projects.map(p => ({
       ...p,
-      items: p.items.map(i => (i.number === 20 ? { ...i, status: 'in-release' } : i.number === 9 ? { ...i, status: 'to-look' } : i)),
+      items: p.items.map(i => (i.number === 20 ? { ...i, status: 'in-release' } : i.number === 13 ? { ...i, status: 'to-look' } : i)),
     })),
   }
   const { time } = sessions(on, READ_AT + 5_000, { 'standing-8': { at: old.at, standing: old } })
@@ -759,7 +760,7 @@ test('a status the roadmap does not name reads as not started', async ($, on) =>
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   const labels = (await ui.findAll({ type: 'Button' })).map(b => String(b.props.label ?? '')).filter(l => l.startsWith('#'))
   expect(labels).toContain('#20 Feedback link, not started')
-  expect(labels).toContain('#9 Worker thread, not started')
+  expect(labels).toContain('#13 Daimochi of two depths, not started')
   await ui.unmount()
 })
 
@@ -794,9 +795,9 @@ test("a builder's session waiting on him: the ● at its lead issue's line, its 
     expect(await ui.findAll({ type: 'Text', text: '●' })).toHaveLength(2)
     const card = (await ui.findAll({ type: 'Button' })).find(b => String(b.props.label).startsWith('#12 '))
     expect(card?.text).toMatch(/●.*#12.*Architecture overhaul plan.*Split the worker out first\?/s)
-    expect(String(card?.props.label)).toBe('#12 Architecture overhaul plan, waiting on you')
+    expect(String(card?.props.label)).toBe('#12 Architecture overhaul plan, waiting on you, with #9 #8')
     expect((await ui.find({ type: 'Text', text: 'Split the worker out first?' }))?.props.wrap).toBe('truncate-end')
-    expect(await ui.find({ type: 'Text', text: '3 building · 2 waiting on you · 1 stale' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: '2 waiting on you · 1 stale' })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: 'Other sessions' })).toBeUndefined()
     await ui.unmount()
   }
@@ -932,7 +933,7 @@ test("a plan of several issues shows its lanes once, under the line of its first
   expect(await cardTexts(ui, '#16 ')).not.toMatch(/Refresh script/)
   expect(await ui.findAll({ type: 'Text', text: 'Refresh script' })).toHaveLength(1)
   const labels = (await ui.findAll({ type: 'Button' })).map(b => String(b.props.label ?? ''))
-  expect(labels).toContain("#14 Refresh keeps a project's own lines, building, Refresh script 3 of 3, Audit and adopt 0 of 2")
+  expect(labels).toContain("#14 Refresh keeps a project's own lines, building, with #16, Refresh script 3 of 3, Audit and adopt 0 of 2")
   await ui.unmount()
 })
 
@@ -1547,5 +1548,18 @@ test('progress words: one commit, a plan with none ticked, a commit just made, a
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop', props: { ...PANE.props, bodyColumns: 120 } })
   expect(await ui.find({ type: 'Text', text: '1 commit · just now: Start. · 0 of 3' })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /^0 commits/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+test("a question about an issue riding on a card is drawn on the lead's card", async ($, on) => {
+  const now = READ_AT + 5_000
+  const { time } = batched(on, now, {
+    'waiting:w': { cwd: `${CARPENTRY}/.claude/worktrees/feat-9-worker`, title: null, waitingFor: 'answer', ask: 'Split the worker?', seenAt: now - 1_000 },
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const card = (await ui.findAll({ type: 'Button' })).find(b => String(b.props.label).startsWith('#12 '))
+  expect(card?.text).toMatch(/●.*#12.*with #9 #8.*Split the worker\?/s)
   await ui.unmount()
 })

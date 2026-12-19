@@ -20,7 +20,7 @@ Under that line:
   - ◌ stale: labelled building with no one on the board;
   - ◆ merged: on develop, shipping next;
   - ○ not started.
-  The first three are cards; merged and not started are one dim line each. Live is not drawn: a shipped issue is closed, and the line under the name says what is live.
+  The first three are cards; merged and not started are one dim line each. The other issues a piece's board entry claims ride on its lead's card as one dim line, `with #43 #44`, never lines of their own. Live is not drawn: a shipped issue is closed, and the line under the name says what is live.
 - **Under a card:** its pull request (`pull request #61 · draft · checks failing`), or for a piece being built its progress (`29 commits · 12 min ago: Refresh brings… · 6 of 8`: commits past develop, the last one's age and subject, its plan ticked of total); the question a session asks you about it; a bar for each lane of the plan it leads; a line for each Codex job running for it: `▸ codex  Write the drill test · 14:02 · log`.
 
 A thin rule divides projects in progress. The quiet ones are gathered at the bottom under "Nothing in progress", one dim line each. Sessions in no project's folder are listed under "Other sessions".

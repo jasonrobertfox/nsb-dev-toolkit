@@ -246,13 +246,13 @@ function pick(raw: unknown): Standing {
       return sessionId !== '' ? { sessionId, title: cut(h?.title) || sessionId.slice(0, 8) } : null
     }
     const architect = holder(p.architect)
-    // Only a builder holding an issue still out is kept: a waiting session of it marks that issue.
+    // Only a builder holding an open issue is kept: a waiting session of it marks its lead, and its others ride on its lead's card.
     const builders: Builder[] = list(p.builders)
       .filter(b => b !== null && typeof b === 'object' && typeof b.branch === 'string')
       .map(b => ({
         branch: text(b.branch),
         sessionId: text(b.sessionId) || null,
-        issues: [...new Set((Array.isArray(b.issues) ? b.issues : []).map(count))].filter(n => open.has(n)),
+        issues: [...new Set((Array.isArray(b.issues) ? b.issues : []).map(count))].filter(n => items.some(i => i.number === n)),
       }))
       .filter(b => b.issues.length > 0)
     const jobs: Job[] = list(p.jobs)
@@ -961,7 +961,27 @@ export const register: Register = on => {
         onItem.set(one.project, asked)
       }
     }
-    const askedIn = (p: Project) => onItem.get(p) ?? new Map<number, string>()
+    /**
+     * The issues a piece's board entry claims besides its lead, by the lead, where
+     * the lead is still out: they ride on the lead's card as one dim line, never their own.
+     */
+    const foldedIn = (p: Project) => {
+      const folded = new Map<number, number[]>()
+      for (const b of p.builders) {
+        const [lead, ...rest] = b.issues
+        if (lead === undefined || !rest.length || !p.items.some(i => i.number === lead && isOut(i))) continue
+        folded.set(lead, [...(folded.get(lead) ?? []), ...rest.filter(n => !folded.has(n))])
+      }
+      return folded
+    }
+    /** The lead whose card an issue rides on, or the issue itself. */
+    const leadOf = (p: Project, n: number) => [...foldedIn(p)].find(([, rest]) => rest.includes(n))?.[0] ?? n
+    /** What a waiting session asks about each line: a question about an issue that rides on a card goes to its lead. */
+    const askedIn = (p: Project) => {
+      const asked = new Map<number, string>()
+      for (const [n, says] of onItem.get(p) ?? []) if (!asked.has(leadOf(p, n))) asked.set(leadOf(p, n), says)
+      return asked
+    }
     const otherRows = elsewhere.map(one => markedRow(ui, <Text wrap="truncate-end">{one.otherName}</Text>, one.says))
 
     if (standing === null) {
@@ -991,6 +1011,7 @@ export const register: Register = on => {
      */
     const linesOf = (p: Project) =>
       p.items
+        .filter(item => leadOf(p, item.number) === item.number)
         .map(item => (askedIn(p).has(item.number) ? { ...item, status: 'waiting on you' } : item))
         .sort((a, b) =>
           stageOf(a.status) - stageOf(b.status) || Number(a.pullRequest !== null) - Number(b.pullRequest !== null) || a.number - b.number,
@@ -1132,7 +1153,8 @@ export const register: Register = on => {
     /** The lanes of the plan an issue leads: one whose first issue still out it is. */
     const lanesOf = (p: Project, item: Item) => (isOut(item) ? p.plans.find(plan => plan.issues[0] === item.number)?.lanes ?? [] : [])
     /**
-     * One open issue's line. Still out, it is a card: its line, then its pull
+     * One open issue's line. Still out, it is a card: its line, the issues that
+     * ride on it ("with #43 #44"), then its pull
      * request waiting on his "merge it", the question a session asks about it and
      * its plan's lanes. Merged or not started, it is its one dim line. A click
      * opens its pull request where it has one, else the issue on GitHub.
@@ -1143,8 +1165,10 @@ export const register: Register = on => {
       const press = () => (address === null ? undefined : openAddress($, address))
       const lanes = lanesOf(p, item)
       const progress = item.status === 'building' ? progressWords(item.work, now) : null
+      const riding = foldedIn(p).get(item.number) ?? []
+      const withThem = riding.length ? `with ${riding.map(n => `#${n}`).join(' ')}` : null
       const label = withLanes(
-        [`#${item.number} ${cut(item.title)}, ${words(item.status)}`, pr === null ? null : `pull request #${pr.number}`, progress?.label ?? null]
+        [`#${item.number} ${cut(item.title)}, ${words(item.status)}`, withThem, pr === null ? null : `pull request #${pr.number}`, progress?.label ?? null]
           .filter(Boolean)
           .join(', '),
         lanes,
@@ -1162,6 +1186,7 @@ export const register: Register = on => {
       }
       const says = askedIn(p).get(item.number)
       const under = [
+        ...(withThem === null ? [] : [note(withThem)]),
         ...(pr === null
           ? []
           : [note([`pull request #${pr.number}`, pr.draft ? 'draft' : null, pr.checks === null ? null : `checks ${pr.checks}`, pr.draft ? null : 'waits on "merge it"']
