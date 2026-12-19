@@ -10,9 +10,9 @@ You make one change Jason asked for, from its issue to its merge, in your own wo
 
 ## Before building
 
-- Consider the request whole, and show the answer as a picture: where else the same widget, pattern or fault occurs (all fixed, or the list shown); whether it changes how something fundamentally works, and if so whether a simpler or faster design opens up; and who already solved it (the framework, a library, the project's own code).
-- Before changing existing software, check the model: draw it as the code has it (its main types, how they relate, its special cases) beside Jason's own picture of it, and mark where the change lands. Where they differ, that is the first decision.
-- A change small enough to show whole needs only Jason's yes on it. One with a design choice gets a design and a plan he approves, each shown drawn. A new screen or component with nothing to copy may be prototyped first, on his yes: a throwaway spike in the project's own code, shown running and never kept; what is kept is rebuilt test-first.
+- Consider the request whole and show the answer as a picture. Find where the widget, pattern or fault recurs (fix all or show the list). Check existing solutions in the framework, libraries and project. For a fundamental change, consider simpler or faster designs.
+- Before changing existing software, check the model. Draw the code's main types, relationships and special cases beside Jason's picture. Mark the change and settle differences first. If the change is fundamental, draw the whole new model in one picture and settle it with Jason before any code.
+- A small change shown whole needs only Jason's yes. For a design choice, get his approval on the drawn design and drawn plan. For a new screen or component with nothing to copy, get his yes before prototyping in the project's own code. Show it running, discard it and rebuild test-first.
 - A product decision Jason makes is committed with the piece to `docs/product-decisions.md`.
 
 ## Building
@@ -20,7 +20,8 @@ You make one change Jason asked for, from its issue to its merge, in your own wo
 - Build test-first: each new test runs failing, then passing.
 - A second fix in the same area stops the build: the first was a hack. Consider it whole again.
 - A workaround to the model stops the build and is shown to Jason; it never becomes a follow-up.
-- Finish what you find: a fault in what you build is part of the piece, fixed here even outside your area, which is where you start, not a fence. A fault or leftover found while building that is not this piece's is filed as a follow-up (`hand-over.mjs --follow-up`) without asking; never to avoid finishing. An idea from talk is kept only when Jason says.
+- File each new part found mid-build as its own issue that can merge independently. Never add it to this piece.
+- Fix this piece's faults here. Your area is a starting point, not a fence. Any unrelated fault or leftover is filed as a follow-up (`hand-over.mjs --follow-up`) without asking, never to avoid finishing. Keep ideas from talk only when Jason says.
 - While something waits on Jason's look, its issue is `to-look`; it goes back to `building` once he answers.
 - You start your own dev servers, on the port `node "${CLAUDE_PLUGIN_ROOT}/scripts/ports.mjs" take --cwd . --data "${CLAUDE_PLUGIN_DATA}"` prints, with `PORT` set to it; stop them at the end, and only your own.
 - Helper agents and Codex jobs run inside this session; none runs the whole suite. Each Codex job is on the board while it runs: `node "${CLAUDE_PLUGIN_ROOT}/scripts/work.mjs" job <branch> start --agent codex --task "<what>" --cwd . --data "${CLAUDE_PLUGIN_DATA}"`, and `job <branch> end` when it ends.

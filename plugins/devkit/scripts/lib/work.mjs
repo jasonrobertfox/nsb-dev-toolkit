@@ -319,16 +319,26 @@ function changeWork(dataDir, repo, change) {
   }
 }
 
-/** Whether `branch` exists, locally or as origin's, in the clone whose git folder is `clone`. */
-function branchIn(clone, branch) {
-  return [`refs/heads/${branch}`, `refs/remotes/origin/${branch}`].some((ref) => {
-    try {
-      run('git', ['--git-dir', clone, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`]);
-      return true;
-    } catch {
-      return false;
-    }
-  });
+/** Whether a ref names a commit in the clone whose git folder is `clone`. */
+function refIn(clone, ref) {
+  try {
+    run('git', ['--git-dir', clone, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The local branch if present, otherwise origin's copy. */
+function branchRef(clone, branch) {
+  return [`refs/heads/${branch}`, `refs/remotes/origin/${branch}`].find((ref) => refIn(clone, ref));
+}
+
+/** Look for one commit absent from origin/develop, even if it changed no files. */
+function hasOwnCommits(clone, ref) {
+  const develop = 'refs/remotes/origin/develop';
+  if (!refIn(clone, develop)) return false;
+  return Boolean(run('git', ['--git-dir', clone, 'rev-list', '-1', `${develop}..${ref}`, '--']));
 }
 
 /**
@@ -336,7 +346,8 @@ function branchIn(clone, branch) {
  * entry keeps its `since`, and its `title`, `issues`, `paths`, `clone` and
  * `base` (the branch it was cut from and rebases on) when they are not passed. It is `seen` when its branch already exists in
  * the claiming clone, or was seen before in the same clone. A branch or path
- * with a line break or control character is refused.
+ * with a line break or control character is refused. Once the branch has
+ * commits beyond origin/develop, a new claim cannot add issues.
  * @param {string} dataDir
  * @param {string} repo  owner/name
  * @param {{ branch: string, sessionId?: string | null, title?: string, issues?: number[], paths?: string[],
@@ -347,7 +358,7 @@ export function claim(dataDir, repo, { branch, sessionId, title, issues, paths, 
   if (!isPlain(branch)) throw new Error('a claim needs a branch name with no line breaks or control characters');
   const bad = (paths ?? []).find((p) => !isPlain(p));
   if (bad !== undefined) throw new Error(`a claimed path must be text, not empty, with no line breaks or control characters, not ${JSON.stringify(bad)}`);
-  const existsNow = clone ? branchIn(clone, branch) : null;
+  const currentRef = clone ? branchRef(clone, branch) : null;
   return changeWork(dataDir, repo, (entries) => {
     const old = entries.find((e) => e.branch === branch);
     // A claim in a clone where the branch already exists counts as seen; one from another clone starts again.
@@ -361,10 +372,17 @@ export function claim(dataDir, repo, { branch, sessionId, title, issues, paths, 
       state: 'building',
       since: old?.since || new Date().toISOString(),
       clone: clone ?? old?.clone,
-      seen: Boolean(existsNow || keepSeen),
+      seen: Boolean(currentRef || keepSeen),
       base: base ?? old?.base,
       jobs: old?.jobs,
     });
+    const added = old && entry.issues.find((n) => !old.issues.includes(n));
+    if (added && entry.clone) {
+      const ref = clone ? currentRef : branchRef(entry.clone, branch);
+      if (ref && hasOwnCommits(entry.clone, ref)) {
+        throw new Error(`${branch} already has commits beyond origin/develop. For #${added}, file it as its own issue.`);
+      }
+    }
     return { entries: [...entries.filter((e) => e.branch !== branch), entry], result: entry };
   });
 }
@@ -506,14 +524,7 @@ export function board(projectDir, dataDir, { afterReading } = {}) {
   const { repo } = readSettings(top);
   const clone = cloneOf(top);
   const git = (...args) => run('git', ['-c', 'core.quotepath=off', ...args], { cwd: top });
-  const exists = (ref) => {
-    try {
-      git('rev-parse', '--verify', '--quiet', `${ref}^{commit}`);
-      return true;
-    } catch {
-      return false;
-    }
-  };
+  const exists = (ref) => refIn(clone, ref);
   const names = branchNames(top);
   const mainRef = baseRef(exists, names);
   if (!mainRef) throw new Error(`there is no ${names.main} branch to compare with`);
@@ -524,7 +535,7 @@ export function board(projectDir, dataDir, { afterReading } = {}) {
   const rows = [];
   for (const entry of readWork(dataDir, repo)) {
     const mine = sameClone(entry.clone, clone);
-    const ref = mine ? [`refs/heads/${entry.branch}`, `refs/remotes/origin/${entry.branch}`].find(exists) : undefined;
+    const ref = mine ? branchRef(clone, entry.branch) : undefined;
     if (!ref) {
       if (mine && entry.seen) done.set(entry.branch, entry.since);
       else rows.push({ ...entry, files: [], overlapsWith: [] });
