@@ -18,8 +18,8 @@ test('hooks.json registers SessionStart, PreToolUse and the Stop reply judge, on
   assert.equal(allEntries.length, 3);
 });
 
-// The judge is the one prompt hook: Claude Code puts the hook input in $ARGUMENTS and the
-// model answers {"ok": true} or {"ok": false, "reason": ...}; a not-ok blocks the stop.
+// The judge is the one prompt hook. Claude Code reads a Stop prompt as a condition for
+// stopping, puts the hook input in $ARGUMENTS, and blocks with the reason while it fails.
 const SIGNS = [
   ['Visual in words', 'Draw it'],
   ['Open question', 'Give lettered options and a pick'],
@@ -45,8 +45,9 @@ test('the judge reads the hook input and judges only the last reply', () => {
   assert.match(prompt, /last_assistant_message/);
 });
 
-test('the judge passes its own correction: stop_hook_active true is always ok', () => {
-  assert.match(judge.hook.prompt, /If stop_hook_active is true, answer \{"ok": true\}/);
+test('the judge is written as a stop condition that holds for its own correction', () => {
+  assert.match(judge.hook.prompt, /^The reply may stop when either:/);
+  assert.match(judge.hook.prompt, /\nA\. stop_hook_active in the hook input is true/);
 });
 
 test('the judge lists exactly the 7 signs of #55, numbered in order, each with its fix', () => {
@@ -60,9 +61,9 @@ test('the judge lists exactly the 7 signs of #55, numbered in order, each with i
 
 test('the judge is quiet: ordinary and doubtful replies pass, a fail is one short reason', () => {
   const { prompt } = judge.hook;
-  assert.match(prompt, /When in doubt, answer \{"ok": true\}/);
-  assert.match(prompt, /\{"ok": false, "reason": /);
-  assert.match(prompt, /one short sentence/);
+  assert.match(prompt, /When in doubt, it may stop\./);
+  assert.match(prompt, /the reason is the first sign it shows and its fix, in one short sentence/);
+  assert.doesNotMatch(prompt, /"ok"/, 'the answer format is Claude Code\'s own');
 });
 
 test('the judge stays short: it runs on every reply', () => {
