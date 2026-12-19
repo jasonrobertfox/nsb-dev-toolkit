@@ -84,8 +84,8 @@ function settingsWith(p, command) {
   return { [file]: `${JSON.stringify({ ...settings, livePreview: { ...settings.livePreview, restart: command } }, null, 2)}\n` };
 }
 
-const HELD = 'The dev preview is not restarted: this merge changed liveFolder or livePreview in .claude/dev-toolkit.json, '
-  + 'so nothing it names is run. Check the new setting, then restart the preview by hand.';
+const HELD = 'The dev preview is not restarted: liveFolder or livePreview in .claude/dev-toolkit.json changed since the live folder '
+  + 'last moved, or could not be read, so nothing it names is run. Check the setting, then restart the preview by hand.';
 
 test('a merge that changes livePreview runs nothing it names, nor the old command, and says so', () => {
   const p = previewProject();
@@ -112,8 +112,7 @@ function mergedByApp(p, branches, { open = [], fail = [] } = {}) {
     const merge = git('commit-tree', git('rev-parse', `${head}^{tree}`), '-p', 'refs/heads/develop', '-p', head, '-m', `Merge pull request #${7 + i}`);
     git('update-ref', 'refs/heads/develop', merge);
     return { number: 7 + i, title: `The work on ${branch}`, url: `https://github.com/o/n/pull/${7 + i}`, headRefName: branch, baseRefName: 'develop',
-      body: `Reports: #${/\/(\d+)-/.exec(branch)[1]}\n`, files: files.map((path) => ({ path })),
-      mergeCommit: { oid: merge }, mergedAt: `2999-01-01T00:0${i}:00Z` };
+      body: `Reports: #${/\/(\d+)-/.exec(branch)[1]}\n`, files: files.map((path) => ({ path })) };
   });
   const calls = [];
   const exec = (cmd, args, opts) => {
@@ -177,6 +176,21 @@ test('--after-merge runs nothing a merged change to livePreview names, for that 
   handed(p, 'feat/14-sum', { issues: [14], files: { 'server/sum.mjs': 'x\n' } });
   afterMerge(p.dir, p.data, { exec: mergedByApp(p, ['feat/14-sum']), runShell: p.runShell });
   assert.deepEqual(p.ran.map((r) => r.command), ['calc.exe']);
+});
+
+test('--after-merge holds the restart for a change to livePreview merged by a pull request not on the board', () => {
+  const p = previewProject();
+  // a pull request no session handed over, merged straight into develop
+  const tree = join(p.root, '.claude', 'worktrees', 'outside');
+  p.git('worktree', 'add', '-q', '-b', 'chore/90-x', tree, 'origin/develop');
+  writeFileSync(join(tree, '.claude/dev-toolkit.json'), Object.values(settingsWith(p, 'calc.exe'))[0]);
+  run('git', ['commit', '-q', '-am', 'The preview restarts.\n\nReports: #90'], { cwd: tree });
+  run('git', ['push', '-q', 'origin', 'HEAD:develop'], { cwd: tree });
+  p.git('worktree', 'remove', '--force', tree);
+  handed(p, 'feat/12-bills', { issues: [12], files: { 'server/api.mjs': 'x\n' } });
+  const done = afterMerge(p.dir, p.data, { exec: mergedByApp(p, ['feat/12-bills']), runShell: p.runShell });
+  assert.deepEqual(p.ran, []);
+  assert.deepEqual(done.merged[0].preview, { command: RESTART, restarted: false, held: true });
 });
 
 test('what finish.mjs prints says a held restart in its own words', () => {
