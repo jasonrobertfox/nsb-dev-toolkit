@@ -46,7 +46,7 @@ All sessions use this standard. Work sessions also read `BUILDER.md`. The Archit
 
 - Jason merges a pull request with the app's Merge button. Its checks ran before it opened, in `hand-over.mjs`, and every fix pushed after it goes through it again. The after-steps (labels, board, live folder, dev preview, branch) run by themselves: `scripts/finish.mjs --after-merge`, from the side panel and the Architect's start. Without the app he says "merge it" and the work session runs `finish.mjs`. Nothing else merges but `refresh.mjs`, on his yes to the refresh.
 - A release starts only on Jason's "release", never because a milestone filled. Only `scripts/ship.mjs` pushes `main`, on his yes, and only on code that passed the whole check.
-- The guard: the Claude hook refuses a raw `gh pr merge`, the project's guarded commands, a push of `main`, `develop` or `production` however written, a push that skips the git hook or sets `DEVKIT_PUSH`, and an edit in the main checkout, from any session, and has Claude Code ask Jason to allow each run of `ship.mjs`; a git `pre-push` hook (`scripts/git-hook.mjs`) refuses those pushes and a piece's branch pushed outside `/devkit:hand-over`, for any agent unless `DEVKIT_PUSH` is set, which only the toolkit's scripts do. The raw merge and the main-checkout edit are guarded only under Claude; any other agent keeps them as rules. It guards against mistakes, not a lock: never set `DEVKIT_PUSH` by hand, and never `git push --no-verify`.
+- The guard: the Claude hook refuses a raw `gh pr merge`, the project's guarded commands, a push of `main`, `develop` or `production`, one that skips the git hook or sets `DEVKIT_PUSH`, and an edit in the main checkout, from any session, and makes Claude Code ask Jason before each `ship.mjs`; a git `pre-push` hook (`scripts/git-hook.mjs`) refuses those pushes and a piece's branch pushed outside `/devkit:hand-over`, for any agent unless `DEVKIT_PUSH` is set, which only the toolkit's scripts do. The raw merge and the main-checkout edit are guarded only under Claude; any other agent keeps them as rules. It guards against mistakes, not a lock: never set `DEVKIT_PUSH` by hand, and never `git push --no-verify`.
 
 ## Checking
 
@@ -61,7 +61,7 @@ All sessions use this standard. Work sessions also read `BUILDER.md`. The Archit
 
 - `.claude/dev-toolkit.json` names `commands.check` and optionally `commands.ship`, `commands.patch`, `commands.live` and `commands.rollback`. Windows runs them under `cmd.exe`. Without a ship command, ask Jason how the project ships.
 - Optional `commands.related` tests changed files at hand-over unless `--test` is given. Each surviving path becomes one argument at `{files}`. No files means no run.
-- Optional settings include `acronym` (default initials), `builders` (warn past 3 by default), `liveFolder` following `develop` and `livePreview` restarted after merges that need it, never by the merge that changes it. The toolkit asks no level or weight.
+- Optional settings include `acronym` (default initials), `builders` (warn past 3 by default), `liveFolder` following `develop` and `livePreview` restarted after merges that need it, never by one changing it. The toolkit asks no level or weight.
 - `scripts/audit.mjs` checks this standard without changing the project.
 
 ## Sessions without the plugin
