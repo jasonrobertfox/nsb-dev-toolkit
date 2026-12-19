@@ -1218,7 +1218,7 @@ export const register: Register = on => {
       const riding = foldedIn(p).get(item.number) ?? []
       const withThem = riding.length ? `with ${riding.map(n => `#${n}`).join(' ')}` : null
       const label = withLanes(
-        [`#${item.number} ${cut(item.title)}, ${item.status}`, withThem, pr === null ? null : `pull request #${pr.number}`, progress?.label ?? null]
+        [`#${item.number} ${cut(item.title)}, ${item.status}`, withThem, pr === null ? null : `pull request #${pr.number}`, progress?.label ?? null, holder === undefined ? null : 'open its session to merge']
           .filter(Boolean)
           .join(', '),
         lanes,

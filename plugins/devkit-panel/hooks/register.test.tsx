@@ -646,6 +646,8 @@ test("an issue waiting on his merge opens the session holding it, where its Merg
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const card = (await ui.findAll({ type: 'Button' })).find(b => String(b.props.label).startsWith('#143 '))
+  expect(String(card?.props.label)).toBe('#143 Work in hand, waiting on you, pull request #61, open its session to merge')
   await ui.press({ key: 'line-0-143' })
   expect(opened).toEqual([['explorer.exe', 'claude://claude.ai/epitaxy/local_0123abcd']])
   await ui.unmount()
