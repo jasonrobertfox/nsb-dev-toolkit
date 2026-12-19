@@ -28,7 +28,7 @@ Every one of Jason's projects works this way. This page is for every session; `B
 - Every project has `develop`, merged work waiting for a release, and `main`, what is live. A release moves `develop` into `main`.
 - Work happens on `feat/<issue>-<few-words>`, `fix/…` or `chore/…`, in its own worktree, never in the main checkout, cut from `origin/develop`, or `origin/main` for a patch. A piece builds on another only once that one is on `develop`.
 - A version is `vMAJOR.MINOR.PATCH`: a release takes the next minor, a patch the next patch. A new project starts at `v0.1.0`; only Jason calls it 1.0. Every shipped version is a tag, and `package.json`'s version matches it.
-- A patch is a small fix, not risky: cut from `origin/main`, its pull request into `main`, shipped on its own by `ship.mjs --branch` on Jason's yes, then merged back into `develop`. A database change or a change to how the project deploys is never a patch, unless the project says otherwise.
+- A patch is a small fix, not risky: cut from `origin/main`, its pull request into `main` (a draft, which the Merge button cannot merge), shipped on its own by `ship.mjs --branch` on Jason's yes, which closes it, then merged back into `develop`. A database change or a change to how the project deploys is never a patch, unless the project says otherwise.
 - Get current by fast-forward only: never stash, reset or force, and never touch changes you did not make. If getting current is not clean, stop and tell Jason.
 - A sweep removes only what is already on `main` or `origin/develop`: never `develop` or its checkouts, never unmerged work, never a worktree with uncommitted changes, ignored files that are not rebuilt, or an open session's.
 

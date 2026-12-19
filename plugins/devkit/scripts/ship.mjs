@@ -2,8 +2,9 @@
 // The ship, after Jason's yes, in one command. Two ways:
 // - a release (no --branch): develop, brought up to origin's in the release
 //   checkout (develop.mjs), goes into main;
-// - a patch (--branch): the handed-over fix/ branch goes into main, and main
-//   is merged back into develop, checked and pushed.
+// - a patch (--branch): the handed-over fix/ branch goes into main, its
+//   draft pull request is closed saying the version, and main is merged back
+//   into develop, checked and pushed.
 // A project with no develop is refused: refresh.mjs --pr makes it.
 // The code that ships must have passed the whole check: a receipt that stands
 // for it (or for the commit before a version commit that only changes
@@ -123,7 +124,7 @@ export function ship(projectDir, dataDir, { branch, kind, dryRun = false, exec =
   const steps = [
     way === 'release' ? `bring develop up to origin/${names.develop}, checked` : `take origin/${branch} onto origin/${names.main}, checked`,
     `the version commit for ${version}, then ${names.main} pushed`,
-    ...(way === 'patch' ? [`${names.main} merged back into ${names.develop}, checked and pushed; ${branch} swept`] : []),
+    ...(way === 'patch' ? [`its pull request closed, saying ${version}; ${names.main} merged back into ${names.develop}, checked and pushed; ${branch} swept`] : []),
     shipCommand ? `run ${shipCommand}` : 'no ship command: pushing main is the ship',
     ...(commands.live ? [`see it live with ${commands.live}`] : []),
     `tag ${version} and push the tag`,
@@ -193,6 +194,17 @@ export function ship(projectDir, dataDir, { branch, kind, dryRun = false, exec =
     }
   }
   exec('git', ['push', '-q', 'origin', names.main], { cwd: top, ...toolkitPush });
+
+  // A patch's pull request, a draft into main, is closed saying the version, before its branch is swept;
+  // GitHub has marked it merged already where main holds its head.
+  if (way === 'patch') {
+    try {
+      const open = JSON.parse(exec('gh', ['pr', 'list', '--repo', repo, '--head', branch, '--base', names.main, '--state', 'open', '--json', 'number']) || '[]');
+      for (const { number } of open) exec('gh', ['pr', 'close', String(number), '--repo', repo, '--comment', `Shipped in ${version}.`]);
+    } catch (err) {
+      problems.push(`could not close ${branch}'s pull request: ${err.message.split('\n')[0]}`);
+    }
+  }
 
   if (way === 'patch') {
     try {

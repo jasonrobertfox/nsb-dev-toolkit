@@ -130,6 +130,24 @@ test('a patch ships from main and is merged back into develop and checked', () =
   assert.equal(originRef(p, 'refs/heads/fix/14-total'), null, 'the patch is swept');
 });
 
+test("a patch's pull request into main, a draft, is closed once main is pushed, saying the version, unless GitHub marked it merged", () => {
+  const p = releaseReady();
+  const w = piece(p, 'fix/14-total', { base: 'main', issues: [14] });
+  run('git', ['push', '-q', '-u', 'origin', 'fix/14-total'], { cwd: w.tree, ...asToolkitPush('hand-over.mjs') });
+  setState(p.data, 'o/n', 'fix/14-total', 'handed-over');
+  const exec = ghFake({ gh: '', 'gh pr list': JSON.stringify([{ number: 9 }]) });
+  ship(p.dir, p.data, { branch: 'fix/14-total', exec, runShell: shell(), runCheck: shell() });
+  assert.ok(exec.calls.includes('gh pr list --repo o/n --head fix/14-total --base main --state open --json number'), exec.calls.join('\n'));
+  assert.ok(exec.calls.includes('gh pr close 9 --repo o/n --comment Shipped in v0.1.1.'), exec.calls.join('\n'));
+
+  const q = releaseReady();
+  const v = piece(q, 'fix/15-tax', { base: 'main', issues: [15] });
+  run('git', ['push', '-q', '-u', 'origin', 'fix/15-tax'], { cwd: v.tree, ...asToolkitPush('hand-over.mjs') });
+  const merged = ghFake({ gh: '', 'gh pr list': '[]' });
+  ship(q.dir, q.data, { branch: 'fix/15-tax', exec: merged, runShell: shell(), runCheck: shell() });
+  assert.equal(merged.calls.some((c) => c.startsWith('gh pr close')), false, 'GitHub marked it merged: nothing to close');
+});
+
 test('a patch runs commands.patch where the project names one, else commands.ship', () => {
   const p = releaseReady({ extra: { commands: { check: 'npm test', ship: 'npm run ship', patch: 'npm run patch' } } });
   const w = piece(p, 'fix/14-total', { base: 'main', issues: [14] });

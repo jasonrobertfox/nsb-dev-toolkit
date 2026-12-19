@@ -174,7 +174,9 @@ test('a patch rebases on origin/main, opens its pull request into main and says 
   const w = piece(p, 'fix/14-total', { base: 'main', issues: [14] });
   const exec = gh();
   const done = handOver(w.tree, p.data, { tests: ['none'], exec, runTest: tests() });
-  assert.ok(exec.calls.some((c) => c.startsWith('gh pr create --repo o/n --base main --head fix/14-total')), 'its pull request goes into main');
+  assert.ok(exec.calls.some((c) => c.startsWith('gh pr create --repo o/n --base main --head fix/14-total') && c.includes(' --draft')),
+    'its pull request goes into main, as a draft the Merge button cannot merge');
+  assert.match(exec.bodies[0], /^Ships with ship\.mjs --branch on Jason's yes\.$/m);
   assert.equal(done.patch, true);
   assert.equal(done.base, 'main');
   assert.equal(existsSync(join(w.tree, 'finished.txt')), false, 'no unreleased work from develop');

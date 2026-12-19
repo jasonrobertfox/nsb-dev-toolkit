@@ -5,7 +5,7 @@
 // once pushed by merging that base in, so nothing ever needs force; run the
 // own-issue check (lib/own-issue.mjs) on its commits; run the session's own
 // tests once; push the branch; open its pull request against the project's
-// develop (main for a patch, which ship.mjs --branch ships), or keep the one already open; mark it
+// develop (main for a patch, as a draft: ship.mjs --branch ships it), or keep the one already open; mark it
 // handed over on the board; once the pull request is open, file each
 // follow-up said in words as a plain issue (no milestone, no label) unless it
 // lists it already, and list it there by number,
@@ -50,15 +50,17 @@ export function uncommittedWork(git) {
 }
 
 /**
- * A pull request's body: one `Reports: #n` line per issue, the walkthrough
- * link when there is one, and the follow-ups, one line each ("None." when there are none).
- * @param {{ issues: number[], walkthrough?: string | null, followUps?: string[] }} input
+ * A pull request's body: one `Reports: #n` line per issue, for a patch the
+ * line saying how it ships, the walkthrough link when there is one, and the
+ * follow-ups, one line each ("None." when there are none).
+ * @param {{ issues: number[], walkthrough?: string | null, followUps?: string[], patch?: boolean }} input
  * @returns {string}
  */
-export function pullRequestBody({ issues, walkthrough, followUps = [] }) {
+export function pullRequestBody({ issues, walkthrough, followUps = [], patch = false }) {
   return [
     ...issues.map((n) => `Reports: #${n}`),
     '',
+    ...(patch ? ["Ships with ship.mjs --branch on Jason's yes.", ''] : []),
     ...(walkthrough ? [`Walkthrough: ${walkthrough}`, ''] : []),
     '## Follow-ups',
     '',
@@ -120,10 +122,10 @@ function withBodyFile(body, fn) {
  * The branch's open pull request, kept as it is, or a new one against `base`.
  * @returns {{ number: number | null, url: string, opened: boolean, body: string }}
  */
-function pullRequest({ repo, base, branch, title, body, exec }) {
+function pullRequest({ repo, base, branch, title, body, draft, exec }) {
   const open = JSON.parse(exec('gh', ['pr', 'list', '--repo', repo, '--head', branch, '--state', 'open', '--json', 'number,url,body']) || '[]');
   if (open.length) return { number: open[0].number, url: open[0].url, opened: false, body: open[0].body ?? '' };
-  const out = withBodyFile(body, (file) => exec('gh', ['pr', 'create', '--repo', repo, '--base', base, '--head', branch, '--title', title, '--body-file', file]));
+  const out = withBodyFile(body, (file) => exec('gh', ['pr', 'create', '--repo', repo, '--base', base, '--head', branch, '--title', title, '--body-file', file, ...(draft ? ['--draft'] : [])]));
   const url = out.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).at(-1) ?? '';
   return { number: Number(/\/pull\/(\d+)/.exec(url)?.[1]) || null, url, opened: true, body };
 }
@@ -284,7 +286,10 @@ export function handOver(projectDir, dataDir, {
   let pr;
   try {
     const named = title ?? exec('gh', ['issue', 'view', String(lead), '--repo', repo, '--json', 'title', '--jq', '.title']);
-    pr = pullRequest({ repo, base: patch ? branches.main : baseName(branches), branch, title: named, body: pullRequestBody({ issues, walkthrough }), exec });
+    // A patch's is a draft: the Merge button cannot merge it, and ship.mjs --branch ships it.
+    pr = pullRequest({
+      repo, base: patch ? branches.main : baseName(branches), branch, title: named, body: pullRequestBody({ issues, walkthrough, patch }), draft: patch, exec,
+    });
   } catch (err) {
     throw new Error(`${branch} is pushed, but its pull request could not be opened (${err.message.split('\n')[0]}): run this again`);
   }
