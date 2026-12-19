@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { Elements, EngineInterface, Register, RenderChildren, RenderSurface } from 'claude-code'
 
-import type { Builder, Holder, Item, Job, Lane, Need, Plan, Progress, Project, SavedLink, Standing, TaskState, View, Waiting } from '../types'
+import type { Builder, Holder, Item, Job, Lane, Need, Plan, Progress, Project, SavedLink, Standing, TaskState, View, Waiting, Work } from '../types'
 
 const PANE = 'standing'
 const TITLE = 'Development standing'
@@ -161,6 +161,45 @@ function clock(iso: string) {
   return `${two(at.getHours())}:${two(at.getMinutes())}`
 }
 
+/** A pull request's checks as the reading names them. */
+const CHECKS = ['passing', 'failing', 'pending']
+
+/** A building piece's progress as the reading gives it, kept to what is drawn; null for none. */
+function workOf(value: unknown): Work | null {
+  const w = (value ?? null) as Record<string, unknown> | null
+  if (w === null || typeof w !== 'object') return null
+  const plan = (w.plan ?? null) as Record<string, unknown> | null
+  const total = plan === null || typeof plan !== 'object' ? 0 : count(plan.total)
+  return {
+    commits: count(w.commits),
+    at: typeof w.at === 'string' && !Number.isNaN(Date.parse(w.at)) ? w.at : null,
+    subject: cut(w.subject) || null,
+    plan: total > 0 ? { done: Math.min(count(plan?.done), total), total } : null,
+  }
+}
+
+/** How long ago a time was, in a few words: just now, 12 min ago, 3 h ago, 2 days ago. */
+function ago(iso: string, now: number) {
+  const minutes = Math.floor((now - Date.parse(iso)) / 60_000)
+  if (minutes < 1) return 'just now'
+  if (minutes < 60) return `${minutes} min ago`
+  if (minutes < 48 * 60) return `${Math.floor(minutes / 60)} h ago`
+  return `${Math.floor(minutes / (24 * 60))} days ago`
+}
+
+/** A piece's progress in words, for its line and its label; null when it has no commits yet. */
+function progressWords(work: Work | null, now: number) {
+  if (work === null || work.commits === 0) return null
+  const commits = `${work.commits} commit${work.commits === 1 ? '' : 's'}`
+  const last = work.at === null ? null : ago(work.at, now)
+  const plan = work.plan === null ? null : `${work.plan.done} of ${work.plan.total}`
+
+  return {
+    line: [commits, last === null ? null : `${last}${work.subject === null ? '' : `: ${work.subject}`}`, plan].filter(Boolean).join(' · '),
+    label: [commits, last === null ? null : `last ${last}`, plan === null ? null : `plan ${plan}`].filter(Boolean).join(', '),
+  }
+}
+
 /** What the dashboard script printed, kept to the fields the panel draws. */
 function pick(raw: unknown): Standing {
   const d = (raw ?? {}) as Record<string, unknown>
@@ -177,7 +216,11 @@ function pick(raw: unknown): Standing {
         status,
         url: github(i.url),
         // Only one waiting on his "merge it" is named, and only where the repo is known.
-        pullRequest: status === 'waiting on you' && pr > 0 && repo !== null ? { number: pr, url: `https://github.com/${repo}/pull/${pr}` } : null,
+        pullRequest:
+          status === 'waiting on you' && pr > 0 && repo !== null
+            ? { number: pr, url: `https://github.com/${repo}/pull/${pr}`, draft: i.draft === true, checks: CHECKS.includes(text(i.checks)) ? text(i.checks) : null }
+            : null,
+        work: workOf(i.work),
       }
     })
     const out = items.filter(isOut)
@@ -825,6 +868,8 @@ export const register: Register = on => {
     const { Box, Text, Button } = $.ui.resolve(e)
     const v = await read($, view)
     const standing = v.standing
+    // Now, for how long ago a piece's last commit was.
+    const now = await $.clock.now().catch(() => Date.now())
     const ui = $.ui.resolve(e)
     // How many characters a line has room for, from the pane's width; null when unknown.
     const columns = typeof e.props.bodyColumns === 'number' && e.props.bodyColumns > 0 ? e.props.bodyColumns : null
@@ -1097,7 +1142,13 @@ export const register: Register = on => {
       const address = pr?.url ?? item.url
       const press = () => (address === null ? undefined : openAddress($, address))
       const lanes = lanesOf(p, item)
-      const label = withLanes(`#${item.number} ${cut(item.title)}, ${words(item.status)}${pr === null ? '' : `, pull request #${pr.number}`}`, lanes)
+      const progress = item.status === 'building' ? progressWords(item.work, now) : null
+      const label = withLanes(
+        [`#${item.number} ${cut(item.title)}, ${words(item.status)}`, pr === null ? null : `pull request #${pr.number}`, progress?.label ?? null]
+          .filter(Boolean)
+          .join(', '),
+        lanes,
+      )
       const first = issueLine(item)
       if (!isOut(item)) {
         return (
@@ -1111,7 +1162,12 @@ export const register: Register = on => {
       }
       const says = askedIn(p).get(item.number)
       const under = [
-        ...(pr === null ? [] : [note(`pull request #${pr.number} · waits on "merge it"`)]),
+        ...(pr === null
+          ? []
+          : [note([`pull request #${pr.number}`, pr.draft ? 'draft' : null, pr.checks === null ? null : `checks ${pr.checks}`, pr.draft ? null : 'waits on "merge it"']
+              .filter(Boolean)
+              .join(' · '))]),
+        ...(progress === null ? [] : [note(progress.line)]),
         ...(says === undefined ? [] : [note(says)]),
         ...lanes.map(one => laneLine(one, lanes)),
       ]

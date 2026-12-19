@@ -1500,3 +1500,52 @@ test("a session in no project's folder sees every project in full", async ($, on
   expect(headings).toEqual(['NSB portal', 'Timber Frame Analyzer'])
   await ui.unmount()
 })
+
+test("a building issue's line shows its progress: commits, the last one's age and subject, and its plan ticked of total", async ($, on) => {
+  const at = new Date(READ_AT - 12 * 60_000).toISOString()
+  const working = {
+    ...READING,
+    projects: READING.projects.map((p, n) =>
+      n === 0
+        ? {
+            ...p,
+            items: p.items.map(i => {
+              if (i.number === 151) return { ...i, work: { commits: 29, at, subject: 'Refresh brings the sections up as one pull request.', plan: { done: 6, total: 8 } } }
+              if (i.number === 143) return { ...i, pullRequest: 61, draft: true, checks: 'failing' }
+              return i
+            }),
+          }
+        : p,
+    ),
+  }
+  const { time } = sessions(on, READ_AT, { 'standing-8': { at: READING.at, standing: working } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop', props: { ...PANE.props, bodyColumns: 120 } })
+  const note = await ui.find({ type: 'Text', text: /^29 commits/ })
+  expect(note?.text).toBe('29 commits · 12 min ago: Refresh brings the sections up as one pull request. · 6 of 8')
+  expect(note?.props.dimColor).toBe(true)
+  expect((await ui.findAll({ type: 'Button' })).find(b => String(b.props.label).startsWith('#151 '))?.props.label)
+    .toBe('#151 Crew calendar, building, 29 commits, last 12 min ago, plan 6 of 8')
+  expect(await ui.find({ type: 'Text', text: 'pull request #61 · draft · checks failing' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('progress words: one commit, a plan with none ticked, a commit just made, and none for a piece with no commits', async ($, on) => {
+  const now = READ_AT
+  const working = {
+    ...READING,
+    projects: READING.projects.map((p, n) =>
+      n === 0
+        ? { ...p, items: p.items.map(i => (i.number === 151 ? { ...i, work: { commits: 1, at: new Date(now - 10_000).toISOString(), subject: 'Start.', plan: { done: 0, total: 3 } } } : i)) }
+        : { ...p, items: p.items.map(i => ({ ...i, work: { commits: 0, at: null, subject: null, plan: null } })) },
+    ),
+  }
+  const { time } = sessions(on, now, { 'standing-8': { at: READING.at, standing: working } }, NOWHERE)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop', props: { ...PANE.props, bodyColumns: 120 } })
+  expect(await ui.find({ type: 'Text', text: '1 commit · just now: Start. · 0 of 3' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^0 commits/ })).toBeUndefined()
+  await ui.unmount()
+})

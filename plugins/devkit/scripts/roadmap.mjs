@@ -69,12 +69,15 @@ export function issueStatuses(projectDir, dataDir, exec = run) {
  * finished: on develop, shipping next), `waiting on you` (labelled to-look,
  * with its pull request's number where one reports it or is its branch),
  * `building` (on the board), `stale` (labelled building with no board entry),
- * `not started` (anything else). The one status logic: the roadmap page, the
+ * `not started` (anything else). One waiting on you with a pull request
+ * carries whether it is a draft and its checks: `passing`, `failing`,
+ * `pending`, or null for none. The one status logic: the roadmap page, the
  * dashboard and the side panel all read it.
  * @param {string} repo
  * @param {{ issues: number[] }[]} board
  * @param {import('./lib/run.mjs').Exec} [exec]
- * @returns {{ number: number, title: string, url: string, status: string, chip: string, pullRequest: number | null }[]}
+ * @returns {{ number: number, title: string, url: string, status: string, chip: string, pullRequest: number | null,
+ *   draft: boolean | null, checks: 'passing' | 'failing' | 'pending' | null }[]}
  */
 export function statusesOf(repo, board, exec = run) {
   const onBoard = new Set(board.flatMap((e) => e.issues));
@@ -82,11 +85,11 @@ export function statusesOf(repo, board, exec = run) {
   let prs;
   try {
     issues = JSON.parse(exec('gh', ['issue', 'list', '--repo', repo, '--state', 'open', '--limit', String(ISSUE_LIMIT), '--json', 'number,title,labels,url']) || '[]');
-    prs = JSON.parse(exec('gh', ['pr', 'list', '--repo', repo, '--state', 'open', '--json', 'number,headRefName,body']) || '[]');
+    prs = JSON.parse(exec('gh', ['pr', 'list', '--repo', repo, '--state', 'open', '--json', 'number,headRefName,body,isDraft,statusCheckRollup']) || '[]');
   } catch (err) {
     throw new Error(`could not read the open issues and pull requests of ${repo}: ${err.message.split('\n')[0]}`);
   }
-  const prOf = (n) => prs.find((pr) => new RegExp(`^[a-z]+/${n}-`).test(pr.headRefName ?? '') || reportedIssues(pr.body ?? '').includes(n))?.number ?? null;
+  const prOf = (n) => prs.find((pr) => new RegExp(`^[a-z]+/${n}-`).test(pr.headRefName ?? '') || reportedIssues(pr.body ?? '').includes(n)) ?? null;
   return issues.map(({ number, title, labels, url }) => {
     const has = new Set((labels ?? []).map((l) => l.name));
     let status = 'not started';
@@ -94,8 +97,22 @@ export function statusesOf(repo, board, exec = run) {
     else if (has.has('to-look')) status = 'waiting on you';
     else if (onBoard.has(number)) status = 'building';
     else if (has.has('building')) status = 'stale';
-    return { number, title, url, status, chip: CHIPS[status], pullRequest: status === 'waiting on you' ? prOf(number) : null };
+    const pr = status === 'waiting on you' ? prOf(number) : null;
+    return {
+      number, title, url, status, chip: CHIPS[status], pullRequest: pr?.number ?? null,
+      draft: pr === null ? null : Boolean(pr.isDraft), checks: pr === null ? null : checksOf(pr.statusCheckRollup),
+    };
   });
+}
+
+/** A pull request's checks in a word: failing when any failed, pending while any runs, passing, or null for none. */
+function checksOf(rollup) {
+  const checks = Array.isArray(rollup) ? rollup : [];
+  if (!checks.length) return null;
+  const said = checks.map((c) => String(c.conclusion || c.state || c.status || '').toUpperCase());
+  if (said.some((w) => ['FAILURE', 'ERROR', 'CANCELLED', 'TIMED_OUT', 'ACTION_REQUIRED', 'STARTUP_FAILURE'].includes(w))) return 'failing';
+  if (said.some((w) => !['SUCCESS', 'NEUTRAL', 'SKIPPED'].includes(w))) return 'pending';
+  return 'passing';
 }
 
 /** The top of the checkout holding `dir`, or `dir` itself outside one. */

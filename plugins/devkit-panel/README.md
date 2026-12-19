@@ -21,7 +21,7 @@ Under that line:
   - ◆ merged: on develop, shipping next;
   - ○ not started.
   The first three are cards; merged and not started are one dim line each. Live is not drawn: a shipped issue is closed, and the line under the name says what is live.
-- **Under a card:** the question a session asks you about it, then a bar for each lane of the plan it leads, then a line for each Codex job running for it: `▸ codex  Write the drill test · 14:02 · log`.
+- **Under a card:** its pull request (`pull request #61 · draft · checks failing`), or for a piece being built its progress (`29 commits · 12 min ago: Refresh brings… · 6 of 8`: commits past develop, the last one's age and subject, its plan ticked of total); the question a session asks you about it; a bar for each lane of the plan it leads; a line for each Codex job running for it: `▸ codex  Write the drill test · 14:02 · log`.
 
 A thin rule divides projects in progress. The quiet ones are gathered at the bottom under "Nothing in progress", one dim line each. Sessions in no project's folder are listed under "Other sessions".
 
@@ -51,6 +51,7 @@ Titles, questions, tasks and log paths are other sessions' words. They are shown
 Everything comes from the toolkit's `dashboard.mjs --json`, which only reads and which any agent can run. It is run with `--data` set to the devkit plugin's data folder, where the board of work in flight and the Architects' records are kept. Each project carries:
 
 - `items`: every open issue at the roadmap's status, from `roadmap.mjs`'s `statusesOf` (the board, the labels and the open pull requests), the same reading as `roadmap.mjs status`: there is no second;
+- on a building piece's lead issue, `work`: its progress, from local git and the board only;
 - `architect`: its Architect, or null;
 - `builders`: the board's entries;
 - `jobs`: the jobs running for its pieces;

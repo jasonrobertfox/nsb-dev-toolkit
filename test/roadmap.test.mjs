@@ -72,15 +72,15 @@ test('each open issue\'s status comes from the board, its labels and the open pu
   claim(p.data, 'o/n', { branch: 'feat/48-lighter', sessionId: 's', title: '#48', issues: [48], paths: [] });
   const exec = fakeExec({
     'gh issue list --repo o/n --state open --limit 500 --json number,title,labels,url': JSON.stringify(ISSUES),
-    'gh pr list --repo o/n --state open --json number,headRefName,body': JSON.stringify(PRS),
+    'gh pr list --repo o/n --state open --json number,headRefName,body,isDraft,statusCheckRollup': JSON.stringify(PRS),
   });
   assert.deepEqual(issueStatuses(p.dir, p.data, exec), [
-    { number: 48, title: 'The lighter workflow', url: url(48), status: 'building', chip: 'st-building', pullRequest: null },
-    { number: 49, title: 'Ticks on the roadmap', url: url(49), status: 'waiting on you', chip: 'st-waiting', pullRequest: 61 },
-    { number: 50, title: 'Deploy steps', url: url(50), status: 'finished', chip: 'st-finished', pullRequest: null },
-    { number: 51, title: 'An old start', url: url(51), status: 'stale', chip: 'st-stale', pullRequest: null },
-    { number: 52, title: 'Not begun', url: url(52), status: 'not started', chip: 'st-not-started', pullRequest: null },
-    { number: 53, title: 'Waiting, no pull request', url: url(53), status: 'waiting on you', chip: 'st-waiting', pullRequest: null },
+    { number: 48, title: 'The lighter workflow', url: url(48), status: 'building', chip: 'st-building', pullRequest: null, draft: null, checks: null },
+    { number: 49, title: 'Ticks on the roadmap', url: url(49), status: 'waiting on you', chip: 'st-waiting', pullRequest: 61, draft: false, checks: null },
+    { number: 50, title: 'Deploy steps', url: url(50), status: 'finished', chip: 'st-finished', pullRequest: null, draft: null, checks: null },
+    { number: 51, title: 'An old start', url: url(51), status: 'stale', chip: 'st-stale', pullRequest: null, draft: null, checks: null },
+    { number: 52, title: 'Not begun', url: url(52), status: 'not started', chip: 'st-not-started', pullRequest: null, draft: null, checks: null },
+    { number: 53, title: 'Waiting, no pull request', url: url(53), status: 'waiting on you', chip: 'st-waiting', pullRequest: null, draft: null, checks: null },
   ]);
 });
 

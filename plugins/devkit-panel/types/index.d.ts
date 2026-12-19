@@ -8,8 +8,13 @@ export type Item = {
   title: string
   status: string
   url: string | null
-  pullRequest: { number: number; url: string } | null
+  /** Its pull request waiting on his "merge it": whether it is a draft, and its checks in a word, null for none. */
+  pullRequest: { number: number; url: string; draft: boolean; checks: string | null } | null
+  /** On a piece's lead issue while it is built: its commits past develop, the last one's time and subject, its plan ticked of total. */
+  work: Work | null
 }
+
+export type Work = { commits: number; at: string | null; subject: string | null; plan: { done: number; total: number } | null }
 
 /** The pieces still out (total): building, waiting on his look or stale; and how many are merged, as `finished`. */
 export type Progress = { total: number; building: number; waiting: number; stale: number; finished: number }

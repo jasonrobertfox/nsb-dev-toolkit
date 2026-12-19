@@ -7,7 +7,9 @@
 // pull requests, and the board of work in flight in the toolkit's data folder.
 // Usage: node standing.mjs --cwd <dir> --data <dir> [--json]
 
+import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { readLanes, worktreesOf } from './lib/lanes.mjs';
 import { isMain } from './lib/main.mjs';
 import { run } from './lib/run.mjs';
@@ -33,8 +35,13 @@ import { ISSUE_LIMIT, statusesOf } from './roadmap.mjs';
  *   readAt: string,
  *   problems: string[],
  * }} Standing
- * @typedef {{ number: number, title: string, status: string, url: string, pullRequest: number | null }} Item
- *   an open issue at the roadmap's status: waiting on you, building, stale, finished or not started
+ * @typedef {{ number: number, title: string, status: string, url: string, pullRequest: number | null,
+ *   draft: boolean | null, checks: string | null, work: Work | null }} Item
+ *   an open issue at the roadmap's status: waiting on you, building, stale, finished or not started; its
+ *   pull request's draft and checks where one waits on him; `work` on a piece's lead issue while it is built
+ * @typedef {{ commits: number, at: string | null, subject: string | null, plan: { done: number, total: number } | null }} Work
+ *   how far a piece being built has come: its commits past origin's develop, the last one's time and subject,
+ *   and its plan's tasks ticked of all
  * @typedef {{ branch: string, title: string, state: string, issues: number[] }} Batch
  * @typedef {{ branch: string, issues: number[], lanes: import('./lib/lanes.mjs').Lane[] }} Plan
  * @typedef {{ branch: string, issues: number[], agent: string, task: string, since: string, log: string | null,
@@ -142,6 +149,54 @@ export function plansOf(entries, projectDir, exec) {
 }
 
 /**
+ * How far each piece being built has come, from local git and the board
+ * only: for each building entry whose branch is here, on its lead issue still
+ * building, its commits past origin's develop, the last one's time and subject,
+ * and its plan's tasks (a plan the branch adds under docs/superpowers/plans,
+ * read from its worktree where there is one, else from the branch) ticked of
+ * all. Progress is a nicety: anything missing or failing gives none, and no problem line.
+ * @param {import('./lib/work.mjs').Entry[]} entries
+ * @param {{ number: number, status: string }[]} items
+ * @param {string} projectDir
+ * @param {string} develop
+ * @param {Exec} exec
+ * @returns {{ lead: number, work: Work }[]}
+ */
+export function workOf(entries, items, projectDir, develop, exec) {
+  const building = new Set(items.filter((item) => item.status === 'building').map((item) => item.number));
+  const wanted = entries.filter((entry) => entry.state === 'building' && entry.issues.some((n) => building.has(n)));
+  if (!wanted.length) return [];
+  const git = (...args) => exec('git', args, { cwd: projectDir });
+  let trees = new Map();
+  try {
+    trees = worktreesOf(git('worktree', 'list', '--porcelain'));
+  } catch {
+    // no worktrees known: plans are read from the branches
+  }
+  const base = `refs/remotes/origin/${develop}`;
+  const found = [];
+  for (const entry of wanted) {
+    try {
+      const ref = `refs/heads/${entry.branch}`;
+      const commits = Number(git('rev-list', '--count', `${base}..${ref}`));
+      const [at, subject] = commits > 0 ? git('log', '-1', '--format=%cI%x1f%s', ref).split('\x1f') : [null, null];
+      let plan = null;
+      const file = git('diff', '--name-only', '--diff-filter=A', `${base}...${ref}`, '--', 'docs/superpowers/plans').split(/\r?\n/).find((f) => f.endsWith('.md'));
+      if (file) {
+        const tree = trees.get(entry.branch);
+        const text = tree !== undefined && existsSync(join(tree, file)) ? readFileSync(join(tree, file), 'utf8') : git('show', `${ref}:${file}`);
+        const boxes = [...text.matchAll(/^\s*[-*] \[([ xX])\]/gm)].map((m) => m[1]);
+        if (boxes.length) plan = { done: boxes.filter((b) => b !== ' ').length, total: boxes.length };
+      }
+      found.push({ lead: entry.issues.find((n) => building.has(n)), work: { commits, at, subject, plan } });
+    } catch {
+      // the branch is not here, or git cannot say: no progress for it
+    }
+  }
+  return found;
+}
+
+/**
  * The jobs running on the board's entries, oldest first.
  * @param {import('./lib/work.mjs').Entry[]} entries
  * @returns {RunningJob[]}
@@ -206,7 +261,7 @@ export function standing(projectDir, exec, now = new Date(), { dataDir, settings
   let allIssues = false;
   try {
     items = statusesOf(settings.repo, entries, exec)
-      .map(({ number, title, url, status, pullRequest }) => ({ number, title, status, url, pullRequest }))
+      .map(({ number, title, url, status, pullRequest, draft, checks }) => ({ number, title, status, url, pullRequest, draft, checks, work: null }))
       .sort((a, b) => LISTED.indexOf(a.status) - LISTED.indexOf(b.status) || a.number - b.number);
     // gh stops at the limit without saying so; at exactly the limit, more may exist.
     if (items.length >= ISSUE_LIMIT) {
@@ -237,6 +292,9 @@ export function standing(projectDir, exec, now = new Date(), { dataDir, settings
   const batches = batchesOf(entries, items.filter((item) => item.status !== FINISHED && item.status !== NOT_STARTED));
   const plans = plansOf(entries, projectDir, exec);
   const jobs = jobsOf(entries);
+  for (const { lead, work } of workOf(entries, items, projectDir, settings.branches?.develop ?? 'develop', exec)) {
+    items.find((item) => item.number === lead).work = work;
+  }
 
   return {
     project: settings.project,

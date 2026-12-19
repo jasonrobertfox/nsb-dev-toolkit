@@ -106,14 +106,16 @@ test('a project: live version and date, next release, items waiting on him first
     [143, 'waiting on you'], [146, 'building'], [151, 'building'], [149, 'stale'], [147, 'finished'],
     [150, 'not started'], [160, 'not started'], [161, 'not started'],
   ]);
-  assert.deepEqual(s.items[4], { number: 147, title: 'Waiting sheets', status: 'finished', url: 'https://github.com/o/portal/issues/147', pullRequest: null });
+  assert.deepEqual(s.items[4], {
+    number: 147, title: 'Waiting sheets', status: 'finished', url: 'https://github.com/o/portal/issues/147', pullRequest: null, draft: null, checks: null, work: null,
+  });
   assert.equal(s.later, 3, 'planned and unlabelled issues are not started, counted as later');
   assert.deepEqual(s.needsYou, [{ number: 143, title: 'Work in hand', why: 'waiting on you', url: 'https://github.com/o/portal/issues/143' }]);
   assert.deepEqual(s.problems, []);
   assert.ok(!Number.isNaN(Date.parse(s.readAt)));
   assert.deepEqual(exec.calls, [
     'gh issue list --repo o/portal --state open --limit 500 --json number,title,labels,url',
-    'gh pr list --repo o/portal --state open --json number,headRefName,body',
+    'gh pr list --repo o/portal --state open --json number,headRefName,body,isDraft,statusCheckRollup',
   ]);
 });
 
@@ -399,4 +401,40 @@ test('the CLI explains bad settings and fails, from a path with a space', () => 
   const res = spawnSync(process.execPath, [SCRIPT, '--cwd', r.dir, '--data', dataFolder()], { encoding: 'utf8' });
   assert.equal(res.status, 1);
   assert.match(res.stderr, /dev-toolkit\.json is missing/);
+});
+
+test('each piece being built carries its progress on its lead issue: commits past origin/develop, the last one, and its plan ticked of total', () => {
+  const r = project(['v0.46.0']);
+  r.git('update-ref', 'refs/remotes/origin/develop', 'HEAD');
+  const dir = join(mkdtempSync(join(tmpdir(), 'devkit worktree ')), 'tree');
+  process.on('exit', () => rmSync(dirname(dir), { recursive: true, force: true }));
+  r.git('worktree', 'add', '-q', '-b', 'feat/12-lanes', dir);
+  const git = (...args) => run('git', args, { cwd: dir });
+  write(dir, 'docs/superpowers/plans/2026-12-18-lanes.md', '# Plan\n- [x] one\n- [x] two\n- [ ] three\n');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'The plan.\n\nReports: #12');
+  write(dir, 'a.txt', 'a\n');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'Refresh brings the sections up as one pull request.\n\nReports: #12');
+  // The worktree's own copy of the plan, ticked further and not committed, is what counts.
+  write(dir, 'docs/superpowers/plans/2026-12-18-lanes.md', '# Plan\n- [x] one\n- [x] two\n- [X] three\n- [ ] four\n');
+  const s = read(r.dir, ghIssues([issue(12, ['building']), issue(13, ['building']), issue(9, ['building'])]),
+    [entry('feat/12-lanes', [12, 13]), entry('fix/9-gone', [9])]);
+  const work = s.items.find((i) => i.number === 12).work;
+  assert.equal(work.commits, 2);
+  assert.equal(work.subject, 'Refresh brings the sections up as one pull request.');
+  assert.ok(!Number.isNaN(Date.parse(work.at)));
+  assert.deepEqual(work.plan, { done: 3, total: 4 });
+  // Only the lead issue carries it; a branch with no ref here, none, and no problem.
+  assert.equal(s.items.find((i) => i.number === 13).work, null);
+  assert.equal(s.items.find((i) => i.number === 9).work, null);
+  assert.deepEqual(s.problems, []);
+});
+
+test("an issue waiting on his merge carries its pull request's draft and checks, as the roadmap's reading gives them", () => {
+  const r = project(['v0.46.0']);
+  const prs = [{ number: 61, headRefName: 'feat/1-look', body: 'Reports: #1', isDraft: true, statusCheckRollup: [{ status: 'COMPLETED', conclusion: 'FAILURE' }] },
+    { number: 62, headRefName: 'feat/2-ok', body: '', isDraft: false, statusCheckRollup: [{ status: 'COMPLETED', conclusion: 'SUCCESS' }, { state: 'PENDING' }] }];
+  const s = read(r.dir, ghIssues([issue(1, ['to-look']), issue(2, ['to-look']), issue(3, ['to-look'])], prs));
+  assert.deepEqual(s.items.map((i) => [i.number, i.pullRequest, i.draft, i.checks]), [[1, 61, true, 'failing'], [2, 62, false, 'pending'], [3, null, null, null]]);
 });
