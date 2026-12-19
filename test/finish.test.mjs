@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { finish } from '../plugins/devkit/scripts/finish.mjs';
+import { afterMerge, finish } from '../plugins/devkit/scripts/finish.mjs';
 import { readWork, setState } from '../plugins/devkit/scripts/lib/work.mjs';
 import { run } from '../plugins/devkit/scripts/lib/run.mjs';
 import { install } from '../plugins/devkit/scripts/git-hook.mjs';
@@ -362,4 +362,91 @@ test('a restart that fails is a problem line, never an error; a live folder left
   assert.equal(kept.live.moved, false);
   assert.deepEqual(left.ran, []);
   assert.equal(kept.preview, null);
+});
+
+// After the app's Merge button: finish.mjs --after-merge
+
+/**
+ * Merge `branch` into origin's develop as GitHub's Merge button does, and
+ * answer gh as GitHub would then: its pull request #7 merged, its files the
+ * branch's. `open` lists branches whose pull request is still open.
+ */
+function mergedByApp(p, branches, { open = [], fail = [] } = {}) {
+  const git = (...a) => run('git', a, { cwd: p.bare });
+  const prs = branches.map((branch, i) => {
+    const head = git('rev-parse', `refs/heads/${branch}`);
+    const files = git('diff', '--name-only', `refs/heads/develop...${head}`).split(/\r?\n/).filter(Boolean);
+    const merge = git('commit-tree', git('rev-parse', `${head}^{tree}`), '-p', 'refs/heads/develop', '-p', head, '-m', `Merge pull request #${7 + i}`);
+    git('update-ref', 'refs/heads/develop', merge);
+    return { number: 7 + i, title: `The work on ${branch}`, url: `https://github.com/o/n/pull/${7 + i}`, headRefName: branch, baseRefName: 'develop',
+      body: `Reports: #${/\/(\d+)-/.exec(branch)[1]}\n`, files: files.map((path) => ({ path })) };
+  });
+  const calls = [];
+  const exec = (cmd, args, opts) => {
+    if (cmd !== 'gh') return run(cmd, args, opts);
+    const key = `gh ${args.join(' ')}`;
+    calls.push(key);
+    if (fail.some((f) => key.startsWith(f))) throw new Error(`${key.split(' --')[0]} failed`);
+    if (args[0] === 'pr' && args[1] === 'list') {
+      const state = args[args.indexOf('--state') + 1];
+      if (state === 'merged') return JSON.stringify(prs.map(({ files, ...pr }) => pr));
+      return JSON.stringify(open.map((headRefName) => ({ number: 20, headRefName })));
+    }
+    if (args[0] === 'pr' && args[1] === 'view') return JSON.stringify({ files: prs.find((pr) => String(pr.number) === args[2]).files });
+    return '';
+  };
+  exec.calls = calls;
+  return exec;
+}
+
+test('--after-merge runs the after-steps once for each piece the app merged: labels, board, live folder, branch on GitHub', () => {
+  const p = liveProject();
+  handed(p, 'feat/12-bills', { issues: [12] });
+  handed(p, 'feat/13-due', { issues: [13] });
+  const exec = mergedByApp(p, ['feat/12-bills'], { open: ['feat/13-due'] });
+  const done = afterMerge(p.dir, p.data, { exec });
+  assert.deepEqual(done.merged.map((m) => [m.branch, m.pullRequest.number, m.issues]), [['feat/12-bills', 7, [12]]]);
+  assert.deepEqual(done.merged[0].live, { folder: p.live, moved: true, why: null });
+  assert.ok(exec.calls.some((c) => c.startsWith('gh issue edit 12 --repo o/n --add-label finished')), exec.calls.join('\n'));
+  assert.equal(exec.calls.some((c) => c.startsWith('gh issue edit 13')), false, 'an open pull request is left');
+  assert.deepEqual(readWork(p.data, 'o/n').map((e) => e.branch), ['feat/13-due']);
+  assert.equal(originHas(p, 'refs/heads/feat/12-bills'), null, 'its branch on GitHub is gone');
+  assert.ok(existsSync(join(p.live, 'feat-12-bills.txt')));
+  assert.equal(exec.calls.some((c) => c.startsWith('gh pr merge')), false, 'the app merged it: nothing merges here');
+
+  const again = mergedByApp(p, [], { open: ['feat/13-due'] });
+  assert.deepEqual(afterMerge(p.dir, p.data, { exec: again }).merged, [], 'a second run does nothing');
+  assert.equal(again.calls.some((c) => c.startsWith('gh issue edit')), false);
+});
+
+test('--after-merge takes the branch GitHub deleted itself as gone, restarts the preview for what the merge changed, and skips a patch', () => {
+  const p = previewProject();
+  handed(p, 'feat/12-bills', { issues: [12], files: { 'server/api.mjs': 'export {};\n' } });
+  handed(p, 'fix/14-total', { base: 'main', issues: [14] });
+  const exec = mergedByApp(p, ['feat/12-bills']);
+  run('git', ['update-ref', '-d', 'refs/heads/feat/12-bills'], { cwd: p.bare });
+  const done = afterMerge(p.dir, p.data, { exec, runShell: p.runShell });
+  assert.deepEqual(done.merged[0].preview, { command: RESTART, restarted: true });
+  assert.deepEqual(done.merged[0].problems, []);
+  assert.deepEqual(readWork(p.data, 'o/n').map((e) => e.branch), ['fix/14-total'], 'a patch ships with ship.mjs --branch, which sweeps it');
+});
+
+test('--after-merge that cannot read GitHub changes nothing and says so', () => {
+  const p = project();
+  handed(p, 'feat/12-bills', { issues: [12] });
+  const exec = mergedByApp(p, ['feat/12-bills'], { fail: ['gh pr list'] });
+  const done = afterMerge(p.dir, p.data, { exec });
+  assert.deepEqual(done.merged, []);
+  assert.match(done.problems.join('\n'), /could not read the merged pull requests of o\/n/);
+  assert.equal(readWork(p.data, 'o/n').length, 1);
+});
+
+test('the command line: --after-merge from the main checkout says what it did, or that nothing was merged', () => {
+  const p = project();
+  const cli = spawnSync(process.execPath, [SCRIPT, '--after-merge', '--cwd', p.dir, '--data', p.data], { encoding: 'utf8' });
+  assert.equal(cli.status, 0, cli.stderr);
+  assert.match(cli.stdout, /No pull request merged since the last run\./);
+  const both = spawnSync(process.execPath, [SCRIPT, '7', '--after-merge', '--cwd', p.dir, '--data', p.data], { encoding: 'utf8' });
+  assert.equal(both.status, 1);
+  assert.match(both.stderr, /--after-merge takes no pull request/);
 });
