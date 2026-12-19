@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { validateSettings } from '../plugins/devkit/scripts/lib/settings.mjs';
+import { currentSettings } from '../plugins/devkit/scripts/refresh.mjs';
+import { sectionFor, sectionOf } from '../plugins/devkit/scripts/lib/section.mjs';
+import { DROPPED_SETTINGS, settingsFrom, validateSettings } from '../plugins/devkit/scripts/lib/settings.mjs';
 
 // The rules are pinned by their size, the commands they name and a few words
 // that must never come back, not by their phrases: a change of wording
@@ -349,16 +351,20 @@ test('no rule file pushes main or develop with a git command: the scripts do tha
   }
 });
 
-test("the toolkit's own settings file is managed, light, and valid", () => {
-  const settings = JSON.parse(readFileSync(join(REPO, '.claude', 'dev-toolkit.json'), 'utf8'));
+test("the toolkit itself is in the current form: its settings and both sections are what refresh would write", () => {
+  const text = readFileSync(join(REPO, '.claude', 'dev-toolkit.json'), 'utf8');
+  const settings = JSON.parse(text);
   assert.deepEqual(validateSettings(settings), []);
-  assert.equal(settings.level, 'managed');
-  assert.equal(settings.shipping, 'light');
+  for (const key of DROPPED_SETTINGS) assert.equal(key in settings, false, key);
+  assert.deepEqual(currentSettings(text).changes, [], 'refresh would change nothing in the settings');
+  assert.equal(settings.branches.develop, 'develop');
   assert.equal(settings.repo, 'jasonrobertfox/nsb-dev-toolkit');
   assert.equal(settings.commands.check, 'npm test');
   assert.equal(settings.commands.ship, null);
-  // Kept until 0.8.0 is live: 0.7.x's scripts, which the release manager runs on develop until then, require it. Nothing reads it.
-  assert.match(settings.toolkit, /^\d+\.\d+\.\d+$/);
+  const filled = settingsFrom(text);
+  for (const [file, which] of [['CLAUDE.md', 'claude'], ['AGENTS.md', 'agents']]) {
+    assert.equal(sectionOf(readFileSync(join(REPO, file), 'utf8')), sectionFor(which, filled).trim(), `${file}'s section is the template's`);
+  }
 });
 
 test('the README says what the toolkit is, how it is installed, and names every script, skill and page', () => {

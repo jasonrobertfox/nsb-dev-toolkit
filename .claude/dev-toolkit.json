@@ -1,11 +1,7 @@
 {
-  "toolkit": "0.7.1",
   "project": "NSB dev toolkit",
-  "roles": "split",
   "acronym": "Devkit",
   "repo": "jasonrobertfox/nsb-dev-toolkit",
-  "level": "managed",
-  "shipping": "light",
   "keepEfforts": [],
   "branches": { "main": "main", "develop": "develop", "production": null },
   "commands": {
@@ -16,6 +12,5 @@
     "live": null
   },
   "guard": { "commands": [] },
-  "counters": {},
   "devServer": null
 }

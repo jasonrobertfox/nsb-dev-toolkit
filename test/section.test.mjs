@@ -17,7 +17,8 @@ test('filledSection fills the template for the project, with \\n line endings an
   assert.ok(text.includes('`npm test`'), 'the check is filled in');
   assert.doesNotMatch(text, /\{\{|\r/);
   assert.equal(text, `${TEMPLATE.replace(/\r\n/g, '\n').replaceAll('{{project}}', 'Portal').replaceAll('{{check}}', 'npm test')
-    .replaceAll('{{base}}', 'main').replaceAll('{{live}}', '`main` or `production`').trimEnd()}\n`);
+    .replaceAll('{{live}}', '`main`, `develop` or `production`').trimEnd()}\n`);
+  assert.doesNotMatch(TEMPLATE, /\{\{base\}\}/, 'every project has develop: the base is no blank to fill');
 });
 
 test('a project is told to cut from, rebase on and open its draft against develop, and that only the scripts push or merge', () => {
@@ -36,13 +37,12 @@ test('a project is told to cut from, rebase on and open its draft against develo
   assert.doesNotMatch(text, /Architect|Integrator|release role|release manager/);
 });
 
-test('settings that name no develop are told main', () => {
-  const text = filledSection({ ...settings, branches: { main: 'main', develop: null, production: null } });
-  assert.match(text, /cut from `origin\/main`/);
-  assert.match(text, /rebase on `origin\/main`/);
-  assert.match(text, /draft pull request for it against `main`/);
-  assert.match(text, /Never push `main` or `production`/);
-  assert.doesNotMatch(text, /develop/);
+test('every project is told develop, even where its settings name none yet: there is no fill with main', () => {
+  for (const which of [filledSection, filledAgentsSection]) {
+    const text = which({ ...settings, branches: { main: 'main', develop: null, production: null } });
+    assert.match(text, /cut from `origin\/develop`/);
+    assert.doesNotMatch(text, /origin\/main|against `main`/);
+  }
 });
 
 test('sectionOf finds the section in text with Windows line endings, and returns null without one', () => {

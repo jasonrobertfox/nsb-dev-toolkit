@@ -32,8 +32,6 @@ test('the command line prints the one name asked for', () => {
     [['branch', 'feat', '143', 'Work in hand: internal landing (#143)'], 'feat/143-work-in-hand-internal-landing'],
     [['branch', 'fix', '7', 'Menu does not open'], 'fix/7-menu-does-not-open'],
     [['branch', 'chore', '9', 'Tidy the tests'], 'chore/9-tidy-the-tests'],
-    [['title', '143', 'Work in hand'], '#143 Work in hand'],
-    [['release', 'v0.47.0'], 'release/v0.47.0'],
   ]) {
     const result = cli(...args);
     assert.equal(result.status, 0, `${args.join(' ')}: ${result.stderr}`);
@@ -44,16 +42,15 @@ test('the command line prints the one name asked for', () => {
 
 test('the command line refuses bad arguments with a plain message', () => {
   for (const [args, message] of [
-    [[], /branch, title, release, architect or builder/],
-    [['rename', '1', 'x'], /branch, title, release, architect or builder/],
+    [[], /branch, architect or builder/],
+    [['rename', '1', 'x'], /branch, architect or builder/],
+    [['title', '143', 'Work'], /branch, architect or builder/],
+    [['release', 'v0.47.0'], /branch, architect or builder/],
     [['branch', 'feature', '143', 'Work'], /feat, fix or chore/],
     [['branch', 'feat', 'abc', 'Work'], /issue number/],
     [['branch', 'feat', '143'], /title/],
     [['branch', 'feat', '143', '!!!'], /title/],
-    [['title', '0', 'Work'], /issue number/],
-    [['title', '143', '  '], /title/],
-    [['release', '0.47.0'], /vX\.Y\.Z/],
-    [['manager', 'v0.47.0'], /branch, title, release, architect or builder/],
+    [['manager', 'v0.47.0'], /branch, architect or builder/],
   ]) {
     const result = cli(...args);
     assert.notEqual(result.status, 0, args.join(' '));
@@ -85,10 +82,10 @@ test('with no acronym the project\'s initials are used', () => {
   assert.equal(result.stdout, 'EP Architect · RC v1.0.0\n');
 });
 
-test('the old commands take --cwd and ignore it', () => {
-  const result = cli('title', '143', 'Work in hand', '--cwd', tmpdir());
+test('branch takes --cwd and ignores it', () => {
+  const result = cli('branch', 'fix', '7', 'Menu', '--cwd', tmpdir());
   assert.equal(result.status, 0, result.stderr);
-  assert.equal(result.stdout, '#143 Work in hand\n');
+  assert.equal(result.stdout, 'fix/7-menu\n');
 });
 
 test('the role titles refuse bad arguments with a plain message', () => {
@@ -97,7 +94,7 @@ test('the role titles refuse bad arguments with a plain message', () => {
   try {
     for (const [args, message] of [
       [['architect', '--cwd', dir], /vX\.Y\.Z/],
-      [['integrator', 'v0.10.0', '--cwd', dir], /^the Integrator is retired: there is no release role\. names\.mjs names branch, title, release, architect or builder\n$/],
+      [['integrator', 'v0.10.0', '--cwd', dir], /^the Integrator is retired: there is no release role\. names\.mjs names branch, architect or builder\n$/],
       [['builder', 'abc', 'topic', '--cwd', dir], /issue number/],
       [['builder', '3', '--cwd', dir], /topic/],
       [['builder', '3', '  ', '--cwd', dir], /topic/],

@@ -87,7 +87,7 @@ test('the template is itself a valid settings file, with none of the dropped set
   assert.equal(template.builders, 3);
   assert.equal(template.liveFolder, null);
   assert.ok(!('shipRunsCheck' in template.commands), 'no setting skips the whole check before the push');
-  assert.deepEqual(template.branches, { main: 'main', develop: null, production: 'production' });
+  assert.deepEqual(template.branches, { main: 'main', develop: 'develop', production: 'production' }, 'every project has develop');
 });
 
 test('a commands.shipRunsCheck left in a project\'s file is read past: nothing skips the check before the push', () => {

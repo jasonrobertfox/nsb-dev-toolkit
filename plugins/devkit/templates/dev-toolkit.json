@@ -5,7 +5,7 @@
   "builders": 3,
   "liveFolder": null,
   "keepEfforts": [],
-  "branches": { "main": "main", "develop": null, "production": "production" },
+  "branches": { "main": "main", "develop": "develop", "production": "production" },
   "commands": {
     "check": "npm run typecheck && npm run lint && npm test",
     "ship": null,
