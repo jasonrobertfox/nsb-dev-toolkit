@@ -88,25 +88,72 @@ export function sectionFor(which, settings) {
 }
 
 /**
+ * Every line an earlier section template wrote that the templates no longer
+ * have, trimmed, with its blanks (`{{project}}`, `{{base}}`, …) as written.
+ * The test holds the list to the templates' git history, so a template
+ * change that lets a line go fails until the line is added here.
+ */
+export const PAST_LINES = unix(readFileSync(join(TEMPLATES, 'past-section-lines.txt'), 'utf8')).split('\n').filter(Boolean);
+
+const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** Each earlier line as a pattern, its blanks matching whatever the project's values were then. */
+const PAST = PAST_LINES.map((l) => new RegExp(`^${l.split(/\{\{\w+\}\}/).map(escape).join('.+')}$`));
+
+/**
  * The lines of `text`'s section that the template, filled for the project,
- * does not have: a project's own line, or a rule the toolkit has since
- * changed or let go. Bounded as `sectionOf` bounds it; compared trimmed,
- * blank lines and the markers skipped. `line` counts from 1 in `text`.
+ * does not have, each said to be `earlier` (a line an earlier template
+ * wrote) or not (the project's own). Bounded as `sectionOf` bounds it;
+ * compared trimmed, blank lines and the markers skipped. `line` counts from
+ * 1 in `text`.
+ */
+function linesNotInTemplate(text, settings, which) {
+  const lines = unix(text).split('\n');
+  const start = lines.findIndex((l) => l.includes(SECTION_START));
+  if (start === -1) return [];
+  const template = new Set(sectionFor(which, settings).split('\n').map((l) => l.trim()));
+  const found = [];
+  for (let i = start + 1; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (line.includes(SECTION_END)) break;
+    if (line !== '' && !template.has(line)) found.push({ line: i + 1, text: line, earlier: PAST.some((p) => p.test(line)) });
+  }
+  return found;
+}
+
+/**
+ * The lines of `text`'s section that neither the template, filled for the
+ * project, nor any earlier template has: the project's own lines.
  * @param {string} text  a whole CLAUDE.md
  * @param {Parameters<typeof filledSection>[0]} settings
  * @param {'claude' | 'agents'} [which]  the file's template: CLAUDE.md's, or AGENTS.md's
  * @returns {{ line: number, text: string }[]}
  */
 export function extraLines(text, settings, which = 'claude') {
+  return linesNotInTemplate(text, settings, which).filter((l) => !l.earlier).map(({ line, text: t }) => ({ line, text: t }));
+}
+
+/**
+ * The lines of `text`'s section that an earlier template wrote and the
+ * current one lacks: toolkit text refresh replaces by itself.
+ * @param {string} text
+ * @param {Parameters<typeof filledSection>[0]} settings
+ * @param {'claude' | 'agents'} [which]
+ * @returns {{ line: number, text: string }[]}
+ */
+export function earlierLines(text, settings, which = 'claude') {
+  return linesNotInTemplate(text, settings, which).filter((l) => l.earlier).map(({ line, text: t }) => ({ line, text: t }));
+}
+
+/**
+ * The lines, counted from 1, that `text`'s section spans from marker to
+ * marker (to the end when there is no end marker); null without a section.
+ * @param {string} text
+ * @returns {{ from: number, to: number } | null}
+ */
+export function sectionSpan(text) {
   const lines = unix(text).split('\n');
   const start = lines.findIndex((l) => l.includes(SECTION_START));
-  if (start === -1) return [];
-  const template = new Set(sectionFor(which, settings).split('\n').map((l) => l.trim()));
-  const extra = [];
-  for (let i = start + 1; i < lines.length; i++) {
-    const line = lines[i].trim();
-    if (line.includes(SECTION_END)) break;
-    if (line !== '' && !template.has(line)) extra.push({ line: i + 1, text: line });
-  }
-  return extra;
+  if (start === -1) return null;
+  const end = lines.findIndex((l, i) => i > start && l.includes(SECTION_END));
+  return { from: start + 1, to: end === -1 ? lines.length : end + 1 };
 }

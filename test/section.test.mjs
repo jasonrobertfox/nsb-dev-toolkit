@@ -1,9 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { SECTION_END, SECTION_START, extraLines, filledAgentsSection, filledSection, sectionOf } from '../plugins/devkit/scripts/lib/section.mjs';
+import { PAST_LINES, SECTION_END, SECTION_START, earlierLines, extraLines, filledAgentsSection, filledSection, sectionOf }
+  from '../plugins/devkit/scripts/lib/section.mjs';
 
 const TEMPLATE = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'devkit', 'templates', 'claude-md-section.md'), 'utf8');
 const settings = { project: 'Portal', commands: { check: 'npm test' } };
@@ -64,6 +66,55 @@ test('extraLines names the section\'s lines the template lacks, with their line 
   assert.deepEqual(extraLines('# Portal\n\nNo section.\n', settings), [], 'no section');
   assert.deepEqual(extraLines(`${SECTION_START}\n## How Portal is worked on\n  \nOwn notes.  \n`, settings), [{ line: 4, text: 'Own notes.' }],
     'a start marker with no end: the text after it, trimmed, blank lines skipped');
+});
+
+/** A line an earlier template wrote, with its blank for the base, filled as that template filled it. */
+const RETIRED = '- Work on `feat/<issue>-<few-words>`, `fix/…` or `chore/…`, in its own worktree, cut from `origin/{{base}}`.';
+
+test('extraLines passes over a line an earlier template wrote, its blanks filled any way, and earlierLines names it', () => {
+  const filled = filledSection(settings);
+  const old = RETIRED.replace('{{base}}', 'main');
+  const text = filled.replace(SECTION_END, `${old}\n- Our own rule.\n${SECTION_END}`);
+  const at = text.split('\n').indexOf(old) + 1;
+  assert.ok(PAST_LINES.includes(RETIRED), 'the line is on the list of earlier lines');
+  assert.deepEqual(extraLines(text, settings).map((e) => e.text), ['- Our own rule.']);
+  assert.deepEqual(earlierLines(text, settings), [{ line: at, text: old }]);
+  assert.deepEqual(earlierLines(filled, settings), [], "the current template's lines are not earlier text");
+  assert.deepEqual(earlierLines('# Portal\n\nNo section.\n', settings), []);
+});
+
+const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
+const SECTION_TEMPLATES = ['plugins/devkit/templates/claude-md-section.md', 'plugins/devkit/templates/agents-md-section.md'];
+/** A template's lines as the list holds them: trimmed, blank lines and the markers left out. */
+const templateLines = (text) => text.replace(/\r\n/g, '\n').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('<!-- devkit:'));
+
+test("the list of earlier section lines holds every line a committed template had that it no longer has, and nothing else", (t) => {
+  const git = (...args) => execFileSync('git', args, { cwd: REPO, encoding: 'utf8', maxBuffer: 1e8 });
+  if (git('rev-parse', '--is-shallow-repository').trim() === 'true') return t.skip('a shallow clone lacks the templates\' history');
+  const ever = new Set();
+  const missing = [];
+  // Each template against its own text: a line gone from one is earlier text there, even where the other template has it now.
+  for (const file of SECTION_TEMPLATES) {
+    const now = new Set(templateLines(readFileSync(join(REPO, file), 'utf8')));
+    for (const sha of git('log', '--format=%H', '--', file).trim().split('\n').filter(Boolean)) {
+      let text;
+      try {
+        text = git('show', `${sha}:${file}`);
+      } catch {
+        continue; // the commit that took the file away
+      }
+      for (const line of templateLines(text)) {
+        ever.add(line);
+        if (!now.has(line) && !PAST_LINES.includes(line) && !missing.includes(line)) missing.push(line);
+      }
+    }
+  }
+  missing.sort();
+  assert.deepEqual(missing, [], `add these lines to plugins/devkit/templates/past-section-lines.txt:\n${missing.join('\n')}`);
+  assert.deepEqual(PAST_LINES.filter((line) => !ever.has(line)), [], 'every listed line was written by a template');
+  for (const line of PAST_LINES) {
+    assert.ok(line.replace(/\{\{\w+\}\}/g, '').length >= 40, `"${line}" has too little fixed text to be told from a project's own line`);
+  }
 });
 
 // The AGENTS.md section: the rules Codex (or any agent without the plugin) reads every turn.

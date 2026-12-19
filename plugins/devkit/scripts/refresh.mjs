@@ -5,9 +5,11 @@
 // keys the toolkit dropped and naming develop. Every project has a develop:
 // where origin has none, it is made from origin/main first and pushed with
 // DEVKIT_PUSH (lib/protected-push.mjs). Everything is read from origin's
-// develop and worked out before anything changes. A section holding lines its
-// template lacks (a project's own, or a rule the toolkit has since changed or
-// let go) stops it, named, with nothing changed, until --drop lets them go.
+// develop and worked out before anything changes. A section's lines an
+// earlier template wrote (lib/section.mjs's PAST_LINES) are replaced by
+// themselves; a line no template wrote, the project's own, stops it, named
+// under its step in the whole plan, with nothing changed, until --drop lets
+// it go.
 // With something to change it files an issue in the project ("Bring the
 // toolkit's sections to v<version>"), commits on chore/<n>-toolkit-sections
 // in a fresh worktree off origin/develop, pushes it, opens the pull request
@@ -18,8 +20,9 @@
 // yet is brought on the same way, given its name, repo, acronym and check:
 // the settings file, written from the template, goes in the same pull request.
 // It also says what the rules check (rules.mjs) names in the project's rules
-// files; with --drop-rules the tracked lines go in the same pull request, and
-// an untracked file (CLAUDE.local.md, a memory note) is never changed.
+// files, counting without naming the lines inside a section it replaces; with
+// --drop-rules the tracked lines go in the same pull request, and an
+// untracked file (CLAUDE.local.md, a memory note) is never changed.
 // The dry run lists the audit's deploy findings for a separate project issue.
 // Usage: node refresh.mjs --pr --cwd <dir> [--drop] [--drop-rules]
 //        node refresh.mjs --dry-run --cwd <dir> [--drop] [--drop-rules]
@@ -40,7 +43,7 @@ import { branchName } from './lib/names.mjs';
 import { projectFile, projectSettings } from './lib/project.mjs';
 import { asToolkitPush } from './lib/protected-push.mjs';
 import { run } from './lib/run.mjs';
-import { SECTION_END, extraLines, sectionFor, sectionOf } from './lib/section.mjs';
+import { SECTION_END, earlierLines, extraLines, sectionFor, sectionOf, sectionSpan } from './lib/section.mjs';
 import { findingLine, rulesCheck } from './rules.mjs';
 import { DROPPED_SETTINGS, SETTINGS_FILE, SettingsError, settingsFrom } from './lib/settings.mjs';
 
@@ -95,10 +98,15 @@ function withSectionAdded(text, section) {
 /** The files that carry a toolkit section, with their template's name. */
 const SECTIONS = [['CLAUDE.md', 'claude'], ['AGENTS.md', 'agents']];
 
+/** `n` and the noun, plural past one. */
+const count = (n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`;
+
 /**
  * What bringing one file's section up would do: the change to name, the
- * file's next text, and the section's lines its template lacks. Null when
- * there is nothing to do. A file with no section, or none at all, gets one.
+ * file's next text, and the section's lines no template wrote (the project's
+ * own). Lines an earlier template wrote are replaced, counted in the change.
+ * Null when there is nothing to do. A file with no section, or none at all,
+ * gets one.
  * @param {string | null} text  the file as it stands, null when there is none
  */
 function sectionChange(file, which, text, settings, drop) {
@@ -108,8 +116,10 @@ function sectionChange(file, which, text, settings, drop) {
   if (have === null) return { change: `${file}'s section, added after the file's own text`, next: withSectionAdded(text, want), extra: [] };
   if (have === want.trim()) return null;
   const extra = extraLines(text, settings, which).map((e) => ({ file, ...e }));
-  const letGo = drop && extra.length ? `, letting go ${extra.length} line${extra.length === 1 ? '' : 's'}` : '';
-  return { change: `${file}'s section, from the toolkit's template${letGo}`, next: withSection(text, want), extra };
+  const earlier = earlierLines(text, settings, which).length;
+  const replacing = earlier ? `, replacing ${count(earlier, 'line')} of earlier toolkit text` : '';
+  const letGo = drop && extra.length ? `, letting go ${count(extra.length, 'line')}` : '';
+  return { change: `${file}'s section, from the toolkit's template${replacing}${letGo}`, next: withSection(text, want), extra };
 }
 
 /**
@@ -159,7 +169,7 @@ export function currentSettings(text) {
  * @param {boolean} drop
  * @param {string | null} adopted
  * @returns {{ settings: import('./lib/settings.mjs').Settings, writes: [string, string][], changes: string[],
- *   extra: { file: string, line: number, text: string }[] }}
+ *   extra: { file: string, line: number, text: string }[], replaced: string[] }}
  */
 function plan(read, drop, adopted) {
   const there = read(SETTINGS_FILE);
@@ -177,6 +187,7 @@ function plan(read, drop, adopted) {
     writes,
     changes: [...settingsChanges, ...sections.map(([, c]) => c.change)],
     extra: sections.flatMap(([, c]) => c.extra),
+    replaced: sections.map(([file]) => file),
   };
 }
 
@@ -211,7 +222,7 @@ export function localChanges(dir, { home, exec = run } = {}) {
  * @param {{ apply?: boolean, drop?: boolean, dropRules?: boolean, adopt?: { project: string, repo: string, acronym: string, check: string } | null,
  *   home?: string, exec?: Exec }} opts  adopt: the values that bring a project not on the toolkit yet onto it;
  *   dropRules: take the tracked lines the rules check names out in the pull request; home: the Claude home the memory notes are under
- * @returns {{ steps: string[], extra: { file: string, line: number, text: string }[],
+ * @returns {{ steps: string[], extra: { file: string, line: number, text: string }[], rules: object[], rulesInSections: number,
  *   deploy: ReturnType<typeof deployFindings>,
  *   pullRequest: { number: number, url: string } | null, issue: number | null, problems: string[] }}
  */
@@ -260,6 +271,17 @@ export function refresh(projectDir, { apply = false, drop = false, dropRules = f
   } catch {
     // the rules files cannot be read: nothing named
   }
+  // A line inside a section this replaces goes with the section: counted, not named.
+  const spans = new Map(seen.replaced.flatMap((file) => {
+    const f = rules.find((r) => r.file === file);
+    return f ? [[file, sectionSpan(readFileSync(f.path, 'utf8'))]] : [];
+  }));
+  const inReplaced = (f) => {
+    const span = spans.get(f.file);
+    return span != null && f.line >= span.from && f.line <= span.to;
+  };
+  const rulesInSections = rules.filter(inReplaced).length;
+  rules = rules.filter((f) => !inReplaced(f));
   /** The tracked lines to take out, by file, when asked. */
   const drops = new Map();
   if (dropRules) for (const f of rules.filter((r) => r.tracked)) drops.set(f.file, [...(drops.get(f.file) ?? []), f.text]);
@@ -278,7 +300,7 @@ export function refresh(projectDir, { apply = false, drop = false, dropRules = f
   }
   if (hook.state !== 'installed' && !hook.inWorkTree) steps.push("install the push guard's git hook in this clone");
   const deploy = apply ? [] : deployFindings(top, { ref: base, settings: seen.settings, exec }).filter((f) => !f.ok);
-  const result = { steps, extra: seen.extra, rules, deploy, pullRequest: null, issue: null, problems: [] };
+  const result = { steps, extra: seen.extra, rules, rulesInSections, deploy, pullRequest: null, issue: null, problems: [] };
   if (!apply || (seen.extra.length && !drop)) return result;
 
   if (hook.state !== 'installed' && !hook.inWorkTree) {
@@ -382,13 +404,22 @@ function withoutLines(text, lines) {
   return out.join(eol);
 }
 
-/** The lines each section holds that its template lacks, and what to do. */
-function printExtra(extra, out) {
-  for (const file of new Set(extra.map((e) => e.file))) {
-    out(`${file}'s section has lines the toolkit's template does not have; nothing changed:`);
-    for (const { line, text } of extra.filter((e) => e.file === file)) out(`  line ${line}: ${text}`);
-  }
-  out(`Move the project's own lines to just below ${SECTION_END}, then run again with --drop to let the rest go.`);
+/**
+ * The whole plan, numbered, each section's own lines it would stop on under
+ * that section's step.
+ */
+function printPlan(steps, stops, out) {
+  steps.forEach((step, i) => {
+    out(`  ${i + 1}. ${step}`);
+    const file = stops.find((e) => step.startsWith(`change ${e.file}'s section`))?.file;
+    const own = stops.filter((e) => e.file === file);
+    if (!own.length) return;
+    const one = own.length === 1;
+    out(`     stops here: ${count(own.length, 'line')} the project wrote`);
+    for (const { line, text } of own) out(`       line ${line}: ${text}`);
+    out(`     to keep ${one ? 'it' : 'them'}, move ${one ? 'it' : 'them'} to just below ${SECTION_END}; `
+      + `to let ${one ? 'it' : 'them'} go, run again with --drop`);
+  });
 }
 
 const USAGE = 'Usage: refresh.mjs --pr|--dry-run --cwd <dir> [--drop] [--drop-rules] [--project "<name>" --repo <owner/name> --acronym <ACR> --check "<command>"]';
@@ -418,29 +449,34 @@ export function main(argv, { exec = run, out = console.log, err = console.error 
   if (given.length && given.length < VALUES.length) throw new Error(`${ADOPT_FLAGS} go together, to bring a project onto the toolkit. ${USAGE}`);
   const adopt = given.length ? { project: flags.project, repo: flags.repo, acronym: flags.acronym, check: flags.check } : null;
   const done = refresh(flags.cwd ?? process.cwd(), { apply: flags.pr, drop: flags.drop, dropRules: flags['drop-rules'], adopt, exec });
-  if (done.rules.length) {
+  const stops = flags.drop ? [] : done.extra;
+  const rules = () => {
+    if (!done.rules.length) return;
     out('The rules check names these lines:');
     for (const f of done.rules) out(`  ${findingLine(f)}${f.tracked ? '' : " (not tracked: change it by hand on Jason's yes)"}`);
-  }
-  if (done.deploy.length) {
+    if (done.rulesInSections) out(`  and ${done.rulesInSections} inside the toolkit's sections, which the new sections replace`);
+  };
+  /** What follows the plan: the rules check's lines, then the deploy findings for a separate issue. */
+  const notes = () => {
+    rules();
+    if (!done.deploy.length) return;
     out('Deploy findings belong in a separate project issue.');
     for (const { found, change } of done.deploy) out(`  ${found} — ${change}`);
-  }
-  if (done.extra.length && !flags.drop) {
-    printExtra(done.extra, out);
-    return 1;
-  }
+  };
   if (!done.steps.length) {
     if (!done.deploy.length) out("nothing to change: the project matches the toolkit's current form");
+    notes();
     return 0;
   }
-  if (flags['dry-run']) {
-    out('Would:');
-    for (const step of done.steps) out(`  ${step}`);
-    return 0;
+  if (flags['dry-run'] || stops.length) {
+    out(flags['dry-run'] ? 'Would:' : 'Nothing changed. It would:');
+    printPlan(done.steps, stops, out);
+    notes();
+    return stops.length ? 1 : 0;
   }
   for (const step of done.steps) out(`done: ${step}`);
   if (done.pullRequest) out(`Pull request #${done.pullRequest.number} is merged into develop, for #${done.issue}: ${done.pullRequest.url}`);
+  notes();
   for (const problem of done.problems) err(problem);
   return 0;
 }
