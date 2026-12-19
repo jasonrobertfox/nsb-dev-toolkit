@@ -52,7 +52,7 @@ test('set refuses what is not an address', () => {
 
 // Each open issue's status: `roadmap.mjs status` and `issueStatuses`.
 
-const { ISSUE_LIMIT, checkPage, issueStatuses, statusesOf } = await import('../plugins/devkit/scripts/roadmap.mjs');
+const { ISSUE_LIMIT, checkPage, issueStatuses, statusesOf, statusLine } = await import('../plugins/devkit/scripts/roadmap.mjs');
 const { claim } = await import('../plugins/devkit/scripts/lib/work.mjs');
 const { fakeExec } = await import('./helpers.mjs');
 
@@ -74,13 +74,14 @@ test('each open issue\'s status comes from the board, its labels and the open pu
     'gh issue list --repo o/n --state open --limit 500 --json number,title,labels,url': JSON.stringify(ISSUES),
     'gh pr list --repo o/n --state open --json number,headRefName,body,isDraft,statusCheckRollup': JSON.stringify(PRS),
   });
+  const gaps = { type: null, area: null, classificationProblems: ['missing type', 'missing area'] };
   assert.deepEqual(issueStatuses(p.dir, p.data, exec), [
-    { number: 48, title: 'The lighter workflow', url: url(48), status: 'building', chip: 'st-building', pullRequest: null, draft: null, checks: null },
-    { number: 49, title: 'Ticks on the roadmap', url: url(49), status: 'waiting on you', chip: 'st-waiting', pullRequest: 61, draft: false, checks: null },
-    { number: 50, title: 'Deploy steps', url: url(50), status: 'merged', chip: 'st-merged', pullRequest: null, draft: null, checks: null },
-    { number: 51, title: 'An old start', url: url(51), status: 'stale', chip: 'st-stale', pullRequest: null, draft: null, checks: null },
-    { number: 52, title: 'Not begun', url: url(52), status: 'not started', chip: 'st-not-started', pullRequest: null, draft: null, checks: null },
-    { number: 53, title: 'Waiting, no pull request', url: url(53), status: 'waiting on you', chip: 'st-waiting', pullRequest: null, draft: null, checks: null },
+    { ...gaps, number: 48, title: 'The lighter workflow', url: url(48), status: 'building', chip: 'st-building', pullRequest: null, draft: null, checks: null },
+    { ...gaps, number: 49, title: 'Ticks on the roadmap', url: url(49), status: 'waiting on you', chip: 'st-waiting', pullRequest: 61, draft: false, checks: null },
+    { ...gaps, number: 50, title: 'Deploy steps', url: url(50), status: 'merged', chip: 'st-merged', pullRequest: null, draft: null, checks: null },
+    { ...gaps, number: 51, title: 'An old start', url: url(51), status: 'stale', chip: 'st-stale', pullRequest: null, draft: null, checks: null },
+    { ...gaps, number: 52, title: 'Not begun', url: url(52), status: 'not started', chip: 'st-not-started', pullRequest: null, draft: null, checks: null },
+    { ...gaps, number: 53, title: 'Waiting, no pull request', url: url(53), status: 'waiting on you', chip: 'st-waiting', pullRequest: null, draft: null, checks: null },
   ]);
 });
 
@@ -300,4 +301,26 @@ test('the template keeps ticks with the page, sends "Start: #a, #b" through the 
 
 test('the template names no project', () => {
   assert.doesNotMatch(template(), /japanese|carpentry|timber|joinery|nsb|jasonrobertfox/i);
+});
+
+test('status flags unclassified feedback, conflicting areas and verification left after delivery', () => {
+  const make = (number, title, names) => ({ number, title, labels: names.map((name) => ({ name })), url: url(number) });
+  const exec = fakeExec({
+    'gh issue list': JSON.stringify([
+      make(12, 'Simplify the editor', ['area:Editor', 'type:UX improvement', 'finished']),
+      make(15, 'Replace the editor model', ['type:architecture', 'area:Editor', 'area:Settings']),
+      make(19, 'Still verify saved drafts on a phone', ['type:validation', 'area:Editor']),
+      make(20, 'Feedback on the save button', ['feedback', 'bug']),
+    ]),
+    'gh pr list': '[]',
+  });
+  const rows = statusesOf('o/n', [{ issues: [15] }], exec);
+  assert.deepEqual(rows.map(({ number, type, area, status }) => [number, type, area, status]), [
+    [12, 'UX improvement', 'Editor', 'merged'], [15, 'architecture', null, 'building'],
+    [19, 'validation', 'Editor', 'not started'], [20, null, null, 'not started'],
+  ]);
+  assert.match(statusLine(rows[0]), /type:UX improvement.*area:Editor/);
+  assert.match(statusLine(rows[1]), /multiple area labels/);
+  assert.match(statusLine(rows[3]), /missing type.*missing area/);
+  assert.equal(exec.calls.length, 2);
 });

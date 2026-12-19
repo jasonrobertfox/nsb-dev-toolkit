@@ -18,7 +18,8 @@ const url = (n) => `https://github.com/o/n/issues/${n}`;
 /** An open issue as `roadmap.mjs status` gives it. */
 const open = (number, status = 'not started', more = {}) => ({
   number, title: `Issue ${number}`, url: url(number), status, chip: { building: 'st-building', 'waiting on you': 'st-waiting', merged: 'st-merged', stale: 'st-stale', 'not started': 'st-not-started' }[status],
-  pullRequest: null, draft: null, checks: null, ...more,
+  pullRequest: null, draft: null, checks: null,
+  area: [12, 15].includes(number) ? 'Accounts' : 'Reports', type: 'feature', ...more,
 });
 const draw = (label, x = 10) => ({ label, shapes: `<rect class="f" x="${x}" y="10" width="40" height="40"/>` });
 
@@ -40,7 +41,7 @@ function items(over = {}) {
     ...over,
   };
 }
-const statuses = () => [open(9, 'merged'), open(12, 'waiting on you', { pullRequest: 30 }), open(15), open(21, 'building'), open(23)];
+const statuses = () => [open(9, 'merged'), open(12, 'waiting on you', { pullRequest: 30 }), open(15), open(21, 'building'), open(23, 'building')];
 const build = (over, list = statuses()) => buildRoadmap(items(over), list, { repo: 'o/n', template: TEMPLATE });
 
 test('a page built from its items keeps the form, takes the template off its sample mark and is titled after the project', () => {
@@ -74,16 +75,15 @@ test('merged items go crossed off into the merged group after the proposal, with
   assert.doesNotMatch(html, /data-issue="9"/);
 });
 
-test('the tiles count the chips: what is live, building (with the stale), waiting on Jason, not started', () => {
-  // The chips on the page are counted: an item's lead issue, not the ones it carries (#23).
+test('the tiles count every issue once, including #23 shown with #21', () => {
   const tilesOf = (html) => /<div class="status">([\s\S]*?)<\/div>\n+<nav>/.exec(html)[1];
   const tiles = tilesOf(build({ byHand: 'the mail key' }));
   assert.match(tiles, /<b>v0\.3\.0<\/b><span>live since 2026-12-01, commit 1a2b3c4<\/span>/);
-  assert.match(tiles, /<b>1 building<\/b><span>#21<\/span>/);
+  assert.match(tiles, /<b>2 building<\/b><span>#21 and #23<\/span>/);
   assert.match(tiles, /<b>1 waits on you<\/b><span>#12, its pull request #30 open<\/span>/);
   assert.match(tiles, /<b>1 not started<\/b><span>#15; by hand: the mail key<\/span>/);
   const stale = tilesOf(build({}, statuses().map((s) => (s.number === 15 ? open(15, 'stale') : s))));
-  assert.match(stale, /<b>1 building<\/b><span>#21, with 1 stale: #15<\/span>/);
+  assert.match(stale, /<b>2 building<\/b><span>#21 and #23, with 1 stale: #15<\/span>/);
   assert.match(stale, /<b>0 not started<\/b><span>none<\/span>/);
 });
 
@@ -139,11 +139,11 @@ test('a title with $ in it is written as it is', () => {
   assert.match(build({ project: 'Price $& more' }), /<title>Price \$&amp; more roadmap<\/title>/);
 });
 
-test('it refuses, naming each: an open issue on no item, an item not open, an issue twice, a group it does not know', () => {
+test('it refuses, naming each: an open issue on no item, an item not open, an issue twice, an unknown linked issue', () => {
   assert.throws(() => build({}, [...statuses(), open(40)]), /#40 is open but on no item/);
   assert.throws(() => build({}, statuses().filter((s) => s.number !== 15)), /#15 is not an open issue/);
   assert.throws(() => build({ items: [...items().items, { issue: 23, group: 'reports', about: 'x', drawing: draw('Another', 50) }] }), /#23 is on the page twice/);
-  assert.throws(() => build({ items: items().items.map((i) => (i.issue === 15 ? { ...i, group: 'billing' } : i)) }), /#15's group "billing" is not one of accounts, reports/);
+  assert.throws(() => build({ items: items().items.map((i) => (i.issue === 15 ? { ...i, with: [404] } : i)) }), /#404 is not an open issue/);
 });
 
 test('it refuses a drawing that is missing, unlabelled, the same as another, or carries a script or a picture', () => {
@@ -169,5 +169,42 @@ test('build on the command line refuses a file it cannot read, in one line', () 
     assert.equal(r.status, 1, args.join(' '));
     assert.match(r.stderr, /items|build <items\.json>/);
     assert.doesNotMatch(r.stderr, /\n\s+at /);
+  }
+});
+
+test('area labels override old group choices, with one type per item and one count per issue', () => {
+  const list = statuses().map((s) => {
+    if (s.number === 12) return { ...s, type: 'UX improvement', area: 'Editor' };
+    if (s.number === 15) return { ...s, type: 'architecture', area: 'Editor' };
+    return s;
+  });
+  const hints = [...items().groups, { id: 'another', name: 'Reports' }];
+  const groups = groupItems(items().items, hints, new Map(list.map((s) => [s.number, s])));
+  assert.deepEqual(groups.map((g) => [g.name, g.items.map((i) => i.issue)]), [['Reports', [21]], ['Editor', [12, 15]]]);
+  const html = build({ groups: hints }, list);
+  assert.match(html, /<span class="tag">UX improvement<\/span>/);
+  assert.match(html, /<span class="tag">architecture<\/span>/);
+  assert.match(html, /feature \(2\)/);
+  assert.doesNotMatch(html, /feature \(3\)|>Accounts</);
+  assert.equal((html.match(/class="num">#21</g) ?? []).length, 1);
+});
+
+test('a missing area stays visible, and an area with markup is only text even without group metadata', () => {
+  const list = statuses().map((s) => {
+    if (s.number === 15) return { ...s, area: null, type: null };
+    if (s.number === 12) return { ...s, area: '<Editor & tools>' };
+    return s;
+  });
+  const html = build({ groups: [], items: items().items.map(({ group, ...item }) => item) }, list);
+  assert.match(html, /<h2 [^>]*>Unclassified<\/h2>[\s\S]*class="num">#15</);
+  assert.match(html, /<h2 [^>]*>&lt;Editor &amp; tools&gt;<\/h2>/);
+  assert.match(html, /<span class="tag">Missing type<\/span>/);
+  assert.deepEqual(checkPage(html), []);
+});
+
+test('a linked issue with its own area, type or status needs its own row', () => {
+  for (const change of [{ area: 'Accounts' }, { type: 'bug' }, { status: 'merged' }]) {
+    const list = statuses().map((s) => (s.number === 23 ? { ...s, ...change } : s));
+    assert.throws(() => build({}, list), /#23.*own item/);
   }
 });
