@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// The four status labels on a repo's issues, and moving a repo off the old ones.
+// Status labels and the separate work type and area of each issue.
 // Usage: node labels.mjs ensure --repo <owner/name>
 //        node labels.mjs set <issue> <status> --repo <owner/name>
+//        node labels.mjs classify <issue> "<work type>" "<area>" --repo <owner/name>
 
 import { isMain } from './lib/main.mjs';
 import { run } from './lib/run.mjs';
@@ -24,6 +25,75 @@ export const RETIRED_LABELS = Object.freeze({ 'handed-over': 'building', 'in-rel
 /** Every label a status replaces: the other statuses and the old ones. */
 const othersThan = (status) => [...STATUS_LABELS, ...Object.keys(RETIRED_LABELS)].filter((label) => label !== status);
 
+const listLabels = (repo, exec) => JSON.parse(exec('gh', ['label', 'list', '--repo', repo, '--json', 'name,description', '--limit', '1000']));
+
+/** Work types describe outcomes, independently of branch kinds and status. */
+export const WORK_TYPES = Object.freeze([
+  'UX improvement', 'architecture', 'feature', 'bug', 'content', 'validation', 'maintenance', 'research',
+]);
+
+const workType = (value) => WORK_TYPES.find((t) => t.toLowerCase() === value.toLowerCase());
+const validArea = (value) => value.length > 0 && !/[,"\r\n]/.test(value);
+const keyOf = (name) => name.toLowerCase().replace(/^(type|area):\s*/, '$1:').trimEnd();
+const classified = (labels) => labels.map((l) => l.name).filter((name) => /^(type|area):/i.test(name));
+
+/** Read GitHub labels without guessing between conflicting assignments. */
+export function classificationOf(labels = []) {
+  const names = classified(labels);
+  const classificationProblems = [];
+  function one(kind, parse) {
+    const matches = names.filter((name) => keyOf(name).startsWith(`${kind}:`));
+    if (matches.length !== 1) {
+      classificationProblems.push(matches.length ? `multiple ${kind} labels` : `missing ${kind}`);
+      return null;
+    }
+    const value = parse(matches[0].slice(kind.length + 1).trim());
+    if (!value) classificationProblems.push(`invalid ${kind}`);
+    return value || null;
+  }
+  return { type: one('type', workType), area: one('area', (v) => validArea(v) && v), classificationProblems };
+}
+
+/**
+ * Apply just the differences to an issue. Keep the repo's spelling, including
+ * a space after the prefix. A repeat never creates, edits or comments.
+ * @param {string} repo
+ * @param {number} issue
+ * @param {string} type
+ * @param {string} area
+ * @param {Exec} exec
+ */
+export function classifyIssue(repo, issue, type, area, exec = run) {
+  const canonical = workType(type.trim());
+  if (!canonical) throw new Error(`unknown work type: use ${WORK_TYPES.join(', ')}`);
+  if (!validArea(area.trim())) throw new Error('give an area name without commas, quotes or line breaks');
+  const { labels } = JSON.parse(exec('gh', ['issue', 'view', String(issue), '--repo', repo, '--json', 'labels']));
+  const current = classified(labels);
+  const desired = [`type:${canonical}`, `area:${area.trim()}`];
+  const matches = (label) => (name) => keyOf(name) === keyOf(label);
+  const keep = desired.map((label) => current.find(matches(label)));
+  const remove = current.filter((name) => !keep.includes(name));
+  // gh issue edit splits on commas. Never let a malformed old label remove an unrelated one.
+  if (remove.some((name) => /[,"\r\n]/.test(name))) throw new Error(`#${issue} has a label unsafe to remove as a list`);
+  const add = [];
+  if (keep.includes(undefined)) {
+    const existing = classified(listLabels(repo, exec));
+    for (const [i, label] of desired.entries()) {
+      if (keep[i]) continue;
+      const found = existing.find(matches(label));
+      if (!found) {
+        exec('gh', ['label', 'create', label, '--repo', repo, '--color', i === 0 ? 'dcebf2' : 'e2d2ad',
+          '--description', i === 0 ? 'Primary work type' : 'Project area']);
+      }
+      add.push(found ?? label);
+    }
+  }
+  if (!add.length && !remove.length) return false;
+  exec('gh', ['issue', 'edit', String(issue), '--repo', repo,
+    ...(add.length ? ['--add-label', add.join(',')] : []), ...(remove.length ? ['--remove-label', remove.join(',')] : [])]);
+  return true;
+}
+
 /**
  * Bring a repo's status labels to the standard's four: an old label's open
  * issues move to the status it became and the old label is deleted, except
@@ -36,7 +106,7 @@ const othersThan = (status) => [...STATUS_LABELS, ...Object.keys(RETIRED_LABELS)
  * @returns {{ created: string[], moved: number[], removed: string[] }}
  */
 export function ensureLabels(repo, exec) {
-  const listed = JSON.parse(exec('gh', ['label', 'list', '--repo', repo, '--json', 'name,description', '--limit', '1000']));
+  const listed = listLabels(repo, exec);
   const existing = new Set(listed.map((label) => label.name));
   const moved = [];
   const removed = [];
@@ -111,8 +181,8 @@ function main(argv) {
   const rest = repoAt === -1 ? argv : argv.filter((_, i) => i !== repoAt && i !== repoAt + 1);
   const [command, ...args] = rest;
 
-  if (command !== 'ensure' && command !== 'set') {
-    throw new Error('usage: labels.mjs ensure|set ... --repo <owner/name>; the command must be ensure or set');
+  if (!['ensure', 'set', 'classify'].includes(command)) {
+    throw new Error('usage: labels.mjs ensure|set|classify ... --repo <owner/name>; use ensure or set for status, classify for type and area');
   }
   if (!repo || repo.startsWith('--')) throw new Error('--repo needs an owner/name');
 
@@ -129,7 +199,13 @@ function main(argv) {
 
   const [issueText, status] = args;
   if (!/^[1-9]\d*$/.test(issueText ?? '')) {
-    throw new Error(`set needs an issue number, not "${issueText ?? ''}"`);
+    throw new Error(`${command} needs an issue number, not "${issueText ?? ''}"`);
+  }
+  if (command === 'classify') {
+    if (args.length !== 3) throw new Error('classify needs an issue number, work type and area name');
+    const changed = classifyIssue(repo, Number(issueText), args[1], args[2]);
+    console.log(`#${issueText} ${changed ? 'classified' : 'unchanged'}`);
+    return;
   }
   setStatus(repo, Number(issueText), status, run);
   console.log(`#${issueText} is now ${status}`);

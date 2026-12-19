@@ -160,3 +160,70 @@ test('setStatus still fails when the status itself is not a label of the repo', 
   };
   assert.throws(() => setStatus('o/n', 7, 'finished', exec), /'finished' not found/);
 });
+
+const { classifyIssue, classificationOf } = await import('../plugins/devkit/scripts/labels.mjs');
+const labels = (...names) => names.map((name) => ({ name }));
+
+test('one valid type and area are independent of workflow labels, including an unprefixed bug', () => {
+  assert.deepEqual(classificationOf(labels('bug', 'building', 'area:Editing', 'type:UX improvement')), {
+    type: 'UX improvement', area: 'Editing', classificationProblems: [],
+  });
+  assert.deepEqual(classificationOf(labels('type:feat', 'area:  ')).classificationProblems, ['invalid type', 'invalid area']);
+  assert.deepEqual(classificationOf(labels('type:bug', 'type:feature', 'area:One', 'area:Two')), {
+    type: null, area: null, classificationProblems: ['multiple type labels', 'multiple area labels'],
+  });
+  assert.deepEqual(classificationOf(labels('bug', 'feature', 'feedback')).classificationProblems, ['missing type', 'missing area']);
+});
+
+test('the editor workflow and model use one area, and another agent picking them up writes nothing', () => {
+  const issues = new Map([[12, ['planned', 'feedback']], [15, ['building']]]);
+  const repoLabels = new Set(['area:Editor', 'planned', 'feedback', 'building']);
+  const writes = [];
+  const exec = (cmd, args) => {
+    assert.equal(cmd, 'gh');
+    const [kind, action, id] = args;
+    const current = issues.get(Number(id));
+    if (kind === 'issue' && action === 'view') return JSON.stringify({ labels: labels(...current) });
+    if (kind === 'label' && action === 'list') return JSON.stringify(labels(...repoLabels));
+    writes.push(args);
+    if (kind === 'label' && action === 'create') repoLabels.add(id);
+    else if (kind === 'issue' && action === 'edit') {
+      assert.ok(!args.includes('--remove-label'));
+      current.push(...args[args.indexOf('--add-label') + 1].split(','));
+    } else assert.fail(args);
+    return '';
+  };
+  const pickUp = () => {
+    classifyIssue('o/n', 12, 'UX improvement', 'editor', exec);
+    classifyIssue('o/n', 15, 'architecture', 'Editor', exec);
+  };
+  pickUp();
+  assert.deepEqual(issues.get(12), ['planned', 'feedback', 'type:UX improvement', 'area:Editor']);
+  assert.deepEqual(issues.get(15), ['building', 'type:architecture', 'area:Editor']);
+  assert.deepEqual(writes.filter(([kind]) => kind === 'label').map((a) => a[2]), ['type:UX improvement', 'type:architecture']);
+  writes.length = 0;
+  pickUp();
+  assert.deepEqual(writes, []);
+});
+
+test('changed scope replaces only obsolete classifications and preserves existing label spelling', () => {
+  const exec = fakeExec({
+    'gh issue view 3': JSON.stringify({ labels: labels('building', 'external', 'type:bug', 'type:feature', 'area:Old') }),
+    'gh label list': JSON.stringify(labels('Type: Validation', 'area:Old')),
+    'gh label create': '', 'gh issue edit': '',
+  });
+  classifyIssue('o/n', 3, 'validation', 'File browser', exec);
+  assert.equal(exec.calls.filter((c) => c.startsWith('gh label create')).length, 1);
+  assert.match(exec.calls.find((c) => c.startsWith('gh label create')), /^gh label create area:File browser --repo o\/n /);
+  assert.deepEqual(exec.calls.filter((c) => c.startsWith('gh issue edit')),
+    ['gh issue edit 3 --repo o/n --add-label Type: Validation,area:File browser --remove-label type:bug,type:feature,area:Old']);
+});
+
+test('classification rejects branch kinds, empty areas and label-list injection before writing', () => {
+  for (const [type, area] of [['feat', 'Editor'], ['fix', 'Editor'], ['chore', 'Editor'], ['feature', '  '], ['bug', 'Editor,finished']]) {
+    const exec = fakeExec({});
+    assert.throws(() => classifyIssue('o/n', 1, type, area, exec), /work type|area name/);
+    assert.deepEqual(exec.calls, []);
+  }
+  assert.match(cli('classify', '7', 'feat', 'Editor', '--repo', 'o/n').stderr, /work type/);
+});
