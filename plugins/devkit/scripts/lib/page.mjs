@@ -49,6 +49,19 @@ export function fillTemplate(template, { title, main }) {
 }
 
 /**
+ * The template's own line that starts with `start` (its send bar, its lead),
+ * so a built page carries the template's words for it, not a copy.
+ * @param {string} template
+ * @param {string} start
+ * @returns {string}
+ */
+export function lineOf(template, start) {
+  const line = template.split(/\r?\n/).find((l) => l.startsWith(start));
+  if (!line) throw new Error(`the template has no line starting ${start}`);
+  return line;
+}
+
+/**
  * A session's JSON file, read and parsed, or an error saying in one line what is wrong.
  * @param {string | undefined} file
  * @param {string} what what the file is, e.g. "items file"

@@ -16,7 +16,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { addressCli, addressFile, readAddress, setAddress } from './lib/address.mjs';
 import { isMain } from './lib/main.mjs';
-import { escapeHtml, fillTemplate, outFile, readJson, svgOf, words } from './lib/page.mjs';
+import { escapeHtml, fillTemplate, lineOf, outFile, readJson, svgOf, words } from './lib/page.mjs';
 import { projectSettings } from './lib/project.mjs';
 import { run } from './lib/run.mjs';
 import { readWork } from './lib/work.mjs';
@@ -362,8 +362,7 @@ export function buildRoadmap(input, statuses, { repo, template = readFileSync(TE
   const main = [
     `<p class="soft">${escapeHtml(input.project)} · ${words(input.byline ?? '')}</p>`,
     `<h1>Outstanding work${live ? ` after ${escapeHtml(live)}` : ''}</h1>`,
-    '<p>Everything left, numbered by its issue so you can answer by voice: "#12, yes, by link". Tick the ones to build and press <b>Send to Claude</b>. '
-      + 'The backlog\'s order is this page\'s suggestion, not a milestone\'s.</p>',
+    lineOf(template, '<p>Everything left'),
     '',
     `<div class="status">\n${tilesHtml(input, leads)}\n</div>`,
     '',
@@ -376,8 +375,7 @@ export function buildRoadmap(input, statuses, { repo, template = readFileSync(TE
     ...proposal,
     ...(merged.length ? ['', '<h2 id="done">Merged, shipping next</h2>', list(merged)] : []),
     '',
-    '<div class="sendbar" id="sendbar"><span id="ticked">Ticked: none</span><button type="button" id="send" disabled>Send to Claude</button>'
-      + '<span id="msg">Ticks are kept with this page as you go.</span></div>',
+    lineOf(template, '<div class="sendbar"'),
   ].join('\n');
   const html = fillTemplate(template, { title: `${input.project} roadmap`, main });
   const left = checkPage(html);
