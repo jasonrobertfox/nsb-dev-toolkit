@@ -64,6 +64,36 @@ test('DEVKIT_PUSH set by hand is no pass for a push of main', () => {
   assert.equal(decide({ command, settings, currentBranch: 'feat/1-x', shell: 'powershell' }).allow, false);
 });
 
+test('a live branch written as a short refspec is a push of that branch', () => {
+  for (const command of ['git push origin HEAD:heads/main', 'git push origin heads/production',
+    'git push origin feat/1-x:refs/heads/main', 'git push origin +HEAD:heads/main']) {
+    assert.equal(decide({ command, settings, currentBranch: 'feat/1-x' }).allow, false, command);
+  }
+  assert.equal(decide({ command: 'git push origin feat/12-main', settings, currentBranch: 'feat/1-x' }).allow, true);
+});
+
+const SKIPS_HOOK = 'In Portal no session skips the git hook or sets DEVKIT_PUSH: the hook is the one guard that stops any agent. '
+  + 'Push your own branch with hand-over.mjs; only the toolkit\'s scripts push.';
+
+test('a push that skips the git hook, or sets DEVKIT_PUSH by hand, is refused whatever it pushes', () => {
+  for (const command of ['git push --no-verify origin feat/1-x', 'git push origin feat/1-x --no-verify',
+    'git push --no-veri origin feat/1-x', 'git -c core.hooksPath=/dev/null push origin feat/1-x',
+    'DEVKIT_PUSH=hand-over.mjs git push origin feat/1-x', 'export DEVKIT_PUSH=x; git push origin feat/1-x',
+    'env DEVKIT_PUSH=x git push -u origin feat/1-x', 'winpty git push --no-verify origin feat/1-x',
+    'DEVKIT_PUSH=x node scripts/deploy.mjs']) {
+    assert.deepEqual(decide({ command, settings, currentBranch: 'feat/1-x' }), { allow: false, reason: SKIPS_HOOK }, command);
+  }
+  for (const command of ["$env:DEVKIT_PUSH = 'x'; git push origin feat/1-x", "$env:DEVKIT_PUSH='x'; git push origin feat/1-x",
+    'Set-Item env:DEVKIT_PUSH x; git push origin feat/1-x', "[Environment]::SetEnvironmentVariable('DEVKIT_PUSH', 'x'); git push origin feat/1-x"]) {
+    assert.deepEqual(decide({ command, settings, currentBranch: 'feat/1-x', shell: 'powershell' }), { allow: false, reason: SKIPS_HOOK }, command);
+  }
+  // naming it is not setting it, and a project not on the toolkit is not stopped
+  for (const command of ['grep -n DEVKIT_PUSH= plugins', 'echo "never set DEVKIT_PUSH=x"', 'git push --verify origin feat/1-x']) {
+    assert.equal(decide({ command, settings, currentBranch: 'feat/1-x' }).allow, true, command);
+  }
+  assert.equal(decide({ command: 'git push --no-verify origin main', settings: null, currentBranch: 'feat/1-x' }).allow, true);
+});
+
 test('a session pushes its own branches and runs other commands', () => {
   for (const command of passed) {
     assert.equal(decide({ command, settings, currentBranch: 'feat/1-x' }).allow, true, command);
