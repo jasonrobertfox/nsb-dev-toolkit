@@ -5,7 +5,7 @@ Every one of Jason's projects works this way. This page is for every session; `B
 ## Sessions
 
 - Two kinds: work sessions, each making one change Jason asked for, and the Architect, one standing session he starts when he wants it. There is no release role.
-- Every session starts with a line naming the Architect, the open release, the work in flight and its own id, and knows where it stands before it changes anything.
+- Every session starts with a line naming the Architect, the open release, the work in flight and its own id, and saying when the project is on the old toolkit rules (then Jason says "refresh"); it knows where it stands before it changes anything.
 - Work starts only on Jason's word, with no milestone first, and only a request to change something starts it: a question, a look around or talk about an idea gets an answer and nothing else (no issue, no branch, no claim). An idea goes to the roadmap page or its issue only when he says to keep it. Each session talks to him in its own chat; sessions do not report to each other.
 - Use Claude Code's own tools first: app sessions and worktrees, the pull-request tools, `/code-review`, `/security-review`, the archive after a merge. The toolkit keeps only what they lack: the push guard, the board, the merge's checks, the release and the ship.
 - A session never offers what it cannot do: a merge, a ship, a tool it lacks.

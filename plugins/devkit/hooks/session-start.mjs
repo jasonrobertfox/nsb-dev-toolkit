@@ -6,14 +6,16 @@
 // this clone, the open release and the work in flight on the board.
 // Usage (as a hook, the hook's JSON on stdin): node session-start.mjs --data <dir>
 // What it prints goes into the session's context. It reads local git only,
-// writes nothing, and never calls the network. It never says a project is
-// behind the toolkit: a toolkit release asks nothing of a project.
+// writes nothing, and never calls the network. Where refresh would change the
+// project, from its local files only (refresh.mjs's localChanges), it says
+// once that the project is on the old toolkit rules.
 // Any error prints nothing and exits 0.
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { hookStatus } from '../scripts/git-hook.mjs';
+import { localChanges } from '../scripts/refresh.mjs';
 import { isMain } from '../scripts/lib/main.mjs';
 import { projectSettings } from '../scripts/lib/project.mjs';
 import { readArchitect } from '../scripts/lib/role.mjs';
@@ -95,11 +97,12 @@ function projectLines({ settings, architect, sessionId, hook, installCommand }) 
  * @param {{ settings: Settings | null, sessionId: string,
  *   isGitHubRepo: boolean, openRelease?: string | null, settingsProblems?: string[],
  *   work?: { branch: string, paths: string[], state: string }[], branch?: string | null,
- *   architect?: Role | null, hook?: { state: string, inWorkTree: boolean } | null, installCommand?: string }} input
+ *   architect?: Role | null, hook?: { state: string, inWorkTree: boolean } | null, installCommand?: string, oldRules?: boolean }} input
+ *   `oldRules`: refresh would change the project, from its local files
  * @returns {string}
  */
 export function startLine({ settings, sessionId, isGitHubRepo, openRelease, settingsProblems, work, branch,
-  architect, hook, installCommand }) {
+  architect, hook, installCommand, oldRules = false }) {
   if (!isGitHubRepo) return '';
   const lines = [];
 
@@ -109,6 +112,7 @@ export function startLine({ settings, sessionId, isGitHubRepo, openRelease, sett
     lines.push(`devkit: this project is not on the toolkit. To adopt it, say ${ADOPT}.`);
   } else {
     lines.push(...projectLines({ settings, architect, sessionId, hook, installCommand }));
+    if (oldRules) lines.push('This project is on the old toolkit rules: say refresh.');
     if (openRelease) lines.push(`Open release: ${openRelease}`);
   }
 
@@ -215,6 +219,15 @@ async function readStdin() {
   return text;
 }
 
+/** Whether refresh would change the project, from local files only; a failure to tell says nothing. */
+function isOld(project) {
+  try {
+    return localChanges(project).length > 0;
+  } catch {
+    return false;
+  }
+}
+
 async function main(argv) {
   const dataAt = argv.indexOf('--data');
   const data = dataAt === -1 ? undefined : argv[dataAt + 1];
@@ -250,6 +263,7 @@ async function main(argv) {
     architect: settings ? architectOrNull(data, settings.repo) : null,
     hook: settings ? hookOrNull(project) : null,
     installCommand: `node "${gitHook}" install --cwd .`,
+    oldRules: settings ? isOld(project) : false,
   });
   process.stdout.write(text);
 }

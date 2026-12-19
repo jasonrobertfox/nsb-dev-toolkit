@@ -9,7 +9,8 @@ import { startLine } from '../plugins/devkit/hooks/session-start.mjs';
 import { install } from '../plugins/devkit/scripts/git-hook.mjs';
 import { recordArchitect } from '../plugins/devkit/scripts/lib/role.mjs';
 import { claim, workFile } from '../plugins/devkit/scripts/lib/work.mjs';
-import { filledSection } from '../plugins/devkit/scripts/lib/section.mjs';
+import { filledAgentsSection, filledSection } from '../plugins/devkit/scripts/lib/section.mjs';
+import { run } from '../plugins/devkit/scripts/lib/run.mjs';
 import { developAhead, tempRepo } from './helpers.mjs';
 
 const HOOK = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'devkit', 'hooks', 'session-start.mjs');
@@ -56,6 +57,13 @@ test('a project: the acronym, the Architect, and once that a work session merges
   assert.equal(text.split(MERGES).length, 2, 'said once');
   assert.match(text, /Session id: abc/);
   assert.doesNotMatch(text, /release role|release manager|Integrator|managed|basics|ships|git hook|behind|\/devkit:refresh/);
+});
+
+test('a project not current with the toolkit gets one line saying so; a current one nothing', () => {
+  const old = startLine({ ...base, oldRules: true });
+  assert.equal(old.split('\n').filter((l) => l === 'This project is on the old toolkit rules: say refresh.').length, 1);
+  assert.doesNotMatch(startLine(base), /old toolkit rules/);
+  assert.doesNotMatch(startLine({ ...base, settings: null, oldRules: true }), /old toolkit rules/, 'a project not on the toolkit is told to adopt it');
 });
 
 test('no Architect recorded, and a session that is the Architect', () => {
@@ -116,7 +124,7 @@ test('every case is seven lines at most', () => {
   const cases = [
     { ...base, settings: null },
     { ...base, settings: null, settingsProblems: ['x'] },
-    { ...base, openRelease: 'develop, 1 commit not on main yet', hook: { state: 'out of date', inWorkTree: false } },
+    { ...base, openRelease: 'develop, 1 commit not on main yet', hook: { state: 'out of date', inWorkTree: false }, oldRules: true },
     { ...base, architect: null, openRelease: 'release/v0.1.0' },
   ];
   const work = [bills, login, bills, login, bills];
@@ -227,11 +235,37 @@ test('the hook names a release known only as origin/release/v0.3.0', () => {
   assert.match(says(hook(data, start(dir))), /Open release: release\/v0\.3\.0\n/);
 });
 
-test('the hook says nothing of the toolkit for settings on an old one, or a section that differs from the template', () => {
-  const { dir, data } = gitHubRepo(null);
-  writeSettings(dir, { toolkit: '0.0.1', project: 'Portal', repo: 'o/n', commands: { check: 'x' } });
-  writeFileSync(join(dir, 'CLAUDE.md'), '# Portal\n\n<!-- devkit:start -->\n- An older rule.\n<!-- devkit:end -->\n');
-  assert.doesNotMatch(says(hook(data, start(dir))), /behind|toolkit \d|\/devkit:refresh/);
+const OLD = 'This project is on the old toolkit rules: say refresh.';
+/** A project current with the toolkit on local files: its settings, both sections and the git hooks. */
+function currentRepo() {
+  const repo = gitHubRepo();
+  const filled = { ...SETTINGS_FILE, branches: { main: 'main', develop: 'develop', production: null } };
+  writeSettings(repo.dir, filled);
+  writeFileSync(join(repo.dir, 'CLAUDE.md'), `# Portal\n\n${filledSection(filled)}`);
+  writeFileSync(join(repo.dir, 'AGENTS.md'), filledAgentsSection(filled));
+  install(repo.dir);
+  return repo;
+}
+
+test('the hook says, from local files only, when the project is on the old toolkit rules: refresh would change it, or the rules check names a line', () => {
+  const current = currentRepo();
+  assert.doesNotMatch(says(hook(current.data, start(current.dir))), /old toolkit rules/);
+  // A section that differs from the template.
+  const lagging = currentRepo();
+  writeFileSync(join(lagging.dir, 'CLAUDE.md'), '# Portal\n\n<!-- devkit:start -->\n- An older rule.\n<!-- devkit:end -->\n');
+  assert.ok(says(hook(lagging.data, start(lagging.dir))).includes(`${OLD}\n`));
+  // Settings with keys refresh takes out.
+  const dropped = currentRepo();
+  writeSettings(dropped.dir, { ...SETTINGS_FILE, branches: { main: 'main', develop: 'develop', production: null }, roles: 'split', level: 'managed' });
+  assert.ok(says(hook(dropped.data, start(dropped.dir))).includes(OLD));
+  // A line the rules check names.
+  const retired = currentRepo();
+  writeFileSync(join(retired.dir, 'CLAUDE.local.md'), 'Ask the release manager.\n');
+  assert.ok(says(hook(retired.data, start(retired.dir))).includes(OLD));
+  // The git hooks missing.
+  const unhooked = currentRepo();
+  run('git', ['config', 'core.hooksPath', join(tempDir('devkit hooks '), 'none')], { cwd: unhooked.dir });
+  assert.ok(says(hook(unhooked.data, start(unhooked.dir))).includes(OLD));
 });
 
 test('the hook writes no record of the session', () => {

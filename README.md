@@ -21,7 +21,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       ARCHITECT.md                      the Architect's rules: Jason's front desk, the roadmap, starting sessions, the release
       config.json                       the owner, the projects folder and "private", for new projects, and the shared NSB packages a project is checked against
       hooks/hooks.json                  which hook runs when
-      hooks/session-start.mjs           the line every session starts with: the Architect, the open release, work in flight, session id
+      hooks/session-start.mjs           the line every session starts with: the Architect, the open release, work in flight, session id, and old toolkit rules
       hooks/guard.mjs                   stops a push to main, develop or production, a raw gh pr merge, a guarded command or an edit in the main checkout, from any session
       hooks/pre-push.mjs                the git hook any agent meets: a push of main, develop or production goes only with DEVKIT_PUSH, which the toolkit's scripts set
       hooks/commit-msg.mjs              the git hook that refuses a commit message out of the one form: one plain sentence, its own Reports: #n

@@ -181,6 +181,27 @@ function plan(read, drop, adopted) {
 const ADOPT_FLAGS = '--project, --repo, --acronym and --check';
 
 /**
+ * What refresh would change in a checkout, from its local files only (no
+ * fetch, no GitHub): its sections and settings against the templates, the
+ * same plan refresh writes from; the git hooks; and the lines the rules check
+ * names. None when the checkout is current. The session-start line reads it.
+ * @param {string} dir a checkout's top folder
+ * @param {{ home?: string, exec?: Exec }} [opts]
+ * @returns {string[]}
+ */
+export function localChanges(dir, { home, exec = run } = {}) {
+  const { ref } = projectSettings(dir, exec);
+  const seen = plan((file) => projectFile(dir, ref, file, exec), false, null);
+  const hook = hookStatus(dir, exec);
+  const rules = rulesCheck(dir, { home, exec }).findings;
+  return [
+    ...seen.changes,
+    ...(hook.state !== 'installed' && !hook.inWorkTree ? ['the git hooks'] : []),
+    ...(rules.length ? [`${rules.length} line${rules.length === 1 ? '' : 's'} the rules check names`] : []),
+  ];
+}
+
+/**
  * Bring the project to the current form. Without `apply` it only says what it
  * would do. Throws, with what to do, at a refusal.
  * @param {string} projectDir any folder of the project
