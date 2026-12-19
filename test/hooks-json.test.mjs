@@ -9,12 +9,65 @@ import { tempRepo } from './helpers.mjs';
 
 const pluginRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'devkit');
 const config = JSON.parse(readFileSync(join(pluginRoot, 'hooks', 'hooks.json'), 'utf8'));
-const entries = Object.entries(config.hooks).flatMap(([event, groups]) =>
-  groups.flatMap((group) => group.hooks.map((hook) => ({ event, hook }))));
+const allEntries = Object.entries(config.hooks).flatMap(([event, groups]) =>
+  groups.flatMap((group) => group.hooks.map((hook) => ({ event, group, hook }))));
+const entries = allEntries.filter(({ hook }) => hook.type === 'command');
 
-test('hooks.json registers exactly the SessionStart and PreToolUse hooks: nothing runs on each message', () => {
-  assert.deepEqual(Object.keys(config.hooks).sort(), ['PreToolUse', 'SessionStart']);
-  assert.equal(entries.length, 2);
+test('hooks.json registers SessionStart, PreToolUse and the Stop reply judge, one hook each', () => {
+  assert.deepEqual(Object.keys(config.hooks).sort(), ['PreToolUse', 'SessionStart', 'Stop']);
+  assert.equal(allEntries.length, 3);
+});
+
+// The judge is the one prompt hook. Claude Code reads a Stop prompt as a condition for
+// stopping, puts the hook input in $ARGUMENTS, and blocks with the reason while it fails.
+const SIGNS = [
+  ['Visual in words', 'Draw it'],
+  ['Open question', 'Give lettered options and a pick'],
+  ['Process question', 'Decide it and say so in a line'],
+  ['Expedient fix', "Fix forward, or show the bigger fix's size"],
+  ['One instance only', 'Say where else, or why nowhere'],
+  ['Custom over native', 'Use the native tool'],
+  ['Admin for the owner', 'Do it, or make it automatic'],
+];
+const judge = allEntries.find(({ event }) => event === 'Stop');
+
+test('the reply judge is a prompt hook on Stop, with no matcher and the default model', () => {
+  assert.equal(judge.hook.type, 'prompt');
+  assert.equal('matcher' in judge.group, false);
+  assert.equal('model' in judge.hook, false);
+  assert.ok(judge.hook.timeout > 0 && judge.hook.timeout <= 30, String(judge.hook.timeout));
+  assert.deepEqual(Object.keys(judge.hook).sort(), ['prompt', 'timeout', 'type']);
+});
+
+test('the judge reads the hook input and judges only the last reply', () => {
+  const { prompt } = judge.hook;
+  assert.equal(prompt.split('$ARGUMENTS').length, 2, 'names $ARGUMENTS once');
+  assert.match(prompt, /last_assistant_message/);
+});
+
+test('the judge is written as a stop condition that holds for its own correction', () => {
+  assert.match(judge.hook.prompt, /^The reply may stop when either:/);
+  assert.match(judge.hook.prompt, /\nA\. stop_hook_active in the hook input is true/);
+});
+
+test('the judge lists exactly the 7 signs of #55, numbered in order, each with its fix', () => {
+  const lines = judge.hook.prompt.split('\n').filter((line) => /^\d+\. /.test(line));
+  assert.equal(lines.length, SIGNS.length, lines.join('\n'));
+  SIGNS.forEach(([sign, fix], i) => {
+    assert.ok(lines[i].startsWith(`${i + 1}. ${sign}: `), lines[i]);
+    assert.ok(lines[i].endsWith(`→ ${fix}.`), lines[i]);
+  });
+});
+
+test('the judge is quiet: ordinary and doubtful replies pass, a fail is one short reason', () => {
+  const { prompt } = judge.hook;
+  assert.match(prompt, /When in doubt, it may stop\./);
+  assert.match(prompt, /the reason is the first sign it shows and its fix, in one short sentence/);
+  assert.doesNotMatch(prompt, /"ok"/, 'the answer format is Claude Code\'s own');
+});
+
+test('the judge stays short: it runs on every reply', () => {
+  assert.ok(judge.hook.prompt.split(/\s+/).length <= 260, `${judge.hook.prompt.split(/\s+/).length} words`);
 });
 
 test('the guard judges shell commands and file edits', () => {
