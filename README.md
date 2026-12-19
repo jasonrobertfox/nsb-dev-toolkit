@@ -66,6 +66,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       scripts/lib/run.mjs               runs a command and returns its output
       scripts/lib/section.mjs           the toolkit's CLAUDE.md and AGENTS.md sections, and the lines a project's lack of them
       scripts/lib/settings.mjs          reads and checks a project's .claude/dev-toolkit.json
+      scripts/lib/shell.mjs             reads a shell script for the commands it runs, never running it: for the deploy findings
       scripts/lib/work.mjs              reading and writing the board
       skills/start-feature/             a work session's start: the issue, the branch, the title, the claim
       skills/hand-over/                 /code-review, the pull request, Jason's look, and his merge
