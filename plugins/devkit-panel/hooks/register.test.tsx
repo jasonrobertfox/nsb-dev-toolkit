@@ -632,11 +632,13 @@ test('an issue waiting on his "merge it" names its pull request under its line, 
 })
 
 test('a pull request is named only for an issue waiting on him, and only where the repo is known', async ($, on) => {
+  const [portal, timber] = READING.projects
+  if (portal === undefined || timber === undefined) throw new Error('READING has two projects')
   const odd = {
     ...READING,
     projects: [
-      { ...READING.projects[0], items: READING.projects[0].items.map(i => ({ ...i, pullRequest: 62 })) },
-      { ...READING.projects[1], items: [{ ...READING.projects[1].items[0], status: 'waiting on you', pullRequest: 63 }] },
+      { ...portal, items: portal.items.map(i => ({ ...i, pullRequest: 62 })) },
+      { ...timber, items: [{ ...timber.items[0], status: 'waiting on you', pullRequest: 63 }] },
     ],
   }
   const { time } = sessions(on, READ_AT + 5_000, { 'standing-9': { at: READING.at, standing: odd } })
