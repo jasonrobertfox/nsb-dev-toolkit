@@ -236,11 +236,11 @@ export function handOver(projectDir, dataDir, {
   } catch {
     throw new Error(`origin has no ${onto} to rebase on: nothing was pushed`);
   }
-  let pushed = false;
+  let pushed;
   try {
     pushed = Boolean(git('ls-remote', '--heads', 'origin', `refs/heads/${branch}`));
-  } catch {
-    // origin cannot say: taken as never pushed
+  } catch (err) {
+    throw new Error(`origin can't be reached: nothing was pushed (${err.message.split('\n')[0]})`);
   }
   // Once pushed, the branch's commits stay as they are: the base is merged in, so nothing needs force (#43).
   const way = pushed ? 'merge' : 'rebase';

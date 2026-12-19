@@ -342,3 +342,17 @@ test('the hand-over says it waits on Jason\'s look and his "merge it", and names
   const done = handOver(w.tree, p.data, { tests: ['none'], dryRun: true, exec: gh() });
   assert.equal('level' in done, false);
 });
+
+test("origin that can't say whether the branch was pushed stops the hand-over, with nothing rebased or pushed", () => {
+  const p = project();
+  const w = piece(p, 'feat/12-bills', { issues: [12] });
+  const head = w.git('rev-parse', 'HEAD');
+  const fake = gh();
+  const exec = (cmd, args, opts) => {
+    if (cmd === 'git' && args[0] === 'ls-remote') throw new Error('fatal: unable to access origin');
+    return fake(cmd, args, opts);
+  };
+  assert.throws(() => handOver(w.tree, p.data, { tests: ['none'], exec, runTest: tests() }), /origin can't be reached: nothing was pushed/);
+  assert.equal(w.git('rev-parse', 'HEAD'), head);
+  assert.equal(onOrigin(p, 'feat/12-bills'), null);
+});
