@@ -129,6 +129,16 @@ test('the words are text: markup in them shows as written', () => {
   assert.match(html, /<p>A &lt;b&gt;bold&lt;\/b&gt; &amp; plain line\.<\/p>/);
 });
 
+test('it refuses a with or tags that is not a list, naming the item', () => {
+  const one = (over) => ({ items: items().items.map((i) => (i.issue === 21 ? { ...i, ...over } : i)) });
+  assert.throws(() => build(one({ with: 23 })), /#21's with must be a list of issue numbers/);
+  assert.throws(() => build(one({ tags: 'large' })), /#21's tags must be a list of words/);
+});
+
+test('a title with $ in it is written as it is', () => {
+  assert.match(build({ project: 'Price $& more' }), /<title>Price \$&amp; more roadmap<\/title>/);
+});
+
 test('it refuses, naming each: an open issue on no item, an item not open, an issue twice, a group it does not know', () => {
   assert.throws(() => build({}, [...statuses(), open(40)]), /#40 is open but on no item/);
   assert.throws(() => build({}, statuses().filter((s) => s.number !== 15)), /#15 is not an open issue/);
@@ -143,6 +153,10 @@ test('it refuses a drawing that is missing, unlabelled, the same as another, or 
   assert.throws(() => build(swap(draw('A copy', 10))), /#15's drawing is the same as #12's/);
   assert.throws(() => build(swap({ label: 'x', shapes: '<rect onclick="go()"/>' })), /#15's drawing .*shapes only/);
   assert.throws(() => build(swap({ label: 'x', shapes: '<image href="a.png"/>' })), /#15's drawing .*shapes only/);
+  assert.throws(() => build(swap({ label: 'x', shapes: '<rect/></svg><form>' })), /#15's drawing .*shapes only/);
+  assert.throws(() => build(swap({ label: 'x', shapes: '<style>body{display:none}</style>' })), /#15's drawing .*shapes only/);
+  const kit = '<g><rect class="f"/><circle class="h"/><ellipse/><line/><path class="a"/><polygon/><polyline/><text class="x">A<tspan>b</tspan></text></g>';
+  assert.doesNotThrow(() => build(swap({ label: 'Every shape', shapes: kit })));
 });
 
 test('build on the command line refuses a file it cannot read, in one line', () => {

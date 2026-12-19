@@ -25,6 +25,10 @@ function faultsOf(input) {
   if (typeof input.title !== 'string' || !input.title.trim()) faults.push('the page has no title');
   list.forEach((d, i) => {
     const card = `card ${i + 1}`;
+    if (typeof d !== 'object' || d === null) {
+      faults.push(`${card} is not a decision: give it a question, options, a pick and why`);
+      return;
+    }
     if (typeof d.question !== 'string' || !/\?\s*$/.test(d.question)) faults.push(`${card}'s question does not end with "?": one decision, asked as a question`);
     const options = Array.isArray(d.options) ? d.options : [];
     if (options.length < 2 || options.length > 4) faults.push(`${card} has ${options.length} option${options.length === 1 ? '' : 's'}: two to four`);

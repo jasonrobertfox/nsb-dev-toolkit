@@ -12,8 +12,12 @@ export const escapeHtml = (text) => String(text ?? '')
 /** A session's words as HTML: escaped, with `code` in backticks set as code. */
 export const words = (text) => escapeHtml(text).replace(/`([^`]+)`/g, '<code>$1</code>');
 
-/** What a drawing's shapes may not hold: a script, a handler, a picture, foreign markup. */
-const NOT_SHAPES = /<\s*(?:script|image|img|foreignObject|iframe|object|embed|a)\b|\son\w+\s*=|javascript:/i;
+/** The elements a drawing is made of: the drawing kit's shapes and words, nothing that runs, links, loads or styles. */
+const SHAPES = new Set(['g', 'rect', 'circle', 'ellipse', 'line', 'path', 'polygon', 'polyline', 'text', 'tspan', 'title']);
+
+/** Whether `shapes` holds only those elements, with no handler or script address. */
+const onlyShapes = (shapes) => [...shapes.matchAll(/<\s*\/?\s*([^\s/>]+)/g)].every((m) => SHAPES.has(m[1].toLowerCase()))
+  && !/\son\w+\s*=|javascript:/i.test(shapes);
 
 /**
  * A drawing as its inline SVG, or a fault naming `who`.
@@ -25,7 +29,7 @@ const NOT_SHAPES = /<\s*(?:script|image|img|foreignObject|iframe|object|embed|a)
 export function svgOf(drawing, viewBox, who) {
   if (!drawing || typeof drawing.shapes !== 'string' || !drawing.shapes.trim()) return { fault: `${who} has no drawing` };
   if (typeof drawing.label !== 'string' || !drawing.label.trim()) return { fault: `${who}'s drawing has no label saying what it shows` };
-  if (NOT_SHAPES.test(drawing.shapes)) return { fault: `${who}'s drawing holds a script, a handler, a link or a picture: shapes only, from the drawing kit` };
+  if (!onlyShapes(drawing.shapes)) return { fault: `${who}'s drawing holds more than shapes (a script, a handler, a picture, a style, other markup): shapes only, from the drawing kit` };
   return { svg: `<svg viewBox="${viewBox}" role="img" aria-label="${escapeHtml(drawing.label.trim())}">${drawing.shapes.trim()}</svg>` };
 }
 
@@ -45,7 +49,7 @@ export function fillTemplate(template, { title, main }) {
   return `${template.slice(0, open)}<main>\n${main}\n${template.slice(close)}`
     .replace(/<!--[\s\S]*?-->\n?/g, '')
     .replace(/(<html\b[^>]*?)\s+data-template="[^"]*"/, '$1')
-    .replace(/<title>[\s\S]*?<\/title>/, `<title>${escapeHtml(title)}</title>`);
+    .replace(/<title>[\s\S]*?<\/title>/, () => `<title>${escapeHtml(title)}</title>`);
 }
 
 /**

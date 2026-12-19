@@ -179,16 +179,26 @@ function listFollowUps(repo, pr, followUps, lead, exec, problems) {
   }
 }
 
+/** The longest command the shell takes: cmd.exe's 8,191 characters, or one argument to sh -c elsewhere. */
+const COMMAND_LIMIT = process.platform === 'win32' ? 8191 : 131072;
+
 /**
  * The project's `related` command with the files put where `{files}` stands,
- * each in double quotes; null when there are no files.
+ * each in double quotes; null when there are no files. Throws, asking for
+ * --test, when the command is too long for the shell to run.
  * @param {string} related
  * @param {string[]} files
+ * @param {number} [limit]
  * @returns {string | null}
  */
-export function relatedCommand(related, files) {
+export function relatedCommand(related, files, limit = COMMAND_LIMIT) {
   if (!files.length) return null;
-  return related.replaceAll('{files}', files.map((f) => `"${f}"`).join(' '));
+  const command = related.replaceAll('{files}', files.map((f) => `"${f}"`).join(' '));
+  if (command.length > limit) {
+    throw new Error(`the tests for the ${files.length} changed files make a command too long for the shell (${command.length} characters): `
+      + 'name the tests with --test "<command>"; nothing was pushed');
+  }
+  return command;
 }
 
 /** Run one test command in `cwd` through the shell, its output shown. */
@@ -293,7 +303,7 @@ export function handOver(projectDir, dataDir, {
 
   if (related) {
     // The files the branch changed and still has: the base is in HEAD by now, so this is the branch's own change.
-    const changed = git('diff', '--name-only', '--diff-filter=d', `origin/${onto}`, 'HEAD');
+    const changed = git('-c', 'core.quotePath=false', 'diff', '--name-only', '--diff-filter=d', `origin/${onto}`, 'HEAD');
     const command = relatedCommand(related, changed ? changed.split(/\r?\n/) : []);
     toRun = command ? [command] : [];
     facts.tests = toRun;
@@ -400,7 +410,7 @@ function main(argv) {
   });
   if (flags.dryRun) {
     console.log(`Would bring ${done.branch} up to origin/${done.base}${done.patch ? ' (a patch)' : ''} (a rebase while it has never been pushed, else a merge), `
-      + `check its commits, run ${done.tests.join('; ').replace('{files}', '<the changed files>') || 'no tests'}, push it, open its pull request and mark it handed over.`);
+      + `check its commits, run ${done.tests.join('; ').replaceAll('{files}', '<the changed files>') || 'no tests'}, push it, open its pull request and mark it handed over.`);
     return;
   }
   const pr = done.pullRequest;

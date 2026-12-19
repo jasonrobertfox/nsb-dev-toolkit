@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { closingWords, handOver, noteLines, pullRequestBody } from '../plugins/devkit/scripts/hand-over.mjs';
+import { closingWords, handOver, noteLines, pullRequestBody, relatedCommand } from '../plugins/devkit/scripts/hand-over.mjs';
 import { endJob, readWork, startJob } from '../plugins/devkit/scripts/lib/work.mjs';
 import { run } from '../plugins/devkit/scripts/lib/run.mjs';
 import { claimPiece, commitOn, ghFake, piece, project } from './helpers.mjs';
@@ -261,14 +261,14 @@ test('without --test, a project with commands.related runs it once on the files 
   const p = project({ extra: { commands: { check: 'npm test', related: 'npx vitest related --run {files}' } } });
   commitOn(p.dir, 'develop', { 'old.txt': 'old\n' }, 'An old file.\n\nReports: #2');
   p.git('push', '-q', 'origin', 'develop');
-  const w = piece(p, 'feat/12-bills', { files: { 'src/bills.js': 'bills\n', 'src/my bills.js': 'mine\n' } });
+  const w = piece(p, 'feat/12-bills', { files: { 'src/bills.js': 'bills\n', 'src/my bills.js': 'mine\n', 'src/café.js': 'café\n' } });
   w.git('rm', '-q', 'old.txt');
   w.git('commit', '-q', '-m', 'Drop the old file.\n\nReports: #12');
   commitOn(p.dir, 'develop', { 'other.txt': 'more\n' }, 'Another piece.\n\nReports: #2');
   p.git('push', '-q', 'origin', 'develop');
   const runTest = tests();
   const done = handOver(w.tree, p.data, { tests: [], exec: gh(), runTest });
-  assert.deepEqual(runTest.ran, ['npx vitest related --run "src/bills.js" "src/my bills.js"'], 'only the branch\'s own files, not develop\'s');
+  assert.deepEqual(runTest.ran, ['npx vitest related --run "src/bills.js" "src/café.js" "src/my bills.js"'], 'only the branch\'s own files, not develop\'s, named as they are');
   assert.deepEqual(done.tests, runTest.ran);
 });
 
@@ -287,6 +287,12 @@ test('--test wins over commands.related; a branch that changed no file still the
   const done = handOver(v.tree, q.data, { tests: [], exec: gh(), runTest: none });
   assert.deepEqual(none.ran, []);
   assert.deepEqual(done.tests, []);
+});
+
+test('a related command too long for the shell stops the hand-over, asking for --test, rather than failing as tests', () => {
+  assert.equal(relatedCommand('t {files}', ['a.js', 'b.js'], 20), 't "a.js" "b.js"');
+  assert.throws(() => relatedCommand('t {files}', ['a.js', 'b.js'], 10), /2 changed files[\s\S]*too long for the shell[\s\S]*--test/);
+  assert.equal(relatedCommand('t {files}', []), null);
 });
 
 test('without --test or commands.related it refuses, naming both', () => {

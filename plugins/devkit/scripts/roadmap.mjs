@@ -260,6 +260,11 @@ function itemFaults(input, byNumber) {
       continue;
     }
     if (!byNumber.has(n)) faults.push(`#${n} is not an open issue`);
+    if (item.with !== undefined && !(Array.isArray(item.with) && item.with.every(Number.isInteger))) {
+      faults.push(`#${n}'s with must be a list of issue numbers`);
+      continue;
+    }
+    if (item.tags !== undefined && !(Array.isArray(item.tags) && item.tags.every((t) => typeof t === 'string'))) faults.push(`#${n}'s tags must be a list of words`);
     if (!groupIds.includes(item.group)) faults.push(`#${n}'s group "${item.group}" is not one of ${groupIds.join(', ') || 'the groups (none given)'}`);
     for (const m of [n, ...(item.with ?? [])]) {
       if (seen.has(m)) faults.push(`#${m} is on the page twice: on #${seen.get(m)}'s item and on #${n}'s`);

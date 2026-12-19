@@ -60,6 +60,7 @@ test('the words are text, with `code` set as code', () => {
 test('it refuses, naming the card: no decisions, a question with no "?", fewer than two or more than four options, a pick that is not one, no reason', () => {
   const one = (over) => ({ decisions: [{ ...decisions().decisions[0], ...over }] });
   assert.throws(() => build({ decisions: [] }), /no decisions/);
+  assert.throws(() => build({ decisions: [null] }), /card 1 is not a decision/);
   assert.throws(() => build(one({ question: 'How does a member sign in' })), /card 1's question does not end with "\?"/);
   assert.throws(() => build(one({ options: [option('Only', 10)] })), /card 1 has 1 option: two to four/);
   assert.throws(() => build(one({ options: [1, 2, 3, 4, 5].map((i) => option(`O${i}`, i * 10)) })), /card 1 has 5 options: two to four/);
