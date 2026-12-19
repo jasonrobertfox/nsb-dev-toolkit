@@ -20,8 +20,9 @@
 // yet is brought on the same way, given its name, repo, acronym and check:
 // the settings file, written from the template, goes in the same pull request.
 // It also says what the rules check (rules.mjs) names in the project's rules
-// files, counting only the lines inside a section it replaces; with --drop-rules the tracked lines go in the same pull request, and
-// an untracked file (CLAUDE.local.md, a memory note) is never changed.
+// files, counting without naming the lines inside a section it replaces; with
+// --drop-rules the tracked lines go in the same pull request, and an
+// untracked file (CLAUDE.local.md, a memory note) is never changed.
 // The dry run lists the audit's deploy findings for a separate project issue.
 // Usage: node refresh.mjs --pr --cwd <dir> [--drop] [--drop-rules]
 //        node refresh.mjs --dry-run --cwd <dir> [--drop] [--drop-rules]
@@ -271,10 +272,13 @@ export function refresh(projectDir, { apply = false, drop = false, dropRules = f
     // the rules files cannot be read: nothing named
   }
   // A line inside a section this replaces goes with the section: counted, not named.
+  const spans = new Map(seen.replaced.flatMap((file) => {
+    const f = rules.find((r) => r.file === file);
+    return f ? [[file, sectionSpan(readFileSync(f.path, 'utf8'))]] : [];
+  }));
   const inReplaced = (f) => {
-    if (!seen.replaced.includes(f.file)) return false;
-    const span = sectionSpan(readFileSync(f.path, 'utf8'));
-    return span !== null && f.line >= span.from && f.line <= span.to;
+    const span = spans.get(f.file);
+    return span != null && f.line >= span.from && f.line <= span.to;
   };
   const rulesInSections = rules.filter(inReplaced).length;
   rules = rules.filter((f) => !inReplaced(f));

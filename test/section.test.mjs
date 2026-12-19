@@ -88,12 +88,14 @@ const SECTION_TEMPLATES = ['plugins/devkit/templates/claude-md-section.md', 'plu
 /** A template's lines as the list holds them: trimmed, blank lines and the markers left out. */
 const templateLines = (text) => text.replace(/\r\n/g, '\n').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('<!-- devkit:'));
 
-test("the list of earlier section lines holds every line a committed template had that the templates no longer have, and nothing else", (t) => {
+test("the list of earlier section lines holds every line a committed template had that it no longer has, and nothing else", (t) => {
   const git = (...args) => execFileSync('git', args, { cwd: REPO, encoding: 'utf8', maxBuffer: 1e8 });
   if (git('rev-parse', '--is-shallow-repository').trim() === 'true') return t.skip('a shallow clone lacks the templates\' history');
-  const now = new Set(SECTION_TEMPLATES.flatMap((file) => templateLines(readFileSync(join(REPO, file), 'utf8'))));
   const ever = new Set();
+  const missing = [];
+  // Each template against its own text: a line gone from one is earlier text there, even where the other template has it now.
   for (const file of SECTION_TEMPLATES) {
+    const now = new Set(templateLines(readFileSync(join(REPO, file), 'utf8')));
     for (const sha of git('log', '--format=%H', '--', file).trim().split('\n').filter(Boolean)) {
       let text;
       try {
@@ -101,10 +103,13 @@ test("the list of earlier section lines holds every line a committed template ha
       } catch {
         continue; // the commit that took the file away
       }
-      for (const line of templateLines(text)) ever.add(line);
+      for (const line of templateLines(text)) {
+        ever.add(line);
+        if (!now.has(line) && !PAST_LINES.includes(line) && !missing.includes(line)) missing.push(line);
+      }
     }
   }
-  const missing = [...ever].filter((line) => !now.has(line) && !PAST_LINES.includes(line)).sort();
+  missing.sort();
   assert.deepEqual(missing, [], `add these lines to plugins/devkit/templates/past-section-lines.txt:\n${missing.join('\n')}`);
   assert.deepEqual(PAST_LINES.filter((line) => !ever.has(line)), [], 'every listed line was written by a template');
   for (const line of PAST_LINES) {
