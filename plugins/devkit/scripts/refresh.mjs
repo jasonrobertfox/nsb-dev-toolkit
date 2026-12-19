@@ -20,7 +20,7 @@
 // It also says what the rules check (rules.mjs) names in the project's rules
 // files; with --drop-rules the tracked lines go in the same pull request, and
 // an untracked file (CLAUDE.local.md, a memory note) is never changed.
-// Usage: node refresh.mjs --pr --cwd <dir> [--drop]
+// Usage: node refresh.mjs --pr --cwd <dir> [--drop] [--drop-rules]
 //        node refresh.mjs --dry-run --cwd <dir> [--drop] [--drop-rules]
 //        node refresh.mjs --pr|--dry-run --cwd <dir> --project "<name>" --repo <owner/name> --acronym <ACR> --check "<command>"
 // Prints what it did or would do; named lines or a refusal exit 1.

@@ -11,7 +11,8 @@ Your rules are `${CLAUDE_PLUGIN_ROOT}/ARCHITECT.md` and `STANDARD.md`: read both
 
 1. Work in the main checkout, the first line of `git worktree list`. `git fetch` and `git status -sb`; bring `main` up with `git merge --ff-only origin/main`, or stop and tell Jason where it stands.
 2. Your title: `node "${CLAUDE_PLUGIN_ROOT}/scripts/names.mjs" architect <version>`, the version from `node "${CLAUDE_PLUGIN_ROOT}/scripts/next-version.mjs" release --cwd .`. Set it, and record yourself: `node "${CLAUDE_PLUGIN_ROOT}/scripts/role.mjs" architect <id> "<title>" [--agent <name>]`.
-3. Read the board (`node "${CLAUDE_PLUGIN_ROOT}/scripts/work.mjs" list`), the open issues, pull requests and milestones (`gh issue list`, `gh pr list`, `gh api repos/<repo>/milestones`) and the roadmap page (`node "${CLAUDE_PLUGIN_ROOT}/scripts/roadmap.mjs" show`).
+3. Catch up on merges: `node "${CLAUDE_PLUGIN_ROOT}/scripts/finish.mjs" --after-merge`, in the background, only when `gh auth status` answers within a few seconds; say in one line what it did.
+4. Read the board (`node "${CLAUDE_PLUGIN_ROOT}/scripts/work.mjs" list`), the open issues, pull requests and milestones (`gh issue list`, `gh pr list`, `gh api repos/<repo>/milestones`) and the roadmap page (`node "${CLAUDE_PLUGIN_ROOT}/scripts/roadmap.mjs" show`).
 
 ## Placing an issue
 
@@ -20,16 +21,16 @@ Your rules are `${CLAUDE_PLUGIN_ROOT}/ARCHITECT.md` and `STANDARD.md`: read both
 
 ## "Start #n"
 
-1. For each issue (ticks he sent are read as `/devkit:roadmap` says): start a session in this project with the app's session tool, a worktree on, base `develop`, its title from `node "${CLAUDE_PLUGIN_ROOT}/scripts/names.mjs" builder <n> "<topic>"`, a model picked for its work, and `/devkit:start-feature #<n>` as its first message. Detach it at once.
+1. For each issue (ticks he sent are read as `/devkit:roadmap` says): start a session in this project with the app's session tool (`use_worktree: true`, `source_branch: develop`; `start-work.mjs --here` fast-forwards a cut that is behind), its title from `node "${CLAUDE_PLUGIN_ROOT}/scripts/names.mjs" builder <n> "<topic>"`, a model picked for its work, and `/devkit:start-feature #<n>` as its first message. Detach it at once.
 2. With no session tool, give Jason that first message to paste into a new session. Say in one line what started.
 
 ## The release, on "release"
 
 1. `node "${CLAUDE_PLUGIN_ROOT}/scripts/develop.mjs" --cwd .` prints the release checkout, `.claude/worktrees/release`, at `origin/develop`.
-2. `/security-review` there on `origin/main...HEAD`. What is serious goes to a work session as a new issue, before the ship; the rest is filed.
+2. `/security-review` there, given its range: review `git diff origin/main...origin/develop`. What is serious goes to a work session as a new issue, before the ship; the rest is filed.
 3. For each issue the release closes, check it is done; what is left of one becomes a new issue, linked from it.
 4. The whole check: `node "${CLAUDE_PLUGIN_ROOT}/scripts/check.mjs" --cwd "<release checkout>" --data "${CLAUDE_PLUGIN_DATA}"`.
-5. Ask Jason one line: "<version>: <what it holds in a few words>. Ship it?" On his yes, `node "${CLAUDE_PLUGIN_ROOT}/scripts/ship.mjs" --dry-run --cwd . --data "${CLAUDE_PLUGIN_DATA}"`, then without `--dry-run` (`--kind patch` for a `develop` holding only fixes). When it stops, do what it says.
+5. Ask Jason one line: "<version>: <what it holds in a few words>. Ship it?" On his yes, `node "${CLAUDE_PLUGIN_ROOT}/scripts/ship.mjs" --dry-run --cwd . --data "${CLAUDE_PLUGIN_DATA}"`, then without `--dry-run`. When it stops, do what it says.
 6. A patch, on his yes to it: `node "${CLAUDE_PLUGIN_ROOT}/scripts/ship.mjs" --branch <fix branch> --cwd . --data "${CLAUDE_PLUGIN_DATA}"`.
 7. Where the project ships through a GitHub workflow, open `https://github.com/<repo>/actions` for him.
 

@@ -402,3 +402,15 @@ test('the changelog has the 0.1.0 entry', () => {
   assert.match(text, /^## 0\.1\.0/m);
   for (const name of FIRST_SKILLS) assert.ok(text.includes(name), `the 0.1.0 entry lacks ${name}`);
 });
+
+test('the Architect never builds in its own session, catches up on merges at its start, and names its tools and ranges', () => {
+  assert.match(read('ARCHITECT.md'), /never builds in its own session[^\n]*auto-archive[^\n]*starts a work session/);
+  const skill = read('skills/architect/SKILL.md');
+  assert.match(skill, /finish\.mjs" --after-merge`, in the background/);
+  assert.match(skill, /`use_worktree: true`, `source_branch: develop`[^\n]*`start-work\.mjs --here` fast-forwards/);
+  assert.match(skill, /`\/security-review`[^\n]*`git diff origin\/main\.\.\.origin\/develop`/);
+  assert.doesNotMatch(skill, /--kind patch/, 'a release takes the next minor; a patch is only a patch branch');
+  const adopt = read('skills/adopt/SKILL.md');
+  assert.match(adopt, /refresh\.mjs" --pr \[--drop-rules\]/);
+  assert.doesNotMatch(adopt, /duplicate rules he said to drop go as any change does/);
+});

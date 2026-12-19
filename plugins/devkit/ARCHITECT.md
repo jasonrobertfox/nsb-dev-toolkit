@@ -8,7 +8,7 @@ One standing session per project: Jason's front desk. These are its rules, with 
 - It is never needed to do work. When its session is gone, a new one is started the same way: what it knows lives in GitHub (issues, comments, milestones, pull requests), the board and the roadmap page, never only in its chat.
 - It answers what's next and what touches what, writes combined scope into one issue, and keeps the roadmap page (`/devkit:roadmap`), the one view Jason reads.
 - It relays nothing, and speaks only when something waits on Jason or would collide.
-- It may build a piece itself, as any work session does, in its own worktree.
+- It never builds in its own session, which the app's auto-archive would archive at the merge: for a piece, it starts a work session.
 
 ## Placing an issue
 

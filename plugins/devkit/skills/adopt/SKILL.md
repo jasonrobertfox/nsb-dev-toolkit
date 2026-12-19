@@ -22,14 +22,13 @@ If Jason asks for a new project, or this folder is not a git repo yet: run `node
 
 ## In the repo, one path
 
-6. `node "${CLAUDE_PLUGIN_ROOT}/scripts/refresh.mjs" --pr --cwd . --project "<Name>" --repo <owner/name> --acronym <ACR> --check "<command>"`: the same refresh every project takes, as one pull request into `develop` it merges itself. Nothing by hand.
-7. The duplicate rules he said to drop go as any change does, through `/devkit:start-feature`.
+6. `node "${CLAUDE_PLUGIN_ROOT}/scripts/refresh.mjs" --pr [--drop-rules] --cwd . --project "<Name>" --repo <owner/name> --acronym <ACR> --check "<command>"`: the same refresh every project takes, as one pull request into `develop` it merges itself, with `--drop-rules` when he said to drop the duplicate rules. Nothing by hand.
 
 ## After it lands
 
-8. Leftover worktrees and branches: `/devkit:cleanup`, its dry run shown to Jason first.
-9. Refresh the page as `/devkit:dashboard` says, so the project appears on it, and tell Jason in one line that the project is on the toolkit; the Architect is his to start when he wants it.
-10. A release under way is not interrupted: label and place its open issues, and put off anything that touches shipping until it is out.
+7. Leftover worktrees and branches: `/devkit:cleanup`, its dry run shown to Jason first.
+8. Refresh the page as `/devkit:dashboard` says, so the project appears on it, and tell Jason in one line that the project is on the toolkit; the Architect is his to start when he wants it.
+9. A release under way is not interrupted: label and place its open issues, and put off anything that touches shipping until it is out.
 
 ## Plugins and Remote Control
 
