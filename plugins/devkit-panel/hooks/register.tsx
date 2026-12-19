@@ -911,6 +911,12 @@ export const register: Register = on => {
     // Now, for how long ago a piece's last commit was.
     const now = await $.clock.now().catch(() => Date.now())
     const ui = $.ui.resolve(e)
+    /** A picture where the surface draws one; a terminal has no Svg, and draws its glyphs instead. */
+    const picture = (source: string, alt: string, height: number) => {
+      if (e.surface === 'terminal') return null
+      const { Svg } = $.ui.resolve(e)
+      return <Svg source={source} alt={alt} height={height} />
+    }
     // How many characters a line has room for, from the pane's width; null when unknown.
     const columns = typeof e.props.bodyColumns === 'number' && e.props.bodyColumns > 0 ? e.props.bodyColumns : null
     const room = (taken: number) => (columns === null ? null : Math.max(8, columns - taken))
@@ -952,7 +958,6 @@ export const register: Register = on => {
       const name = laneName(one, lanes)
       const done = doneIn(one)
       const isDone = done === one.tasks.length
-      const { Svg } = ui
 
       return (
         <Box flexDirection="row" gap={1} minWidth={0} alignItems="center">
@@ -967,7 +972,7 @@ export const register: Register = on => {
             {e.surface === 'terminal' ? (
               <Text wrap="truncate-end">{laneGlyphs(one.tasks)}</Text>
             ) : (
-              <Svg source={lanePicture(one.tasks)} alt={`${name === null ? '' : `${name}: `}${done} of ${one.tasks.length} done`} height={6} />
+              picture(lanePicture(one.tasks), `${name === null ? '' : `${name}: `}${done} of ${one.tasks.length} done`, 6)
             )}
           </Box>
           <Text size="footnote" dimColor={!isDone} color={isDone ? TASK_FILL.done : undefined}>
@@ -1313,7 +1318,7 @@ export const register: Register = on => {
             {'─'.repeat(columns ?? 24)}
           </Text>
         ) : (
-          <ui.Svg source={RULE_PICTURE} alt="" height={1} />
+          picture(RULE_PICTURE, '', 1)
         )}
       </Box>
     )
