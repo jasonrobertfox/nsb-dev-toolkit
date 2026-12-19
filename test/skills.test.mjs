@@ -4,6 +4,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { currentSettings } from '../plugins/devkit/scripts/refresh.mjs';
+import { RETIRED as RETIRED_THINGS } from '../plugins/devkit/scripts/lib/retired.mjs';
 import { sectionFor, sectionOf } from '../plugins/devkit/scripts/lib/section.mjs';
 import { DROPPED_SETTINGS, settingsFrom, validateSettings } from '../plugins/devkit/scripts/lib/settings.mjs';
 
@@ -169,8 +170,8 @@ test('the ask skill has a fourth size, a page of decisions answered on the page'
 test('the old way is gone: no Integrator, no release role, no moving over', () => {
   // Decided 2026-12-18 (#48): one way for every project, with no release role.
   for (const page of ['RELEASE.md', 'WORK.md', 'INTEGRATOR.md']) assert.ok(!existsSync(join(PLUGIN, page)), `${page} is still there`);
-  const gone = [/\bIntegrator\b/, /(?<!no )release role/i, /release manager/i, /--as\b/, /--move\b/, /--from\b/, /\bintents?\b/i, /\bbriefs?\b/i, /hand-back/i,
-    /plan ready/i, /"split"/, /DEVKIT_ROLE/, /\.claude\/worktrees\/integrate/, /has not moved/];
+  // The toolkit's one list of retired things (the rules check reads it for every project), and a few words its own pages are held to besides.
+  const gone = [...RETIRED_THINGS.map((r) => r.pattern), /--from\b/, /\bintents?\b/i, /\bbriefs?\b/i, /plan ready/i, /"split"/];
   for (const file of RULE_FILES.filter((f) => !RETIRED.includes(f))) {
     for (const word of gone) assert.doesNotMatch(read(file), word, `${file} says ${word}`);
   }

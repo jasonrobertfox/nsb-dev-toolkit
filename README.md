@@ -22,8 +22,9 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       config.json                       the owner, the projects folder and "private", for new projects, and the shared NSB packages a project is checked against
       hooks/hooks.json                  which hook runs when
       hooks/session-start.mjs           the line every session starts with: the Architect, the open release, work in flight, session id
-      hooks/guard.mjs                   stops a push to main, develop or production, a raw gh pr merge or a guarded command, from any session
+      hooks/guard.mjs                   stops a push to main, develop or production, a raw gh pr merge, a guarded command or an edit in the main checkout, from any session
       hooks/pre-push.mjs                the git hook any agent meets: a push of main, develop or production goes only with DEVKIT_PUSH, which the toolkit's scripts set
+      hooks/commit-msg.mjs              the git hook that refuses a commit message out of the one form: one plain sentence, its own Reports: #n
       hooks/toolkit-update.mjs          empty: kept for sessions started before 0.8.0, whose hooks still run it
       scripts/audit.mjs                 where a project stands against the standard; only reads
       scripts/check.mjs                 runs the project's check once per state of the code and keeps a receipt
@@ -44,6 +45,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       scripts/refresh.mjs               brings a project to the current form as one pull request it merges itself: develop, both sections, settings, the git hook
       scripts/release-notes.mjs         what shipped since the last version, from the commits, as notes or data
       scripts/roadmap.mjs               where a project's roadmap page is, each open issue's status, and whether a page keeps the form
+      scripts/rules.mjs                 every file a session loads as rules, and each line naming a retired thing or restating a section rule
       scripts/role.mjs                  who the Architect is, for any agent
       scripts/ship.mjs                  the ship after Jason's yes: a release or a patch into main, checked, tagged, released
       scripts/standing.mjs              where one project stands: live, next, work in progress, what waits on Jason
@@ -58,6 +60,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       scripts/lib/ports.mjs             the book of dev server ports, under a lock
       scripts/lib/project.mjs           a project's settings wherever a script runs: origin's develop's copy while main's name no develop
       scripts/lib/protected-push.mjs    DEVKIT_PUSH on a push of main, develop or production made by one of the toolkit's scripts
+      scripts/lib/retired.mjs           the one list of the things the toolkit retired, for the rules check
       scripts/lib/role.mjs              reading and writing the Architect's record
       scripts/lib/run.mjs               runs a command and returns its output
       scripts/lib/section.mjs           the toolkit's CLAUDE.md and AGENTS.md sections, and the lines a project's lack of them
