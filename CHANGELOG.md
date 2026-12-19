@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.11.0
+
+The lighter workflow, for every project (#48). Jason starts work by saying what he wants, a work session carries it to a pull request, he merges with the app's Merge button, and a release happens only on his "release". There is no Integrator and no release role.
+
+- **Work sessions.** A session asked for a change finds or files its issue, names its branch in the app's own worktree (`start-work.mjs --here`), claims it, says in a line what else is under way, shows Jason pictures, builds test-first, runs `/code-review` and hands over with `hand-over.mjs`, which checks every commit, pushes and opens the pull request into `develop`. Follow-ups are filed as linked issues (`--follow-up`). A question or talk about an idea files nothing. A session asked for a change in the main checkout moves into a worktree first.
+- **Merging.** Jason presses the app's Merge button; the panel then runs `finish.mjs --after-merge` (labels, board, live folder, dev preview restart, branch delete). `finish.mjs` still merges by command for an agent without the app. A branch merges only when every commit reports its own issues (#46); a merge commit from the base passes (#43). Merged sessions are archived by the app (#47).
+- **One way for every project.** Every project has `develop` (the default branch on GitHub) and `main` (live). The `roles`, `level` and `shipping` settings, `--as`, the release role, `refresh.mjs --move`, intents and briefs are gone.
+- **The Architect** is one standing session Jason starts when he wants the roadmap, "start #n", a release or a rollout; work never waits on it. On "start #n" it starts a work session and detaches it.
+- **Guards.** A git pre-push hook lets `main`, `develop`, `production` and piece branches be pushed only by the toolkit's scripts; a commit-msg hook keeps every message to one sentence of at most 100 characters with its `Reports: #n` line; the Claude guard refuses a raw `gh pr merge` and edits in the main checkout, and Codex's patches in the main checkout too (#72).
+- **Releases and deploys.** The whole check runs once, at the release, and now takes about 2 minutes (#40). `ship.mjs` waits for the deploy run of the exact commit before it tags or closes anything (#49), ships from a clean folder (#42), and a patch's draft pull request into `main` closes when it ships. For one developer the deploy only builds, migrates and deploys; the audit flags anything more (#50, #60).
+- **Refresh.** `refresh.mjs --pr` brings a project current as one pull request it merges itself, shows its whole plan in a dry run, and replaces old toolkit text by itself (#57). `rules.mjs check` names retired rules in every file a session loads, memory notes included; the session-start line says when a project is on the old rules.
+- **The roadmap and the panel.** The roadmap is numbered by issue, shows each item's live status, crosses off merged work, and lets Jason tick items and send them (#44); issues carry a type and an area (#51); `roadmap.mjs build` and `decisions.mjs build` make the pages from their templates, and pages of decisions are answered on the page (#52). The panel shows the project you are in, sorted by what waits on you, with live progress per piece (#39).
+- **Rules.** Milestones mean a release, never priority (#45). Fix forward; consider every request whole; settle the model before building and split an issue that grows (#53). A Stop hook checks each reply against Jason's most-repeated rules (#55). The board is shared with Codex (#68), retired skills are gone (#70), and hand-over runs the project's tests for changed files (#52, #66).
+
 ## 0.10.1
 
 The side panel leaves no notes in a session. Projects have nothing to do.
