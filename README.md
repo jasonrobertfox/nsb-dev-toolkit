@@ -20,9 +20,10 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       BUILDER.md                        a work session's rules, from the issue to the merge, and what it changes in superpowers
       ARCHITECT.md                      the Architect's rules: Jason's front desk, the roadmap, starting sessions, the release
       config.json                       the owner, the projects folder and "private", for new projects, and the shared NSB packages a project is checked against
-      hooks/hooks.json                  which hook runs when, and the reply judge: a prompt hook on Stop that checks each reply for the owner's 7 most-repeated corrections and has the session fix it
+      hooks/hooks.json                  Claude Code startup, command guard and reply judge
+      hooks/codex.json                  Codex startup and the same command guard
       hooks/session-start.mjs           the line every session starts with: the Architect, the open release, work in flight, session id, and old toolkit rules
-      hooks/guard.mjs                   stops a push to main, develop or production, a raw gh pr merge, a guarded command or an edit in the main checkout, from any session
+      hooks/guard.mjs                   checks shell commands in both clients and blocks Claude Code edits in the main checkout
       hooks/pre-push.mjs                the git hook any agent meets: a push of main, develop or production goes only with DEVKIT_PUSH, which the toolkit's scripts set
       hooks/commit-msg.mjs              the git hook that refuses a commit message out of the one form: one plain sentence, its own Reports: #n
       hooks/toolkit-update.mjs          empty: kept for sessions started before 0.8.0, whose hooks still run it
@@ -133,3 +134,5 @@ The same skills, for Codex: the marketplace `nsb` in `.agents/plugins/marketplac
     codex plugin add devkit@nsb
 
 Codex keeps a copy of the plugin by version (`plugins/cache/nsb/devkit/<version>` in its home), which does not follow the clone. After each toolkit release, `codex plugin add devkit@nsb` again brings it up; `codex plugin marketplace upgrade` is only for marketplaces in git.
+
+Review and trust the plugin hooks in Codex after installation or a hook change. At startup Codex reads the Architect and active work from `DEVKIT_DATA` if set, otherwise from `~/.claude/plugins/data/devkit-nsb`. It uses the same `codex-<thread id>` as the work board. Both clients run the command guard. Only Claude Code runs the reply judge.
