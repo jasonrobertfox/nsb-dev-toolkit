@@ -14,6 +14,7 @@ import { baseRef, finishedRefs } from './lib/base.mjs';
 import { isMain } from './lib/main.mjs';
 import { givePortBack } from './lib/ports.mjs';
 import { projectSettings } from './lib/project.mjs';
+import { asToolkitPush } from './lib/protected-push.mjs';
 import { run } from './lib/run.mjs';
 import { SettingsError } from './lib/settings.mjs';
 import { drop, readWork } from './lib/work.mjs';
@@ -479,7 +480,7 @@ function sweepOrigin(projectDir, plan, keep, dataDir, branch, exec, removed, fai
       const ref = `refs/remotes/origin/${name}`;
       if (!look.exists(ref)) throw new Error('it is no longer on origin');
       if (!finishedIn(git, ref, remoteFinished)) throw new Error(`it has commits not on ${shortName(baseRef(look.exists, look.names) ?? look.names.main)} now`);
-      git('push', 'origin', '--delete', name);
+      exec('git', ['push', 'origin', '--delete', name], { cwd: projectDir, ...asToolkitPush('cleanup.mjs') });
       removed.push(what);
     } catch (err) {
       failed.push({ what, error: firstLine(err.message) });

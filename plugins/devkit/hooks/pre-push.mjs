@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 // The push guard for any agent: a git pre-push hook. In a project on the
 // toolkit (any copy of its settings readable), a push to a protected branch
-// (main, develop, production, and the names its settings give them) goes only
-// when the environment variable DEVKIT_PUSH is set, which only the toolkit's
-// own scripts do for their own pushes (lib/protected-push.mjs). A work session
-// merges its work through its pull request with finish.mjs; a release goes out
-// with ship.mjs. Every other push passes untouched, as does every push in a
-// folder with no settings.
+// (main, develop, production, and the names its settings give them) or of a
+// piece's branch (feat/, fix/, chore/), its deletion too, goes only when the
+// environment variable DEVKIT_PUSH is set, which only the toolkit's own
+// scripts do for their own pushes (lib/protected-push.mjs). A piece's branch
+// is pushed by hand-over.mjs, which checks its commits first; Jason merges it
+// with the app's Merge button, or finish.mjs on his "merge it"; a release goes
+// out with ship.mjs. Every other push passes untouched, as does every push in
+// a folder with no settings.
 // A guard against mistakes, not a lock: anyone can set the variable by hand,
 // and the rules say never to.
 //
@@ -57,6 +59,9 @@ function liveNames(copies) {
   return names;
 }
 
+/** A piece's branch, pushed only by the toolkit's scripts. */
+const PIECE = /^(feat|fix|chore)\/./;
+
 /** Whether the project is on the toolkit: any copy of its settings is there. */
 const onToolkit = (copies) => copies.some(Boolean);
 
@@ -74,15 +79,24 @@ export function judge({ refs, copies, env }) {
   if (!pushed.length) return { allow: true };
   const live = liveNames(copies);
   const hits = [...new Set(pushed.filter((branch) => live.has(branch)))];
-  if (!hits.length || !onToolkit(copies)) return { allow: true };
+  const pieces = [...new Set(pushed.filter((branch) => !live.has(branch) && PIECE.test(branch)))];
+  if ((!hits.length && !pieces.length) || !onToolkit(copies)) return { allow: true };
   if (isText(env.DEVKIT_PUSH)) return { allow: true };
-  return { allow: false, reason: refusal(hits) };
+  return { allow: false, reason: hits.length ? refusal(hits) : pieceRefusal(pieces) };
 }
+
+const NEVER = 'Never set DEVKIT_PUSH by hand, and never push with --no-verify.';
 
 function refusal(hits) {
   return `devkit: this push to ${listed(hits)} is refused: only the toolkit's scripts push it. `
-    + 'Merge your work through its pull request with finish.mjs; a release goes out with ship.mjs. '
-    + 'Never set DEVKIT_PUSH by hand, and never push with --no-verify.';
+    + 'Merge your work through its pull request with the app\'s Merge button, or finish.mjs on Jason\'s "merge it"; a release goes out with ship.mjs. '
+    + NEVER;
+}
+
+function pieceRefusal(pieces) {
+  return `devkit: this push of ${listed(pieces)} is refused: a piece's branch pushes through /devkit:hand-over (hand-over.mjs), `
+    + 'which checks its commits first, before its pull request and after it. '
+    + NEVER;
 }
 
 function git(cwd, args) {

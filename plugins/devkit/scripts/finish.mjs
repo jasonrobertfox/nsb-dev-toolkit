@@ -31,6 +31,7 @@ import { setStatus } from './labels.mjs';
 import { isMain } from './lib/main.mjs';
 import { answeredIssues, checkOwnIssues } from './lib/own-issue.mjs';
 import { projectFile, projectSettings } from './lib/project.mjs';
+import { asToolkitPush } from './lib/protected-push.mjs';
 import { run } from './lib/run.mjs';
 import { SETTINGS_FILE, settingsFrom } from './lib/settings.mjs';
 import { drop, readWork } from './lib/work.mjs';
@@ -188,7 +189,7 @@ function afterSteps(top, dataDir, { settings, branch, issues, changed, exec, run
     problems.push(`could not take ${branch} off the board: ${err.message}`);
   }
   try {
-    if (git('ls-remote', '--heads', 'origin', `refs/heads/${branch}`)) git('push', '-q', 'origin', '--delete', branch);
+    if (git('ls-remote', '--heads', 'origin', `refs/heads/${branch}`)) exec('git', ['push', '-q', 'origin', '--delete', branch], { cwd: top, ...asToolkitPush('finish.mjs') });
   } catch (err) {
     problems.push(`could not delete ${branch} on GitHub: ${err.message.split('\n')[0]}`);
   }

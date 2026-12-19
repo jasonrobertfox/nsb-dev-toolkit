@@ -10,6 +10,6 @@ These rules hold for every agent: Codex, or Claude without its plugin. They are 
 - A commit message is one plain sentence saying what changed, ending with its own line `Reports: #n`. Never GitHub's closing words ("fixes #n", "closes #n").
 - No code before Jason has said yes to what it will be (a throwaway prototype on his yes is never kept); then build test-first and run only the tests for what you touched. The whole check, `npm test`, runs once, at the release, through the toolkit's `check.mjs`.
 - A Codex session ends as `/devkit:hand-over` says: `hand-over.mjs` pushes its branch and opens its pull request, every fix after it goes through `hand-over.mjs` again, and on Jason's "merge it" `finish.mjs` merges it.
-- Never push `main`, `develop` or `production`, run `gh pr merge` yourself or the project's ship commands: only the toolkit's `finish.mjs` and `ship.mjs` do that. Never `git push --no-verify` and never set `DEVKIT_PUSH` by hand: the git hook is the one guard that stops any agent.
+- Never push `main`, `develop` or `production` or a piece's branch by hand, run `gh pr merge` yourself or the project's ship commands: only the toolkit's `hand-over.mjs`, `finish.mjs` and `ship.mjs` do that. Never `git push --no-verify` and never set `DEVKIT_PUSH` by hand: the git hook is the one guard that stops any agent.
 - How to talk to Jason and ask him is his own instructions' to say, and they win. A session without them asks one question at a time, with two to four lettered options and its pick; a plain go-ahead is one line, yes or no.
 <!-- devkit:end -->

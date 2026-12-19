@@ -19,6 +19,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { hookStatus, install } from './git-hook.mjs';
 import { isMain } from './lib/main.mjs';
+import { asToolkitPush } from './lib/protected-push.mjs';
 import { readArchitect, recordArchitect } from './lib/role.mjs';
 import { run } from './lib/run.mjs';
 import { filledAgentsSection, filledSection } from './lib/section.mjs';
@@ -109,11 +110,11 @@ export function setup(dir) {
   install(project);
   recordArchitect(data, DRILL.repo, { sessionId: DRILL.architect, title: 'DR Architect · RC v0.2.0' });
 
-  // The patch, cut from main and pushed, as a builder hands it back.
+  // The patch, cut from main and pushed, as a builder's hand-over.mjs pushes it.
   git('checkout', '-q', '-b', DRILL.branch, 'origin/main');
   write('greet.mjs', "export const greeting = 'Hello, world';\n");
   git('commit', '-q', '-am', 'The greeting is spelled right.\n\nReports: #1');
-  git('push', '-q', 'origin', DRILL.branch);
+  run('git', ['push', '-q', 'origin', DRILL.branch], { cwd: project, ...asToolkitPush('hand-over.mjs') });
   const fix = git('rev-parse', 'HEAD');
   git('checkout', '-q', 'main');
   git('fetch', '-q', 'origin');

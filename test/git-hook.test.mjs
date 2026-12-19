@@ -39,7 +39,7 @@ const hooks = (p) => join(p.dir, '.git', 'hooks');
 /** The same folder, however each path spells it (short names, slashes, case). */
 const sameFolder = (a, b) => assert.equal(realpathSync.native(a).toLowerCase(), realpathSync.native(b).toLowerCase());
 
-test('installed in a project on the toolkit: a feature branch pushes, main and develop only with a toolkit script\'s DEVKIT_PUSH', () => {
+test('installed in a project on the toolkit: a piece branch, main and develop push only with a toolkit script\'s DEVKIT_PUSH', () => {
   const p = onToolkit();
   const done = install(p.dir);
   sameFolder(done.folder, hooks(p));
@@ -48,13 +48,16 @@ test('installed in a project on the toolkit: a feature branch pushes, main and d
 
   p.git('checkout', '-q', '-b', 'feat/12-due');
   p.git('commit', '-q', '--allow-empty', '-m', 'A piece.\n\nReports: #12');
-  assert.equal(push(p.dir, ['-u', 'origin', 'feat/12-due']).ok, true);
+  const byHand = push(p.dir, ['-u', 'origin', 'feat/12-due']);
+  assert.equal(byHand.ok, false);
+  assert.match(byHand.stderr, /pushes through \/devkit:hand-over/);
+  assert.equal(push(p.dir, ['-u', 'origin', 'feat/12-due'], { DEVKIT_PUSH: 'hand-over.mjs' }).ok, true);
   p.git('checkout', '-q', 'main');
 
   const toMain = push(p.dir, ['origin', 'main']);
   assert.equal(toMain.ok, false);
   assert.match(toMain.stderr, /this push to main is refused/);
-  assert.match(toMain.stderr, /finish\.mjs/);
+  assert.match(toMain.stderr, /Merge button, or finish\.mjs/);
   assert.equal(push(p.dir, ['origin', 'develop']).ok, false);
   assert.equal(push(p.dir, ['origin', 'main'], { DEVKIT_ROLE: 'integrator-1' }).ok, false, 'the old variable is no pass');
 
@@ -70,7 +73,8 @@ test('a push from a linked worktree meets the same hook', () => {
   p.git('worktree', 'add', '-q', '-b', 'feat/13-x', tree, 'develop');
   const git = (...args) => run('git', args, { cwd: tree });
   git('commit', '-q', '--allow-empty', '-m', 'A piece.\n\nReports: #12');
-  assert.equal(push(tree, ['origin', 'feat/13-x']).ok, true);
+  assert.equal(push(tree, ['origin', 'feat/13-x']).ok, false);
+  assert.equal(push(tree, ['origin', 'feat/13-x'], { DEVKIT_PUSH: 'hand-over.mjs' }).ok, true);
   assert.equal(push(tree, ['origin', 'HEAD:develop']).ok, false);
   assert.equal(push(tree, ['origin', 'HEAD:develop'], { DEVKIT_PUSH: 'ship.mjs' }).ok, true);
 });
@@ -118,14 +122,14 @@ test('a pre-push already there is kept, runs after the guard with the same ref l
 
   p.git('checkout', '-q', '-b', 'feat/14-y');
   p.git('commit', '-q', '--allow-empty', '-m', 'A piece.\n\nReports: #12');
-  assert.equal(push(p.dir, ['origin', 'feat/14-y']).ok, true);
+  assert.equal(push(p.dir, ['origin', 'feat/14-y'], { DEVKIT_PUSH: 'hand-over.mjs' }).ok, true);
   const text = readFileSync(seen, 'utf8');
   assert.match(text, /^args: origin/);
   assert.match(text, /refs\/heads\/feat\/14-y [0-9a-f]{40} refs\/heads\/feat\/14-y 0{40}/);
 
   writeFileSync(`${seen}.stop`, '');
   p.git('commit', '-q', '--allow-empty', '-m', 'More.\n\nReports: #12');
-  assert.equal(push(p.dir, ['origin', 'feat/14-y']).ok, false, 'their refusal still stops the push');
+  assert.equal(push(p.dir, ['origin', 'feat/14-y'], { DEVKIT_PUSH: 'hand-over.mjs' }).ok, false, 'their refusal still stops the push');
 
   // The guard's refusal comes first: theirs does not run.
   writeFileSync(seen, 'untouched');

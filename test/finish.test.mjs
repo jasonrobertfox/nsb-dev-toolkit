@@ -8,6 +8,7 @@ import { afterMerge, finish } from '../plugins/devkit/scripts/finish.mjs';
 import { readWork, setState } from '../plugins/devkit/scripts/lib/work.mjs';
 import { run } from '../plugins/devkit/scripts/lib/run.mjs';
 import { install } from '../plugins/devkit/scripts/git-hook.mjs';
+import { asToolkitPush } from '../plugins/devkit/scripts/lib/protected-push.mjs';
 import { piece, project } from './helpers.mjs';
 
 // finish.mjs: a work session merges its own pull request, on Jason's "merge it", through GitHub.
@@ -17,7 +18,7 @@ const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'd
 /** A piece pushed and handed over, as hand-over.mjs leaves it. */
 function handed(p, branch, opts) {
   const w = piece(p, branch, opts);
-  w.git('push', '-q', '-u', 'origin', branch);
+  run('git', ['push', '-q', '-u', 'origin', branch], { cwd: w.tree, ...asToolkitPush('hand-over.mjs') });
   setState(p.data, 'o/n', branch, 'handed-over');
   return w;
 }

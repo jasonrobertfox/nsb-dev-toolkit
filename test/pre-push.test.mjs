@@ -28,18 +28,26 @@ test('pushedBranches reads the remote branches from git\'s ref lines, tags left 
   assert.deepEqual(pushedBranches(''), []);
 });
 
-test('a feature branch, a tag and a deleted feature branch pass, with no settings read', () => {
-  for (const refs of [lines('refs/heads/feat/12-due'), lines('refs/tags/v1.2.0'), deleting('refs/heads/feat/12-due')]) {
+test('a tag and a branch that is no piece pass; a piece branch, pushed or deleted, goes only through the toolkit\'s scripts', () => {
+  for (const refs of [lines('refs/tags/v1.2.0'), lines('refs/heads/spike'), deleting('refs/heads/wip/x')]) {
     assert.deepEqual(judge({ refs, copies: [split], env: {} }), { allow: true });
   }
+  for (const refs of [lines('refs/heads/feat/12-due'), lines('refs/heads/fix/14-total'), lines('refs/heads/chore/9-tidy'), deleting('refs/heads/feat/12-due')]) {
+    const verdict = judge({ refs, copies: [split], env: {} });
+    assert.equal(verdict.allow, false, refs);
+    assert.match(verdict.reason, /push(es)? through \/devkit:hand-over/);
+    assert.match(verdict.reason, /never set DEVKIT_PUSH by hand/i);
+    assert.deepEqual(judge({ refs, copies: [split], env: asToolkitPush('hand-over.mjs').env }), { allow: true });
+  }
+  assert.deepEqual(judge({ refs: lines('refs/heads/feat/12-due'), copies: [null], env: {} }), { allow: true }, 'a clone not on the toolkit');
 });
 
-test('main, develop and production are refused without DEVKIT_PUSH, saying finish.mjs merges and ship.mjs releases', () => {
+test('main, develop and production are refused without DEVKIT_PUSH, saying the Merge button or finish.mjs merges and ship.mjs releases', () => {
   for (const branch of ['main', 'develop', 'production']) {
     const verdict = judge({ refs: lines(`refs/heads/${branch}`), copies: [split], env: {} });
     assert.equal(verdict.allow, false, branch);
     assert.match(verdict.reason, new RegExp(`\\b${branch}\\b`));
-    assert.match(verdict.reason, /pull request with finish\.mjs/);
+    assert.match(verdict.reason, /pull request with the app's Merge button, or finish\.mjs/);
     assert.match(verdict.reason, /ship\.mjs/);
     assert.match(verdict.reason, /never set DEVKIT_PUSH by hand/i);
     assert.match(verdict.reason, /--no-verify/);
@@ -78,7 +86,7 @@ test('a live branch named in the settings is guarded as well as the usual names'
   for (const branch of ['trunk', 'integration', 'live', 'main']) {
     assert.equal(judge({ refs: lines(`refs/heads/${branch}`), copies: [trunk], env: {} }).allow, false, branch);
   }
-  assert.equal(judge({ refs: lines('refs/heads/feat/1-x'), copies: [trunk], env: {} }).allow, true);
+  assert.equal(judge({ refs: lines('refs/heads/spike'), copies: [trunk], env: {} }).allow, true);
 });
 
 test('settingsCopies reads the folder\'s own, the main checkout\'s from a worktree, and origin\'s develop\'s', () => {

@@ -8,6 +8,7 @@ import { ship } from '../plugins/devkit/scripts/ship.mjs';
 import { setState } from '../plugins/devkit/scripts/lib/work.mjs';
 import { run } from '../plugins/devkit/scripts/lib/run.mjs';
 import { install } from '../plugins/devkit/scripts/git-hook.mjs';
+import { asToolkitPush } from '../plugins/devkit/scripts/lib/protected-push.mjs';
 import { commitOn, fakeExec, ghFake, piece, project } from './helpers.mjs';
 
 /** A stand-in for the check and the project's shell commands, answering per command; every call recorded. */
@@ -117,7 +118,7 @@ test('a CHANGELOG commit since the check is allowed, with no second run', () => 
 test('a patch ships from main and is merged back into develop and checked', () => {
   const p = releaseReady();
   const w = piece(p, 'fix/14-total', { base: 'main', issues: [14] });
-  w.git('push', '-q', '-u', 'origin', 'fix/14-total');
+  run('git', ['push', '-q', '-u', 'origin', 'fix/14-total'], { cwd: w.tree, ...asToolkitPush('hand-over.mjs') });
   setState(p.data, 'o/n', 'fix/14-total', 'handed-over');
   const runCheck = shell();
   const done = ship(p.dir, p.data, { branch: 'fix/14-total', exec: ghFake(), runShell: shell(), runCheck });
@@ -132,7 +133,7 @@ test('a patch ships from main and is merged back into develop and checked', () =
 test('a patch runs commands.patch where the project names one, else commands.ship', () => {
   const p = releaseReady({ extra: { commands: { check: 'npm test', ship: 'npm run ship', patch: 'npm run patch' } } });
   const w = piece(p, 'fix/14-total', { base: 'main', issues: [14] });
-  w.git('push', '-q', '-u', 'origin', 'fix/14-total');
+  run('git', ['push', '-q', '-u', 'origin', 'fix/14-total'], { cwd: w.tree, ...asToolkitPush('hand-over.mjs') });
   setState(p.data, 'o/n', 'fix/14-total', 'handed-over');
   const runShell = shell();
   ship(p.dir, p.data, { branch: 'fix/14-total', exec: ghFake(), runShell, runCheck: shell() });
@@ -142,7 +143,7 @@ test('a patch runs commands.patch where the project names one, else commands.shi
 test('a project with no develop is sent to refresh.mjs --pr, with or without --branch, and nothing moves', () => {
   const p = project({ develop: false });
   const w = piece(p, 'feat/12-bills', { base: 'main', issues: [12] });
-  w.git('push', '-q', '-u', 'origin', 'feat/12-bills');
+  run('git', ['push', '-q', '-u', 'origin', 'feat/12-bills'], { cwd: w.tree, ...asToolkitPush('hand-over.mjs') });
   const main = originRef(p, 'refs/heads/main');
   for (const branch of [undefined, 'feat/12-bills']) {
     assert.throws(() => ship(p.dir, p.data, { branch, exec: ghFake(), runShell: shell(), runCheck: shell() }), /no develop branch: run refresh\.mjs --pr/);
@@ -229,7 +230,7 @@ test('a patch runs commands.patch, and its merge back into develop, carrying DEV
   const p = releaseReady({ extra: { commands: { check: 'npm test', ship: 'npm run ship', patch: 'npm run patch' } } });
   install(p.dir);
   const fix = piece(p, 'fix/20-typo', { base: 'main', issues: [20] });
-  fix.git('push', '-q', '-u', 'origin', 'fix/20-typo');
+  run('git', ['push', '-q', '-u', 'origin', 'fix/20-typo'], { cwd: fix.tree, ...asToolkitPush('hand-over.mjs') });
   setState(p.data, 'o/n', 'fix/20-typo', 'handed-over');
   const runShell = shell();
   ship(p.dir, p.data, { branch: 'fix/20-typo', exec: ghFake(), runShell, runCheck: shell() });
@@ -249,7 +250,7 @@ test('a release ships from the release checkout, on no branch, and a patch merge
   assert.match(originFile(p, 'refs/heads/develop', 'package.json'), /"version": "0.2.0"/);
 
   const w = piece(p, 'fix/14-total', { base: 'main', issues: [14] });
-  w.git('push', '-q', '-u', 'origin', 'fix/14-total');
+  run('git', ['push', '-q', '-u', 'origin', 'fix/14-total'], { cwd: w.tree, ...asToolkitPush('hand-over.mjs') });
   setState(p.data, 'o/n', 'fix/14-total', 'handed-over');
   const patch = ship(p.dir, p.data, { branch: 'fix/14-total', exec: ghFake(), runShell: shell(), runCheck: shell() });
   assert.equal(patch.version, 'v0.2.1');

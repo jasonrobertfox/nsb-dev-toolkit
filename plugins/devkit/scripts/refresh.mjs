@@ -320,7 +320,7 @@ export function refresh(projectDir, { apply = false, drop = false, dropRules = f
     git(tree, 'add', '--', ...new Set([...real.writes.map(([file]) => file), ...dropped]));
     const said = adopted === null ? `The toolkit's sections and settings are brought to v${version}.` : `${settings.project} is brought onto the toolkit's v${version}.`;
     git(tree, 'commit', '-q', '-m', `${said}\n\nReports: #${issue}`);
-    git(tree, 'push', '-q', '-u', 'origin', branch);
+    exec('git', ['push', '-q', '-u', 'origin', branch], { cwd: tree, ...asToolkitPush('refresh.mjs') });
     const sha = git(tree, 'rev-parse', 'HEAD');
     const url = exec('gh', ['pr', 'create', '--repo', repo, '--base', develop, '--head', branch, '--title', title, '--body', `Reports: #${issue}`]).trim();
     const number = Number(/\/pull\/(\d+)$/.exec(url)?.[1]);
@@ -343,7 +343,7 @@ export function refresh(projectDir, { apply = false, drop = false, dropRules = f
     result.problems.push(`could not label #${issue} finished: ${err.message.split('\n')[0]}`);
   }
   try {
-    git(top, 'push', '-q', 'origin', '--delete', branch);
+    exec('git', ['push', '-q', 'origin', '--delete', branch], { cwd: top, ...asToolkitPush('refresh.mjs') });
   } catch (err) {
     result.problems.push(`could not delete ${branch} on GitHub: ${err.message.split('\n')[0]}`);
   }

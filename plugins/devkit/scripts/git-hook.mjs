@@ -2,9 +2,9 @@
 // The toolkit's git hooks, for any agent: put them into a clone, say whether
 // they are there and current, or take them out.
 // - pre-push (hooks/pre-push.mjs, copied in as devkit-pre-push.mjs beside a
-//   small sh `pre-push` that runs it) stops a push to a live branch in a
-//   project on the toolkit unless it carries DEVKIT_PUSH, which only the
-//   toolkit's own scripts set.
+//   small sh `pre-push` that runs it) stops a push to a live branch, or of a
+//   piece's branch, in a project on the toolkit unless it carries
+//   DEVKIT_PUSH, which only the toolkit's own scripts set.
 // - commit-msg (hooks/commit-msg.mjs, copied in as devkit-commit-msg.mjs
 //   beside its sh `commit-msg`) refuses a commit message out of the form: one
 //   plain sentence, its own `Reports: #n`, no closing words. A merge passes.

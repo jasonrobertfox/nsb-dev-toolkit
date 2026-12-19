@@ -27,6 +27,7 @@ import { baseName } from './lib/base.mjs';
 import { isMain } from './lib/main.mjs';
 import { answeredIssues, checkOwnIssues } from './lib/own-issue.mjs';
 import { projectSettings } from './lib/project.mjs';
+import { asToolkitPush } from './lib/protected-push.mjs';
 import { run } from './lib/run.mjs';
 import { readWork, setState } from './lib/work.mjs';
 import { reportedIssues } from './release-notes.mjs';
@@ -274,7 +275,8 @@ export function handOver(projectDir, dataDir, {
     if (!runTest(command, top).ok) throw new Error(`the tests failed (${command}): nothing was pushed. Fix them, commit, and run this again`);
   }
 
-  git('push', '-q', '-u', 'origin', branch);
+  // Its push carries DEVKIT_PUSH: the git hook lets a piece's branch go only through here, after the checks above.
+  exec('git', ['push', '-q', '-u', 'origin', branch], { cwd: projectDir, ...asToolkitPush('hand-over.mjs') });
 
   const issues = [...new Set([...answers, ...commits.flatMap((c) => reportedIssues(c.body))])].sort((a, b) => a - b);
   // The lead issue: the board entry's first, else the branch name's number; the pull request is titled after it.
