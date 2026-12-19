@@ -217,7 +217,7 @@ function pick(raw: unknown): Standing {
         title: text(i.title),
         status,
         url: github(i.url),
-        // Only one waiting on his "merge it" is named, and only where the repo is known.
+        // Only one waiting on his merge is named, and only where the repo is known.
         pullRequest:
           status === 'waiting on you' && pr > 0 && repo !== null
             ? { number: pr, url: `https://github.com/${repo}/pull/${pr}`, draft: i.draft === true, checks: CHECKS.includes(text(i.checks)) ? text(i.checks) : null }
@@ -1051,7 +1051,7 @@ export const register: Register = on => {
     /**
      * A project's lines: every open issue, in the order of their stages, the
      * oldest (lowest number) first within each; among those waiting on him, his
-     * looks before the pull requests ready for his "merge it". One a session
+     * looks before the pull requests ready for his merge. One a session
      * asks him about reads as waiting on him.
      */
     const linesOf = (p: Project) =>
@@ -1200,7 +1200,7 @@ export const register: Register = on => {
     /**
      * One open issue's line. Still out, it is a card: its line, the issues that
      * ride on it ("with #43 #44"), then its pull
-     * request waiting on his "merge it", the question a session asks about it and
+     * request waiting on his merge, the question a session asks about it and
      * its plan's lanes. Merged or not started, it is its one dim line. A click
      * opens its pull request where it has one, else the issue on GitHub.
      */
@@ -1234,7 +1234,7 @@ export const register: Register = on => {
         ...(withThem === null ? [] : [note(withThem)]),
         ...(pr === null
           ? []
-          : [note([`pull request #${pr.number}`, pr.draft ? 'draft' : null, pr.checks === null ? null : `checks ${pr.checks}`, pr.draft ? null : 'waits on "merge it"']
+          : [note([`pull request #${pr.number}`, pr.draft ? 'draft' : null, pr.checks === null ? null : `checks ${pr.checks}`, pr.draft ? null : 'waits on your merge']
               .filter(Boolean)
               .join(' · '))]),
         ...(progress === null ? [] : [note(progress.line)]),
@@ -1303,7 +1303,7 @@ export const register: Register = on => {
     } catch {
       home = null
     }
-    /** How many things wait on him in a project: issues on his look or "merge it", sessions asking, a release to say yes to. */
+    /** How many things wait on him in a project: issues on his look or merge, sessions asking, a release to say yes to. */
     const waitsIn = (p: Project) =>
       outIn(p).filter(i => i.status === 'waiting on you').length + (onProject.get(p)?.length ?? 0) + (onRole.get(p)?.size ?? 0) + (isReady(p) ? 1 : 0)
     const full = home === null ? projects : [home]

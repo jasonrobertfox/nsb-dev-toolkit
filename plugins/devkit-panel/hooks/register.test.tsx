@@ -621,7 +621,7 @@ test('an issue waiting on his "merge it" names its pull request under its line, 
     const ui = await $.ui.mount({ ...PANE, surface })
     const card = (await ui.findAll({ type: 'Button' })).find(b => String(b.props.label).startsWith('#143 '))
     expect(String(card?.props.label)).toBe('#143 Work in hand, waiting on you, pull request #61')
-    expect(card?.text).toMatch(/●.*#143.*Work in hand.*pull request #61 · waits on "merge it"/s)
+    expect(card?.text).toMatch(/●.*#143.*Work in hand.*pull request #61 · waits on your merge/s)
     expect((await ui.find({ type: 'Text', text: /^pull request #61/ }))?.props.dimColor).toBe(true)
     await ui.unmount()
   }
@@ -644,7 +644,7 @@ test('a pull request is named only for an issue waiting on him, and only where t
   await time.advance(200)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   // Only #143 waits on him in a project with a repo; Timber names none.
-  expect((await ui.findAll({ type: 'Text', text: /^pull request #/ })).map(t => t.text)).toEqual(['pull request #62 · waits on "merge it"'])
+  expect((await ui.findAll({ type: 'Text', text: /^pull request #/ })).map(t => t.text)).toEqual(['pull request #62 · waits on your merge'])
   await ui.unmount()
 })
 

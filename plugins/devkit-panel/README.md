@@ -4,7 +4,7 @@ A panel beside the chat in Claude Code, titled "Development standing". It shows 
 
 ## Which projects
 
-The project of the session the panel is open in, by the session's folder, is drawn in full, as below. Every other project is one line of what waits on you there, `Build Portal: 2 waiting on you` (looks, pull requests waiting on your "merge it", sessions asking you, a release to say yes to), or nothing when nothing does. A session in no project's folder sees every project in full.
+The project of the session the panel is open in, by the session's folder, is drawn in full, as below. Every other project is one line of what waits on you there, `Build Portal: 2 waiting on you` (looks, pull requests waiting on your merge, sessions asking you, a release to say yes to), or nothing when nothing does. A session in no project's folder sees every project in full.
 
 ## A project
 
@@ -15,7 +15,7 @@ Under that line:
 - **The Architect's row:** `◇ Architect · RC v0.48.0`, its title without the project's acronym. With no Architect recorded there is no row.
 - **The bar:** one segment for each issue still out, amber for waiting on you, then its caption: `2 building · 1 waiting on you · 1 stale`.
 - **One line for each open issue**, its stage as an icon, its number and title, in this order, the oldest first within each:
-  - ● waiting on you: your looks first, then the pull requests waiting on your "merge it", each named under its line (`pull request #61 · waits on "merge it"`);
+  - ● waiting on you: your looks first, then the pull requests waiting on your merge, each named under its line (`pull request #61 · waits on your merge`);
   - ◔ building: on the board;
   - ◌ stale: labelled building with no one on the board;
   - ◆ merged: on develop, shipping next;

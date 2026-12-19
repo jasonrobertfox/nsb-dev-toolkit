@@ -10,7 +10,7 @@
 // follow-up said in words as a plain issue (no milestone, no label) unless it
 // lists it already, and list it there by number,
 // set its issues to `to-look` (it waits on Jason's
-// look and his "merge it", which finish.mjs carries out), and print the pull
+// look and his merge: the app's Merge button, or "merge it" and finish.mjs), and print the pull
 // request and the facts. It stops, having pushed nothing, at the first thing
 // that is not right before the push. A project with no develop is refused:
 // refresh.mjs --pr makes it.
@@ -372,7 +372,8 @@ function main(argv) {
   }
   const pr = done.pullRequest;
   console.log(`${done.branch} is handed over: its pull request is ${pr.url}${pr.opened ? '' : ' (already open)'}.`);
-  console.log('It waits on Jason\'s look and his "merge it"; then this session merges it with finish.mjs. The facts:');
+  console.log('It waits on Jason\'s look and his merge with the app\'s Merge button, whose after-steps run by themselves '
+    + '(without the app, his "merge it", and this session runs finish.mjs). A fix after it is handed over again. The facts:');
   for (const line of noteLines(done)) console.log(`  ${line}`);
   for (const problem of done.problems) console.error(problem);
 }

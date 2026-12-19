@@ -901,12 +901,13 @@ function refusal(place, what = 'push') {
   const { settings } = place;
   const { project } = settings;
   if (what === 'merge') {
-    return `In ${project} a pull request is merged with finish.mjs, on Jason's "merge it", never with gh pr merge: `
-      + 'finish.mjs checks what the branch brings, then merges it through GitHub.';
+    return `In ${project} Jason merges a pull request with the app's Merge button, or finish.mjs does on his "merge it", never gh pr merge: `
+      + 'its checks run in hand-over.mjs before the pull request opens, and in finish.mjs.';
   }
   if (what === 'command') return `In ${project} the project's guarded commands run inside ship.mjs, on Jason's yes, never by hand.`;
   return `In ${project} no session pushes ${eitherOf(place.live ?? liveIn(settings))} by hand. `
-    + 'A work session merges its own pull request with finish.mjs, on Jason\'s "merge it"; only ship.mjs pushes main. Push your own branch instead.';
+    + 'Jason merges a pull request with the app\'s Merge button, or finish.mjs does on his "merge it"; only ship.mjs pushes main. '
+    + 'Hand your own branch over with hand-over.mjs instead.';
 }
 
 /**

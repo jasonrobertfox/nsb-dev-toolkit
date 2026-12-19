@@ -3,7 +3,7 @@
 Never Stop Building's development toolkit: a local Claude Code marketplace `nsb` holding one plugin, `devkit` (Node scripts, hooks and skills), in `plugins/devkit`.
 
 - Every one of Jason's projects works the same way: the same branch, version, label and session names, an issue per change, and the rules in pages: `plugins/devkit/STANDARD.md` for every session, `BUILDER.md` for a work session, `ARCHITECT.md` for the Architect.
-- Two kinds of session, and no release role. Jason starts a work session for each change he asks for; it finds or files the issue, works in its own worktree off `develop`, opens one pull request, and merges it itself on his "merge it" with `finish.mjs`. The Architect is one standing session he starts when he wants the roadmap, a release, "start #n" or a toolkit rollout; work never waits for it.
+- Two kinds of session, and no release role. Jason starts a work session for each change he asks for; it finds or files the issue, works in its own worktree off `develop`, opens one pull request, and Jason merges it with the app's Merge button; its after-steps run by themselves (`finish.mjs --after-merge`, from the side panel). The Architect is one standing session he starts when he wants the roadmap, a release, "start #n" or a toolkit rollout; work never waits for it.
 - A project ships as it does today, never heavier: a release starts only on Jason's "release", and only `ship.mjs` pushes `main`. A git hook guards the live branches for Claude and Codex alike, and the rules reach Codex through the project's `AGENTS.md`.
 - Testing is local: a work session runs only the tests for what it touched and `/code-review` on its diff; the whole check runs once, at the release, through `check.mjs`, which keeps a receipt so nobody runs it again on the same code.
 - A board of work in flight (`work.mjs`) shows every session who is working on what, and the roadmap page, numbered by issue, lets Jason tick work and send it.
@@ -33,8 +33,8 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       scripts/drill.mjs                 a throwaway project on the toolkit with a patch to ship, and a check of the end state: proves any agent can ship alone
       scripts/develop.mjs               makes the release checkout, .claude/worktrees/release, at origin's develop
       scripts/git-hook.mjs              puts the push guard's git hook into a clone, says whether it is current, or takes it out
-      scripts/finish.mjs                a work session merges its own pull request on "merge it": own-issue check, merge through GitHub, live folder, labels, board
-      scripts/hand-over.mjs             a work session's hand-over: rebase, commits checked, its tests, push, its pull request, labels
+      scripts/finish.mjs                after a merge: live folder, preview, labels, board, branch; --after-merge for the app's Merge button, else it merges on "merge it"
+      scripts/hand-over.mjs             a work session's hand-over: up to develop, commits checked, its tests, push, its pull request, follow-ups, labels
       scripts/labels.mjs                makes the four status labels, and gives an issue one of them
       scripts/look.mjs                  where a project's look is written down (its design system page), kept in the data folder
       scripts/names.mjs                 branch, release and session names: the Architect's and a work session's
@@ -67,7 +67,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       scripts/lib/settings.mjs          reads and checks a project's .claude/dev-toolkit.json
       scripts/lib/work.mjs              reading and writing the board
       skills/start-feature/             a work session's start: the issue, the branch, the title, the claim
-      skills/hand-over/                 /code-review, the pull request, Jason's look, and finish.mjs on his "merge it"
+      skills/hand-over/                 /code-review, the pull request, Jason's look, and his merge
       skills/architect/                 the Architect's steps: placing issues, "start #n", the release, shipping the toolkit
       skills/integrator/                says the Integrator is retired, and where its work went
       skills/release-manager/           says the release manager is retired, and where its work went
