@@ -39,6 +39,7 @@ const entry = (p, branch) => readWork(p.data, 'o/n').find((e) => e.branch === br
 function gh({ open = [], title = 'The bills list' } = {}) {
   const fake = ghFake({
     gh: '', 'gh pr list': JSON.stringify(open), 'gh pr create': 'https://github.com/o/n/pull/7', 'gh issue view': title,
+    'gh issue create': 'https://github.com/o/n/issues/21\n',
   });
   const bodies = [];
   const exec = (cmd, args, opts) => {
@@ -75,7 +76,7 @@ test('hands over: rebases on origin/develop, runs the tests once, pushes, opens 
   assert.match(noteLines(done)[0], /^Pull request: https:\/\/github\.com\/o\/n\/pull\/7$/);
 });
 
-test('the pull request\'s title and body: --title, one Reports line per issue, the walkthrough and the follow-ups', () => {
+test('the pull request\'s title and body: --title, one Reports line per issue, the walkthrough and the follow-ups, each new one filed as a plain issue', () => {
   const p = project();
   const w = piece(p, 'feat/12-bills', { issues: [12, 13], message: 'The bills list.\n\nReports: #12, #13' });
   const exec = gh();
@@ -85,7 +86,11 @@ test('the pull request\'s title and body: --title, one Reports line per issue, t
   });
   assert.ok(exec.calls.some((c) => c.startsWith('gh pr create --repo o/n --base develop --head feat/12-bills --title Bills and due dates --body-file')));
   assert.equal(exec.calls.some((c) => c.startsWith('gh issue view')), false, 'a title given is not looked up');
-  assert.deepEqual(exec.bodies, ['Reports: #12\nReports: #13\n\nWalkthrough: https://claude.ai/code/artifact/abc\n\n## Follow-ups\n\n- #20\n- The empty list needs a picture\n']);
+  assert.deepEqual(exec.bodies, ['Reports: #12\nReports: #13\n\nWalkthrough: https://claude.ai/code/artifact/abc\n\n## Follow-ups\n\n- #20\n- #21 The empty list needs a picture\n']);
+  // A follow-up in words is filed as a plain issue, with no milestone and no label, linked back; #20 is only linked.
+  const filed = exec.calls.filter((c) => c.startsWith('gh issue create'));
+  assert.deepEqual(filed, ['gh issue create --repo o/n --title The empty list needs a picture --body A follow-up from #12, left out of its pull request.']);
+  assert.ok(exec.calls.indexOf(filed[0]) < exec.calls.findIndex((c) => c.startsWith('gh pr create')), 'filed before the pull request names it');
   assert.equal(pullRequestBody({ issues: [12], followUps: [] }), 'Reports: #12\n\n## Follow-ups\n\nNone.\n');
   for (const n of [12, 13]) assert.ok(exec.calls.some((c) => c.startsWith(`gh issue edit ${n} --repo o/n --add-label to-look`)));
 });

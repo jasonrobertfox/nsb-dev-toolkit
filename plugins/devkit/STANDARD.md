@@ -49,7 +49,7 @@ Every one of Jason's projects works this way. This page is for every session; `B
 
 ## Checking
 
-- Testing is local, with no CI runner. A work session runs only the tests for what it touched, and `/code-review` on its own diff before its pull request: what is serious is fixed, the rest filed as follow-up issues.
+- Testing is local, with no CI runner. A work session runs only the tests for what it touched, and `/code-review` on its own diff before its pull request: what is serious is fixed, the rest filed as follow-up issues by `hand-over.mjs --follow-up`.
 - The whole check runs once, at the release, through `node "${CLAUDE_PLUGIN_ROOT}/scripts/check.mjs" --cwd . --data "${CLAUDE_PLUGIN_DATA}"`, never the raw `commands.check`. It keeps a receipt for exactly the code it ran on, so a check that passed on the same code is never run again, by anyone. `/security-review` runs once, at the release.
 - A flaky test, one that fails and then passes, is fixed, or skipped with an issue named in the skip. Never rerun until green, and never `--again` to get a pass.
 

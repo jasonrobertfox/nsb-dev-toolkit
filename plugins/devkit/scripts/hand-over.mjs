@@ -6,7 +6,9 @@
 // own-issue check (lib/own-issue.mjs) on its commits; run the session's own
 // tests once; push the branch; open its pull request against the project's
 // develop, or keep the one already open; mark it
-// handed over on the board, set its issues to `to-look` (it waits on Jason's
+// handed over on the board, file each follow-up said in words as a plain
+// issue (no milestone, no label) and list it in the pull request by number,
+// set its issues to `to-look` (it waits on Jason's
 // look and his "merge it", which finish.mjs carries out), and print the pull
 // request and the facts. It stops, having pushed nothing, at the first thing
 // that is not right before the push. A project with no develop is refused:
@@ -79,6 +81,26 @@ function pullRequest({ repo, base, branch, title, body, exec }) {
     return { number: Number(/\/pull\/(\d+)/.exec(url)?.[1]) || null, url, opened: true };
   } finally {
     rmSync(folder, { recursive: true, force: true });
+  }
+}
+
+/**
+ * A follow-up as its pull request lists it: `#n` alone links an issue that
+ * exists; words are filed as a plain issue in the project (no milestone, no
+ * label: Jason places it), linked back to `lead`, and listed as `#n <words>`.
+ * An issue that cannot be filed is a problem, and the words are listed as they are.
+ */
+function fileFollowUp(repo, text, lead, exec, problems) {
+  const words = String(text).trim();
+  if (/^#\d+$/.test(words)) return words;
+  try {
+    const url = exec('gh', ['issue', 'create', '--repo', repo, '--title', words, '--body', `A follow-up from #${lead}, left out of its pull request.`]);
+    const n = /\/issues\/(\d+)\s*$/.exec(url.trim())?.[1];
+    if (!n) throw new Error(`gh issue create gave no issue number: ${url.trim()}`);
+    return `#${n} ${words}`;
+  } catch (err) {
+    problems.push(`could not file the follow-up "${words}" as an issue: ${err.message.split('\n')[0]}`);
+    return words;
   }
 }
 
@@ -184,10 +206,11 @@ export function handOver(projectDir, dataDir, {
   git('push', '-q', '-u', 'origin', branch);
 
   const issues = [...new Set([...answers, ...commits.flatMap((c) => reportedIssues(c.body))])].sort((a, b) => a - b);
+  const listed = followUps.map((text) => fileFollowUp(repo, text, issues[0], exec, facts.problems));
   let pr;
   try {
     const named = title ?? exec('gh', ['issue', 'view', String(issues[0]), '--repo', repo, '--json', 'title', '--jq', '.title']);
-    pr = pullRequest({ repo, base: baseName(branches), branch, title: named, body: pullRequestBody({ issues, walkthrough, followUps }), exec });
+    pr = pullRequest({ repo, base: baseName(branches), branch, title: named, body: pullRequestBody({ issues, walkthrough, followUps: listed }), exec });
   } catch (err) {
     throw new Error(`${branch} is pushed, but its pull request could not be opened (${err.message.split('\n')[0]}): run this again`);
   }

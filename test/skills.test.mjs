@@ -220,6 +220,8 @@ test('a work session starts from the issue, in a worktree, and never needs the A
 
 test('the hand-over reviews the diff, opens the pull request, and merges on "merge it"', () => {
   const text = read('skills/hand-over/SKILL.md');
+  assert.match(text, /--follow-up "<words>\|#<n>"/);
+  assert.match(text, /files each follow-up in words as a plain issue/);
   for (const word of [/file each thing you found and did not finish/, /\/code-review/, /hand-over\.mjs" --test/, /Review only/, /Decision needed/,
     /"merge it"/, /finish\.mjs" --cwd/, /Codex/]) {
     assert.match(text, word);
