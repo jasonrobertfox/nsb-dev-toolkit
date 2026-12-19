@@ -13,16 +13,15 @@ One private page per project, in the one form Jason approved for every roadmap. 
    - `node "${CLAUDE_PLUGIN_ROOT}/scripts/standing.mjs" --cwd . --data "${CLAUDE_PLUGIN_DATA}" --json`: what is live and the next version. A project not on the standard has none: take the live version from its tags.
    - `gh release view --repo <repo>` for the release just shipped, and what this session knows of how it was checked.
 2. Find the page: `node "${CLAUDE_PLUGIN_ROOT}/scripts/roadmap.mjs" show --cwd . --data "${CLAUDE_PLUGIN_DATA}"`. If it prints nothing, or the project is not on the standard and it stops on the missing settings, look among Jason's own artifacts for this project's roadmap or outstanding work. Read the page you find: keep the drawing and the words of each item still true.
-3. Copy the template to a file in this session's scratch folder, outside the project, and replace every sample word, the `<title>` ("<Project> roadmap") included. Keep its styles, class names, script and order of parts:
-   - **Status tiles:** counting the chips: what is live, building, waiting on Jason, not started, and his to do by hand where there is any.
-   - **The release card:** what went out, what was checked after the ship, what was not checked, the way back. Claim no check you cannot show; with no release yet, say so there.
-   - **Groups:** one per area of the project. Every open issue is in exactly one item; small ones that go together share an item, under the lead issue's number, the others linked.
-   - **An item:** its tick, its issue number (`#12`), its title, its status chip from step 1, its issue link, its tags and one short plain paragraph on what it is for someone who has not read the issue. One waiting on Jason gives its pull request and its first question.
-   - **Its drawing:** a small inline SVG of what the item is, made from the template's drawing kit, never ASCII art, a picture file or the same drawing twice.
-   - **The proposal:** the last group of open work, a suggested order for the next release, its steps lettered A, B, C, each naming its items by number, what unblocks the most for the least of his time first; then a line naming what is held for later.
-   - **Merged:** after the proposal, the items on `develop` shipping next, crossed off, with no tick.
-   - **Nothing open:** make up no items. Keep the tiles, the card and the proposal's heading, and say under it in one line that nothing is waiting.
-4. Check it, and fix what it names: `node "${CLAUDE_PLUGIN_ROOT}/scripts/roadmap.mjs" check "<file>"`. Then look at the page once, rendered, where this session can.
+3. Write the items file, JSON in this session's scratch folder, outside the project, and build the page from it: `node "${CLAUDE_PLUGIN_ROOT}/scripts/roadmap.mjs" build "<items.json>" --cwd . --data "${CLAUDE_PLUGIN_DATA}"`. The script reads each status itself and lays out the form of the template: the tiles, every item by its issue number (`#12`) with its status chip, tick and link, the groups, the steps lettered A, B, C. It refuses a file that leaves an open issue off. The file holds the words and drawings:
+   - `project`, `byline` ("written by <who>, <date>"), `live` (`version`, `note`), and `byHand`, what is Jason's to do by hand, where there is any.
+   - **The release card**, `release`: `went`, `notes` (its link), `checked`, `notChecked`, `wayBack`, `byHand`. Claim no check you cannot show; `null` with no release yet.
+   - `groups`: one per area of the project, each `id`, `name`, `about`.
+   - **An item**, in `items`: every open issue in exactly one, each `issue`, `group`, `title`, `about` (one short plain paragraph for someone who has not read the issue), `with` (small issues that go with it), `tags`, `question` (one waiting on Jason: his first), and `drawing`: its `label` and `shapes`, a small inline SVG of what the item is from the template's drawing kit, never ASCII art or the same drawing twice.
+   - **The proposal:** the last group of open work, `proposal`: `version`, `steps` (the next release's order, each naming its items by `#n`, what unblocks the most for the least of his time first) and `later`, what is held for later.
+   - **Merged:** the script puts the items on `develop` after the proposal, crossed off, with no tick.
+   - **Nothing open:** no items and no steps; the page says nothing is waiting.
+4. Look at the page once, rendered, where this session can. A page changed by hand is checked with `node "${CLAUDE_PLUGIN_ROOT}/scripts/roadmap.mjs" check "<file>"`.
 5. Publish it with the tool that publishes an artifact from files on disk, or the one that takes the page as text:
    - The project has a page: publish to it as a new version, with its slug and current version, never a second page.
    - It has none: create it, titled "<Project> roadmap", then declare the capabilities the template's script names.
