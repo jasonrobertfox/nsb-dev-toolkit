@@ -17,6 +17,11 @@ test('hooks.json registers exactly the SessionStart and PreToolUse hooks: nothin
   assert.equal(entries.length, 2);
 });
 
+test('the guard judges shell commands and file edits', () => {
+  const group = config.hooks.PreToolUse[0];
+  assert.deepEqual(group.matcher.split('|').sort(), ['Bash', 'Edit', 'NotebookEdit', 'PowerShell', 'Write']);
+});
+
 test('every hook is a plain command string with no args key', () => {
   for (const { hook } of entries) {
     assert.equal('args' in hook, false);

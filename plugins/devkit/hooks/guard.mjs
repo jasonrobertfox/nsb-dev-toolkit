@@ -1,16 +1,18 @@
 #!/usr/bin/env node
-// The push guard: a PreToolUse hook on Bash and PowerShell. In a project on
-// the toolkit no session pushes the live and integration branches (main,
-// develop and production) by hand, runs a raw `gh pr merge`, or runs the
-// project's guarded commands by hand. Any session runs finish.mjs (which
-// merges its own pull request) and ship.mjs (which pushes main): their pushes
-// carry DEVKIT_PUSH, which the git pre-push hook (pre-push.mjs) asks for, and
-// any agent meets that hook as well.
+// The push guard: a PreToolUse hook on Bash and PowerShell, and on file edits
+// (Edit, Write, NotebookEdit). In a project on the toolkit no session pushes
+// the live and integration branches (main, develop and production) by hand,
+// runs a raw `gh pr merge`, or runs the project's guarded commands by hand.
+// Any session runs finish.mjs (which merges its own pull request) and
+// ship.mjs (which pushes main): their pushes carry DEVKIT_PUSH, which the git
+// pre-push hook (pre-push.mjs) asks for, and any agent meets that hook as
+// well. No session edits a file in the project's main checkout: work happens
+// in a worktree on develop; an edit there, or outside the repo, goes through.
 // Usage (as a hook, the hook's JSON on stdin): node guard.mjs
 // A deny writes the reason to stderr and exits 2. Any error exits 0: the
 // guard never stops work by breaking.
 
-import { readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { isMain } from '../scripts/lib/main.mjs';
@@ -1099,6 +1101,32 @@ function placeAt(folder) {
   };
 }
 
+/** The tools that edit a file, and where each names it. */
+const EDITS = { Edit: 'file_path', Write: 'file_path', NotebookEdit: 'notebook_path' };
+export const MOVE_TO_WORKTREE = 'move to a worktree on develop first (EnterWorktree)';
+
+/**
+ * Whether an edit of `file` may go: refused only inside the main checkout of
+ * a project on the toolkit, outside its `.claude/worktrees` folder.
+ * @param {string} file  an absolute path
+ * @returns {{ allow: true } | { allow: false, reason: string }}
+ */
+export function decideEdit(file) {
+  // A file or folder not made yet is judged by the nearest folder there is.
+  let folder = dirname(file);
+  while (!existsSync(folder) && dirname(folder) !== folder) folder = dirname(folder);
+  const place = placeAt(folder);
+  if (place === null || place.settings === null) return { allow: true };
+  const main = mainCheckoutOf(place.root);
+  const same = (a, b) => resolve(a).toLowerCase() === resolve(b).toLowerCase();
+  if (main === null || !same(main, place.root)) return { allow: true };
+  // Compared as the disk spells them, so a short or long name of the same folder is the same.
+  const real = (path) => realpathSync.native(path).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+  const worktrees = join(main, '.claude', 'worktrees');
+  if (existsSync(worktrees) && `${real(folder)}/`.startsWith(`${real(worktrees)}/`)) return { allow: true };
+  return { allow: false, reason: `devkit: ${file} is in the project's main checkout, where nothing is edited: ${MOVE_TO_WORKTREE}, then edit it there.` };
+}
+
 async function readStdin() {
   let text = '';
   process.stdin.setEncoding('utf8');
@@ -1108,6 +1136,17 @@ async function readStdin() {
 
 async function main() {
   const input = JSON.parse(await readStdin());
+  if (Object.hasOwn(EDITS, input?.tool_name ?? '')) {
+    const file = input.tool_input?.[EDITS[input.tool_name]];
+    if (typeof file !== 'string' || !file) return;
+    const cwd = typeof input.cwd === 'string' && input.cwd ? input.cwd : process.cwd();
+    const verdict = decideEdit(resolve(cwd, file));
+    if (!verdict.allow) {
+      process.stderr.write(`${verdict.reason}\n`);
+      process.exitCode = 2;
+    }
+    return;
+  }
   if (input?.tool_name !== 'Bash' && input?.tool_name !== 'PowerShell') return;
   const shell = input.tool_name === 'PowerShell' ? 'powershell' : 'bash';
   const command = input.tool_input?.command;

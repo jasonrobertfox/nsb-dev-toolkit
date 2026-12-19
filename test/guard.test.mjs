@@ -952,3 +952,40 @@ test('a project refreshed on develop, its main checkout\'s copy naming no develo
   assert.equal(hook(data, bash(repo.dir, 'git push origin feat/1-x')).status, 0, 'its own branch goes');
   assert.equal(hook(data, bash(repo.dir, 'node "C:/devkit/scripts/finish.mjs" --cwd . --data x')).status, 0);
 });
+
+// File edits: no edit in the main checkout of a project on the toolkit.
+
+const edit = (cwd, tool_name, path) => ({
+  session_id: 'other', cwd, hook_event_name: 'PreToolUse', tool_name,
+  tool_input: tool_name === 'NotebookEdit' ? { notebook_path: path, new_source: 'x' } : { file_path: path, content: 'x', old_string: 'a', new_string: 'b' },
+});
+const MOVE = /move to a worktree on develop first \(EnterWorktree\)/;
+
+test("an edit inside the main checkout of a project on the toolkit is refused, sent to a worktree on develop", () => {
+  const { dir, data } = managedProject();
+  for (const tool of ['Edit', 'Write', 'NotebookEdit']) {
+    const result = hook(data, edit(dir, tool, join(dir, 'README.md')));
+    assert.equal(result.status, 2, tool);
+    assert.match(result.stderr, MOVE, tool);
+  }
+  // A new file in a new folder, and a path given relative to the session's folder, are judged the same.
+  assert.equal(hook(data, edit(dir, 'Write', join(dir, 'src', 'new', 'file.js'))).status, 2);
+  assert.equal(hook(data, edit(dir, 'Edit', 'README.md')).status, 2);
+});
+
+test('an edit in a worktree, outside the repo, or in a project not on the toolkit goes through; so does input the guard cannot read', () => {
+  const { dir, data, git } = managedProject();
+  const tree = join(dir, '.claude', 'worktrees', 'feat-7-look');
+  git('worktree', 'add', '-q', '-b', 'feat/7-look', tree);
+  assert.equal(hook(data, edit(dir, 'Edit', join(tree, 'README.md'))).status, 0);
+  assert.equal(hook(data, edit(tree, 'Write', join(tree, 'src', 'new.js'))).status, 0);
+  // A folder under .claude/worktrees that is not yet a worktree of its own passes as well.
+  assert.equal(hook(data, edit(dir, 'Write', join(dir, '.claude', 'worktrees', 'plain', 'a.txt'))).status, 0);
+  const elsewhere = mkdtempSync(join(tmpdir(), 'devkit outside '));
+  dataDirs.push(elsewhere);
+  assert.equal(hook(data, edit(dir, 'Write', join(elsewhere, 'notes.md'))).status, 0);
+  const plain = tempRepo();
+  assert.equal(hook(data, edit(plain.dir, 'Edit', join(plain.dir, 'README.md'))).status, 0);
+  assert.equal(hook(data, { tool_name: 'Edit', tool_input: {} }).status, 0);
+  assert.equal(hook(data, 'not json').status, 0);
+});

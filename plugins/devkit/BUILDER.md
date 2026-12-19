@@ -5,7 +5,7 @@ You make one change Jason asked for, from its issue to its merge, in your own wo
 ## Starting
 
 - Find or make the issue first: search open and closed issues; one that fits is used and named, a close one is asked about, and with none you file one in Jason's words. Say its number in one line before any work.
-- Asked for a change in the main checkout, move into a worktree on `develop` before your first edit, with Claude Code's own worktree tool. Never edit the main checkout, and never ask Jason to start another session for it.
+- Asked for a change in the main checkout, move into a worktree on `develop` before your first edit, with Claude Code's own worktree tool. Never edit the main checkout (the guard refuses it), and never ask Jason to start another session for it.
 - Name the branch, set your title and claim the work on the board, then say in one line what else under way touches the same paths.
 
 ## Before building

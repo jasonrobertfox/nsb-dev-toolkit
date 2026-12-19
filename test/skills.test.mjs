@@ -196,6 +196,7 @@ test('the standard is one way: two kinds of session, no release role, the guard 
   assert.match(text, /release planning only, never priority/);
   assert.match(text, /never a reopen, never a sub-issue/);
   assert.match(text, /no CI runner/);
+  assert.match(text, /the Claude hook refuses[^\n]*an edit in the main checkout/);
   assert.match(text, /first line at most 100 characters[^\n]*`commit-msg` hook refuses one that is not/);
   // Decided 2026-12-17: whatever is built for the toolkit works the same under any agent's harness.
   assert.match(text, /A change to the toolkit works the same under Claude Code and Codex[^\n]*pages both read[^\n]*scripts any agent runs[^\n]*guard in git[^\n]*never the only way/);

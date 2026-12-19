@@ -45,7 +45,7 @@ Every one of Jason's projects works this way. This page is for every session; `B
 
 - A work session merges its own pull request, on Jason's "merge it", only with `scripts/finish.mjs`: it checks the commits, merges through GitHub, follows the live folder and the dev preview, labels the issues and clears the board.
 - A release starts only on Jason's "release", never because a milestone filled. Only `scripts/ship.mjs` pushes `main`, on his yes, and only on code that passed the whole check.
-- The guard: the Claude hook refuses a raw `gh pr merge`, the project's guarded commands and a push of `main`, `develop` or `production` from any session; a git `pre-push` hook (`scripts/git-hook.mjs`) refuses those pushes for any agent unless `DEVKIT_PUSH` is set, which only the toolkit's scripts do. It guards against mistakes, not a lock: never set `DEVKIT_PUSH` by hand, and never `git push --no-verify`.
+- The guard: the Claude hook refuses a raw `gh pr merge`, the project's guarded commands, a push of `main`, `develop` or `production`, and an edit in the main checkout, from any session; a git `pre-push` hook (`scripts/git-hook.mjs`) refuses those pushes for any agent unless `DEVKIT_PUSH` is set, which only the toolkit's scripts do. It guards against mistakes, not a lock: never set `DEVKIT_PUSH` by hand, and never `git push --no-verify`.
 
 ## Checking
 
