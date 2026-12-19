@@ -173,7 +173,7 @@ test('the old way is gone: no Integrator, no release role, no moving over', () =
   for (const page of ['RELEASE.md', 'WORK.md', 'INTEGRATOR.md']) assert.ok(!existsSync(join(PLUGIN, page)), `${page} is still there`);
   // The toolkit's one list of retired things (the rules check reads it for every project), and a few words its own pages are held to besides.
   const gone = [...RETIRED_THINGS.map((r) => r.pattern), /--from\b/, /\bintents?\b/i, /\bbriefs?\b/i, /plan ready/i, /"split"/];
-  for (const file of RULE_FILES) {
+  for (const file of [...RULE_FILES, '.codex-plugin/plugin.json', '.claude-plugin/plugin.json']) {
     for (const word of gone) assert.doesNotMatch(read(file), word, `${file} says ${word}`);
   }
   // Fix forward (#70): nothing retired is kept as a stub that only points elsewhere, and nothing kept only for old sessions.
