@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { closingWords, handOver, noteLines, pullRequestBody, relatedCommand } from '../plugins/devkit/scripts/hand-over.mjs';
+import { closingWords, handOver, noteLines, pullRequestBody, relatedCommand, relatedShell } from '../plugins/devkit/scripts/hand-over.mjs';
 import { endJob, readWork, startJob } from '../plugins/devkit/scripts/lib/work.mjs';
 import { run } from '../plugins/devkit/scripts/lib/run.mjs';
 import { claimPiece, commitOn, ghFake, piece, project } from './helpers.mjs';
@@ -270,6 +270,38 @@ test('without --test, a project with commands.related runs it once on the files 
   const done = handOver(w.tree, p.data, { tests: [], exec: gh(), runTest });
   assert.deepEqual(runTest.ran, ['npx vitest related --run "src/bills.js" "src/café.js" "src/my bills.js"'], 'only the branch\'s own files, not develop\'s, named as they are');
   assert.deepEqual(done.tests, runTest.ran);
+});
+
+test('related tests receive each changed file literally through the project shell', () => {
+  const related = 'node record.cjs before {files} middle "{files}" after';
+  const p = project({ extra: { commands: { check: 'npm test', related } } });
+  const files = {
+    ' leading space.js': '',
+    'src/$HOME and `echo text`.js': '',
+    'src/%OS% and !OS!.js': '',
+    'src/café & bills.js': '',
+    'record.cjs': "require('node:fs').writeFileSync('args.json', JSON.stringify(process.argv.slice(2)))",
+  };
+  if (process.platform !== 'win32') files['src/quote" and\na newline.js'] = '';
+  const w = piece(p, 'feat/12-bills', { files });
+  handOver(w.tree, p.data, { tests: [], exec: gh() });
+  const args = JSON.parse(readFileSync(join(w.tree, 'args.json'), 'utf8'));
+  const expected = Object.keys(files).sort();
+  assert.deepEqual(args, ['before', ...expected, 'middle', ...expected, 'after']);
+});
+
+test('related test names containing JavaScript replacement patterns stay literal in the hand-over note', () => {
+  const file = "src/$$ $& $` $' {files}.js";
+  assert.equal(relatedCommand('t {files} then "{files}"', [file]), `t "${file}" then "${file}"`);
+});
+
+test('related tests pass paths as positional arguments to sh and refuse unquotable Windows paths', () => {
+  const files = ['src/$HOME.js', 'src/`echo text`.js', 'src/quote" and\na newline.js'];
+  const sh = relatedShell("t '{files}'", files, 'linux');
+  assert.deepEqual(sh.args, ['-c', 't "$@"', 'sh', ...files]);
+  for (const name of ['bad"name', 'bad\nname', 'bad\rname']) {
+    assert.throws(() => relatedShell('t {files}', [name], 'win32'), /--test/);
+  }
 });
 
 test('--test wins over commands.related; a branch that changed no file still there runs none', () => {
