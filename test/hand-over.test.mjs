@@ -95,6 +95,15 @@ test('the pull request\'s title and body: --title, one Reports line per issue, t
   for (const n of [12, 13]) assert.ok(exec.calls.some((c) => c.startsWith(`gh issue edit ${n} --repo o/n --add-label to-look`)));
 });
 
+test("the pull request's title and the follow-ups' link are the lead issue's: the board's first, not the lowest", () => {
+  const p = project();
+  const w = piece(p, 'feat/48-lighter', { issues: [48, 43, 44], message: 'The lighter workflow.\n\nReports: #48, #43, #44' });
+  const exec = gh();
+  handOver(w.tree, p.data, { tests: ['none'], followUps: ['The empty list needs a picture'], exec, runTest: tests() });
+  assert.ok(exec.calls.some((c) => c.startsWith('gh issue view 48 --repo o/n')), exec.calls.join('\n'));
+  assert.ok(exec.calls.some((c) => c.startsWith('gh issue create') && c.endsWith('A follow-up from #48, left out of its pull request.')), exec.calls.join('\n'));
+});
+
 test('a pull request already open is kept, its body not rewritten', () => {
   const p = project();
   const w = piece(p, 'feat/12-bills', { issues: [12] });

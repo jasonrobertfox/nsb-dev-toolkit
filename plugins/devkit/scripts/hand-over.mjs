@@ -206,10 +206,12 @@ export function handOver(projectDir, dataDir, {
   git('push', '-q', '-u', 'origin', branch);
 
   const issues = [...new Set([...answers, ...commits.flatMap((c) => reportedIssues(c.body))])].sort((a, b) => a - b);
-  const listed = followUps.map((text) => fileFollowUp(repo, text, issues[0], exec, facts.problems));
+  // The lead issue: the board entry's first, else the branch name's number; the pull request is titled after it.
+  const lead = answers[0] ?? issues[0];
+  const listed = followUps.map((text) => fileFollowUp(repo, text, lead, exec, facts.problems));
   let pr;
   try {
-    const named = title ?? exec('gh', ['issue', 'view', String(issues[0]), '--repo', repo, '--json', 'title', '--jq', '.title']);
+    const named = title ?? exec('gh', ['issue', 'view', String(lead), '--repo', repo, '--json', 'title', '--jq', '.title']);
     pr = pullRequest({ repo, base: baseName(branches), branch, title: named, body: pullRequestBody({ issues, walkthrough, followUps: listed }), exec });
   } catch (err) {
     throw new Error(`${branch} is pushed, but its pull request could not be opened (${err.message.split('\n')[0]}): run this again`);
