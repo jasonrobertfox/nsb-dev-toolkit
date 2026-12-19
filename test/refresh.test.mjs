@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { hookStatus, install } from '../plugins/devkit/scripts/git-hook.mjs';
@@ -182,6 +182,26 @@ test('a default branch GitHub will not say stops it, plainly', () => {
   const p = portal(CURRENT);
   const exec = ghFake({ 'gh repo view': new Error('gh: Could not resolve to a Repository') });
   assert.throws(() => refresh(p.dir, { exec }), /could not read which branch is o\/n's default on GitHub: gh: Could not resolve/);
+});
+
+test('the rules check is part of what refresh says; with --drop-rules the tracked lines go in its pull request and the untracked stay', () => {
+  const claude = `# Portal\n\nThe Integrator ships on Fridays.\n\n${filledSection(fill)}`;
+  const p = portal({ ...CURRENT, 'CLAUDE.md': claude });
+  // The main checkout as origin's develop has it, and a local file nobody commits.
+  p.git('merge', '-q', '--ff-only', 'origin/develop');
+  writeFileSync(join(p.dir, 'CLAUDE.local.md'), 'Ask the release manager.\n');
+  const exec = gh();
+  const dry = refresh(p.dir, { exec, home: p.data });
+  assert.deepEqual(dry.rules.map((f) => [f.file, f.line, f.tracked]), [['CLAUDE.local.md', 1, false], ['CLAUDE.md', 3, true]]);
+  assert.deepEqual(dry.steps, [], 'without --drop-rules nothing is to change');
+  const said = cli(['--dry-run', '--cwd', p.dir], exec);
+  assert.match(said.stdout, /^The rules check names these lines:\n {2}CLAUDE\.local\.md:1: names the release manager[^\n]*\(not tracked: change it by hand on Jason's yes\)\n {2}CLAUDE\.md:3: names the Integrator[^\n]*\n/);
+
+  const done = refresh(p.dir, { apply: true, dropRules: true, exec, home: p.data });
+  assert.ok(done.steps.includes('take out 1 line the rules check names, in CLAUDE.md'), done.steps.join('\n'));
+  const sha = mergedSha(exec.calls);
+  assert.equal(atOrigin(p, sha, 'CLAUDE.md'), `# Portal\n\n${filledSection(fill).trimEnd()}`);
+  assert.equal(readFileSync(join(p.dir, 'CLAUDE.local.md'), 'utf8'), 'Ask the release manager.\n', 'an untracked file is never changed');
 });
 
 test('the git hook is installed where it is missing, as a step of its own', () => {

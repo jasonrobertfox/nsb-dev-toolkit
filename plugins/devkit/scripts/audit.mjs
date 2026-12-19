@@ -16,6 +16,7 @@ import { run } from './lib/run.mjs';
 import { filledAgentsSection, filledSection, sectionOf } from './lib/section.mjs';
 import { DROPPED_SETTINGS, SETTINGS_FILE, SettingsError } from './lib/settings.mjs';
 import { nextVersion } from './next-version.mjs';
+import { rulesCheck } from './rules.mjs';
 
 /** @typedef {import('./lib/run.mjs').Exec} Exec */
 /** @typedef {{ id: string, ok: boolean, found: string, change: string }} Finding */
@@ -323,6 +324,17 @@ const CHECKS = [
     },
   },
   {
+    id: 'rules-files',
+    standard: 'no rules file names a retired thing or restates a section rule',
+    check(ctx) {
+      const { findings } = rulesCheck(ctx.projectDir, { home: dirname(ctx.userSettingsPath) });
+      if (!findings.length) return ok('none');
+      const shown = findings.slice(0, 3).map((f) => `${f.file}:${f.line} ${f.why}`).join('; ');
+      return notOk(`${findings.length} line${findings.length === 1 ? '' : 's'}: ${shown}${findings.length > 3 ? '; …' : ''}`,
+        'refresh.mjs --dry-run shows them all: tracked lines go in its pull request with --drop-rules, the rest by hand on Jason\'s yes');
+    },
+  },
+  {
     id: 'feedback',
     standard: 'a React app includes nsb-feedback',
     check(ctx) {
@@ -439,6 +451,7 @@ export function audit(projectDir, { exec, userSettingsPath, desktopDataDir = nul
   const ctx = {
     projectDir,
     shared,
+    userSettingsPath,
     /** The highest vX.Y.Z tag of a GitHub repo, or null when it has none; read once per repo. */
     latest(repo) {
       if (!releases.has(repo)) {

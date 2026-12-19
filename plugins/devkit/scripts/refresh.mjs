@@ -17,8 +17,11 @@
 // git hook in this clone where it is missing. A project not on the toolkit
 // yet is brought on the same way, given its name, repo, acronym and check:
 // the settings file, written from the template, goes in the same pull request.
+// It also says what the rules check (rules.mjs) names in the project's rules
+// files; with --drop-rules the tracked lines go in the same pull request, and
+// an untracked file (CLAUDE.local.md, a memory note) is never changed.
 // Usage: node refresh.mjs --pr --cwd <dir> [--drop]
-//        node refresh.mjs --dry-run --cwd <dir> [--drop]
+//        node refresh.mjs --dry-run --cwd <dir> [--drop] [--drop-rules]
 //        node refresh.mjs --pr|--dry-run --cwd <dir> --project "<name>" --repo <owner/name> --acronym <ACR> --check "<command>"
 // Prints what it did or would do; named lines or a refusal exit 1.
 
@@ -36,6 +39,7 @@ import { projectFile, projectSettings } from './lib/project.mjs';
 import { asToolkitPush } from './lib/protected-push.mjs';
 import { run } from './lib/run.mjs';
 import { SECTION_END, extraLines, sectionFor, sectionOf } from './lib/section.mjs';
+import { findingLine, rulesCheck } from './rules.mjs';
 import { DROPPED_SETTINGS, SETTINGS_FILE, SettingsError, settingsFrom } from './lib/settings.mjs';
 
 /** @typedef {import('./lib/run.mjs').Exec} Exec */
@@ -180,12 +184,13 @@ const ADOPT_FLAGS = '--project, --repo, --acronym and --check';
  * Bring the project to the current form. Without `apply` it only says what it
  * would do. Throws, with what to do, at a refusal.
  * @param {string} projectDir any folder of the project
- * @param {{ apply?: boolean, drop?: boolean, adopt?: { project: string, repo: string, acronym: string, check: string } | null,
- *   exec?: Exec }} opts  adopt: the values that bring a project not on the toolkit yet onto it
+ * @param {{ apply?: boolean, drop?: boolean, dropRules?: boolean, adopt?: { project: string, repo: string, acronym: string, check: string } | null,
+ *   home?: string, exec?: Exec }} opts  adopt: the values that bring a project not on the toolkit yet onto it;
+ *   dropRules: take the tracked lines the rules check names out in the pull request; home: the Claude home the memory notes are under
  * @returns {{ steps: string[], extra: { file: string, line: number, text: string }[],
  *   pullRequest: { number: number, url: string } | null, issue: number | null, problems: string[] }}
  */
-export function refresh(projectDir, { apply = false, drop = false, adopt = null, exec = run } = {}) {
+export function refresh(projectDir, { apply = false, drop = false, dropRules = false, adopt = null, home, exec = run } = {}) {
   const top = mainTop(projectDir, exec);
   let settings;
   let adopted = null;
@@ -224,16 +229,30 @@ export function refresh(projectDir, { apply = false, drop = false, adopt = null,
   } catch (err) {
     throw new Error(`could not read which branch is ${repo}'s default on GitHub: ${err.message.split('\n')[0]}`);
   }
+  let rules = [];
+  try {
+    rules = rulesCheck(top, { home, exec }).findings;
+  } catch {
+    // the rules files cannot be read: nothing named
+  }
+  /** The tracked lines to take out, by file, when asked. */
+  const drops = new Map();
+  if (dropRules) for (const f of rules.filter((r) => r.tracked)) drops.set(f.file, [...(drops.get(f.file) ?? []), f.text]);
+  const writing = seen.writes.length > 0 || drops.size > 0;
   const steps = [];
   if (!hasDevelop) steps.push(`make ${develop} from origin/${names.main} and push it`);
   if (!isDefault) steps.push(`make ${develop} the default branch on GitHub, so a new worktree is cut from it`);
   steps.push(...seen.changes.map((c) => `change ${c}`));
-  if (seen.writes.length) {
+  if (drops.size) {
+    const n = [...drops.values()].flat().length;
+    steps.push(`take out ${n} line${n === 1 ? '' : 's'} the rules check names, in ${[...drops.keys()].join(', ')}`);
+  }
+  if (writing) {
     steps.push(`file the issue "${title}", commit on chore/<n>-toolkit-sections, `
       + `open its pull request into ${develop} and merge it`);
   }
   if (hook.state !== 'installed' && !hook.inWorkTree) steps.push("install the push guard's git hook in this clone");
-  const result = { steps, extra: seen.extra, pullRequest: null, issue: null, problems: [] };
+  const result = { steps, extra: seen.extra, rules, pullRequest: null, issue: null, problems: [] };
   if (!apply || (seen.extra.length && !drop)) return result;
 
   if (hook.state !== 'installed' && !hook.inWorkTree) {
@@ -252,7 +271,7 @@ export function refresh(projectDir, { apply = false, drop = false, adopt = null,
     // This clone's origin/HEAD follows, so what reads it here sees develop too.
     git(top, 'remote', 'set-head', 'origin', develop);
   }
-  if (!seen.writes.length) return result;
+  if (!writing) return result;
 
   const issueUrl = exec('gh', ['issue', 'create', '--repo', repo, '--title', title, '--body',
     `The toolkit's sections in CLAUDE.md and AGENTS.md, and the settings, brought to the toolkit's v${version} by refresh.mjs.`]);
@@ -270,7 +289,14 @@ export function refresh(projectDir, { apply = false, drop = false, adopt = null,
       mkdirSync(dirname(join(tree, file)), { recursive: true });
       writeFileSync(join(tree, file), text);
     }
-    git(tree, 'add', '--', ...real.writes.map(([file]) => file));
+    const dropped = [...drops].filter(([file, texts]) => {
+      const text = projectFile(tree, null, file, exec);
+      if (text === null) return false;
+      const next = withoutLines(text, texts);
+      if (next !== text) writeFileSync(join(tree, file), next);
+      return next !== text;
+    }).map(([file]) => file);
+    git(tree, 'add', '--', ...new Set([...real.writes.map(([file]) => file), ...dropped]));
     const said = adopted === null ? `The toolkit's sections and settings are brought to v${version}.` : `${settings.project} is brought onto the toolkit's v${version}.`;
     git(tree, 'commit', '-q', '-m', `${said}\n\nReports: #${issue}`);
     git(tree, 'push', '-q', '-u', 'origin', branch);
@@ -308,6 +334,28 @@ export function refresh(projectDir, { apply = false, drop = false, adopt = null,
   return result;
 }
 
+/**
+ * `text` without each line whose words are one of `lines`, and without the
+ * blank line that would then double one before it.
+ */
+function withoutLines(text, lines) {
+  const eol = text.includes('\r\n') ? '\r\n' : '\n';
+  const out = [];
+  for (const line of text.split(/\r?\n/)) {
+    if (lines.includes(line.trim())) {
+      out.dropped = true;
+      continue;
+    }
+    if (out.dropped && line.trim() === '' && out.at(-1)?.trim() === '') {
+      out.dropped = false;
+      continue;
+    }
+    out.dropped = false;
+    out.push(line);
+  }
+  return out.join(eol);
+}
+
 /** The lines each section holds that its template lacks, and what to do. */
 function printExtra(extra, out) {
   for (const file of new Set(extra.map((e) => e.file))) {
@@ -317,7 +365,7 @@ function printExtra(extra, out) {
   out(`Move the project's own lines to just below ${SECTION_END}, then run again with --drop to let the rest go.`);
 }
 
-const USAGE = 'Usage: refresh.mjs --pr|--dry-run --cwd <dir> [--drop] [--project "<name>" --repo <owner/name> --acronym <ACR> --check "<command>"]';
+const USAGE = 'Usage: refresh.mjs --pr|--dry-run --cwd <dir> [--drop] [--drop-rules] [--project "<name>" --repo <owner/name> --acronym <ACR> --check "<command>"]';
 /** The values that bring a project onto the toolkit. */
 const VALUES = ['--project', '--repo', '--acronym', '--check'];
 
@@ -331,7 +379,7 @@ export function main(argv, { exec = run, out = console.log, err = console.error 
   const flags = {};
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
-    if (['--pr', '--dry-run', '--drop'].includes(arg)) flags[arg.slice(2)] = true;
+    if (['--pr', '--dry-run', '--drop', '--drop-rules'].includes(arg)) flags[arg.slice(2)] = true;
     else if (['--cwd', ...VALUES].includes(arg)) {
       const v = argv[i + 1];
       if (v === undefined || v.startsWith('--')) throw new Error(`${arg} needs a value. ${USAGE}`);
@@ -343,7 +391,11 @@ export function main(argv, { exec = run, out = console.log, err = console.error 
   const given = VALUES.filter((flag) => flags[flag.slice(2)] !== undefined);
   if (given.length && given.length < VALUES.length) throw new Error(`${ADOPT_FLAGS} go together, to bring a project onto the toolkit. ${USAGE}`);
   const adopt = given.length ? { project: flags.project, repo: flags.repo, acronym: flags.acronym, check: flags.check } : null;
-  const done = refresh(flags.cwd ?? process.cwd(), { apply: flags.pr, drop: flags.drop, adopt, exec });
+  const done = refresh(flags.cwd ?? process.cwd(), { apply: flags.pr, drop: flags.drop, dropRules: flags['drop-rules'], adopt, exec });
+  if (done.rules.length) {
+    out('The rules check names these lines:');
+    for (const f of done.rules) out(`  ${findingLine(f)}${f.tracked ? '' : " (not tracked: change it by hand on Jason's yes)"}`);
+  }
   if (done.extra.length && !flags.drop) {
     printExtra(done.extra, out);
     return 1;

@@ -245,6 +245,8 @@ test('refresh reads the page for its role and brings the sections as a pull requ
   }
   // Jason is asked once per project, before it runs, with every change named: develop as GitHub's default branch among them.
   assert.match(refresh, /asks? Jason once[^\n]*default branch/);
+  // The rules check's lines: tracked ones go in the pull request on his yes, untracked ones are changed by hand on his yes and never committed.
+  assert.match(refresh, /rules check[^\n]*--drop-rules[^\n]*never commit/);
   const adopt = read('skills/adopt/SKILL.md');
   assert.doesNotMatch(adopt, /row for `level`/);
   assert.match(adopt, /refresh\.mjs" --pr[^\n]*--project "<Name>" --repo <owner\/name> --acronym <ACR> --check "<command>"/);

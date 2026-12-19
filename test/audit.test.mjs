@@ -21,7 +21,7 @@ const section = (project = 'Portal', check = 'npm test', base = 'develop') => SE
 
 const IDS = [
   'github-remote', 'settings', 'production-branch', 'version-tag', 'status-labels', 'milestone',
-  'branch-names', 'develop-branch', 'claude-md', 'feedback', 'shared-packages', 'keep-efforts', 'plugins', 'remote-control',
+  'branch-names', 'develop-branch', 'claude-md', 'rules-files', 'feedback', 'shared-packages', 'keep-efforts', 'plugins', 'remote-control',
 ];
 
 // User settings live in their own temp folder, away from the repo under audit.
@@ -86,7 +86,7 @@ function goodProject() {
   return { repo, exec };
 }
 
-test('a project that meets the standard passes all fourteen, in order', () => {
+test('a project that meets the standard passes all fifteen, in order', () => {
   const { repo, exec } = goodProject();
   const findings = auditReadOnly(repo, { exec, userSettingsPath: userSettings({ remoteControlAtStartup: true }) });
   assert.deepEqual(findings.map((f) => f.id), IDS);
@@ -97,11 +97,11 @@ test('a project that meets the standard passes all fourteen, in order', () => {
   }
 });
 
-test('a bare repo fails every check it can and still returns all fourteen', () => {
+test('a bare repo fails every check it can and still returns all fifteen', () => {
   const repo = tempRepo();
   const exec = fakeExec({});
   const findings = auditReadOnly(repo, { exec });
-  assert.equal(findings.length, 14);
+  assert.equal(findings.length, 15);
   assert.deepEqual(findings.map((f) => f.id), IDS);
   for (const id of ['github-remote', 'settings', 'version-tag', 'status-labels', 'milestone', 'claude-md', 'keep-efforts']) {
     assert.equal(byId(findings, id).ok, false, id);
@@ -242,7 +242,7 @@ test('gh failing marks status-labels and milestone "could not reach GitHub" and 
   assert.equal(byId(f, 'status-labels').found, 'could not reach GitHub');
   assert.equal(byId(f, 'milestone').found, 'could not reach GitHub');
   assert.equal(byId(f, 'status-labels').ok, false);
-  assert.equal(f.length, 14);
+  assert.equal(f.length, 15);
   assert.equal(byId(f, 'github-remote').ok, true);
   assert.equal(byId(f, 'settings').ok, true);
 });
@@ -284,7 +284,7 @@ test('a project with no open version milestone is told which to open', () => {
   write(repo.dir, '.claude/dev-toolkit.json', settings);
   const exec = fakeExec({ 'gh label list': '[]', 'gh api repos/o/n/milestones': JSON.stringify([{ title: 'Someday' }]) });
   const findings = auditReadOnly(repo, { exec });
-  assert.equal(findings.length, 14);
+  assert.equal(findings.length, 15);
   const f = byId(findings, 'milestone');
   assert.equal(f.ok, false);
   assert.match(f.change, /v0\.4\.0/);
@@ -428,6 +428,15 @@ test('no check is of the toolkit\'s version', () => {
   }
 });
 
+test('a rules file naming a retired thing, or restating a section rule, is found, with how refresh takes it out', () => {
+  const { repo, exec } = goodProject();
+  write(repo.dir, 'CLAUDE.md', `# N\n\nThe Integrator ships.\n\n${section()}`);
+  const found = byId(auditReadOnly(repo, { exec }), 'rules-files');
+  assert.equal(found.ok, false);
+  assert.equal(found.found, '1 line: CLAUDE.md:3 names the Integrator, which the toolkit retired');
+  assert.match(found.change, /refresh\.mjs --dry-run[^\n]*--drop-rules/);
+});
+
 test('sections older than the templates pass, saying refresh.mjs --pr brings them up', () => {
   const repo = tempRepo();
   write(repo.dir, '.claude/dev-toolkit.json', settings);
@@ -460,7 +469,7 @@ test('a check that throws is reported for its id and the others still run', () =
   mkdirSync(join(repo.dir, 'CLAUDE.md'));
   write(repo.dir, 'package.json', '{ not json');
   const findings = auditReadOnly(repo);
-  assert.equal(findings.length, 14);
+  assert.equal(findings.length, 15);
   for (const id of ['claude-md', 'version-tag']) {
     assert.equal(byId(findings, id).ok, false);
     assert.match(byId(findings, id).found, /^could not check: /, id);
@@ -468,7 +477,7 @@ test('a check that throws is reported for its id and the others still run', () =
   assert.equal(byId(findings, 'production-branch').ok, true);
 });
 
-test('a folder that is not a git repo still gets fourteen findings', () => {
+test('a folder that is not a git repo still gets fifteen findings', () => {
   const dir = mkdtempSync(join(tmpdir(), 'devkit not a repo '));
   try {
     const findings = audit(dir, { exec: fakeExec({}), userSettingsPath: NO_USER_SETTINGS });
@@ -502,7 +511,7 @@ test('the table has three columns, a mark on each row, and fits 100 columns', ()
   assert.match(text, /The change/);
   for (const line of text.split('\n')) assert.ok(line.length <= 100, `too wide: "${line}"`);
   const marks = text.split('\n').filter((line) => /^[✓✗] /.test(line));
-  assert.equal(marks.length, 14);
+  assert.equal(marks.length, 15);
   assert.ok(marks.some((line) => line.startsWith('✓')));
   assert.ok(marks.some((line) => line.startsWith('✗')));
   assert.match(text, /claude\/app-rename-/);
