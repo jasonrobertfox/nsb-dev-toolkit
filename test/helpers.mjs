@@ -1,30 +1,72 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { run } from '../plugins/devkit/scripts/lib/run.mjs';
 import { claim, cloneOf } from '../plugins/devkit/scripts/lib/work.mjs';
+
+// Git for Windows normally starts a launcher for every call. In this worker
+// and its children, prefer the same installation's Git binary directly.
+if (process.platform === 'win32' && !process.env.GIT_EXEC_PATH) {
+  const core = run('git', ['--exec-path']);
+  if (existsSync(join(core, 'git.exe'))) process.env.PATH = `${core};${process.env.PATH}`;
+}
 
 const madeDirs = [];
 process.on('exit', () => {
   for (const dir of madeDirs) rmSync(dir, { recursive: true, force: true });
 });
 
+export function tempDir(prefix) {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  madeDirs.push(dir);
+  return dir;
+}
+
+const inRepo = (dir) => (...args) => run('git', args, { cwd: dir });
+
+/**
+ * Build a pristine repository once per set of JSON inputs in this test worker.
+ * Copy even for the first caller so the template is never handed to a test.
+ * Build only through the common commits. Linked worktrees and board entries
+ * point at absolute paths, so each scenario creates its own after copying.
+ */
+export function gitFixture(build) {
+  const templates = new Map();
+  return (...args) => {
+    const key = JSON.stringify(args);
+    if (!templates.has(key)) templates.set(key, build(...args));
+    const template = templates.get(key);
+    const dir = tempDir('devkit test ');
+    cpSync(template.dir, dir, { recursive: true });
+    const repo = { dir, git: inRepo(dir) };
+    if (template.bare) {
+      repo.bare = tempDir('devkit origin ');
+      cpSync(template.bare, repo.bare, { recursive: true });
+      repo.git('remote', 'set-url', 'origin', repo.bare);
+    }
+    if (template.data) repo.data = tempDir('devkit data ');
+    return repo;
+  };
+}
+
 /**
  * A new git repo on `main` with one commit, in a temp folder whose name holds a space.
  * The folder is removed when the process exits.
  * @returns {{ dir: string, git: (...args: string[]) => string }}
  */
-export function tempRepo() {
-  const dir = mkdtempSync(join(tmpdir(), 'devkit test '));
-  madeDirs.push(dir);
-  const git = (...args) => run('git', args, { cwd: dir });
-  git('init', '-b', 'main');
+export const tempRepo = gitFixture(() => {
+  const dir = tempDir('devkit test ');
+  const git = inRepo(dir);
+  // Keep user templates and sample hooks out of every copy.
+  git('init', '--template=', '-b', 'main');
+  mkdirSync(join(dir, '.git', 'hooks'), { recursive: true });
+  mkdirSync(join(dir, '.git', 'info'), { recursive: true });
   git('config', 'user.name', 'Devkit Test');
   git('config', 'user.email', 'devkit-test@example.invalid');
   git('config', 'commit.gpgsign', 'false');
   git('commit', '--allow-empty', '-m', 'First commit');
   return { dir, git };
-}
+});
 
 /**
  * A stand-in for `run`. Each call's key is `cmd + ' ' + args.join(' ')`; the
@@ -87,11 +129,10 @@ export function developAhead(repo, files, { push = false } = {}) {
  * The worktrees folder is kept out of the status, as start-work does.
  * @returns {{ dir: string, git: (...args: string[]) => string, bare: string, data: string }}
  */
-export function project({ develop = true, extra = {} } = {}) {
+export const project = gitFixture(({ develop = true, extra = {} } = {}) => {
   const repo = tempRepo();
-  const bare = mkdtempSync(join(tmpdir(), 'devkit origin '));
-  const data = mkdtempSync(join(tmpdir(), 'devkit data '));
-  madeDirs.push(bare, data);
+  const bare = tempDir('devkit origin ');
+  const data = tempDir('devkit data ');
   const settings = {
     project: 'Portal', repo: 'o/n', commands: { check: 'npm test' },
     ...(develop ? { branches: { develop: 'develop' } } : {}), ...extra,
@@ -102,7 +143,7 @@ export function project({ develop = true, extra = {} } = {}) {
   writeFileSync(join(repo.dir, '.git', 'info', 'exclude'), '.claude/worktrees/\n');
   repo.git('add', '-A');
   repo.git('commit', '-q', '-m', 'Settings');
-  run('git', ['init', '-q', '--bare', '-b', 'main', bare]);
+  run('git', ['init', '-q', '--bare', '--template=', '-b', 'main', bare]);
   repo.git('remote', 'add', 'origin', bare);
   repo.git('push', '-q', 'origin', 'main');
   if (develop) {
@@ -112,12 +153,11 @@ export function project({ develop = true, extra = {} } = {}) {
   }
   repo.git('fetch', '-q', 'origin');
   return { ...repo, bare, data };
-}
+});
 
 /** Commit `files` (path → text) on `branch` without checking it out in `dir`, through a throwaway worktree. */
 export function commitOn(dir, branch, files, message) {
-  const tree = join(mkdtempSync(join(tmpdir(), 'devkit commit ')), 'w');
-  madeDirs.push(dirname(tree));
+  const tree = join(tempDir('devkit commit '), 'w');
   run('git', ['worktree', 'add', '-q', tree, branch], { cwd: dir });
   for (const [file, content] of Object.entries(files)) {
     mkdirSync(dirname(join(tree, file)), { recursive: true });

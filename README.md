@@ -87,7 +87,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       templates/roadmap.html            the roadmap page's form: a whole sample page with its styles, drawing kit, ticks and send bar
       templates/decisions.html          a page of decisions' form: numbered cards, drawn options, Pick buttons, notes, Send to Claude
     plugins/devkit-panel/               the development standing as a panel beside the chat (its own README says how it works)
-    test/                               one test file per module, run with npm test
+    test/                               Node tests grouped by module and behaviour, plus shared Git fixtures
 
 ## Confirming a deploy
 
@@ -103,7 +103,13 @@ The helper checks every five seconds for up to two minutes for that push to appe
 
 ## Test
 
-    npm test
+Run the files for the change. For example, run all the shipping scenarios with
+
+    node --test "test/ship*.test.mjs"
+
+The whole check runs `npm test` through `check.mjs`. Node runs files in parallel. Shipping, cleanup and finishing each have several independent test files so their slowest scenarios can run at the same time.
+
+For a real Git test, start with `tempRepo()` or `project()` from `test/helpers.mjs`. For another repeated setup, wrap its builder in `gitFixture`. Each worker builds the common history once per set of JSON arguments. Each case gets its own checkout, bare origin if present, and empty data directory if requested. Add linked worktrees, hooks and receipts **after** copying so their paths and state belong to one case.
 
 ## Check the plugin
 
