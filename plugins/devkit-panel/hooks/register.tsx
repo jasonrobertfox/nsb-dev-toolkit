@@ -1169,8 +1169,21 @@ export const register: Register = on => {
             </Button>
           )
         })
-    const busy = projects.filter(inProgress)
-    const still = projects.filter(p => !inProgress(p))
+    // The project of the session the panel is open in, from the session's folder, is drawn in full; every
+    // other one is one line of what waits on him there, or nothing. A session in no project's folder sees them all.
+    let home: Project | null = null
+    try {
+      home = projectOf(await $.session.root(), standing.projects)
+    } catch {
+      home = null
+    }
+    /** How many things wait on him in a project: issues on his look or "merge it", sessions asking, a release to say yes to. */
+    const waitsIn = (p: Project) =>
+      outIn(p).filter(i => i.status === 'waiting on you').length + (onProject.get(p)?.length ?? 0) + (onRole.get(p)?.size ?? 0) + (isReady(p) ? 1 : 0)
+    const full = home === null ? projects : [home]
+    const away = home === null ? [] : projects.filter(p => p !== home && waitsIn(p) > 0)
+    const busy = full.filter(p => p === home || inProgress(p))
+    const still = full.filter(p => p !== home && !inProgress(p))
     /** The rule between projects: a thin line, or a line of ─ in a terminal. */
     const rule = () => (
       <Box marginTop={1} minWidth={0} overflow="hidden">
@@ -1257,6 +1270,17 @@ export const register: Register = on => {
                   </Text>
                 ))}
               </Box>
+            ))}
+          </Box>
+        )}
+
+        {away.length > 0 && (
+          <Box flexDirection="column" marginTop={1}>
+            {rule()}
+            {away.map(p => (
+              <Text color="warning" size="footnote" wrap="truncate-end">
+                {fit(`${p.project}: ${waitsIn(p)} waiting on you`, room(0))}
+              </Text>
             ))}
           </Box>
         )}

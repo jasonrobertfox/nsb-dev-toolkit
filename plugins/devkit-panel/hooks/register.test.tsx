@@ -135,9 +135,11 @@ test('the panel shows each next release, its progress and what needs you', async
 })
 
 const READ_AT = Date.parse(READING.at)
+/** A session's folder in no project of the reading: the panel draws every project in full. */
+const NOWHERE = 'D:/elsewhere/notes'
 
 test('a project in progress leads with its name, big, then its next release and live version on one dim line', async ($, on) => {
-  const { time } = sessions(on, READ_AT + 5_000)
+  const { time } = sessions(on, READ_AT + 5_000, {}, NOWHERE)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
 
@@ -185,7 +187,7 @@ const finishedTimber = (ready: boolean) => ({
 })
 
 test('with some merged the line reads next, the merged count in green, then what is live; none merged is as today', async ($, on) => {
-  const { time } = sessions(on, READ_AT + 5_000)
+  const { time } = sessions(on, READ_AT + 5_000, {}, NOWHERE)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
   for (const surface of ['terminal', 'desktop'] as const) {
@@ -212,7 +214,7 @@ test("the merged count opens the project's finished issues on GitHub; with no re
   mock.env(on, { OS: 'Windows_NT' })
   const reading = finishedTimber(true)
   const noRepo = { ...reading, projects: [{ ...reading.projects[0], repo: undefined }, reading.projects[1]] }
-  const { time, opened } = sessions(on, READ_AT + 5_000, { 'standing-8': { at: READING.at, standing: noRepo } })
+  const { time, opened } = sessions(on, READ_AT + 5_000, { 'standing-8': { at: READING.at, standing: noRepo } }, NOWHERE)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
@@ -227,7 +229,7 @@ test("the merged count opens the project's finished issues on GitHub; with no re
 
 test('nothing out and some merged, ready: the line says ready to ship on your yes, with no bar and no cards', async ($, on) => {
   const reading = finishedTimber(true)
-  const { time } = sessions(on, READ_AT + 5_000, { 'standing-8': { at: READING.at, standing: reading } })
+  const { time } = sessions(on, READ_AT + 5_000, { 'standing-8': { at: READING.at, standing: reading } }, NOWHERE)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
   for (const surface of ['terminal', 'desktop'] as const) {
@@ -252,7 +254,7 @@ test('nothing out and some merged, ready: the line says ready to ship on your ye
 
 test('merged but not called ready (some issues unread): the line keeps next and what is live, and stays in progress', async ($, on) => {
   const reading = finishedTimber(false)
-  const { time } = sessions(on, READ_AT + 5_000, { 'standing-8': { at: READING.at, standing: reading } })
+  const { time } = sessions(on, READ_AT + 5_000, { 'standing-8': { at: READING.at, standing: reading } }, NOWHERE)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
@@ -496,7 +498,7 @@ test('each waiting session is drawn in its project, or under Other sessions; a s
     'waiting:e': at('D:/elsewhere/sideline/.claude/worktrees/fix-9-tidy-up', 'input needed'),
     [`waiting:${SELF}`]: at('C:/x/me-myself', 'permission prompt'),
     'waiting:gone': { ...at('C:/x/old-one', 'input needed'), seenAt: now - 121_000 },
-  })
+  }, NOWHERE)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
 
@@ -565,7 +567,7 @@ test('a project with a session waiting on him is drawn above the others', async 
   const now = READ_AT + 5_000
   const { time } = sessions(on, now, {
     'waiting:t': { cwd: 'C:/Software Development/timber-frame', title: null, waitingFor: 'input needed', seenAt: now - 1_000 },
-  })
+  }, NOWHERE)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
 
@@ -1103,7 +1105,7 @@ test('projects in progress are divided by a rule; the quiet ones are gathered at
     'standing-8': { at: MIXED.at, standing: MIXED },
     'waiting:w': at('C:/Software Development/wabi-sabi-web'),
     'waiting:x': at('D:/elsewhere/sideline'),
-  })
+  }, NOWHERE)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
 
@@ -1159,7 +1161,7 @@ test('with every project quiet there is no rule above the quiet group', async ($
 })
 
 test('with no project quiet there is no Nothing in progress line, and a rule between the projects', async ($, on) => {
-  const { time } = sessions(on, READ_AT + 5_000)
+  const { time } = sessions(on, READ_AT + 5_000, {}, NOWHERE)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
 
@@ -1339,7 +1341,7 @@ test('a release called ready whose next version is a patch does not say ready to
     projects: [ready.projects[0], { ...ready.projects[1], next: 'v0.53.1' }],
     needsYou: ready.needsYou.map(n => (n.project === 'Timber Frame Analyzer' && n.number === null ? { ...n, title: 'v0.53.1' } : n)),
   }
-  const { time } = sessions(on, READ_AT + 5_000, { 'standing-8': { at: READING.at, standing: patch } })
+  const { time } = sessions(on, READ_AT + 5_000, { 'standing-8': { at: READING.at, standing: patch } }, NOWHERE)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
@@ -1467,5 +1469,34 @@ test('the lines sort: waiting on you first, looks then pull requests ready for "
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   const order = (await ui.findAll({ type: 'Button' })).map(b => String(b.props.label ?? '')).filter(l => l.startsWith('#')).map(l => /^#(\d+)/.exec(l)?.[1])
   expect(order).toEqual(['35', '40', '22', '33', '11', '50', '19', '60'])
+  await ui.unmount()
+})
+
+test("only the session's own project is drawn in full; another is one line of what waits on him there, or nothing", async ($, on) => {
+  const now = READ_AT + 5_000
+  const timberAsks = { cwd: 'C:/Software Development/timber-frame/.claude/worktrees/feat-12-app-rename', title: null, waitingFor: 'answer', ask: 'Rename it?', seenAt: now - 1_000 }
+  const { time } = sessions(on, now, { 'standing-8': { at: MIXED.at, standing: { ...MIXED, projects: [...MIXED.projects, READING.projects[1]] } }, 'waiting:t': timberAsks })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    const headings = (await ui.findAll({ type: 'Text' })).filter(t => t.props.size === 'heading').map(t => t.text)
+    expect(headings).toEqual(['NSB portal'])
+    // Timber: its issue asked about. The quiet ones wait on nothing: no line at all.
+    const away = await ui.find({ type: 'Text', text: 'Timber Frame Analyzer: 1 waiting on you' })
+    expect(away?.props.color).toBe('warning')
+    expect(await ui.find({ type: 'Text', text: /App rename|Rename it\?/ })).toBeUndefined()
+    expect(await ui.find({ type: 'Text', text: /Keep|Autogram|Wabi Sabi|Nothing in progress/ })).toBeUndefined()
+    await ui.unmount()
+  }
+})
+
+test("a session in no project's folder sees every project in full", async ($, on) => {
+  const { time } = sessions(on, READ_AT + 5_000, {}, 'D:/elsewhere/notes')
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const headings = (await ui.findAll({ type: 'Text' })).filter(t => t.props.size === 'heading').map(t => t.text)
+  expect(headings).toEqual(['NSB portal', 'Timber Frame Analyzer'])
   await ui.unmount()
 })

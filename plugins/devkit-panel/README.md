@@ -2,6 +2,10 @@
 
 A panel beside the chat in Claude Code, titled "Development standing". It shows what `/devkit:dashboard` shows, without asking for it. It opens by itself in the desktop app, once the app is attached to the session; in a terminal, type `/standing`. A session started in the background, with nothing to draw in, does not open it. Minimized, it is one line for what waits on you and one for each release: `v0.48.0 1 building · 1 on you · ◆ 2 merged`.
 
+## Which projects
+
+The project of the session the panel is open in, by the session's folder, is drawn in full, as below. Every other project is one line of what waits on you there, `Build Portal: 2 waiting on you` (looks, pull requests waiting on your "merge it", sessions asking you, a release to say yes to), or nothing when nothing does. A session in no project's folder sees every project in full.
+
 ## A project
 
 Each project in progress leads with its name, big, then one dim line: `v0.48.0 next · ◆ 2 merged · live v0.47.0`, or `nothing shipped yet`. The ◆ count opens the project's merged issues (labelled `finished`) on GitHub. With nothing still out and a minor release called ready, the line ends `ready to ship on your yes`, in green. A patch ships when it is green, so it never says so.
