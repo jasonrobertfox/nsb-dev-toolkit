@@ -80,15 +80,17 @@ test('a push that skips the git hook, or sets DEVKIT_PUSH by hand, is refused wh
     'git push --no-veri origin feat/1-x', 'git -c core.hooksPath=/dev/null push origin feat/1-x',
     'DEVKIT_PUSH=hand-over.mjs git push origin feat/1-x', 'export DEVKIT_PUSH=x; git push origin feat/1-x',
     'env DEVKIT_PUSH=x git push -u origin feat/1-x', 'winpty git push --no-verify origin feat/1-x',
-    'DEVKIT_PUSH=x node scripts/deploy.mjs']) {
+    'DEVKIT_PUSH=x node scripts/deploy.mjs', 'git config core.hooksPath /tmp/none', 'git config --local core.hooksPath x',
+    'git config set core.hooksPath x', 'git config --unset core.hooksPath', 'git -C x config Core.HooksPath x']) {
     assert.deepEqual(decide({ command, settings, currentBranch: 'feat/1-x' }), { allow: false, reason: SKIPS_HOOK }, command);
   }
   for (const command of ["$env:DEVKIT_PUSH = 'x'; git push origin feat/1-x", "$env:DEVKIT_PUSH='x'; git push origin feat/1-x",
-    'Set-Item env:DEVKIT_PUSH x; git push origin feat/1-x', "[Environment]::SetEnvironmentVariable('DEVKIT_PUSH', 'x'); git push origin feat/1-x"]) {
+    'Set-Item env:DEVKIT_PUSH x; git push origin feat/1-x', "${env:DEVKIT_PUSH} = 'x'; git push origin feat/1-x", "[Environment]::SetEnvironmentVariable('DEVKIT_PUSH', 'x'); git push origin feat/1-x"]) {
     assert.deepEqual(decide({ command, settings, currentBranch: 'feat/1-x', shell: 'powershell' }), { allow: false, reason: SKIPS_HOOK }, command);
   }
   // naming it is not setting it, and a project not on the toolkit is not stopped
-  for (const command of ['grep -n DEVKIT_PUSH= plugins', 'echo "never set DEVKIT_PUSH=x"', 'git push --verify origin feat/1-x']) {
+  for (const command of ['grep -n DEVKIT_PUSH= plugins', 'echo "never set DEVKIT_PUSH=x"', 'git push --verify origin feat/1-x',
+    'git config --get core.hooksPath', 'git config core.hooksPath', 'git config user.name x']) {
     assert.equal(decide({ command, settings, currentBranch: 'feat/1-x' }).allow, true, command);
   }
   assert.equal(decide({ command: 'git push --no-verify origin main', settings: null, currentBranch: 'feat/1-x' }).allow, true);

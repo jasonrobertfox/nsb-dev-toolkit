@@ -119,7 +119,8 @@ import { SettingsError, readSettings } from '../scripts/lib/settings.mjs';
 // - A push target is live when it is a live branch's name or ends in
 //   `/<name>`: git reads `heads/main` and `refs/heads/main` as main.
 // - A push with `--no-verify` (or a prefix git takes for it) or with
-//   core.hooksPath set by `-c`, and a command that sets DEVKIT_PUSH (`VAR=`
+//   core.hooksPath set by `-c`, a `git config` that changes core.hooksPath,
+//   and a command that sets DEVKIT_PUSH (`VAR=`
 //   before a command, export, set, setx, `$env:` in PowerShell, Set-Item,
 //   New-Item, SetEnvironmentVariable), is refused whatever it pushes: the git
 //   hook is the one guard every agent meets, and only the toolkit's scripts set it.
@@ -649,8 +650,25 @@ function skipsHook({ args, hooksMoved }) {
 const SETS_VARIABLE = new Set(['export', 'set', 'setx', 'declare', 'typeset', 'local', 'readonly', 'set-item', 'si', 'new-item', 'ni']);
 /** DEVKIT_PUSH as a word that sets it, alone or with its value. */
 const DEVKIT_PUSH_NAMED = /^(env:[\\/]?)?DEVKIT_PUSH(=|$)/i;
-/** A PowerShell variable for DEVKIT_PUSH: `$env:DEVKIT_PUSH`, with its `=` and value when written together. */
-const DEVKIT_PUSH_VARIABLE = /^(\[[^\]]+\])*\$env:DEVKIT_PUSH(\s*([-+*/%]|\?\?)?=.*)?$/is;
+/** A PowerShell variable for DEVKIT_PUSH: `$env:DEVKIT_PUSH` or `${env:DEVKIT_PUSH}`, with its `=` and value when written together. */
+const DEVKIT_PUSH_VARIABLE = /^(\[[^\]]+\])*\$(env:DEVKIT_PUSH|\{env:DEVKIT_PUSH\})(\s*([-+*/%]|\?\?)?=.*)?$/is;
+
+/** `git config` options and subcommands that change a setting rather than read it. */
+const CONFIG_WRITES = new Set(['--unset', '--unset-all', '--add', '--replace-all', '--rename-section', '--remove-section',
+  'set', 'unset', 'rename-section', 'remove-section']);
+
+/**
+ * Whether a `git config` changes core.hooksPath, which would move the git
+ * hook out of every later push's way: a value after the key, or a writing
+ * option or subcommand. Reading it (`--get`, or the key alone) is not.
+ * @param {string[]} args  the words after `config`
+ */
+function setsHooksPath(args) {
+  const key = args.findIndex((arg) => /^core\.hookspath$/i.test(arg));
+  if (key === -1) return false;
+  if (args.some((arg) => CONFIG_WRITES.has(arg.toLowerCase()))) return true;
+  return args.slice(key + 1).some((arg) => !arg.startsWith('-') && !REDIRECTION.test(arg));
+}
 
 /**
  * Whether a segment sets DEVKIT_PUSH: as a `VAR=value` word before its
@@ -911,6 +929,7 @@ function actions(read, cwd, placeOf) {
     const git = gitIn(run.words, run.folder);
     if (git) {
       const at = git.folder === run.folder ? place : placeOf(git.folder);
+      if (git.sub === 'config' && setsHooksPath(git.args)) found.push({ kind: 'sets', place: at });
       const key = keyOf(at, git.folder);
       const to = run.net || key === null ? undefined : switchedTo(git.sub, git.args);
       if (to !== undefined) switched.set(key, to.maybeFile ? [...new Set([to.name, ...branchesAt(at, key)])] : [to.name]);
