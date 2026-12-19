@@ -209,6 +209,9 @@ test('a work session starts from the issue, in a worktree, and never needs the A
     assert.match(skill, word);
   }
   assert.doesNotMatch(skill, /goes to it, and stop|this session becomes the Architect/);
+  // One way in the main checkout: Claude Code's worktree, cut from the default branch (develop), then --here.
+  assert.match(skill, /main checkout[^\n]*`EnterWorktree`[^\n]*then[^\n]*--here/);
+  assert.doesNotMatch(skill, /`EnterWorktree` with that `path`/);
 });
 
 test('the hand-over reviews the diff, opens the pull request, and merges on "merge it"', () => {
@@ -233,6 +236,8 @@ test('refresh reads the page for its role and brings the sections as a pull requ
   for (const word of ['ARCHITECT.md', 'BUILDER.md', 'refresh.mjs" --dry-run', 'refresh.mjs" --pr', 'CLAUDE.local.md', 'CHANGELOG.md']) {
     assert.ok(refresh.includes(word), `refresh lacks ${word}`);
   }
+  // Jason is asked once per project, before it runs, with every change named: develop as GitHub's default branch among them.
+  assert.match(refresh, /asks? Jason once[^\n]*default branch/);
   const adopt = read('skills/adopt/SKILL.md');
   assert.doesNotMatch(adopt, /row for `level`/);
   assert.match(adopt, /refresh\.mjs" --pr/);

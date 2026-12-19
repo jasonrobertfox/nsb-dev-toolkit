@@ -12,7 +12,9 @@
 // toolkit's sections to v<version>"), commits on chore/<n>-toolkit-sections
 // in a fresh worktree off origin/develop, pushes it, opens the pull request
 // into develop and merges it at once through GitHub, as finish.mjs does. It
-// also installs the push guard's git hook in this clone where it is missing.
+// makes develop the repository's default branch on GitHub where it is not, so
+// a worktree Claude Code makes is cut from it, and installs the push guard's
+// git hook in this clone where it is missing.
 // Usage: node refresh.mjs --pr --cwd <dir> [--drop]
 //        node refresh.mjs --dry-run --cwd <dir> [--drop]
 // Prints what it did or would do; named lines or a refusal exit 1.
@@ -176,8 +178,15 @@ export function refresh(projectDir, { apply = false, drop = false, exec = run } 
   const seen = plan((file) => projectFile(top, base, file, exec), drop);
   const hook = hookStatus(top, exec);
   const version = toolkitVersion();
+  let isDefault;
+  try {
+    isDefault = exec('gh', ['repo', 'view', repo, '--json', 'defaultBranchRef', '--jq', '.defaultBranchRef.name']).trim() === develop;
+  } catch (err) {
+    throw new Error(`could not read which branch is ${repo}'s default on GitHub: ${err.message.split('\n')[0]}`);
+  }
   const steps = [];
   if (!hasDevelop) steps.push(`make ${develop} from origin/${names.main} and push it`);
+  if (!isDefault) steps.push(`make ${develop} the default branch on GitHub, so a new worktree is cut from it`);
   steps.push(...seen.changes.map((c) => `change ${c}`));
   if (seen.writes.length) {
     steps.push(`file the issue "Bring the toolkit's sections to v${version}", commit on chore/<n>-toolkit-sections, `
@@ -197,6 +206,11 @@ export function refresh(projectDir, { apply = false, drop = false, exec = run } 
   if (!hasDevelop) {
     exec('git', ['push', '-q', 'origin', `refs/remotes/origin/${names.main}:refs/heads/${develop}`], { cwd: top, ...asToolkitPush('refresh.mjs') });
     git(top, 'fetch', '-q', 'origin');
+  }
+  if (!isDefault) {
+    exec('gh', ['repo', 'edit', repo, '--default-branch', develop]);
+    // This clone's origin/HEAD follows, so what reads it here sees develop too.
+    git(top, 'remote', 'set-head', 'origin', develop);
   }
   if (!seen.writes.length) return result;
 
@@ -252,17 +266,23 @@ export function refresh(projectDir, { apply = false, drop = false, exec = run } 
 }
 
 /** The lines each section holds that its template lacks, and what to do. */
-function printExtra(extra) {
+function printExtra(extra, out) {
   for (const file of new Set(extra.map((e) => e.file))) {
-    console.log(`${file}'s section has lines the toolkit's template does not have; nothing changed:`);
-    for (const { line, text } of extra.filter((e) => e.file === file)) console.log(`  line ${line}: ${text}`);
+    out(`${file}'s section has lines the toolkit's template does not have; nothing changed:`);
+    for (const { line, text } of extra.filter((e) => e.file === file)) out(`  line ${line}: ${text}`);
   }
-  console.log(`Move the project's own lines to just below ${SECTION_END}, then run again with --drop to let the rest go.`);
+  out(`Move the project's own lines to just below ${SECTION_END}, then run again with --drop to let the rest go.`);
 }
 
 const USAGE = 'Usage: refresh.mjs --pr|--dry-run --cwd <dir> [--drop]';
 
-function main(argv) {
+/**
+ * The command line, with what it prints going to `out` and `err`.
+ * @param {string[]} argv
+ * @param {{ exec?: Exec, out?: (line: string) => void, err?: (line: string) => void }} [io]
+ * @returns {number} the exit code
+ */
+export function main(argv, { exec = run, out = console.log, err = console.error } = {}) {
   const flags = {};
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -275,29 +295,29 @@ function main(argv) {
     } else throw new Error(`"${arg}" is not an option. ${USAGE}`);
   }
   if (flags.pr === flags['dry-run']) throw new Error(`give --pr to open and merge the pull request, or --dry-run to see what it would do. ${USAGE}`);
-  const done = refresh(flags.cwd ?? process.cwd(), { apply: flags.pr, drop: flags.drop });
+  const done = refresh(flags.cwd ?? process.cwd(), { apply: flags.pr, drop: flags.drop, exec });
   if (done.extra.length && !flags.drop) {
-    printExtra(done.extra);
-    process.exitCode = 1;
-    return;
+    printExtra(done.extra, out);
+    return 1;
   }
   if (!done.steps.length) {
-    console.log("nothing to change: the project matches the toolkit's current form");
-    return;
+    out("nothing to change: the project matches the toolkit's current form");
+    return 0;
   }
   if (flags['dry-run']) {
-    console.log('Would:');
-    for (const step of done.steps) console.log(`  ${step}`);
-    return;
+    out('Would:');
+    for (const step of done.steps) out(`  ${step}`);
+    return 0;
   }
-  for (const step of done.steps) console.log(`done: ${step}`);
-  if (done.pullRequest) console.log(`Pull request #${done.pullRequest.number} is merged into develop, for #${done.issue}: ${done.pullRequest.url}`);
-  for (const problem of done.problems) console.error(problem);
+  for (const step of done.steps) out(`done: ${step}`);
+  if (done.pullRequest) out(`Pull request #${done.pullRequest.number} is merged into develop, for #${done.issue}: ${done.pullRequest.url}`);
+  for (const problem of done.problems) err(problem);
+  return 0;
 }
 
 if (isMain(import.meta.url)) {
   try {
-    main(process.argv.slice(2));
+    process.exitCode = main(process.argv.slice(2));
   } catch (err) {
     console.error(err.message);
     process.exitCode = 1;

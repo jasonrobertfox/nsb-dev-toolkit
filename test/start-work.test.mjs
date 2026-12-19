@@ -65,7 +65,7 @@ test('--here run again on the piece\'s own branch only claims: a second run is h
   assert.equal(readWork(p.data, 'o/n').length, 1);
 });
 
-test('--here refuses, changing nothing: the main checkout, a branch that is no app branch, one not cut from origin/develop, no session', () => {
+test('--here refuses, changing nothing: the main checkout, a branch that is no app branch, one with commits not on origin/develop, no session', () => {
   const p = project();
   assert.throws(() => startHere(p.dir, p.data, { ...ask, session: 's', exec: execWith() }), /not in the main checkout/);
 
@@ -74,14 +74,41 @@ test('--here refuses, changing nothing: the main checkout, a branch that is no a
   assert.throws(() => startHere(plain, p.data, { ...ask, session: 's', exec: execWith() }), /not the app's own branch/);
 
   const fromMain = appWorktree(p, 'claude/old-main', 'origin/main');
-  assert.throws(() => startHere(fromMain, p.data, { ...ask, session: 's', exec: execWith() }),
-    /claude\/old-main is not cut from origin\/develop: .*git merge --ff-only origin\/develop/);
+  writeFileSync(join(fromMain, 'own.txt'), 'x\n');
+  run('git', ['add', 'own.txt'], { cwd: fromMain });
+  run('git', ['commit', '-q', '-m', 'Its own.'], { cwd: fromMain });
+  const refused = (() => {
+    try {
+      startHere(fromMain, p.data, { ...ask, session: 's', exec: execWith() });
+    } catch (err) {
+      return err.message;
+    }
+    return '';
+  })();
+  assert.match(refused, /^claude\/old-main has commits that are not on origin\/develop: it is not cut from develop\. Start a new worktree on develop/);
+  assert.doesNotMatch(refused, /merge --ff-only|rebase/, 'no way around it is offered');
   assert.equal(branchIn(fromMain), 'claude/old-main');
 
   const tree = appWorktree(p);
   assert.throws(() => startHere(tree, p.data, { ...ask, session: '', exec: execWith() }), /--here needs --session/);
   assert.equal(branchIn(tree), 'claude/brave-otter');
   assert.deepEqual(readWork(p.data, 'o/n'), []);
+});
+
+test('--here on a branch cut from origin/develop before it moved, with nothing of its own, catches it up by fast-forward', () => {
+  const p = project();
+  const tree = appWorktree(p);
+  const before = run('git', ['rev-parse', 'HEAD'], { cwd: tree });
+  commitOn(p.dir, 'develop', { 'later.txt': 'merged since\n' }, 'Merged since.\n\nReports: #2');
+  p.git('push', '-q', 'origin', 'develop');
+  const done = startHere(tree, p.data, { ...ask, session: 's', exec: execWith() });
+  assert.equal(done.caughtUp, true);
+  assert.notEqual(run('git', ['rev-parse', 'HEAD'], { cwd: tree }), before);
+  assert.equal(run('git', ['rev-parse', 'HEAD'], { cwd: tree }), p.git('rev-parse', 'origin/develop'));
+  assert.equal(branchIn(tree), 'feat/12-bills-list');
+  // One already current is left as it is.
+  const current = startHere(appWorktree(p, 'claude/calm-heron'), p.data, { ...ask, issue: 14, title: 'Other', session: 't', exec: execWith() });
+  assert.equal(current.caughtUp, false);
 });
 
 test('--here in a project with no develop is sent to refresh.mjs --pr', () => {

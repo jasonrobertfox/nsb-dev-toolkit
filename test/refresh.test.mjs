@@ -5,7 +5,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { hookStatus, install } from '../plugins/devkit/scripts/git-hook.mjs';
-import { currentSettings, refresh, toolkitVersion } from '../plugins/devkit/scripts/refresh.mjs';
+import { currentSettings, main, refresh, toolkitVersion } from '../plugins/devkit/scripts/refresh.mjs';
 import { run } from '../plugins/devkit/scripts/lib/run.mjs';
 import { filledAgentsSection, filledSection } from '../plugins/devkit/scripts/lib/section.mjs';
 import { settingsFrom } from '../plugins/devkit/scripts/lib/settings.mjs';
@@ -15,12 +15,21 @@ const SCRIPT = fileURLToPath(new URL('../plugins/devkit/scripts/refresh.mjs', im
 const VERSION = toolkitVersion();
 const TITLE = `Bring the toolkit's sections to v${VERSION}`;
 
-/** gh as GitHub would answer: issue #60, pull request #61, and every edit and merge taken. */
-const gh = () => ghFake({
+/** gh as GitHub would answer: `branch` the default, issue #60, pull request #61, and every edit and merge taken. */
+const gh = (branch = 'develop') => ghFake({
+  'gh repo view': `${branch}\n`,
   'gh issue create': 'https://github.com/o/n/issues/60\n',
   'gh pr create': 'https://github.com/o/n/pull/61\n',
   gh: '',
 });
+const DEFAULT_READ = 'gh repo view o/n --json defaultBranchRef --jq .defaultBranchRef.name';
+const DEFAULT_SET = 'gh repo edit o/n --default-branch develop';
+/** The command line run here, with gh faked: its exit code and what it printed. */
+function cli(args, exec = gh()) {
+  const out = [];
+  const status = main(args, { exec, out: (line) => out.push(line), err: (line) => out.push(line) });
+  return { status, stdout: `${out.join('\n')}\n` };
+}
 
 /** A settings file in the hand layout of templates/dev-toolkit.json, with keys the toolkit dropped. */
 const OLD_SETTINGS = `{
@@ -69,15 +78,15 @@ const atOrigin = (p, sha, file) => run('git', ['show', `${sha}:${file}`], { cwd:
 /** The sha the merge was asked to match. */
 const mergedSha = (calls) => /--match-head-commit (\w+)/.exec(calls.find((c) => c.startsWith('gh pr merge')))[1];
 
-test('a project in the current form has nothing to change, and asks GitHub nothing', () => {
+test('a project in the current form has nothing to change, and asks GitHub only which branch is its default', () => {
   const p = portal(CURRENT);
   const exec = gh();
   const done = refresh(p.dir, { apply: true, exec });
   assert.deepEqual(done.steps, []);
-  assert.deepEqual(exec.calls, []);
-  const cli = spawnSync(process.execPath, [SCRIPT, '--dry-run', '--cwd', p.dir], { encoding: 'utf8' });
-  assert.equal(cli.status, 0, cli.stderr);
-  assert.equal(cli.stdout.trim(), "nothing to change: the project matches the toolkit's current form");
+  assert.deepEqual(exec.calls, [DEFAULT_READ]);
+  const said = cli(['--dry-run', '--cwd', p.dir]);
+  assert.equal(said.status, 0);
+  assert.equal(said.stdout.trim(), "nothing to change: the project matches the toolkit's current form");
 });
 
 test('lagging sections and dropped settings go as one pull request: an issue, a commit on chore/60-toolkit-sections, the pull request, merged at once', () => {
@@ -102,20 +111,23 @@ test('lagging sections and dropped settings go as one pull request: an issue, a 
   assert.equal(p.git('worktree', 'list').split('\n').length, 1);
 });
 
-test('a project with no develop on origin gets one, made from origin/main through the guard, then the pull request into it', () => {
+test('a project with no develop on origin gets one, made from origin/main through the guard, made the default, then the pull request into it', () => {
   const p = project({ develop: false });
   install(p.dir);
-  const exec = gh();
+  const exec = gh('main');
   const dry = refresh(p.dir, { exec });
-  assert.equal(dry.steps[0], 'make develop from origin/main and push it');
+  assert.deepEqual(dry.steps.slice(0, 2), ['make develop from origin/main and push it', 'make develop the default branch on GitHub, so a new worktree is cut from it']);
   assert.ok(dry.steps.includes(".claude/dev-toolkit.json's branches.develop, set to develop".replace(/^/, 'change ')), dry.steps.join('\n'));
-  assert.deepEqual(exec.calls, [], 'a dry run asks GitHub nothing');
+  assert.deepEqual(exec.calls, [DEFAULT_READ], 'a dry run only reads GitHub');
   assert.equal(run('git', ['branch', '--list', 'develop'], { cwd: p.bare }), '', 'and makes no develop');
 
   const done = refresh(p.dir, { apply: true, exec });
   assert.deepEqual(done.problems, []);
   assert.equal(run('git', ['rev-parse', 'refs/heads/develop'], { cwd: p.bare }), run('git', ['rev-parse', 'refs/heads/main'], { cwd: p.bare }),
     'develop is origin/main, pushed past the git hook with DEVKIT_PUSH');
+  assert.ok(exec.calls.indexOf(DEFAULT_SET) > -1 && exec.calls.indexOf(DEFAULT_SET) < exec.calls.findIndex((c) => c.startsWith('gh issue create')),
+    'develop is the default before the pull request');
+  assert.equal(p.git('symbolic-ref', 'refs/remotes/origin/HEAD'), 'refs/remotes/origin/develop', 'and this clone knows it');
   const sha = mergedSha(exec.calls);
   assert.ok(exec.calls.some((c) => c.startsWith('gh pr create --repo o/n --base develop ')));
   const settings = JSON.parse(atOrigin(p, sha, '.claude/dev-toolkit.json'));
@@ -131,11 +143,11 @@ test('a section holding a project\'s own line stops it with nothing changed, nam
   const at = `# Portal\n\n${own}`.split('\n').indexOf(OWN) + 1;
   const stopped = refresh(p.dir, { apply: true, exec });
   assert.deepEqual(stopped.extra, [{ file: 'CLAUDE.md', line: at, text: OWN }]);
-  assert.deepEqual(exec.calls, [], 'nothing filed, nothing pushed');
-  const cli = spawnSync(process.execPath, [SCRIPT, '--pr', '--cwd', p.dir], { encoding: 'utf8' });
-  assert.equal(cli.status, 1);
-  assert.match(cli.stdout, /^CLAUDE\.md's section has lines the toolkit's template does not have; nothing changed:$/m);
-  assert.ok(cli.stdout.includes(`  line ${at}: ${OWN}`), cli.stdout);
+  assert.deepEqual(exec.calls, [DEFAULT_READ], 'nothing filed, nothing pushed');
+  const said = cli(['--pr', '--cwd', p.dir]);
+  assert.equal(said.status, 1);
+  assert.match(said.stdout, /^CLAUDE\.md's section has lines the toolkit's template does not have; nothing changed:$/m);
+  assert.ok(said.stdout.includes(`  line ${at}: ${OWN}`), said.stdout);
 
   const dropped = refresh(p.dir, { apply: true, drop: true, exec });
   assert.ok(dropped.steps.includes("change CLAUDE.md's section, from the toolkit's template, letting go 1 line"), dropped.steps.join('\n'));
@@ -152,6 +164,24 @@ test('an AGENTS.md with its own text and no section gets the section after it; a
   // Line endings as committed are git's to say (core.autocrlf), so they are read past here.
   const agents = atOrigin(p, sha, 'AGENTS.md').replace(/\r\n/g, '\n');
   assert.ok(agents.startsWith(`# Agents\n\nOur notes.\n\n${filledAgentsSection(fill).trimEnd()}`), agents);
+});
+
+test('a project with develop that is not the default on GitHub gets it made the default, said in a line, with nothing else to change', () => {
+  const p = portal(CURRENT);
+  const exec = gh('main');
+  assert.deepEqual(refresh(p.dir, { exec }).steps, ['make develop the default branch on GitHub, so a new worktree is cut from it']);
+  const done = refresh(p.dir, { apply: true, exec });
+  assert.deepEqual(done.problems, []);
+  assert.deepEqual(exec.calls, [DEFAULT_READ, DEFAULT_READ, DEFAULT_SET]);
+  assert.equal(done.pullRequest, null);
+  const said = cli(['--pr', '--cwd', p.dir], gh('main'));
+  assert.equal(said.stdout, 'done: make develop the default branch on GitHub, so a new worktree is cut from it\n');
+});
+
+test('a default branch GitHub will not say stops it, plainly', () => {
+  const p = portal(CURRENT);
+  const exec = ghFake({ 'gh repo view': new Error('gh: Could not resolve to a Repository') });
+  assert.throws(() => refresh(p.dir, { exec }), /could not read which branch is o\/n's default on GitHub: gh: Could not resolve/);
 });
 
 test('the git hook is installed where it is missing, as a step of its own', () => {
@@ -195,8 +225,8 @@ test('the dry run from a folder whose path holds a space lists what it would do 
   const p = portal({ ...CURRENT, '.claude/dev-toolkit.json': OLD_SETTINGS });
   assert.match(p.dir, / /);
   writeFileSync(join(p.dir, 'untracked.txt'), 'x');
-  const result = spawnSync(process.execPath, [SCRIPT, '--dry-run', '--cwd', p.dir], { encoding: 'utf8' });
-  assert.equal(result.status, 0, result.stderr);
+  const result = cli(['--dry-run', '--cwd', p.dir]);
+  assert.equal(result.status, 0);
   assert.match(result.stdout, /^Would:\n {2}change \.claude\/dev-toolkit\.json: toolkit, roles, level taken out/);
   assert.match(result.stdout, /file the issue "Bring the toolkit's sections to v/);
   assert.equal(run('git', ['branch', '--list', 'chore/*'], { cwd: p.bare }), '');

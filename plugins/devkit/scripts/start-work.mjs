@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // Start a piece of work in one step. Two ways:
-// - here (--here), run by a session the app started in its own worktree: the
-//   app's branch, cut from origin's develop, is renamed in place to the
-//   piece's name (never a second worktree), claimed on the board with the
-//   session's id and its issues, and the issues labelled `building`;
+// - here (--here), run by a session in a worktree Claude Code made (cut from
+//   the default branch, develop): the app's branch is renamed in place to the
+//   piece's name (never a second worktree), caught up to origin's develop by
+//   fast-forward when it has nothing of its own yet, claimed on the board with
+//   the session's id and its issues, and the issues labelled `building`;
 // - a new worktree, for a patch (--patch, cut from origin's main) or for an
 //   agent with no app worktree (Codex): the branch off origin's develop and
 //   its worktree under the main checkout, claimed and labelled the same way.
@@ -208,11 +209,12 @@ function labelBuilding(repo, issues, exec, problems) {
  * Start the piece in the app's own worktree, the checkout `projectDir` names.
  * Refused, with nothing changed, unless it is a linked worktree on the app's
  * branch (`<prefix>/<name>`) or already on the piece's, cut from origin's
- * develop. On the piece's branch already, it only claims.
+ * develop; one made before develop last moved, with nothing of its own, is
+ * fast-forwarded to it. On the piece's branch already, it only claims.
  * @param {string} projectDir
  * @param {string} dataDir
  * @param {{ type?: string, issue: number, title: string, issues?: number[], paths?: string[], session: string, exec?: Exec }} ask
- * @returns {{ branch: string, worktree: string, sessionTitle: string, renamed: boolean, issues: number[],
+ * @returns {{ branch: string, worktree: string, sessionTitle: string, renamed: boolean, caughtUp: boolean, issues: number[],
  *   underWay: UnderWay[], overCount: string | null, problems: string[] }}
  */
 export function startHere(projectDir, dataDir, { session, exec = run, ...ask }) {
@@ -242,9 +244,13 @@ export function startHere(projectDir, dataDir, { session, exec = run, ...ask }) 
     problems.push(`could not fetch origin/${branches.develop}, so the one fetched before is used: ${err.message.split('\n')[0]}`);
   }
   if (!refExists(exec, root, `refs/remotes/origin/${branches.develop}`)) throw new Error(`origin has no ${branches.develop}: run refresh.mjs --pr, which makes it`);
-  if (!isAncestor(exec, projectDir, `origin/${branches.develop}`, 'HEAD')) {
-    throw new Error(`${current} is not cut from origin/${branches.develop}: with nothing committed on it yet, bring it there with `
-      + `\`git merge --ff-only origin/${branches.develop}\` (else \`git rebase origin/${branches.develop}\`), then run this again`);
+  // Cut from develop: origin's develop is in it, or it is still on develop's history with nothing of its own
+  // (made before develop last moved), and is caught up by fast-forward below. Anything else is refused.
+  // On the piece's own branch already, it was checked when it was named: it only claims.
+  const isCurrent = already || isAncestor(exec, projectDir, `origin/${branches.develop}`, 'HEAD');
+  if (!isCurrent && !isAncestor(exec, projectDir, 'HEAD', `origin/${branches.develop}`)) {
+    throw new Error(`${current} has commits that are not on origin/${branches.develop}: it is not cut from ${branches.develop}. `
+      + `Start a new worktree on ${branches.develop} (Claude Code's EnterWorktree) and run this there`);
   }
   if (!already && (refExists(exec, root, `refs/heads/${branch}`) || refExists(exec, root, `refs/remotes/origin/${branch}`))) {
     const tree = worktreeOf(exec, root, branch);
@@ -255,13 +261,14 @@ export function startHere(projectDir, dataDir, { session, exec = run, ...ask }) 
   problems.push(...listed);
   const overCount = already ? null : overCountLine(rows.filter((r) => r.branch !== branch), settings);
 
+  if (!isCurrent) git('merge', '-q', '--ff-only', `origin/${branches.develop}`);
   if (!already) git('branch', '-m', current, branch);
   excludeWorktrees(common);
   claim(dataDir, repo, {
     branch, sessionId: session.trim(), title: a.sessionTitle, issues: a.issues, paths: a.area, clone: common, base: branches.develop,
   });
   labelBuilding(repo, a.issues, exec, problems);
-  return { branch, worktree: top, sessionTitle: a.sessionTitle, renamed: !already, issues: a.issues, underWay, overCount, problems };
+  return { branch, worktree: top, sessionTitle: a.sessionTitle, renamed: !already, caughtUp: !isCurrent, issues: a.issues, underWay, overCount, problems };
 }
 
 /**
@@ -425,6 +432,7 @@ function main(argv) {
     return;
   }
   console.log(`${done.branch} in ${done.worktree}`);
+  if (done.caughtUp) console.log(`Brought up to origin/develop by fast-forward.`);
   console.log(`Title: ${done.sessionTitle}`);
   const lines = underWayLines(done.underWay, done.overCount);
   if (lines.length) {
