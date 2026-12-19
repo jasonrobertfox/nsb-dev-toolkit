@@ -169,10 +169,12 @@ test('a hand-back with no jobs says so in the note', () => {
   assert.ok(noteLines(done).includes('Jobs: none'));
 });
 
-test('a patch rebases on origin/main and says it is a patch', () => {
+test('a patch rebases on origin/main, opens its pull request into main and says it is a patch', () => {
   const p = project();
   const w = piece(p, 'fix/14-total', { base: 'main', issues: [14] });
-  const done = handOver(w.tree, p.data, { tests: ['none'], exec: gh(), runTest: tests() });
+  const exec = gh();
+  const done = handOver(w.tree, p.data, { tests: ['none'], exec, runTest: tests() });
+  assert.ok(exec.calls.some((c) => c.startsWith('gh pr create --repo o/n --base main --head fix/14-total')), 'its pull request goes into main');
   assert.equal(done.patch, true);
   assert.equal(done.base, 'main');
   assert.equal(existsSync(join(w.tree, 'finished.txt')), false, 'no unreleased work from develop');

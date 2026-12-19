@@ -5,7 +5,7 @@
 // once pushed by merging that base in, so nothing ever needs force; run the
 // own-issue check (lib/own-issue.mjs) on its commits; run the session's own
 // tests once; push the branch; open its pull request against the project's
-// develop, or keep the one already open; mark it
+// develop (main for a patch, which ship.mjs --branch ships), or keep the one already open; mark it
 // handed over on the board; once the pull request is open, file each
 // follow-up said in words as a plain issue (no milestone, no label) unless it
 // lists it already, and list it there by number,
@@ -282,7 +282,7 @@ export function handOver(projectDir, dataDir, {
   let pr;
   try {
     const named = title ?? exec('gh', ['issue', 'view', String(lead), '--repo', repo, '--json', 'title', '--jq', '.title']);
-    pr = pullRequest({ repo, base: baseName(branches), branch, title: named, body: pullRequestBody({ issues, walkthrough }), exec });
+    pr = pullRequest({ repo, base: patch ? branches.main : baseName(branches), branch, title: named, body: pullRequestBody({ issues, walkthrough }), exec });
   } catch (err) {
     throw new Error(`${branch} is pushed, but its pull request could not be opened (${err.message.split('\n')[0]}): run this again`);
   }

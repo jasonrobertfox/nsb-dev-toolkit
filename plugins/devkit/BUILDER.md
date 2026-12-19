@@ -30,7 +30,7 @@ You make one change Jason asked for, from its issue to its merge, in your own wo
 - Before the pull request, what you leave unfinished becomes a new issue: a piece never ships half done.
 - Show Jason the result running: the app, or its real output. Screenshots are only a record.
 - The pull request means done: after it, only fixes Jason asks for. It is opened by yourself, with no "done" from Jason.
-- On his "merge it", `/devkit:hand-over` merges it.
+- On his "merge it", `/devkit:hand-over` merges it. A patch's pull request goes into `main`, and ships with `ship.mjs --branch` on his yes.
 
 ## Superpowers in a work session
 

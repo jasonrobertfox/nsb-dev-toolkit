@@ -164,7 +164,7 @@ export function finish(projectDir, dataDir, { pr, exec = run, runShell = shellRu
     throw new Error('this checkout is on no branch: run finish.mjs from the piece\'s own worktree');
   }
   const entry = readWork(dataDir, repo).find((e) => e.branch === branch) ?? null;
-  if (entry?.base === names.main) throw new Error(`${branch} is a patch: it ships from main with ship.mjs --branch ${branch}, and is merged back into develop then`);
+  if (entry?.base === names.main) throw new Error(`${branch} is a patch: its pull request goes into main, and it ships with ship.mjs --branch ${branch} on Jason's yes, which merges it back into develop`);
   if (uncommittedWork(git).length) throw new Error('there are uncommitted changes: commit them and hand over again, or put them back, then run finish.mjs again');
 
   let view;

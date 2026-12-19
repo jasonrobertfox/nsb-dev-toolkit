@@ -168,7 +168,7 @@ test('a merge commit bringing develop into the branch is skipped by the check, a
 test('refuses a patch, pointing to ship.mjs, and a project with no develop', () => {
   const p = project();
   const w = handed(p, 'fix/14-total', { base: 'main', issues: [14] });
-  assert.throws(() => finish(w.tree, p.data, { exec: github(p, 'fix/14-total') }), /patch.*ship\.mjs --branch fix\/14-total/s);
+  assert.throws(() => finish(w.tree, p.data, { exec: github(p, 'fix/14-total') }), /patch: its pull request goes into main, and it ships with ship\.mjs --branch fix\/14-total on Jason's yes/);
 
   const q = project({ develop: false });
   const v = handed(q, 'feat/12-bills', { base: 'main', issues: [12] });
