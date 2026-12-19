@@ -36,6 +36,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       scripts/finish.mjs                after a merge: live folder, preview, labels, board, branch; --after-merge for the app's Merge button, else it merges on "merge it"
       scripts/hand-over.mjs             a work session's hand-over: up to develop, commits checked, its tests, push, its pull request, follow-ups, labels
       scripts/labels.mjs                makes the four status labels, and gives an issue one of them
+      scripts/live.mjs                  waits for the GitHub workflow run for the commit being shipped
       scripts/look.mjs                  where a project's look is written down (its design system page), kept in the data folder
       scripts/names.mjs                 branch, release and session names: the Architect's and a work session's
       scripts/new-project.mjs           a new project in one step: folder, settings, first commit, GitHub repo, labels
@@ -87,6 +88,18 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       templates/decisions.html          a page of decisions' form: numbered cards, drawn options, Pick buttons, notes, Send to Claude
     plugins/devkit-panel/               the development standing as a panel beside the chat (its own README says how it works)
     test/                               one test file per module, run with npm test
+
+## Confirming a deploy
+
+Shipping reads deployment commands from the code being shipped. If the main checkout has local edits, it stays at its current commit. The commands run in the checked release or patch worktree under `.claude/worktrees/`. Fresh patch worktrees with an npm lockfile run `npm ci` before the check.
+
+In `.claude/dev-toolkit.json`, set `commands.live` to a project check, or leave it null to skip verification. For a GitHub Actions workflow triggered by a push, use the path to the installed toolkit, for example
+
+    node "C:/Software Development/nsb-dev-toolkit/plugins/devkit/scripts/live.mjs" workflow deploy.yml
+
+`ship.mjs` passes the full version commit in `DEVKIT_SHIP_SHA` and the deploy branch in `DEVKIT_SHIP_BRANCH`. That branch is main unless the project's ship or patch command promotes the same commit to its configured production branch.
+
+The helper checks every five seconds for up to two minutes for that push to appear. It then watches the matching run to completion and requires a successful conclusion. A timeout or failure leaves the push in place and stops before tagging, publishing or closing anything.
 
 ## Test
 

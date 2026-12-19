@@ -39,28 +39,33 @@ function onDevelop(dir, exec) {
 }
 
 /**
- * A project's settings and where they were read: origin's develop's copy,
- * with `ref` its ref, when it reads cleanly and names develop while the
- * folder's own name none (or are missing); else the folder's own, with `ref`
- * null. Git is not asked when the folder's own name develop.
+ * Read the working copy by default or a committed revision for a ship.
+ * When that copy does not name develop, use origin's develop if it does.
+ * The returned ref identifies the source, with null for the working copy.
  * @param {string} dir a checkout's top folder
  * @param {Exec} [exec]
+ * @param {string | null} [ref] read this revision instead of the working copy when local edits must stay out
  * @returns {{ settings: Settings, ref: string | null }}
  * @throws {SettingsError} the folder's own: `invalid` always, `missing` when origin's develop has no copy to use either
  */
-export function projectSettings(dir, exec = run) {
+export function projectSettings(dir, exec = run, ref = null) {
   let own = null;
   let missing = null;
   try {
-    own = readSettings(dir);
+    if (ref === null) own = readSettings(dir);
+    else {
+      const text = projectFile(dir, ref, SETTINGS_FILE, exec);
+      if (text === null) throw new SettingsError('missing', [`no file at ${ref}:${SETTINGS_FILE}`]);
+      own = settingsFrom(text);
+    }
   } catch (err) {
     if (!(err instanceof SettingsError && err.code === 'missing')) throw err;
     missing = err;
   }
-  if (own?.branches.develop) return { settings: own, ref: null };
+  if (own?.branches.develop) return { settings: own, ref };
   const there = onDevelop(dir, exec);
   if (there?.branches.develop === DEVELOP) return { settings: there, ref: DEVELOP_REF };
-  if (own) return { settings: own, ref: null };
+  if (own) return { settings: own, ref };
   throw missing;
 }
 

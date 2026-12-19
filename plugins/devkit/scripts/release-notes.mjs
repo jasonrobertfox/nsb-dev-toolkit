@@ -140,15 +140,15 @@ function readIssue(exec, cwd, repo, n) {
  * What's new, Fixes and Also changed, each left out when it has nothing.
  * `version`, when given and already tagged, is the default `to`.
  * @param {string} projectDir
- * @param {{ from?: string | null, to?: string, version?: string }} range
+ * @param {{ from?: string | null, to?: string, version?: string, repo?: string }} range
  * @param {Exec} exec
  * @returns {string}
  */
-export function notes(projectDir, { from, to, version } = {}, exec = run) {
+export function notes(projectDir, { from, to, version, repo: shippedRepo } = {}, exec = run) {
   const git = (...args) => exec('git', args, { cwd: projectDir });
   const end = to ?? (version && commitOf(git, `refs/tags/${version}`) ? version : 'HEAD');
   const data = shipped(projectDir, { from, to: end }, exec);
-  const repo = data.issues.length ? repoOf(git) : null;
+  const repo = shippedRepo ?? (data.issues.length ? repoOf(git) : null);
 
   const news = [];
   const fixes = [];

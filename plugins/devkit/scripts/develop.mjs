@@ -42,13 +42,13 @@ function isWorktree(exec, cwd, folder) {
  * to do, before anything is made.
  * @param {string} projectDir any folder in the project, a worktree included
  * @param {Exec} [exec]
+ * @param {string} [developBranch] the branch ship.mjs read from committed settings
  * @returns {{ branch: string, worktree: string, made: boolean, problems: string[] }}
  */
-export function develop(projectDir, exec = run) {
+export function develop(projectDir, exec = run, developBranch) {
   const common = resolve(exec('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: projectDir }));
   const root = dirname(common);
-  const { settings } = projectSettings(root, exec);
-  const branch = settings.branches.develop;
+  const branch = developBranch ?? projectSettings(root, exec).settings.branches.develop;
   if (!branch) throw new Error('this project has no develop branch: run refresh.mjs --pr, which makes it');
   const git = (...args) => exec('git', args, { cwd: root });
   const problems = [];

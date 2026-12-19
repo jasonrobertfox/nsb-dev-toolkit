@@ -30,6 +30,14 @@ const MAX_LISTED = 10;
 const ok = (found) => ({ ok: true, found, change: '' });
 const notOk = (found, change) => ({ ok: false, found, change });
 
+/** A filter on a different command in the same shell line cannot protect this lookup. */
+function latestRunWithoutCommit(live) {
+  return live?.split(/[|&;\r\n]/).some((command) =>
+    /\bgh(?:\.exe)?\s+run\s+(?:list|ls)\b/i.test(command)
+    && /\s(?:--limit[=\s]+|-L[=\s]*)1(?=\s|$|\))/.test(command)
+    && !/\s(?:--commit[=\s]+|-c[=\s]*)[^\s-]/.test(command));
+}
+
 /** A function that runs `fn` once and gives the same answer, or the same error, every time. */
 function once(fn) {
   let done = false;
@@ -197,7 +205,7 @@ const CHECKS = [
     id: 'settings',
     standard: `${SETTINGS_FILE} reads without problems`,
     check(ctx) {
-      const { error, ref } = ctx.settings();
+      const { error, ref, settings } = ctx.settings();
       if (!error) {
         // A key the toolkit dropped is read past by every script, and named here until refresh's pull request takes it out.
         let raw = {};
@@ -208,6 +216,10 @@ const CHECKS = [
         }
         const dropped = DROPPED_SETTINGS.filter((key) => key in raw);
         if (dropped.length) return notOk(`the settings hold keys the toolkit dropped: ${dropped.join(', ')}`, 'run refresh.mjs --pr, which takes them out');
+        if (latestRunWithoutCommit(settings.commands.live)) {
+          return notOk('commands.live takes the latest run without filtering by commit',
+            'use node "<toolkit>/scripts/live.mjs" workflow <file> or filter by DEVKIT_SHIP_SHA');
+        }
       }
       // A refresh that went onto develop reaches main with the next release; until then develop's copy is the project's.
       if (!error && ref) return ok("the settings file reads cleanly; origin/develop's copy is the one in use until main has it");
