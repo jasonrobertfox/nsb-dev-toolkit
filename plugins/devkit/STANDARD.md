@@ -60,6 +60,7 @@ Every one of Jason's projects works this way. This page is for every session; `B
 ## What a project has
 
 - `.claude/dev-toolkit.json` names `commands.check` and optionally `commands.ship`, `commands.patch`, `commands.live` and `commands.rollback`. Windows runs them under `cmd.exe`. Without a ship command, ask Jason how the project ships.
+- Optional `commands.related` tests changed files at hand-over unless `--test` is given. Each surviving path becomes one argument at `{files}`. No files means no run.
 - Optional settings include `acronym` (default initials), `builders` (warn past 3 by default), `liveFolder` following `develop` and `livePreview` restarted after merges that need it. The toolkit asks no level or weight.
 - `scripts/audit.mjs` checks this standard without changing the project.
 

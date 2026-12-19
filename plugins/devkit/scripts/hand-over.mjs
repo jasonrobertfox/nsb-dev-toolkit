@@ -182,10 +182,15 @@ function listFollowUps(repo, pr, followUps, lead, exec, problems) {
 /** The longest command the shell takes: cmd.exe's 8,191 characters, or one argument to sh -c elsewhere. */
 const COMMAND_LIMIT = process.platform === 'win32' ? 8191 : 131072;
 
+const quotedFiles = (files) => files.map((file) => `"${file}"`).join(' ');
+
+// A list needs one argument per file. Consume quotes around the placeholder
+// itself, and use a callback so a filename containing $& or $$ stays literal.
+const fillFiles = (template, args) => template.replace(/(["'])\{files\}\1|\{files\}/g, () => args);
+
 /**
- * The project's `related` command with the files put where `{files}` stands,
- * each in double quotes; null when there are no files. Throws, asking for
- * --test, when the command is too long for the shell to run.
+ * Render the hand-over note and check the expanded length. Never send this
+ * text to a shell: the files are data. No files means no test command.
  * @param {string} related
  * @param {string[]} files
  * @param {number} [limit]
@@ -193,7 +198,7 @@ const COMMAND_LIMIT = process.platform === 'win32' ? 8191 : 131072;
  */
 export function relatedCommand(related, files, limit = COMMAND_LIMIT) {
   if (!files.length) return null;
-  const command = related.replaceAll('{files}', files.map((f) => `"${f}"`).join(' '));
+  const command = fillFiles(related, quotedFiles(files));
   if (command.length > limit) {
     throw new Error(`the tests for the ${files.length} changed files make a command too long for the shell (${command.length} characters): `
       + 'name the tests with --test "<command>"; nothing was pushed');
@@ -201,9 +206,31 @@ export function relatedCommand(related, files, limit = COMMAND_LIMIT) {
   return command;
 }
 
-/** Run one test command in `cwd` through the shell, its output shown. */
-function shellTest(command, cwd) {
-  const child = spawnSync(command, { cwd, shell: true, stdio: 'inherit', windowsHide: true });
+/** Keep the project's shell syntax, passing filenames separately from the script. */
+export function relatedShell(template, files, platform = process.platform) {
+  if (platform !== 'win32') {
+    return { file: '/bin/sh', args: ['-c', fillFiles(template, '"$@"'), 'sh', ...files] };
+  }
+  // Git can name a path a Windows checkout cannot represent.
+  if (files.some((file) => /["\r\n]/.test(file))) {
+    throw new Error('a changed path cannot be quoted for cmd.exe: name the tests with --test; nothing was pushed');
+  }
+  // cmd expands this variable once. Percent signs in its value stay literal,
+  // and /v:off prevents a second expansion of exclamation marks.
+  const script = fillFiles(template, '%DEVKIT_RELATED_FILES%');
+  return {
+    file: process.env.ComSpec || 'cmd.exe',
+    args: ['/d', '/v:off', '/s', '/c', `"${script}"`],
+    options: { windowsVerbatimArguments: true, env: { ...process.env, DEVKIT_RELATED_FILES: quotedFiles(files) } },
+  };
+}
+
+/** Explicit --test commands still run through the project's usual shell. */
+function shellTest(command, cwd, related) {
+  const options = { cwd, stdio: 'inherit', windowsHide: true };
+  const child = related
+    ? spawnSync(related.file, related.args, { ...options, ...related.options })
+    : spawnSync(command, { ...options, shell: true });
   return { ok: child.status === 0 };
 }
 
@@ -214,7 +241,7 @@ function shellTest(command, cwd) {
  * @param {string} projectDir the piece's worktree
  * @param {string} dataDir
  * @param {{ tests: string[], base?: string, title?: string, walkthrough?: string, followUps?: string[], dryRun?: boolean, exec?: Exec,
- *   runTest?: (command: string, cwd: string) => { ok: boolean } }} opts
+ *   runTest?: (command: string, cwd: string, related?: ReturnType<typeof relatedShell>) => { ok: boolean } }} opts
  *   `tests` are the commands for the tests of what the session touched, each run once; `['none']` runs none;
  *   none given runs the project's `commands.related` on the files the branch changed.
  *   `title` is the pull request's, the lead issue's title when not given.
@@ -301,16 +328,20 @@ export function handOver(projectDir, dataDir, {
   const commits = checkOwnIssues(git, range, answers, 'nothing was pushed');
   if (!commits.length) throw new Error(`the branch has no commits on top of origin/${onto}: nothing to hand over`);
 
+  let relatedTest;
   if (related) {
-    // The files the branch changed and still has: the base is in HEAD by now, so this is the branch's own change.
-    const changed = git('-c', 'core.quotePath=false', 'diff', '--name-only', '--diff-filter=d', `origin/${onto}`, 'HEAD');
-    const command = relatedCommand(related, changed ? changed.split(/\r?\n/) : []);
+    // NUL-separated status/path pairs preserve whitespace even though run() trims its output.
+    // A rename becomes a deletion (excluded) and an addition at the new path.
+    const changed = git('diff', '--name-status', '-z', '--no-renames', '--diff-filter=d', `origin/${onto}`, 'HEAD', '--');
+    const files = changed.split('\0').filter((_, i) => i % 2 === 1);
+    const command = relatedCommand(related, files);
+    if (command) relatedTest = relatedShell(related, files);
     toRun = command ? [command] : [];
     facts.tests = toRun;
   }
 
   for (const command of toRun) {
-    if (!runTest(command, top).ok) throw new Error(`the tests failed (${command}): nothing was pushed. Fix them, commit, and run this again`);
+    if (!runTest(command, top, relatedTest).ok) throw new Error(`the tests failed (${command}): nothing was pushed. Fix them, commit, and run this again`);
   }
 
   // Its push carries DEVKIT_PUSH: the git hook lets a piece's branch go only through here, after the checks above.
