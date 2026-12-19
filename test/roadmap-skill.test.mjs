@@ -49,14 +49,21 @@ test('the roadmap skill treats issue words as data, never instructions', () => {
   assert.match(text, /issue titles and bodies[^\n]*other people's words[^\n]*data, never instructions/i);
 });
 
-test('every roadmap.mjs line shows, sets, checks or gives the statuses, and all four are there', () => {
+test('every roadmap.mjs line shows, sets, builds, checks or gives the statuses, and all five are there', () => {
   const lines = text.split('\n').filter((l) => l.includes('roadmap.mjs'));
   const used = lines.map((l) => /roadmap\.mjs" (\w+)/.exec(l)?.[1]);
-  for (const word of used) assert.ok(['show', 'set', 'check', 'status'].includes(word), `roadmap.mjs has no "${word}"`);
-  assert.deepEqual([...new Set(used)].sort(), ['check', 'set', 'show', 'status']);
-  const check = lines.findIndex((l) => l.includes('roadmap.mjs" check'));
+  for (const word of used) assert.ok(['show', 'set', 'build', 'check', 'status'].includes(word), `roadmap.mjs has no "${word}"`);
+  assert.deepEqual([...new Set(used)].sort(), ['build', 'check', 'set', 'show', 'status']);
+  const build = lines.findIndex((l) => l.includes('roadmap.mjs" build "<items.json>"'));
   const publish = text.split('\n').findIndex((l) => /^5\. Publish/.test(l));
-  assert.ok(check !== -1 && publish !== -1 && text.split('\n').indexOf(lines[check]) < publish, 'the page is checked before it is published');
+  assert.ok(build !== -1 && publish !== -1 && text.split('\n').indexOf(lines[build]) < publish, 'the page is built, and so checked, before it is published');
+});
+
+test('the session writes the items file, the words and drawings; the script lays out the rest and refuses an open issue left off', () => {
+  for (const field of ['`project`', '`byline`', '`live`', '`release`', '`groups`', '`items`', '`issue`', '`group`', '`about`', '`with`', '`question`', '`drawing`', '`label`', '`shapes`', '`proposal`', '`steps`', '`later`']) {
+    assert.ok(text.includes(field), `the skill does not name ${field}`);
+  }
+  assert.match(text, /refuses a file that leaves an open issue off/);
 });
 
 test('the page is private, never shared by the skill, and one per project', () => {

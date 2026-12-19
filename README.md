@@ -30,10 +30,11 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       scripts/check.mjs                 runs the project's check once per state of the code and keeps a receipt
       scripts/cleanup.mjs               sweeps up worktrees and branches already on main or develop, or one finished piece; a dry run unless --apply
       scripts/dashboard.mjs             every project's standing as text and as one private page
+      scripts/decisions.mjs             builds a page of decisions from a session's decisions file and templates/decisions.html
       scripts/develop.mjs               makes the release checkout, .claude/worktrees/release, at origin's develop
       scripts/git-hook.mjs              puts the push guard's git hook into a clone, says whether it is current, or takes it out
       scripts/finish.mjs                after a merge: live folder, preview, labels, board, branch; --after-merge for the app's Merge button, else it merges on "merge it"
-      scripts/hand-over.mjs             a work session's hand-over: up to develop, commits checked, its tests, push, its pull request, follow-ups, labels
+      scripts/hand-over.mjs             a work session's hand-over: up to develop, commits checked, its tests (or commands.related on the changed files), push, its pull request, follow-ups, labels
       scripts/labels.mjs                makes the four status labels, and gives an issue one of them
       scripts/live.mjs                  waits for the GitHub workflow run for the commit being shipped
       scripts/look.mjs                  where a project's look is written down (its design system page), kept in the data folder
@@ -44,7 +45,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       scripts/ports.mjs                 a dev server port of its own for each folder, unique across every project
       scripts/refresh.mjs               brings a project to the current form as one pull request it merges itself: develop, both sections, settings, the git hook
       scripts/release-notes.mjs         what shipped since the last version, from the commits, as notes or data
-      scripts/roadmap.mjs               where a project's roadmap page is, each open issue's status, and whether a page keeps the form
+      scripts/roadmap.mjs               where a project's roadmap page is, each open issue's status, a page built from a session's items file, and whether a page keeps the form
       scripts/rules.mjs                 every file a session loads as rules, and each line naming a retired thing or restating a section rule
       scripts/role.mjs                  who the Architect is, for any agent
       scripts/ship.mjs                  the ship after Jason's yes: a release or a patch into main, checked, tagged, released
@@ -58,6 +59,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       scripts/lib/main.mjs              whether a module is run as a command
       scripts/lib/names.mjs             the naming rules the scripts share
       scripts/lib/own-issue.mjs         the own-issue check: each commit a branch brings reports only the issues it answers
+      scripts/lib/page.mjs              what the page builders share: words as text, drawings checked and wrapped, a template filled
       scripts/lib/ports.mjs             the book of dev server ports, under a lock
       scripts/lib/project.mjs           a project's settings wherever a script runs: origin's develop's copy while main's name no develop
       scripts/lib/protected-push.mjs    DEVKIT_PUSH on a push of main, develop or production made by one of the toolkit's scripts

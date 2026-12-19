@@ -162,7 +162,7 @@ test("how to ask Jason is his own instructions' to say", () => {
 
 test('the ask skill has a fourth size, a page of decisions answered on the page', () => {
   const text = read('skills/ask/SKILL.md');
-  for (const word of [/\*\*Page of decisions\*\*/, /templates\/decisions\.html/, /numbered/, /lettered/, /answered on the page/, /Pick button/,
+  for (const word of [/\*\*Page of decisions\*\*/, /templates\/decisions\.html/, /decisions\.mjs" build "<decisions\.json>"/, /numbered/, /lettered/, /answered on the page/, /Pick button/,
     /note under each card/, /Send to Claude/, /copies the answer/, /`db_list` on `picks`/]) {
     assert.match(text, word);
   }

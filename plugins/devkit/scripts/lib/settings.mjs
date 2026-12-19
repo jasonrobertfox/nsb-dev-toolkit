@@ -11,7 +11,7 @@ export const SETTINGS_FILE = '.claude/dev-toolkit.json';
  *   repo: string,
  *   keepEfforts: string[],
  *   branches: { main: string, develop: string | null, production: string | null },
- *   commands: { check: string, ship: string | null, patch: string | null, rollback: string | null, live: string | null },
+ *   commands: { check: string, ship: string | null, patch: string | null, rollback: string | null, live: string | null, related: string | null },
  *   guard: { commands: string[] },
  *   devServer: { command: string, oneAtATime: boolean } | null,
  *   preview: string | null,
@@ -77,6 +77,11 @@ export function validateSettings(obj) {
     for (const name of OPTIONAL_COMMANDS) {
       const v = commands?.[name];
       if (v != null && !isText(v)) problems.push(`commands.${name} must be text or null`);
+    }
+    // The tests for a list of changed files: hand-over.mjs puts them where {files} stands.
+    const related = commands?.related;
+    if (related != null && !(isText(related) && related.includes('{files}'))) {
+      problems.push('commands.related must be null or a command with {files} where the changed files go');
     }
   }
 
@@ -179,6 +184,7 @@ export function settingsFrom(text) {
       patch: obj.commands.patch ?? null,
       rollback: obj.commands.rollback ?? null,
       live: obj.commands.live ?? null,
+      related: obj.commands.related ?? null,
     },
     guard: { commands: obj.guard?.commands ?? [] },
     devServer: obj.devServer ?? null,

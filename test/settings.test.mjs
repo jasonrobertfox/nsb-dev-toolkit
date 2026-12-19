@@ -40,7 +40,7 @@ test('a valid file reads with defaults filled', () => {
   assert.deepEqual(settings.branches, { main: 'main', develop: null, production: null });
   assert.equal(settings.branches.production, null);
   assert.deepEqual(settings.commands, {
-    check: 'npm test', ship: null, patch: null, rollback: null, live: null,
+    check: 'npm test', ship: null, patch: null, rollback: null, live: null, related: null,
   });
   assert.deepEqual(settings.guard.commands, []);
   assert.equal('counters' in settings, false, 'counters are ignored');
@@ -138,6 +138,18 @@ test('a preview that is not an address is refused', () => {
   for (const preview of ['staging.example.com', 'ftp://x.example', '', 3]) {
     assert.deepEqual(validateSettings({ ...minimal(), preview }), ['preview must be an http or https address, or null'], String(preview));
   }
+});
+
+test('commands.related runs the tests for the files it is given, named where {files} stands; null by default', () => {
+  const { dir } = tempRepo();
+  writeSettings(dir, JSON.stringify({ ...minimal(), commands: { check: 'npm test', related: 'npx vitest related --run {files}' } }));
+  assert.equal(readSettings(dir).commands.related, 'npx vitest related --run {files}');
+  assert.deepEqual(validateSettings({ ...minimal(), commands: { check: 'npm test', related: null } }), []);
+  for (const related of ['npx vitest related --run', '', 3]) {
+    assert.deepEqual(validateSettings({ ...minimal(), commands: { check: 'npm test', related } }),
+      ['commands.related must be null or a command with {files} where the changed files go'], String(related));
+  }
+  assert.equal(JSON.parse(readFileSync(TEMPLATE, 'utf8')).commands.related, null);
 });
 
 test('the settings template runs dev servers side by side, each on its own port', () => {
