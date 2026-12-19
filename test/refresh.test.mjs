@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { hookStatus, install } from '../plugins/devkit/scripts/git-hook.mjs';
 import { currentSettings, main, refresh, toolkitVersion } from '../plugins/devkit/scripts/refresh.mjs';
 import { run } from '../plugins/devkit/scripts/lib/run.mjs';
-import { filledAgentsSection, filledSection } from '../plugins/devkit/scripts/lib/section.mjs';
+import { PAST_LINES, filledAgentsSection, filledSection } from '../plugins/devkit/scripts/lib/section.mjs';
 import { settingsFrom } from '../plugins/devkit/scripts/lib/settings.mjs';
 import { commitOn, ghFake, project } from './helpers.mjs';
 
@@ -196,12 +196,64 @@ test('a section holding a project\'s own line stops it with nothing changed, nam
   assert.deepEqual(exec.calls, [DEFAULT_READ], 'nothing filed, nothing pushed');
   const said = cli(['--pr', '--cwd', p.dir]);
   assert.equal(said.status, 1);
-  assert.match(said.stdout, /^CLAUDE\.md's section has lines the toolkit's template does not have; nothing changed:$/m);
-  assert.ok(said.stdout.includes(`  line ${at}: ${OWN}`), said.stdout);
+  assert.equal(said.stdout, [
+    'Nothing changed. It would:',
+    "  1. change CLAUDE.md's section, from the toolkit's template",
+    '     stops here: 1 line the project wrote',
+    `       line ${at}: ${OWN}`,
+    '     to keep it, move it to just below <!-- devkit:end -->; to let it go, run again with --drop',
+    `  2. file the issue "${TITLE}", commit on chore/<n>-toolkit-sections, open its pull request into develop and merge it`,
+    '',
+  ].join('\n'));
 
   const dropped = refresh(p.dir, { apply: true, drop: true, exec });
   assert.ok(dropped.steps.includes("change CLAUDE.md's section, from the toolkit's template, letting go 1 line"), dropped.steps.join('\n'));
   assert.equal(atOrigin(p, mergedSha(exec.calls), 'CLAUDE.md'), `# Portal\n\n${filledSection(fill).trimEnd()}`);
+});
+
+test('the dry run lists the whole plan even where it would stop, with the stop under its own step', () => {
+  const own = filledAgentsSection(fill).replace('<!-- devkit:end -->', `${OWN}\n<!-- devkit:end -->`);
+  const p = portal({ ...CURRENT, '.claude/dev-toolkit.json': OLD_SETTINGS, 'AGENTS.md': own }, { hook: false });
+  const at = own.split('\n').indexOf(OWN) + 1;
+  const said = cli(['--dry-run', '--cwd', p.dir], gh('main'));
+  assert.equal(said.status, 1, 'it would stop');
+  assert.equal(said.stdout, [
+    'Would:',
+    '  1. make develop the default branch on GitHub, so a new worktree is cut from it',
+    '  2. change .claude/dev-toolkit.json: toolkit, roles, level taken out, as the toolkit no longer reads them',
+    "  3. change AGENTS.md's section, from the toolkit's template",
+    '     stops here: 1 line the project wrote',
+    `       line ${at}: ${OWN}`,
+    '     to keep it, move it to just below <!-- devkit:end -->; to let it go, run again with --drop',
+    `  4. file the issue "${TITLE}", commit on chore/<n>-toolkit-sections, open its pull request into develop and merge it`,
+    "  5. install the push guard's git hook in this clone",
+    '',
+  ].join('\n'));
+});
+
+/** A line an earlier CLAUDE.md template wrote, filled as it was then. */
+const EARLIER = PAST_LINES.find((l) => l.startsWith('- Work on `feat/') && l.includes('{{base}}')).replace('{{base}}', 'main');
+
+test('a section holding earlier toolkit text is brought up by itself, with no --drop, saying how many lines it replaces', () => {
+  const old = filledSection(fill).replace('<!-- devkit:end -->', `${EARLIER}\n<!-- devkit:end -->`);
+  const p = portal({ ...CURRENT, 'CLAUDE.md': `# Portal\n\n${old}` });
+  const exec = gh();
+  const done = refresh(p.dir, { apply: true, exec });
+  assert.deepEqual(done.extra, []);
+  assert.ok(done.steps.includes("change CLAUDE.md's section, from the toolkit's template, replacing 1 line of earlier toolkit text"), done.steps.join('\n'));
+  assert.equal(atOrigin(p, mergedSha(exec.calls), 'CLAUDE.md'), `# Portal\n\n${filledSection(fill).trimEnd()}`);
+});
+
+test("the rules check's lines inside a section refresh replaces are not listed, only counted", () => {
+  const retired = PAST_LINES.find((l) => l.includes('release role')).replaceAll('{{live}}', '`main`');
+  const claude = `# Portal\n\nThe Integrator ships on Fridays.\n\n${filledSection(fill).replace('<!-- devkit:end -->', `${retired}\n<!-- devkit:end -->`)}`;
+  const p = portal({ ...CURRENT, 'CLAUDE.md': claude });
+  p.git('merge', '-q', '--ff-only', 'origin/develop');
+  const dry = refresh(p.dir, { exec: gh(), home: p.data });
+  assert.deepEqual(dry.rules.map((f) => [f.file, f.line]), [['CLAUDE.md', 3]]);
+  assert.equal(dry.rulesInSections, 1);
+  const said = cli(['--dry-run', '--cwd', p.dir]);
+  assert.match(said.stdout, /^The rules check names these lines:\n {2}CLAUDE\.md:3: names the Integrator[^\n]*\n {2}and 1 inside the toolkit's sections, which the new sections replace\n$/m);
 });
 
 test('an AGENTS.md with its own text and no section gets the section after it; a missing CLAUDE.md is made', () => {
@@ -245,7 +297,7 @@ test('the rules check is part of what refresh says; with --drop-rules the tracke
   assert.deepEqual(dry.rules.map((f) => [f.file, f.line, f.tracked]), [['CLAUDE.local.md', 1, false], ['CLAUDE.md', 3, true]]);
   assert.deepEqual(dry.steps, [], 'without --drop-rules nothing is to change');
   const said = cli(['--dry-run', '--cwd', p.dir], exec);
-  assert.match(said.stdout, /^The rules check names these lines:\n {2}CLAUDE\.local\.md:1: names the release manager[^\n]*\(not tracked: change it by hand on Jason's yes\)\n {2}CLAUDE\.md:3: names the Integrator[^\n]*\n/);
+  assert.match(said.stdout, /^The rules check names these lines:\n {2}CLAUDE\.local\.md:1: names the release manager[^\n]*\(not tracked: change it by hand on Jason's yes\)\n {2}CLAUDE\.md:3: names the Integrator[^\n]*\n/m);
 
   const done = refresh(p.dir, { apply: true, dropRules: true, exec, home: p.data });
   assert.ok(done.steps.includes('take out 1 line the rules check names, in CLAUDE.md'), done.steps.join('\n'));
@@ -366,7 +418,7 @@ test('the dry run from a folder whose path holds a space lists what it would do 
   writeFileSync(join(p.dir, 'untracked.txt'), 'x');
   const result = cli(['--dry-run', '--cwd', p.dir]);
   assert.equal(result.status, 0);
-  assert.match(result.stdout, /^Would:\n {2}change \.claude\/dev-toolkit\.json: toolkit, roles, level taken out/);
+  assert.match(result.stdout, /^Would:\n {2}1\. change \.claude\/dev-toolkit\.json: toolkit, roles, level taken out/);
   assert.match(result.stdout, /file the issue "Bring the toolkit's sections to v/);
   assert.equal(run('git', ['branch', '--list', 'chore/*'], { cwd: p.bare }), '');
 });
