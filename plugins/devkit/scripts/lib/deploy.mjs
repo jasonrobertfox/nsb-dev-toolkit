@@ -5,6 +5,7 @@ import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { projectFile } from './project.mjs';
 import { run } from './run.mjs';
+import { shellCommands } from './shell.mjs';
 
 export const DEPLOY_STANDARDS = {
   'production-branch': 'main is live',
@@ -44,35 +45,39 @@ function branchFinding(refs, branches) {
 const unquote = (s) => s.trim().replace(/^(['"])(.*)\1$/, '$2');
 const BUILD = /^build(?:[:_-](?:prod(?:uction)?|release))?$/i;
 const DEPLOY = /(?:^|[\W_])(?:deploy(?:ment)?|publish|ship)(?:$|[\W_])/i;
-const CHECK = /\b(tests?|testing|type-?check|lint|eslint|tsc|vitest|jest|pytest|check|coverage|shards?)\b/i;
+const CHECK = /\b(tests?|testing|type-?check|\w*lint|tsc|vitest|jest|mocha|pytest|playwright|cypress|e2e|ci|check|validate|coverage|shards?)\b/i;
 const INSTALL = /^(?:npm (?:ci|clean-install)|(?:pnpm|yarn|bun|pip3?|bundle|composer) install|uv sync)\b/;
 const SETUP = /\b(checkout|setup|cache|login|auth|configure-credentials)\b/i;
 const MIGRATE = /\b(migrate|migrations?)\b/i;
 
-// Keep only command names for the report. Assignments and arguments can hold secrets.
-function command(part) {
-  const text = part.trim().replace(/^(?:\w+=(?:"[^"]*"|'[^']*'|\S*)\s+)*/, '');
+const RUNNERS = new Set(['node', 'npx', 'bunx', 'sh', 'bash', 'python', 'python3']);
+
+// Keep only command names for the report. Arguments can hold secrets.
+function command(words) {
+  const text = words.join(' ');
   const script = /^(npm|pnpm|yarn|bun)\s+(?:(?:--prefix|--dir|-C)\s+(\S+)\s+)?(run(?:-script)?\s+)?([\w:.-]+)/.exec(text);
-  const name = script?.[0] ?? /^(?:(?:node|npx|sh|bash|python3?)\s+)?[\w./:-]+/.exec(text)?.[0] ?? 'unknown command';
+  const target = RUNNERS.has(words[0]) && words.slice(1).find((w) => !w.startsWith('-'));
+  const name = script?.[0] ?? (target ? words[0] + ' ' + target : words[0]);
   const task = script && (script[1] !== 'npm' || script[3] || script[4] === 'test') ? script[4] : null;
-  const build = task ? BUILD.test(task) : /^(?!echo\b)(?:[\w./-]+\s+)*build(?:\s|$)/i.test(text);
+  const build = task ? BUILD.test(task) : words.includes('build');
   return { name, task, folder: script?.[2], build, install: INSTALL.test(text), deploy: DEPLOY.test(text), migrate: MIGRATE.test(text) };
 }
 
-function commands(text) {
-  return text.replace(/\\\r?\n/g, ' ').split(/[\n;&|]+/).filter((s) => s.trim()).map(command);
+/** The commands a shell text runs. Locally, a command after `||` runs only when one before it failed. */
+function commands(text, local = false) {
+  return shellCommands(text).filter((c) => !local || !c.alternative).map((c) => command(c.words));
 }
 
 /** Follow package scripts without executing them. Stop at the production build:
- * its own checks belong on both machines. A script can refer back to itself. */
-function* expand(parts, scripts, local, seen = new Set()) {
+ * its own checks belong on both machines, and at any part `stop` names. A script
+ * can refer back to itself. */
+function* expand(parts, scripts, local, stop = () => false, seen = new Set()) {
   for (const part of parts) {
     yield part;
     const { task, folder, build } = part;
-    if (build || folder || !task || seen.has(task) || typeof scripts[task] !== 'string') continue;
+    if (build || folder || !task || stop(part) || seen.has(task) || typeof scripts[task] !== 'string') continue;
     seen.add(task);
-    const script = scripts[task];
-    yield* expand(commands(local ? script.split('||')[0] : script), scripts, local, seen);
+    yield* expand(commands(scripts[task], local), scripts, local, stop, seen);
   }
 }
 
@@ -83,7 +88,7 @@ function buildFinding(scripts, check, deploys) {
   }
   // A bare bundler may skip a privacy check in the package build the deploy runs.
   const required = deploys.flatMap((d) => d.builds).filter((b) => b.task);
-  const parts = commands((check ?? '').split('||')[0]);
+  const parts = commands(check ?? '', true);
   const builds = [...expand(parts, scripts ?? {}, true)].filter((p) => p.build
     && (!p.task || p.folder || scripts === undefined || typeof scripts[p.task] === 'string'));
   const missing = required.find((r) => !builds.some((b) => b.task === r.task && b.folder === r.folder));
@@ -92,19 +97,23 @@ function buildFinding(scripts, check, deploys) {
   return finding('check-build', 'no matching production build seen in commands.check', change);
 }
 
+const uncomment = (line) => line.replace(/(?:^|\s+)#.*$/, '').trimEnd();
+
 // Inspect the workflow fields that run code, including literal and folded run
-// blocks. A bare run: introduces defaults such as shell and working-directory.
-function steps(lines) {
+// blocks, whose lines are shell and keep their own comments and blank lines. A
+// bare run: introduces defaults such as shell and working-directory.
+function steps(raw) {
   const out = [];
-  for (let i = 0; i < lines.length; i++) {
-    const match = /^(\s*(?:-\s+)?)['"]?(run|uses)['"]?:\s*(.+)$/.exec(lines[i])
-      ?? /^(\s*(?:-\s+)?\{.*?\b)['"]?(run|uses)['"]?:\s*([^,}]+)/.exec(lines[i]);
+  for (let i = 0; i < raw.length; i++) {
+    const line = uncomment(raw[i]);
+    const match = /^(\s*(?:-\s+)?)['"]?(run|uses)['"]?:\s*(.+)$/.exec(line)
+      ?? /^(\s*(?:-\s+)?\{.*?\b)['"]?(run|uses)['"]?:\s*([^,}]+)/.exec(line);
     if (!match) continue;
     const [, indent, kind, value] = match;
     let text = unquote(value);
     if (/^[|>][+-]?$/.test(text)) {
       const block = [];
-      while (i + 1 < lines.length && lines[i + 1].search(/\S/) > indent.length) block.push(lines[++i].trim());
+      while (i + 1 < raw.length && (!raw[i + 1].trim() || raw[i + 1].search(/\S/) > indent.length)) block.push(raw[++i].trim());
       text = block.join(text.startsWith('>') ? ' ' : '\n');
     }
     if (kind === 'uses') {
@@ -126,8 +135,9 @@ function triggerOf(lines) {
 
 function workflow(file, text, scripts) {
   if (text === null) return { file, builds: [], issues: ['could not read workflow'] };
-  const lines = text.split(/\r?\n/).map((line) => line.replace(/(?:^|\s+)#.*$/, '').trimEnd()).filter(Boolean);
-  const actions = steps(lines);
+  const raw = text.split(/\r?\n/);
+  const lines = raw.map(uncomment).filter(Boolean);
+  const actions = steps(raw);
   const named = lines.some((line) => /^\s*(?:-\s+)?(?:name:|[\w-]+:\s*$)/.test(line) && DEPLOY.test(line));
   if (!DEPLOY.test(file) && !named && !actions.some((a) => a.deploy)) return null;
 
@@ -138,15 +148,11 @@ function workflow(file, text, scripts) {
   const builds = actions.filter((a) => a.build);
   if (!actions.some((a) => a.install)) issues.push('no clean install seen');
   if (!builds.length) issues.push('no build seen');
-  // Unknown steps deserve a look. Inside a project's own deploy and migration
-  // scripts, only surface recognisable checks, not its host-specific commands.
-  const extra = new Set();
-  for (const a of actions) {
-    if (!a.setup && !a.install && !a.build && !a.migrate && !a.deploy) extra.add(a.name);
-  }
-  for (const a of expand(actions, scripts ?? {}, false)) {
-    if (CHECK.test(a.name)) extra.add(a.name);
-  }
+  // Checks the release's local check already runs are extra work here, in a
+  // step or inside the package scripts it runs. A project's other commands,
+  // and the shell around them, are its own way to deploy.
+  const isCheck = (a) => !a.setup && !a.install && CHECK.test(a.name);
+  const extra = new Set([...expand(actions, scripts ?? {}, false, isCheck)].filter(isCheck).map((a) => a.name));
   if (extra.size) issues.push('review ' + [...extra].join(', '));
   return { file, issues, builds };
 }
