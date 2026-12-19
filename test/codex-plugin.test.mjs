@@ -22,6 +22,24 @@ test("the Codex manifest names devkit, points at the skills and carries the Clau
   assert.equal(codex.interface?.category, 'Developer Tools');
 });
 
+test('Codex registers just the shared board and guard, leaving the reply judge in Claude', () => {
+  const manifest = json(join(PLUGIN, '.codex-plugin', 'plugin.json'));
+  const claude = json(join(PLUGIN, 'hooks', 'hooks.json')).hooks;
+  assert.equal(claude.Stop[0].hooks[0].type, 'prompt');
+  assert.match(claude.SessionStart[0].hooks[0].command, /--data "\$\{CLAUDE_PLUGIN_DATA\}"/);
+  assert.equal(manifest.hooks, './hooks/codex.json', 'Codex must explicitly select its own hook file');
+  const { hooks } = json(join(PLUGIN, manifest.hooks));
+  assert.deepEqual(Object.keys(hooks).sort(), ['PreToolUse', 'SessionStart']);
+  assert.equal(hooks.SessionStart.length, 1);
+  assert.equal(hooks.SessionStart[0].hooks.length, 1);
+  const start = hooks.SessionStart[0].hooks[0];
+  assert.equal(start.type, 'command');
+  assert.equal(start.command, 'node "${PLUGIN_ROOT}/hooks/session-start.mjs" --codex');
+  const guard = claude.PreToolUse[0].hooks[0];
+  guard.command = guard.command.replace('${CLAUDE_PLUGIN_ROOT}', '${PLUGIN_ROOT}');
+  assert.deepEqual(hooks.PreToolUse, claude.PreToolUse);
+});
+
 test('every skill Codex loads has a SKILL.md naming itself, with a description', () => {
   const skills = readdirSync(join(PLUGIN, 'skills'), { withFileTypes: true }).filter((d) => d.isDirectory());
   assert.ok(skills.length > 0);

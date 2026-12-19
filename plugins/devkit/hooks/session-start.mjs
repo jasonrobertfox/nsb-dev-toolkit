@@ -4,7 +4,7 @@
 // Architect, that a work session merges its own pull request with finish.mjs
 // while only ship.mjs pushes main, whether the push guard's git hook is in
 // this clone, the open release and the work in flight on the board.
-// Usage (as a hook, the hook's JSON on stdin): node session-start.mjs --data <dir>
+// Usage (hook JSON on stdin): node session-start.mjs --data <dir> | --codex
 // What it prints goes into the session's context. It reads local git only,
 // writes nothing, and never calls the network. Where refresh would change the
 // project, from its local files only (refresh.mjs's localChanges), it says
@@ -12,6 +12,7 @@
 // Any error prints nothing and exits 0.
 
 import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { hookStatus } from '../scripts/git-hook.mjs';
@@ -229,15 +230,20 @@ function isOld(project) {
 }
 
 async function main(argv) {
+  // Codex supplies its own plugin data folder. Read the board named in AGENTS.md instead.
+  const codex = argv.includes('--codex');
   const dataAt = argv.indexOf('--data');
-  const data = dataAt === -1 ? undefined : argv[dataAt + 1];
+  const data = codex
+    ? process.env.DEVKIT_DATA || join(homedir(), '.claude', 'plugins', 'data', 'devkit-nsb')
+    : dataAt === -1 ? undefined : argv[dataAt + 1];
   if (!data) return;
 
   const input = JSON.parse(await readStdin());
   // Input that is not a hook's own object says nothing, wherever it is run from.
   if (input === null || typeof input !== 'object') return;
   const cwd =typeof input?.cwd === 'string' && input.cwd ? input.cwd : process.cwd();
-  const sessionId = String(input?.session_id ?? '');
+  const id = String(input.session_id ?? '');
+  const sessionId = codex && id && !id.startsWith('codex-') ? `codex-${id}` : id;
   const [project, gitDir] = run('git', ['rev-parse', '--show-toplevel', '--absolute-git-dir'], { cwd }).split(/\r?\n/);
   if (!isGitHubRepo(project)) return;
 

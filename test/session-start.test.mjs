@@ -318,6 +318,40 @@ test('the hook never calls the network: no gh in its source, and git runs no rem
   assert.doesNotMatch(commands, /\b(fetch|ls-remote|pull|push|remote-https|remote update)\b/);
 });
 
+function codexStart(dir, home, id, data) {
+  const local = join(home, '.codex', 'plugins', 'data', 'devkit-nsb');
+  const env = { ...process.env, HOME: home, USERPROFILE: home, PLUGIN_DATA: local, CLAUDE_PLUGIN_DATA: local };
+  if (data) env.DEVKIT_DATA = data;
+  else delete env.DEVKIT_DATA;
+  return says(spawnSync(process.execPath, [HOOK, '--codex'], {
+    input: JSON.stringify(start(dir, id)), encoding: 'utf8', env,
+  }));
+}
+
+test('Codex sees the same Architect and work as Claude even with a separate plugin data folder', () => {
+  const { dir } = gitHubRepo();
+  const home = tempDir('devkit home ');
+  const shared = join(home, '.claude', 'plugins', 'data', 'devkit-nsb');
+  recordArchitect(shared, 'o/n', { sessionId: 'arch', title: 'Portal Architect', agent: 'claude' });
+  claim(shared, 'o/n', { branch: 'feat/12-bills', sessionId: 'other', title: '#12 Bills', issues: [12], paths: [] });
+  const text = codexStart(dir, home, 'thread-1');
+  assert.match(text, /The Architect is "Portal Architect"/);
+  assert.match(text, /In flight: feat\/12-bills/);
+  assert.match(text, /Session id: codex-thread-1\n/);
+  assert.equal(text, says(hook(shared, start(dir, 'codex-thread-1'))));
+});
+
+test('Codex uses DEVKIT_DATA for a drill and recognizes its own Architect session', () => {
+  const { dir, data } = gitHubRepo();
+  const home = tempDir('devkit home ');
+  recordArchitect(data, 'o/n', { sessionId: 'codex-thread-2', title: 'Drill Architect', agent: 'codex' });
+  const text = codexStart(dir, home, 'thread-2', data);
+  assert.match(text, /This session is the Architect\./);
+  assert.match(text, /Session id: codex-thread-2\n/);
+  assert.equal(codexStart(dir, home, 'codex-thread-2', data), text);
+  assert.match(says(hook(data, start(dir, 'thread-2'))), /Session id: thread-2\n/);
+});
+
 test('the hook names the work in flight from the board, leaving out its own branch', () => {
   const { dir, data, git } = gitHubRepo();
   assert.doesNotMatch(says(hook(data, start(dir))), /In flight/);
