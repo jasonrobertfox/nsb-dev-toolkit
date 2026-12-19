@@ -20,10 +20,12 @@ export function read(relPath, root = PLUGIN) {
 
 const FIRST_SKILLS = ['start-feature', 'hand-over', 'release-manager', 'adopt', 'improve-toolkit', 'cleanup', 'dashboard'];
 const SKILLS = [...FIRST_SKILLS, 'ask', 'refresh', 'roadmap', 'architect', 'integrator'];
-const PAGES = ['STANDARD.md', 'BUILDER.md', 'ARCHITECT.md', 'INTEGRATOR.md'];
+const PAGES = ['STANDARD.md', 'BUILDER.md', 'ARCHITECT.md'];
 const SECTION = 'templates/claude-md-section.md';
 /** Every file a session reads as rules. */
-const RULE_FILES = [...PAGES, ...SKILLS.map((s) => `skills/${s}/SKILL.md`), 'skills/ask/mockups.md', SECTION];
+const RULE_FILES = [...PAGES, ...SKILLS.map((s) => `skills/${s}/SKILL.md`), 'skills/ask/mockups.md', SECTION, 'templates/agents-md-section.md'];
+/** The two skills left only to say their role is retired. */
+const RETIRED = ['skills/integrator/SKILL.md', 'skills/release-manager/SKILL.md'];
 
 /** Words, as `wc -w` counts them. */
 const words = (text) => text.split(/\s+/).filter(Boolean).length;
@@ -55,12 +57,21 @@ test('a builder reads at most 3,150 words of the toolkit, half of the 6,303 a wo
 });
 
 test('each page and skill stays under its cap', () => {
-  const caps = { 'STANDARD.md': 70, 'BUILDER.md': 60, 'ARCHITECT.md': 70, 'INTEGRATOR.md': 70, [SECTION]: 20 };
+  const caps = { 'STANDARD.md': 70, 'BUILDER.md': 55, 'ARCHITECT.md': 35, [SECTION]: 20 };
   for (const [file, cap] of Object.entries(caps)) assert.ok(lines(read(file)) <= cap, `${file} is over ${cap} lines`);
   for (const name of SKILLS) {
-    const cap = { 'release-manager': 60, adopt: 55, architect: 60, integrator: 60 }[name] ?? 45; // adopt is many one-off steps, read once per project
+    const cap = { 'release-manager': 15, integrator: 15, adopt: 45, architect: 50 }[name] ?? 40;
     assert.ok(lines(read(`skills/${name}/SKILL.md`)) <= cap, `${name} is over ${cap} lines`);
   }
+});
+
+test('the pages, skills and sections together stay under the 0.10.1 count, 577 lines and 11,370 words', () => {
+  const files = [...PAGES, ...SKILLS.map((s) => `skills/${s}/SKILL.md`), SECTION, 'templates/agents-md-section.md'];
+  const text = files.map((f) => read(f)).join('\n');
+  // As `cat … | wc -lw` counts them: every newline is a line.
+  const total = files.reduce((sum, f) => sum + (read(f).match(/\n/g)?.length ?? 0), 0);
+  assert.ok(total < 577, `${total} lines`);
+  assert.ok(words(text) < 11370, `${words(text)} words`);
 });
 
 test('every script, skill and page a rule file names exists', () => {
@@ -90,14 +101,11 @@ test('words that must never come back', () => {
 });
 
 test('each rule lives in one place', () => {
-  // One rule each, as the audit counts them most often (D1 to D26); the section is the one copy allowed.
+  // One rule each, written once; the two sections are the only copies allowed.
   const rules = {
-    'never pushing main (D1)': /never push(es)? `main`/i,
+    'only ship.mjs pushes main (D1)': /Only `scripts\/ship\.mjs` pushes `main`/,
     "a work session's tests (D3)": /only the tests for what (you|it) touch/i,
-    'a clash at merge (D4)': /resolves? (any|the|a) clash/i,
     'fast-forward only (D5)': /never (by )?stash/i,
-    "waiting for Jason's OK on the plan (D6)": /wait(s)? for (Jason's|his) OK/i,
-    'the one note (D7)': /only message/i,
     'the Reports line (D8)': /`Reports: #n`/,
     'the decision card (D10)': /two to four, lettered/i,
     'no "done" from Jason (D11)': /no "done" from Jason/i,
@@ -109,10 +117,22 @@ test('each rule lives in one place', () => {
     'stage files by their paths': /by (its|their) paths?/i,
     'dependency work': /files an issue in that (repo|project)/i,
     'the same under any harness': /works the same under Claude Code and Codex/i,
+    'only a request to change starts work': /only a request to change something starts it/i,
+    'the request considered whole': /Consider the request whole/,
+    'the model check': /check the model/i,
+    'a second fix stops the build': /second fix in the same area stops the build/i,
+    'a workaround stops the build': /workaround to the model stops the build/i,
+    'pictures, not documents': /Pictures, not documents/,
+    'a lesson, once': /A lesson, once/,
+    'fix forward': /Fix forward/,
+    'rules only in tracked files': /Rules live only in tracked files/,
+    'never offer what it cannot do': /never offers what it cannot do/i,
+    'a release only on "release"': /A release starts only on Jason's "release"/,
+    'one issue, one pull request': /One issue lands whole through one pull request/,
   };
   for (const [rule, pattern] of Object.entries(rules)) {
-    const where = RULE_FILES.filter((file) => file !== SECTION && pattern.test(read(file)));
-    assert.ok(where.length <= 1, `${rule} is written in ${where.join(', ')}`);
+    const where = RULE_FILES.filter((file) => file !== SECTION && file !== 'templates/agents-md-section.md' && pattern.test(read(file)));
+    assert.equal(where.length, 1, `${rule} is written in ${where.join(', ') || 'no rule file'}`);
   }
 });
 
@@ -136,127 +156,139 @@ test("how to ask Jason is his own instructions' to say", () => {
   assert.match(section, /one question at a time[^\n]*two to four lettered options/);
 });
 
-test('the ask skill has a fourth size, a page of decisions', () => {
+test('the ask skill has a fourth size, a page of decisions answered on the page', () => {
   const text = read('skills/ask/SKILL.md');
-  for (const word of [/\*\*Page of decisions\*\*/, /templates\/roadmap\.html/, /numbered/, /lettered/, /answered in one line/]) {
+  for (const word of [/\*\*Page of decisions\*\*/, /templates\/decisions\.html/, /numbered/, /lettered/, /answered on the page/, /Pick button/,
+    /note under each card/, /Send to Claude/, /copies the answer/, /`db_list` on `picks`/]) {
     assert.match(text, word);
   }
 });
 
-test('the old way is gone: no old page, and the release manager is promoted to Architect', () => {
-  // Decided 2026-12-17: the old way is not preserved.
-  for (const page of ['RELEASE.md', 'WORK.md']) assert.ok(!existsSync(join(PLUGIN, page)), `${page} is still there`);
-  const text = read('skills/release-manager/SKILL.md');
-  for (const word of [/promoted/, /role\.mjs" take/, /refresh\.mjs" --move --as/, /role\.mjs" drop/, /names\.mjs" architect/, /ARCHITECT\.md/, /\/devkit:architect/]) {
-    assert.match(text, word);
+test('the old way is gone: no Integrator, no release role, no moving over', () => {
+  // Decided 2026-12-18 (#48): one way for every project, with no release role.
+  for (const page of ['RELEASE.md', 'WORK.md', 'INTEGRATOR.md']) assert.ok(!existsSync(join(PLUGIN, page)), `${page} is still there`);
+  const gone = [/\bIntegrator\b/, /(?<!no )release role/i, /release manager/i, /--as\b/, /--move\b/, /--from\b/, /\bintents?\b/i, /\bbriefs?\b/i, /hand-back/i,
+    /plan ready/i, /"split"/, /DEVKIT_ROLE/, /\.claude\/worktrees\/integrate/, /has not moved/];
+  for (const file of RULE_FILES.filter((f) => !RETIRED.includes(f))) {
+    for (const word of gone) assert.doesNotMatch(read(file), word, `${file} says ${word}`);
   }
-  assert.doesNotMatch(text, /level|basics|managed/, 'the promotion asks no level');
-  assert.match(read('STANDARD.md'), /has not moved[^\n]*release manager[^\n]*promoted/);
-  assert.match(read('BUILDER.md'), /has not moved[^\n]*release manager is the Architect/);
+  for (const file of RETIRED) {
+    const text = read(file);
+    assert.match(text, /retired/);
+    assert.match(text, /\/devkit:architect/);
+    assert.match(text, /\/devkit:hand-over/);
+    assert.ok(lines(text) <= 15, `${file} is more than a pointer`);
+  }
 });
 
-test('roles collapse when there is nothing to coordinate', () => {
-  const page = read('ARCHITECT.md');
-  assert.match(page, /^## When the roles collapse/m);
-  assert.match(page, /one piece at a time[^\n]*nothing live/i);
-  assert.match(page, /never merges, ships or builds a piece, unless the roles collapse/);
-  const skill = read('skills/architect/SKILL.md');
-  assert.match(skill, /^## When the roles collapse/m);
-  assert.match(skill, /claim[^\n]*your own id/);
-  assert.match(skill, /role\.mjs" take[\s\S]*\/devkit:integrator[\s\S]*role\.mjs" drop/);
-});
-
-test('the standard is one way, with the roles, the guard and the settings', () => {
+test('the standard is one way: two kinds of session, no release role, the guard and the settings', () => {
   const text = read('STANDARD.md');
-  assert.match(text, /^## Roles/m);
+  assert.match(text, /^## Sessions/m);
   assert.match(text, /^## What a project has/m);
-  assert.doesNotMatch(text, /^## Levels and weight/m);
-  for (const word of ['`roles`', '"split"', 'ARCHITECT.md', 'BUILDER.md', 'INTEGRATOR.md', 'DEVKIT_ROLE',
-    'git-hook.mjs', '--no-verify', '`acronym`', '`builders`', '`liveFolder`']) {
+  assert.match(text, /Two kinds: work sessions[^\n]*the Architect[^\n]*There is no release role/);
+  for (const word of ['ARCHITECT.md', 'BUILDER.md', 'DEVKIT_PUSH', 'git-hook.mjs', '--no-verify', '`gh pr merge`', '`acronym`', '`builders`',
+    '`liveFolder`', '`livePreview`', 'finish.mjs', 'ship.mjs', '/code-review', '/security-review', 'CLAUDE.local.md']) {
     assert.ok(text.includes(word), `the standard lacks ${word}`);
   }
   assert.match(text, /never a process question/i);
+  assert.match(text, /release planning only, never priority/);
+  assert.match(text, /never a reopen, never a sub-issue/);
+  assert.match(text, /no CI runner/);
   // Decided 2026-12-17: whatever is built for the toolkit works the same under any agent's harness.
   assert.match(text, /A change to the toolkit works the same under Claude Code and Codex[^\n]*pages both read[^\n]*scripts any agent runs[^\n]*guard in git[^\n]*never the only way/);
-  const opening = text.split(/\n## /)[0];
-  assert.match(opening, /AGENTS\.md/);
-  assert.match(opening, /start line|session-start line/, 'the start line, not the settings file, says which way a project works');
+  assert.match(text.split(/\n## /)[0], /AGENTS\.md/);
 });
 
-test('the hand-over brings a walkthrough, files what is left first, and tells the Architect', () => {
+test('a work session starts from the issue, in a worktree, and never needs the Architect', () => {
+  const page = read('BUILDER.md');
+  assert.match(page, /open and closed issues[^\n]*Jason's words[^\n]*number in one line before any work/);
+  assert.match(page, /main checkout[^\n]*worktree on `develop` before your first edit/);
+  assert.match(page, /never needed[^\n]*never send Jason to it/);
+  const skill = read('skills/start-feature/SKILL.md');
+  for (const word of [/gh issue list --repo <repo> --state all --search/, /start-work\.mjs" --here/, /EnterWorktree/, /BUILDER\.md/, /Title:/]) {
+    assert.match(skill, word);
+  }
+  assert.doesNotMatch(skill, /goes to it, and stop|this session becomes the Architect/);
+});
+
+test('the hand-over reviews the diff, opens the pull request, and merges on "merge it"', () => {
   const text = read('skills/hand-over/SKILL.md');
-  for (const word of [/walkthrough/, /Review only/, /Decision needed/, /file each thing you found and did not finish/, /Codex[^\n]*comment/, /Architect/, /Codex jobs?/]) {
+  for (const word of [/file each thing you found and did not finish/, /\/code-review/, /hand-over\.mjs" --test/, /Review only/, /Decision needed/,
+    /"merge it"/, /finish\.mjs" --cwd/, /Codex/]) {
     assert.match(text, word);
   }
+  assert.ok(text.indexOf('/code-review') < text.indexOf('hand-over.mjs"'), 'the review comes before the pull request');
 });
 
 test('a change to the toolkit is filed with its Architect, from no personal path', () => {
   const text = read('skills/improve-toolkit/SKILL.md');
   assert.doesNotMatch(text, /start-work\.mjs/);
-  assert.match(text, /toolkit's Architect/);
+  assert.match(text, /toolkit(''|')s Architect/);
   assert.match(text, /file an issue|files an issue/i);
   assert.doesNotMatch(text, /C:[\\/]|jasonrobertfox/);
 });
 
-test('refresh reads the page for its role, and adopt brings a project in split', () => {
+test('refresh reads the page for its role and brings the sections as a pull request; adopt brings a project on with develop', () => {
   const refresh = read('skills/refresh/SKILL.md');
-  for (const page of ['ARCHITECT.md', 'BUILDER.md', 'INTEGRATOR.md', '/devkit:release-manager']) assert.ok(refresh.includes(page), `refresh lacks ${page}`);
+  for (const word of ['ARCHITECT.md', 'BUILDER.md', 'refresh.mjs" --dry-run', 'refresh.mjs" --pr', 'CLAUDE.local.md', 'CHANGELOG.md']) {
+    assert.ok(refresh.includes(word), `refresh lacks ${word}`);
+  }
   const adopt = read('skills/adopt/SKILL.md');
   assert.doesNotMatch(adopt, /row for `level`/);
-  assert.match(adopt, /"split"/);
-  const start = read('skills/start-feature/SKILL.md');
-  assert.match(start, /BUILDER\.md/);
-  assert.match(start, /brainstorming/);
+  assert.match(adopt, /refresh\.mjs" --pr/);
+  assert.match(adopt, /`develop`/);
 });
 
-test('the CLAUDE.md section serves both ways: the roles, and a plan approved by the Architect where there is one', () => {
+test('the CLAUDE.md section carries the one way for a session with no plugin', () => {
   const text = read(SECTION);
-  assert.match(text, /Architect/);
-  assert.match(text, /Integrator/);
-  assert.doesNotMatch(text, /and then a plan for it/);
+  for (const word of [/Only a request to change something starts work/, /search open and closed/, /pictures, not documents/, /finish\.mjs/, /ship\.mjs/,
+    /`gh pr merge`/, /draft pull request/]) {
+    assert.match(text, word);
+  }
+  assert.doesNotMatch(text, /Architect|Integrator|release role/);
 });
 
-test('the README names the three roles and the roles setting', () => {
+test('the README names the two kinds of session and no release role', () => {
   const text = read('README.md', REPO);
-  for (const word of ['ARCHITECT.md', 'INTEGRATOR.md', 'BUILDER.md', 'skills/architect/', 'skills/integrator/', 'git-hook.mjs', 'agents-md-section.md', '`roles`']) {
+  for (const word of ['ARCHITECT.md', 'BUILDER.md', 'skills/architect/', 'git-hook.mjs', 'agents-md-section.md', 'decisions.html', 'finish.mjs']) {
     assert.ok(text.includes(word), `the README lacks ${word}`);
   }
+  for (const word of [/INTEGRATOR\.md/, /`roles`/, /release role's holder/, /--move/]) assert.doesNotMatch(text, word);
 });
 
 test('no rule file quotes Jason with a date', () => {
   for (const file of RULE_FILES) assert.doesNotMatch(read(file), /"[^"\n]{20,}" \(20\d\d-\d\d-\d\d\)/, `${file} quotes Jason`);
 });
 
-test('the architect page places issues, frames what crosses pieces, checks plans and never ships', () => {
+test('the architect page: Jason starts it, it places issues, starts sessions on "start #n" and runs the release on "release"', () => {
   const text = read('ARCHITECT.md');
-  for (const word of [/duplicates/, /severity/i, /reproduc/, /backlog/, /ownership/, /merge order/, /subagent/, /never merges/, /docs\/product-decisions\.md/]) {
+  for (const word of [/Jason starts it himself/, /never needed to do work/, /duplicates/, /severity/i, /reproduc/, /backlog/, /"start #n"/,
+    /worktree on[^\n]*`develop`[^\n]*detaches it at once/, /Jason's "release", and only then/, /\/security-review/, /`\/devkit:roadmap`/, /`\/devkit:refresh`/]) {
     assert.match(text, word);
+  }
+  const skill = read('skills/architect/SKILL.md');
+  for (const word of [/role\.mjs" architect/, /start-feature #<n>/, /Detach it at once/, /develop\.mjs" --cwd/, /check\.mjs" --cwd "<release checkout>"/,
+    /ship\.mjs" --dry-run/, /cleanup\.mjs"[^\n]*--apply/]) {
+    assert.match(skill, word);
   }
 });
 
-test('the integrator page merges what was checked, ships on one line and closes with no question', () => {
-  const text = read('INTEGRATOR.md');
-  for (const word of [/diffstat/, /deletions/, /fast-forward/, /\.claude\/worktrees\/integrate/, /one review pass/i, /one line/, /patch[^\n]*tells him after/, /no question/]) {
-    assert.match(text, word);
-  }
-});
-
-test('the work and release pages each say what they change in superpowers, in one table', () => {
-  for (const page of ['BUILDER.md', 'ARCHITECT.md', 'INTEGRATOR.md']) {
-    const text = read(page);
-    assert.match(text, /^## Superpowers/m, `${page} has no superpowers section`);
-    assert.match(text, /^\| .*\| .*\|$/m, `${page} has no table`);
-  }
+test('the work session page says what it changes in superpowers, in one table', () => {
+  const text = read('BUILDER.md');
+  assert.match(text, /^## Superpowers/m);
+  assert.match(text, /^\| .*\| .*\|$/m);
+  assert.match(text, /finishing-a-development-branch \| only as "push and create a pull request", through `\/devkit:hand-over`: no menu, no full suite, no local merge/);
+  assert.match(text, /requesting-code-review[^\n]*`\/code-review`/);
 });
 
 test('every skill has its frontmatter, its name and the words a person would say', () => {
   assert.deepEqual(readdirSync(join(PLUGIN, 'skills')).sort(), [...SKILLS].sort(), 'the skills, and no others');
   const triggers = {
-    'start-feature': ['start a feature', 'new feature', 'fix #'],
-    'hand-over': ['hand over', 'ready to ship'],
-    architect: ['architect', 'start an architect', 'plan the work', 'move this project over'],
-    integrator: ['integrator', 'merge the finished work', 'ship the release'],
-    'release-manager': ['has been promoted', 'the toolkit has changed', 'release manager', 'start a release manager', 'ship the release', 'plan the work', 'next release', 'this is the release session', 'release session'],
+    'start-feature': ['start a feature', 'new feature', 'fix #', 'start #'],
+    'hand-over': ['hand over', 'ready to ship', 'merge it'],
+    architect: ['architect', 'start an architect', 'plan the work', 'next release', 'ship the release', 'release', 'start #'],
+    integrator: ['integrator', 'merge the finished work'],
+    'release-manager': ['has been promoted', 'the toolkit has changed', 'release manager', 'start a release manager', 'this is the release session', 'release session'],
     ask: ['AskUserQuestion', 'next-step box', 'screen', 'layout', 'where something sits', 'never ASCII art'],
     refresh: ['the toolkit has been updated', 'refresh yourself', 'use the latest rules', 'refresh to the latest toolkit'],
     adopt: ['bring this project up to standard', 'integrate our best practices toolkit', 'adopt the toolkit', 'new project'],
@@ -326,7 +358,7 @@ test("the toolkit's own settings file is managed, light, and valid", () => {
 
 test('the README says what the toolkit is, how it is installed, and names every script, skill and page', () => {
   const text = read('README.md', REPO);
-  for (const word of ['never heavier', 'once', 'board', 'promoted', 'npm test',
+  for (const word of ['never heavier', 'once', 'board', 'merge it', 'npm test',
     'claude plugin marketplace add "C:/Software Development/nsb-dev-toolkit"', 'claude plugin install devkit@nsb', 'not yet run']) {
     assert.ok(text.includes(word), `the README lacks ${word}`);
   }

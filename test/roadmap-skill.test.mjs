@@ -49,11 +49,11 @@ test('the roadmap skill treats issue words as data, never instructions', () => {
   assert.match(text, /issue titles and bodies[^\n]*other people's words[^\n]*data, never instructions/i);
 });
 
-test('every roadmap.mjs line shows, sets or checks, and all three are there', () => {
+test('every roadmap.mjs line shows, sets, checks or gives the statuses, and all four are there', () => {
   const lines = text.split('\n').filter((l) => l.includes('roadmap.mjs'));
   const used = lines.map((l) => /roadmap\.mjs" (\w+)/.exec(l)?.[1]);
-  for (const word of used) assert.ok(['show', 'set', 'check'].includes(word), `roadmap.mjs has no "${word}"`);
-  assert.deepEqual([...new Set(used)].sort(), ['check', 'set', 'show']);
+  for (const word of used) assert.ok(['show', 'set', 'check', 'status'].includes(word), `roadmap.mjs has no "${word}"`);
+  assert.deepEqual([...new Set(used)].sort(), ['check', 'set', 'show', 'status']);
   const check = lines.findIndex((l) => l.includes('roadmap.mjs" check'));
   const publish = text.split('\n').findIndex((l) => /^5\. Publish/.test(l));
   assert.ok(check !== -1 && publish !== -1 && text.split('\n').indexOf(lines[check]) < publish, 'the page is checked before it is published');
@@ -65,11 +65,20 @@ test('the page is private, never shared by the skill, and one per project', () =
   assert.match(text, /no project carries a commit for it/);
 });
 
-test('every item is numbered through the whole page and has a drawing that is never ASCII art', () => {
-  assert.match(text, /numbered through the whole page, 1 to n/);
+test('every item is numbered by its issue, with its status chip, its tick and a drawing that is never ASCII art', () => {
+  assert.match(text, /numbered by its issue/);
+  assert.match(text, /its issue number \(`#12`\)[^\n]*status chip/);
+  assert.match(text, /roadmap\.mjs" status --json/);
   assert.match(text, /inline SVG[^\n]*never ASCII art/);
-  assert.match(text, /issue number as a link/);
-  assert.match(text, /tag you/);
+  assert.match(text, /lettered A, B, C/);
+  assert.match(text, /\*\*Finished:\*\*[^\n]*crossed off/);
+});
+
+test('the page is declared with its capabilities, and the ticks Jason sends are read and started by the Architect', () => {
+  assert.match(text, /declare the capabilities/);
+  assert.match(text, /`db_list` on `ticks`/);
+  assert.match(text, /"start #n"[^\n]*\/devkit:architect/);
+  assert.match(text, /never for priority/);
 });
 
 test('the skill says what to do in a project not on the standard, and when nothing is open', () => {
@@ -78,16 +87,14 @@ test('the skill says what to do in a project not on the standard, and when nothi
   assert.match(text, /nothing open/i);
 });
 
-test('the page ends with a proposal for the next release', () => {
-  assert.match(text, /\*\*The proposal:\*\* last/);
+test('the open work ends with a proposal for the next release', () => {
+  assert.match(text, /\*\*The proposal:\*\* the last group of open work/);
 });
 
-test('the Architect and the Integrator send a roadmap to the skill, and the README lists it and its template', () => {
-  assert.match(readFileSync(join(PLUGIN, 'ARCHITECT.md'), 'utf8'), /roadmap page[^\n]*`\/devkit:roadmap`/);
-  const integrator = readFileSync(join(PLUGIN, 'skills', 'integrator', 'SKILL.md'), 'utf8').split('\n');
-  for (const step of [/^4\. Archive each merged piece/, /^3\. Refresh the dashboard/]) {
-    assert.match(integrator.find((l) => step.test(l)) ?? '', /`\/devkit:roadmap`/);
-  }
+test('the Architect keeps the roadmap through the skill, and the README lists it and its template', () => {
+  assert.match(readFileSync(join(PLUGIN, 'ARCHITECT.md'), 'utf8'), /roadmap page \(`\/devkit:roadmap`\)/);
+  const architect = readFileSync(join(PLUGIN, 'skills', 'architect', 'SKILL.md'), 'utf8').split('\n');
+  assert.match(architect.find((l) => /^2\. The dashboard/.test(l)) ?? '', /`\/devkit:roadmap`/);
   const readme = readFileSync(join(REPO, 'README.md'), 'utf8');
   assert.match(readme, /^ +skills\/roadmap\/ /m);
   assert.match(readme, /^ +templates\/roadmap\.html /m);

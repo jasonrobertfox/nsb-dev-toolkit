@@ -20,22 +20,28 @@ test('filledSection fills the template for the project, with \\n line endings an
     .replaceAll('{{base}}', 'main').replaceAll('{{live}}', '`main` or `production`').trimEnd()}\n`);
 });
 
-test('a project with develop is told to cut from, rebase on and open its draft against develop', () => {
-  const text = filledSection({ ...settings, level: 'managed', branches: { main: 'main', develop: 'develop', production: 'production' } });
+test('a project is told to cut from, rebase on and open its draft against develop, and that only the scripts push or merge', () => {
+  const text = filledSection({ ...settings, branches: { main: 'main', develop: 'develop', production: 'production' } });
   assert.equal(text.match(/`origin\/develop`/g)?.length, 2, text);
   assert.match(text, /cut from `origin\/develop`/);
   assert.match(text, /rebase on `origin\/develop`/);
   assert.match(text, /draft pull request for it against `develop`/);
-  assert.match(text, /never push `main`, `develop` or `production`/);
+  assert.match(text, /Never push `main`, `develop` or `production` or run a raw `gh pr merge`[^\n]*"merge it"[^\n]*`finish\.mjs`[^\n]*`ship\.mjs`/);
   assert.doesNotMatch(text, /cut from `origin\/main`|rebase on `origin\/main`/);
+  assert.match(text, /Only a request to change something starts work/);
+  assert.match(text, /search open and closed[^\n]*Jason's words[^\n]*number before any work/);
+  assert.match(text, /One issue lands whole through one pull request/);
+  assert.match(text, /Consider a request whole[^\n]*pictures, not documents/);
+  assert.match(text, /whole check, `npm test`, runs once, at the release/);
+  assert.doesNotMatch(text, /Architect|Integrator|release role|release manager/);
 });
 
-test('a project without develop is told main, as before', () => {
-  const text = filledSection({ ...settings, level: 'basics', branches: { main: 'main', develop: null, production: null } });
+test('settings that name no develop are told main', () => {
+  const text = filledSection({ ...settings, branches: { main: 'main', develop: null, production: null } });
   assert.match(text, /cut from `origin\/main`/);
   assert.match(text, /rebase on `origin\/main`/);
   assert.match(text, /draft pull request for it against `main`/);
-  assert.match(text, /never push `main` or `production`/);
+  assert.match(text, /Never push `main` or `production`/);
   assert.doesNotMatch(text, /develop/);
 });
 
@@ -61,7 +67,7 @@ test('extraLines names the section\'s lines the template lacks, with their line 
 
 // The AGENTS.md section: the rules Codex (or any agent without the plugin) reads every turn.
 const AGENTS_TEMPLATE = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'devkit', 'templates', 'agents-md-section.md'), 'utf8');
-const split = { project: 'Portal', repo: 'o/portal', roles: 'split', acronym: 'P', commands: { check: 'npm test' },
+const split = { project: 'Portal', repo: 'o/portal', acronym: 'P', commands: { check: 'npm test' },
   branches: { main: 'main', develop: 'develop', production: null } };
 
 test('filledAgentsSection fills the AGENTS.md template, with \\n line endings and one at the end', () => {
@@ -89,14 +95,15 @@ test('the AGENTS.md section says where the toolkit is, with no personal path', (
   }
 });
 
-test('the AGENTS.md section carries the roles, the live branches and the hand-back for any agent', () => {
+test('the AGENTS.md section carries the pages, the live branches and the end of a piece for any agent', () => {
   const text = filledAgentsSection(split);
-  for (const word of ['STANDARD.md', 'ARCHITECT.md', 'BUILDER.md', 'INTEGRATOR.md', 'skills/<name>/SKILL.md', '/devkit:<name>',
-    'develop.mjs', 'finish.mjs', 'ship.mjs', 'refresh.mjs --move', '--as', '--no-verify', 'DEVKIT_ROLE', 'codex-', 'CODEX_THREAD_ID', 'Reports: #n']) {
+  for (const word of ['STANDARD.md', 'ARCHITECT.md', 'BUILDER.md', 'skills/<name>/SKILL.md', '/devkit:<name>', '/devkit:start-feature',
+    'finish.mjs', 'ship.mjs', '`gh pr merge`', '--no-verify', 'DEVKIT_PUSH', 'codex-', 'CODEX_THREAD_ID', 'Reports: #n']) {
     assert.ok(text.includes(word), `the section lacks ${word}`);
   }
+  for (const word of ['INTEGRATOR.md', 'refresh.mjs --move', '--as', 'DEVKIT_ROLE', 'release role']) assert.ok(!text.includes(word), `the section says ${word}`);
   assert.match(text, /never push `main`, `develop` or `production`/i, 'the live branches, as {{live}} fills them');
-  assert.match(text, /Codex builder[^\n]*push(es|ing)? its branch[^\n]*comment/i, "a Codex builder's hand-back");
+  assert.match(text, /Codex session[^\n]*push(es|ing)? its branch[^\n]*pull request[^\n]*"merge it"[^\n]*finish\.mjs/i, "a Codex session's end");
   assert.match(text, /title[^\n]*start(s|ing)? a session|start(s|ing)? a session[^\n]*title/i, 'what to do in place of a Claude tool call');
   assert.match(text, /own instructions[^\n]*win/);
   assert.match(text, /one question at a time[^\n]*two to four lettered options/);
