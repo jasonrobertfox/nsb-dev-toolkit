@@ -2,7 +2,10 @@
 // The commit message check for any agent: a git commit-msg hook. A commit
 // message is one plain sentence on its first line, at most 100 characters,
 // then a blank line, with its own line `Reports: #n` below, and none of
-// GitHub's closing words. A merge commit passes. This is the one place the
+// GitHub's closing words. A merge commit passes; git's own revert message,
+// `Revert "<sentence>"`, passes once its Reports line is added (git revert
+// runs no commit-msg hook: the own-issue check catches one left as git wrote
+// it); a fixup! or squash! commit never does. This is the one place the
 // rule is written: the own-issue check (lib/own-issue.mjs), which hand-over.mjs
 // and finish.mjs run on a branch's commits, reads it from here.
 //
@@ -36,11 +39,21 @@ export function closingWords(message) {
 export function messageFaults(message) {
   const lines = String(message).replace(/\r\n/g, '\n').trim().split('\n');
   const first = lines[0].trim();
+  if (/^(fixup|squash|amend)! /.test(first)) {
+    return ['it is a fixup! or squash! commit, which leaves the form: amend the commit it fixes (git commit --amend for the last, a rebase for older ones), or write a commit of its own in the form'];
+  }
+  // git's own revert message, `Revert "<sentence>"`: the sentence reverted is held to the form, its length too.
+  const reverted = /^(?:Revert|Reapply) "(.*)"$/.exec(first)?.[1];
+  const sentence = reverted ?? first;
   const faults = [];
-  if (!/^[^\s].*[^\s.]\.$/.test(first) || /^Reports:/.test(first)) faults.push('its first line is not one plain sentence ending in a full stop');
-  else if (first.length > FIRST_LINE_MAX) faults.push(`its first line is ${first.length} characters, past ${FIRST_LINE_MAX}: say it shorter`);
+  if (!/^[^\s].*[^\s.]\.$/.test(sentence) || /^Reports:/.test(sentence)) faults.push('its first line is not one plain sentence ending in a full stop');
+  else if (sentence.length > FIRST_LINE_MAX) faults.push(`its first line is ${sentence.length} characters, past ${FIRST_LINE_MAX}: say it shorter`);
   if (lines.length > 1 && lines[1].trim() !== '') faults.push('its sentence runs onto a second line: keep it to the first line, then a blank line');
-  if (!lines.some((line) => /^Reports:.*#[1-9]\d*/.test(line))) faults.push('it has no line of its own Reports: #n');
+  if (!lines.some((line) => /^Reports:.*#[1-9]\d*/.test(line))) {
+    faults.push(reverted === undefined ? 'it has no line of its own Reports: #n'
+      : "it is git's revert message with no line of its own Reports: #n: add one; git revert runs no commit-msg hook, so write it by hand "
+      + '(git revert --no-commit, then git commit), never git revert --no-edit');
+  }
   if (closingWords(message)) faults.push("it uses one of GitHub's closing words");
   return faults;
 }
