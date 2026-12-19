@@ -21,14 +21,12 @@ export function read(relPath, root = PLUGIN) {
   return readFileSync(join(root, relPath), 'utf8');
 }
 
-const FIRST_SKILLS = ['start-feature', 'hand-over', 'release-manager', 'adopt', 'improve-toolkit', 'cleanup', 'dashboard'];
-const SKILLS = [...FIRST_SKILLS, 'ask', 'refresh', 'roadmap', 'architect', 'integrator'];
+const FIRST_SKILLS = ['start-feature', 'hand-over', 'adopt', 'improve-toolkit', 'cleanup', 'dashboard'];
+const SKILLS = [...FIRST_SKILLS, 'ask', 'refresh', 'roadmap', 'architect'];
 const PAGES = ['STANDARD.md', 'BUILDER.md', 'ARCHITECT.md'];
 const SECTION = 'templates/claude-md-section.md';
 /** Every file a session reads as rules. */
 const RULE_FILES = [...PAGES, ...SKILLS.map((s) => `skills/${s}/SKILL.md`), 'skills/ask/mockups.md', SECTION, 'templates/agents-md-section.md'];
-/** The two skills left only to say their role is retired. */
-const RETIRED = ['skills/integrator/SKILL.md', 'skills/release-manager/SKILL.md'];
 
 /** Words, as `wc -w` counts them. */
 const words = (text) => text.split(/\s+/).filter(Boolean).length;
@@ -63,7 +61,7 @@ test('each page and skill stays under its cap', () => {
   const caps = { 'STANDARD.md': 70, 'BUILDER.md': 55, 'ARCHITECT.md': 35, [SECTION]: 20 };
   for (const [file, cap] of Object.entries(caps)) assert.ok(lines(read(file)) <= cap, `${file} is over ${cap} lines`);
   for (const name of SKILLS) {
-    const cap = { 'release-manager': 15, integrator: 15, adopt: 45, architect: 50 }[name] ?? 40;
+    const cap = { adopt: 45, architect: 50 }[name] ?? 40;
     assert.ok(lines(read(`skills/${name}/SKILL.md`)) <= cap, `${name} is over ${cap} lines`);
   }
 });
@@ -175,15 +173,12 @@ test('the old way is gone: no Integrator, no release role, no moving over', () =
   for (const page of ['RELEASE.md', 'WORK.md', 'INTEGRATOR.md']) assert.ok(!existsSync(join(PLUGIN, page)), `${page} is still there`);
   // The toolkit's one list of retired things (the rules check reads it for every project), and a few words its own pages are held to besides.
   const gone = [...RETIRED_THINGS.map((r) => r.pattern), /--from\b/, /\bintents?\b/i, /\bbriefs?\b/i, /plan ready/i, /"split"/];
-  for (const file of RULE_FILES.filter((f) => !RETIRED.includes(f))) {
+  for (const file of [...RULE_FILES, '.codex-plugin/plugin.json', '.claude-plugin/plugin.json']) {
     for (const word of gone) assert.doesNotMatch(read(file), word, `${file} says ${word}`);
   }
-  for (const file of RETIRED) {
-    const text = read(file);
-    assert.match(text, /retired/);
-    assert.match(text, /\/devkit:architect/);
-    assert.match(text, /\/devkit:hand-over/);
-    assert.ok(lines(text) <= 15, `${file} is more than a pointer`);
+  // Fix forward (#70): nothing retired is kept as a stub that only points elsewhere, and nothing kept only for old sessions.
+  for (const kept of ['skills/integrator', 'skills/release-manager', 'hooks/toolkit-update.mjs', 'scripts/drill.mjs']) {
+    assert.ok(!existsSync(join(PLUGIN, kept)), `${kept} is still there`);
   }
 });
 
@@ -321,8 +316,6 @@ test('every skill has its frontmatter, its name and the words a person would say
     'start-feature': ['start a feature', 'new feature', 'fix #', 'start #'],
     'hand-over': ['hand over', 'ready to ship', 'merge it'],
     architect: ['architect', 'start an architect', 'plan the work', 'next release', 'ship the release', 'release', 'start #'],
-    integrator: ['integrator', 'merge the finished work'],
-    'release-manager': ['has been promoted', 'the toolkit has changed', 'release manager', 'start a release manager', 'this is the release session', 'release session'],
     ask: ['AskUserQuestion', 'next-step box', 'screen', 'layout', 'where something sits', 'never ASCII art'],
     refresh: ['the toolkit has been updated', 'refresh yourself', 'use the latest rules', 'refresh to the latest toolkit'],
     adopt: ['bring this project up to standard', 'integrate our best practices toolkit', 'adopt the toolkit', 'new project'],
@@ -402,7 +395,7 @@ test('the README says what the toolkit is, how it is installed, and names every 
   }
   const scripts = readdirSync(join(PLUGIN, 'scripts')).filter((f) => f.endsWith('.mjs'));
   const lib = readdirSync(join(PLUGIN, 'scripts', 'lib')).filter((f) => f.endsWith('.mjs'));
-  for (const file of [...scripts, ...lib.map((f) => `lib/${f}`), ...SKILLS, ...PAGES, 'session-start.mjs', 'guard.mjs', 'toolkit-update.mjs']) {
+  for (const file of [...scripts, ...lib.map((f) => `lib/${f}`), ...SKILLS, ...PAGES, 'session-start.mjs', 'guard.mjs']) {
     assert.ok(text.includes(file), `the README's layout lacks ${file}`);
   }
 });

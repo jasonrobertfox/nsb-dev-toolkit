@@ -201,9 +201,10 @@ test('a deploy that repeats checks is named with each gap, including a missing l
   const findings = auditReadOnly(repo);
   const workflow = byId(findings, 'deploy-workflow');
   assert.equal(workflow?.ok, false);
-  for (const word of ['live.yaml', 'production', 'typecheck', 'lint', 'test', 'docs', 'coverage']) {
+  for (const word of ['live.yaml', 'production', 'typecheck', 'lint', 'test', 'coverage']) {
     assert.ok(workflow.found.includes(word), workflow.found);
   }
+  assert.doesNotMatch(workflow.found, /docs/);
   assert.match(workflow.change, /main/);
   const check = byId(findings, 'check-build');
   assert.equal(check.ok, false);
@@ -276,8 +277,76 @@ test('deploy steps cannot hide checks in inline mappings, shards or package scri
       - run: TOKEN=private node scripts/analyse.js --token=private`));
   const f = byId(auditReadOnly(repo), 'deploy-workflow');
   assert.equal(f.ok, false);
-  for (const name of ['lint', 'npm run ci', 'vitest', 'npm test', 'analyse.js']) assert.ok(f.found.includes(name), f.found);
-  assert.doesNotMatch(f.found, /private/);
+  for (const name of ['lint', 'npm run ci', 'vitest', 'npm test']) assert.ok(f.found.includes(name), f.found);
+  assert.doesNotMatch(f.found, /private|analyse/);
+});
+
+test('checks run by other tools are named too, by command and subcommand only', () => {
+  const repo = tempRepo();
+  write(repo.dir, '.github/workflows/deploy.yml', deploy(undefined, `      - run: go test ./...
+      - run: cargo test --release
+      - run: make lint
+      - run: uv run pytest -q
+      - run: npx prettier --check .
+      - run: npm audit --omit=dev
+      - run: bun ci
+      - run: node -e "require('./x').test({ key: 'sk_live_secret' })"`));
+  const f = byId(auditReadOnly(repo), 'deploy-workflow');
+  for (const name of ['go test', 'cargo test', 'make lint', 'uv pytest', 'npx prettier --check', 'npm audit']) {
+    assert.ok(f.found.includes(name), f.found);
+  }
+  assert.doesNotMatch(f.found, /sk_live|require|bun ci|clean install/);
+});
+
+test('shell words in multi-line run blocks are not deploy work; only the checks are named', () => {
+  const repo = tempRepo();
+  write(repo.dir, 'package.json', { scripts: { test: 'vitest run', build: 'vite build', migrate: 'node db/migrate.ts' } });
+  write(repo.dir, '.github/workflows/deploy.yml', `name: Deploy
+on:
+  push:
+    branches: [main]
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+      - run: npm ci
+      - name: Has this commit passed?
+        id: look
+        run: |
+          already=false
+          if [ "$REF_NAME" = "main" ] && [ "$EVENT_NAME" = "push" ]; then
+            # the checks; tests run on main
+            passed=$(gh run list --commit "$SHA" --json headSha --jq "[.[] | select(.headSha == \\"$SHA\\")] | length" || echo 0)
+            case "$passed" in ''|*[!0-9]*) passed=0 ;; esac
+            if [ "$passed" -gt 0 ]; then
+              echo "::notice title=Checks not repeated::passed the checks; deploying it"
+            else
+              echo "::notice::the tests run here | then the deploy"
+            fi
+          fi
+          echo "already=$already" >> "$GITHUB_OUTPUT"
+      - run: npm test -- --shard=1/4
+      - run: npm run build
+      - run: npm run migrate
+      - name: Ship it
+        env:
+          TOKEN: \${{ secrets.TOKEN }}
+        run: |
+          npx --yes netlify-cli@27.17.0 deploy \\
+            --no-build --dir=dist \\
+            --message="$REF_NAME @ $SHA" > "$RUNNER_TEMP/netlify.json"
+          for i in $(seq 1 12); do
+            running=$(curl -fsS --max-time 15 "$SITE/api/health" | jq -r '.build.sha // empty' || true)
+            [ "$running" = "$SHA" ] && break
+            sleep 10
+          done
+          test -s dist/index.html || exit 1
+`);
+  const f = byId(auditReadOnly(repo), 'deploy-workflow');
+  assert.equal(f.ok, false);
+  assert.equal(f.found, '.github/workflows/deploy.yml (review npm test)');
 });
 
 test('a deploy missing its fresh install or host build is flagged, even if it runs no tests', () => {
