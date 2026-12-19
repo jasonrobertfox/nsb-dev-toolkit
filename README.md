@@ -35,7 +35,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       scripts/git-hook.mjs              puts the push guard's git hook into a clone, says whether it is current, or takes it out
       scripts/finish.mjs                after a merge: live folder, preview, labels, board, branch; --after-merge for the app's Merge button, else it merges on "merge it"
       scripts/hand-over.mjs             a work session's hand-over: up to develop, commits checked, its tests (or commands.related on the changed files), push, its pull request, follow-ups, labels
-      scripts/labels.mjs                makes the four status labels, and gives an issue one of them
+      scripts/labels.mjs                manages status labels separately from each issue's work type and project area
       scripts/live.mjs                  waits for the GitHub workflow run for the commit being shipped
       scripts/look.mjs                  where a project's look is written down (its design system page), kept in the data folder
       scripts/names.mjs                 branch, release and session names: the Architect's and a work session's
@@ -45,7 +45,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       scripts/ports.mjs                 a dev server port of its own for each folder, unique across every project
       scripts/refresh.mjs               brings a project to the current form as one pull request it merges itself: develop, both sections, settings, the git hook
       scripts/release-notes.mjs         what shipped since the last version, from the commits, as notes or data
-      scripts/roadmap.mjs               where a project's roadmap page is, each open issue's status, a page built from a session's items file, and whether a page keeps the form
+      scripts/roadmap.mjs               finds the roadmap, reports status and classification gaps, builds by area and checks the page
       scripts/rules.mjs                 every file a session loads as rules, and each line naming a retired thing or restating a section rule
       scripts/role.mjs                  who the Architect is, for any agent
       scripts/ship.mjs                  the ship after Jason's yes: a release or a patch into main, checked, tagged, released

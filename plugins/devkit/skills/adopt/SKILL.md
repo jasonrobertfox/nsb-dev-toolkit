@@ -14,7 +14,7 @@ If Jason asks for a new project, or this folder is not a git repo yet: run `node
 1. `git fetch`, `git status -sb`; leave alone changes you did not make. Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/audit.mjs" --cwd .` and read how the project checks and ships today: `package.json` scripts, `DEPLOYMENT.md`, `.github/workflows`, `CLAUDE.md`. Find every place that tells a session to run the tests or how to work: `CLAUDE.md`, `CLAUDE.local.md`, the project's own skills, memory notes, release scripts, workflows.
 2. Show Jason one table comparing the standard with the project, what changes and what stays. Use its `acronym` and `develop`. Keep its staging rules and rollback. Propose no new workflow. Use its whole local release check for `commands.check` and point out any gaps.
 3. Below the table, show how it ships today in two lines. Show what refresh would do from `node "${CLAUDE_PLUGIN_ROOT}/scripts/refresh.mjs" --dry-run --cwd . --project "<Name>" --repo <owner/name> --acronym <ACR> --check "<command>"` (settings, `develop` made from `main` and set as default, both sections, the git hook). Propose dropping duplicate rules in favour of the sections. Show deploy findings separately.
-4. List the changes outside the repo (labels and the live version tag). Wait for his yes. For deploy findings, open or reuse a separate issue in this project as in `/devkit:refresh`.
+4. List changes outside the repo (status labels, backlog classification and the live version tag). Wait for his yes. For deploy findings, open or reuse a separate issue in this project as in `/devkit:refresh`.
 
 ## Outside the repo, each on its own yes
 
@@ -26,6 +26,7 @@ If Jason asks for a new project, or this folder is not a git repo yet: run `node
 
 ## After it lands
 
+   With label changes approved, reconcile the existing backlog including the refresh issue using the Architect's step in `/devkit:roadmap`.
 7. Leftover worktrees and branches: `/devkit:cleanup`, its dry run shown to Jason first.
 8. Refresh the page as `/devkit:dashboard` says, so the project appears on it, and tell Jason in one line that the project is on the toolkit; the Architect is his to start when he wants it.
 9. A release under way is not interrupted: label and place its open issues, and put off anything that touches shipping until it is out.

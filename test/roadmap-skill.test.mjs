@@ -60,7 +60,7 @@ test('every roadmap.mjs line shows, sets, builds, checks or gives the statuses, 
 });
 
 test('the session writes the items file, the words and drawings; the script lays out the rest and refuses an open issue left off', () => {
-  for (const field of ['`project`', '`byline`', '`live`', '`release`', '`groups`', '`items`', '`issue`', '`group`', '`about`', '`with`', '`question`', '`drawing`', '`label`', '`shapes`', '`proposal`', '`steps`', '`later`']) {
+  for (const field of ['`project`', '`byline`', '`live`', '`release`', '`groups`', '`items`', '`issue`', '`about`', '`with`', '`question`', '`drawing`', '`label`', '`shapes`', '`proposal`', '`steps`', '`later`']) {
     assert.ok(text.includes(field), `the skill does not name ${field}`);
   }
   assert.match(text, /refuses a file that leaves an open issue off/);
@@ -105,4 +105,15 @@ test('the Architect keeps the roadmap through the skill, and the README lists it
   const readme = readFileSync(join(REPO, 'README.md'), 'utf8');
   assert.match(readme, /^ +skills\/roadmap\/ /m);
   assert.match(readme, /^ +templates\/roadmap\.html /m);
+});
+
+test('the Architect reconciles the backlog on adoption and roadmap updates and takes groups from area labels', () => {
+  const adopt = readFileSync(join(PLUGIN, 'skills', 'adopt', 'SKILL.md'), 'utf8');
+  assert.match(adopt, /backlog[^\n]*\/devkit:roadmap/);
+  assert.match(text, /Architect[^\n]*backlog/i);
+  assert.match(text, /classificationProblems/);
+  assert.match(text, /feedback[^\n]*scope/i);
+  assert.match(text, /remaining checks[^\n]*pull requests[^\n]*shipped/i);
+  assert.match(text, /area:[^\n]*group/i);
+  assert.doesNotMatch(text, /each `issue`, `group`/);
 });

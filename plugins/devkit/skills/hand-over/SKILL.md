@@ -15,6 +15,7 @@ This is how a piece ends, in place of `superpowers:finishing-a-development-branc
        node "${CLAUDE_PLUGIN_ROOT}/scripts/hand-over.mjs" --test "<command>" [--walkthrough <url>] [--follow-up "<words>|#<n>" …] --cwd . --data "${CLAUDE_PLUGIN_DATA}"
 
    It brings the branch up to its base, checks every commit reports only its own issues, runs the tests once, pushes, opens the pull request into `develop` (`main` for a patch), files each follow-up in words as a plain issue and lists it there by number, and sets the issues to `to-look`. When it stops, do what it says and run it again.
+   Classify every follow-up in the pull request's Follow-ups list as in `/devkit:start-feature`, including issues the script just filed.
 5. Show Jason the result running, each part tried and marked "Review only" or "Decision needed", and give him the pull request's link in one line. A fix he asks for goes on the same branch, then step 4 again: never a plain push.
 6. Jason merges it with the app's Merge button. Its after-steps run by themselves; where auto-archive is on, the app archives this session. Without the app, on his "merge it":
 
