@@ -6,19 +6,20 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decide, mainCheckoutOf, pushTargets } from '../plugins/devkit/hooks/guard.mjs';
-import { takeRole } from '../plugins/devkit/scripts/lib/role.mjs';
 import { developAhead, tempRepo } from './helpers.mjs';
 
 const GUARD = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'devkit', 'hooks', 'guard.mjs');
 
 const settings = {
-  toolkit: 'devkit', project: 'Portal', repo: 'o/n', level: 'managed', keepEfforts: [],
+  toolkit: 'devkit', project: 'Portal', repo: 'o/n', keepEfforts: [],
   branches: { main: 'main', production: 'production' },
   commands: { check: 'npm test', ship: null, patch: null, rollback: null, live: null },
   guard: { commands: ['npm run release'] }, counters: {}, devServer: null,
 };
-const basics = { ...settings, level: 'basics' };
-const role = { sessionId: 'mgr', title: 'Release manager (v0.2.0)', since: '2026-12-09T10:00:00.000Z' };
+/** The reason a push of a live branch is stopped in Portal. */
+const PUSH_REASON = 'In Portal no session pushes main or production by hand. '
+  + 'Jason merges a pull request with the app\'s Merge button, or finish.mjs does on his "merge it"; only ship.mjs pushes main. '
+  + 'Hand your own branch over with hand-over.mjs instead.';
 
 const stopped = [
   // from the brief
@@ -48,28 +49,24 @@ const passed = [
   "git commit -m 'push origin main'", 'npm run build', 'sh -c "npm test"', 'echo $(date)',
 ];
 
-test('a session without the role is stopped from pushing main or production', () => {
+test('a session is stopped from pushing main or production', () => {
   for (const command of stopped) {
-    assert.equal(decide({ command, sessionId: 'other', settings, role, currentBranch: 'feat/1-x' }).allow, false, command);
+    assert.equal(decide({ command, settings, currentBranch: 'feat/1-x' }).allow, false, command);
   }
 });
 
-test('DEVKIT_ROLE, or --as, naming the holder is no pass for a session without the role', () => {
-  const bash = ['DEVKIT_ROLE=mgr git push origin main', 'export DEVKIT_ROLE=mgr; git push origin main',
-    'env DEVKIT_ROLE=mgr git push origin develop:main', 'node finish.mjs feat/1-x --as mgr --data d',
-    'node ship.mjs --as mgr --data d'];
-  for (const command of bash) {
-    assert.equal(decide({ command, sessionId: 'other', settings, role, currentBranch: 'feat/1-x' }).allow, false, command);
+test('DEVKIT_PUSH set by hand is no pass for a push of main', () => {
+  for (const command of ['DEVKIT_PUSH=ship.mjs git push origin main', 'export DEVKIT_PUSH=x; git push origin main',
+    'env DEVKIT_PUSH=x git push origin develop:main']) {
+    assert.equal(decide({ command, settings, currentBranch: 'feat/1-x' }).allow, false, command);
   }
-  const command = "$env:DEVKIT_ROLE = 'mgr'; git push origin main";
-  assert.equal(decide({ command, sessionId: 'other', settings, role, currentBranch: 'feat/1-x', shell: 'powershell' }).allow, false);
-  assert.equal(decide({ command: 'node ship.mjs --as mgr --data d', sessionId: 'mgr', settings, role, currentBranch: 'main' }).allow, true,
-    'the holder runs it');
+  const command = "$env:DEVKIT_PUSH = 'x'; git push origin main";
+  assert.equal(decide({ command, settings, currentBranch: 'feat/1-x', shell: 'powershell' }).allow, false);
 });
 
-test('a session without the role pushes its own branches and runs other commands', () => {
+test('a session pushes its own branches and runs other commands', () => {
   for (const command of passed) {
-    assert.equal(decide({ command, sessionId: 'other', settings, role, currentBranch: 'feat/1-x' }).allow, true, command);
+    assert.equal(decide({ command, settings, currentBranch: 'feat/1-x' }).allow, true, command);
   }
 });
 
@@ -101,7 +98,7 @@ const unreadableOrPushing = [
 test('heredoc bodies and quoted text are data, substitutions are read as commands', () => {
   for (const currentBranch of ['main', 'feat/1-x']) {
     for (const command of readable) {
-      const verdict = decide({ command, sessionId: 'other', settings, role, currentBranch });
+      const verdict = decide({ command, settings, currentBranch });
       assert.equal(verdict.allow, true, `${command} (on ${currentBranch})`);
     }
   }
@@ -109,7 +106,7 @@ test('heredoc bodies and quoted text are data, substitutions are read as command
 
 test('a push inside a substitution, a shell-fed heredoc, or text another shell runs is stopped', () => {
   for (const command of unreadableOrPushing) {
-    assert.equal(decide({ command, sessionId: 'other', settings, role, currentBranch: 'feat/1-x' }).allow, false, command);
+    assert.equal(decide({ command, settings, currentBranch: 'feat/1-x' }).allow, false, command);
   }
 });
 
@@ -129,8 +126,8 @@ test('a refspec held in a variable counts as every branch', () => {
 // Fix round 1: comments, each shell's quoting, script blocks, here-strings, whole words.
 
 const ps = { shell: 'powershell' };
-const allowIn = (command, shell = 'bash', currentBranch = 'feat/1-x', sessionId = 'other', s = settings) =>
-  decide({ command, sessionId, settings: s, role, currentBranch, shell }).allow;
+const allowIn = (command, shell = 'bash', currentBranch = 'feat/1-x', s = settings) =>
+  decide({ command, settings: s, currentBranch, shell }).allow;
 
 test('a comment runs to the end of its line and does not swallow the next', () => {
   for (const shell of ['bash', 'powershell']) {
@@ -172,16 +169,14 @@ test('the runner rule matches git and push as whole words', () => {
   assert.equal(allowIn('echo main | xargs git push origin'), false);
 });
 
-test('a pull request merge is shipping', () => {
+test('a raw pull request merge is refused: the Merge button, or finish.mjs, merges', () => {
   for (const command of ['gh pr merge 12 --squash', 'cd x && gh pr merge --merge', 'gh.exe pr merge 12', 'gh -R o/n pr merge 12']) {
     assert.equal(allowIn(command), false, command);
-    assert.match(decide({ command, sessionId: 'other', settings, role, currentBranch: 'x' }).reason, /Only the release manager ships here/);
+    assert.match(decide({ command, settings, currentBranch: 'x' }).reason, /app's Merge button, or finish\.mjs does/);
   }
-  assert.match(decide({ command: 'gh pr merge 12', sessionId: 'x', settings, role: null, currentBranch: 'x' }).reason, /No session holds/);
   for (const command of ['gh pr create --title "merge the guard"', 'gh pr view 12']) assert.equal(allowIn(command), true, command);
-  assert.equal(allowIn('gh pr merge 12', 'bash', 'x', 'mgr'), true);
   for (const command of ['gh pr merge 12 --squash', 'git push origin main']) {
-    assert.equal(allowIn(command, 'bash', 'main', 'other', basics), true, command);
+    assert.equal(allowIn(command, 'bash', 'main', null), true, `not on the toolkit: ${command}`);
   }
 });
 
@@ -341,7 +336,7 @@ test('an unknown wrapper stops by default; printing and searching do not', () =>
 });
 
 test('a push with no refspec updates the current branch', () => {
-  const at = (command, currentBranch) => decide({ command, sessionId: 'other', settings, role, currentBranch }).allow;
+  const at = (command, currentBranch) => decide({ command, settings, currentBranch }).allow;
   assert.equal(at('git push', 'main'), false);
   assert.equal(at('git push origin', 'main'), false);
   assert.equal(at('git push origin HEAD', 'main'), false);
@@ -352,7 +347,7 @@ test('a push with no refspec updates the current branch', () => {
 });
 
 test('redirections are not refspecs', () => {
-  const at = (command, currentBranch) => decide({ command, sessionId: 'other', settings, role, currentBranch }).allow;
+  const at = (command, currentBranch) => decide({ command, settings, currentBranch }).allow;
   assert.equal(at('git push origin 2>&1 | tail -3', 'main'), false);
   assert.equal(at('git push 2>&1', 'main'), false);
   assert.equal(at('git push origin > out.txt', 'main'), false);
@@ -362,7 +357,7 @@ test('redirections are not refspecs', () => {
 });
 
 test('a push with no refspec in another checkout counts as every branch', () => {
-  const at = (command) => decide({ command, sessionId: 'other', settings, role, currentBranch: 'feat/12-x' }).allow;
+  const at = (command) => decide({ command, settings, currentBranch: 'feat/12-x' }).allow;
   assert.equal(at('cd "../portal main" && git push'), false);
   assert.equal(at('Set-Location ..\\main; git push origin'), false);
   assert.equal(at('git -C ../main push'), false);
@@ -372,8 +367,8 @@ test('a push with no refspec in another checkout counts as every branch', () => 
 
 test('a push with no refspec on an unknown branch counts as every branch', () => {
   assert.equal(pushTargets('git push', ''), 'all');
-  assert.equal(decide({ command: 'git push', sessionId: 'other', settings, role, currentBranch: '' }).allow, false);
-  assert.equal(decide({ command: 'git push origin feat/1-x', sessionId: 'other', settings, role, currentBranch: '' }).allow, true);
+  assert.equal(decide({ command: 'git push', settings, currentBranch: '' }).allow, false);
+  assert.equal(decide({ command: 'git push origin feat/1-x', settings, currentBranch: '' }).allow, true);
 });
 
 test('pushTargets names the branches a push would update', () => {
@@ -387,32 +382,30 @@ test('pushTargets names the branches a push would update', () => {
   assert.deepEqual(pushTargets('eval "git push"', 'x'), ['x']);
 });
 
-test('the role holder, a basics project and a project with no settings may push', () => {
-  assert.equal(decide({ command: 'git push origin main', sessionId: 'mgr', settings, role, currentBranch: 'main' }).allow, true);
-  assert.equal(decide({ command: 'npm run release', sessionId: 'mgr', settings, role, currentBranch: 'main' }).allow, true);
-  assert.equal(decide({ command: 'git push origin main', sessionId: 'x', settings: basics, role: null, currentBranch: 'main' }).allow, true);
-  assert.equal(decide({ command: 'git push origin main', sessionId: 'x', settings: null, role: null, currentBranch: 'main' }).allow, true);
+test('only a project with no settings may push main', () => {
+  assert.equal(decide({ command: 'git push origin main', settings, currentBranch: 'main' }).allow, false);
+  assert.equal(decide({ command: 'npm run release', settings, currentBranch: 'main' }).allow, false);
+  assert.equal(decide({ command: 'git push origin main', settings: null, currentBranch: 'main' }).allow, true);
 });
 
 test('no production branch: only main is guarded', () => {
   const noProduction = { ...settings, branches: { main: 'main', production: null } };
   const allow = (command, currentBranch = 'feat/12-x') =>
-    decide({ command, sessionId: 'other', settings: noProduction, role, currentBranch }).allow;
+    decide({ command, settings: noProduction, currentBranch }).allow;
   assert.equal(allow('git push origin production'), true);
   assert.equal(allow('git push'), true);
   assert.equal(allow('git push origin main'), false);
 });
 
 test('the reasons, exactly', () => {
-  const none = decide({ command: 'git push origin main', sessionId: 'x', settings, role: null, currentBranch: 'main' });
-  assert.equal(none.allow, false);
-  assert.equal(none.reason, 'No session holds the release manager role for Portal. Ask Jason which session ships before pushing.');
-
-  const held = decide({ command: 'git push origin main', sessionId: 'other', settings, role, currentBranch: 'x' });
-  assert.equal(held.reason,
-    'Only the release manager ships here: "Release manager (v0.2.0)" has held the role since 2026-12-09T10:00:00.000Z. '
-    + 'Hand your branch over with /devkit:hand-over. If this session is the release manager, retake the role with /devkit:release-manager.');
-  assert.match(held.reason, /retake the role with \/devkit:release-manager/);
+  const push = decide({ command: 'git push origin main', settings, currentBranch: 'main' });
+  assert.equal(push.allow, false);
+  assert.equal(push.reason, PUSH_REASON);
+  assert.equal(decide({ command: 'gh pr merge 3', settings, currentBranch: 'x' }).reason,
+    'In Portal Jason merges a pull request with the app\'s Merge button, or finish.mjs does on his "merge it", never gh pr merge: '
+    + 'its checks run in hand-over.mjs before the pull request opens, and in finish.mjs.');
+  assert.equal(decide({ command: 'npm run release', settings, currentBranch: 'x' }).reason,
+    'In Portal the project\'s guarded commands run inside ship.mjs, on Jason\'s yes, never by hand.');
 });
 
 // The hook as Claude Code runs it: a process with the hook's JSON on stdin.
@@ -426,7 +419,7 @@ function managedProject() {
   const repo = tempRepo();
   mkdirSync(join(repo.dir, '.claude'));
   writeFileSync(join(repo.dir, '.claude', 'dev-toolkit.json'), JSON.stringify({
-    toolkit: 'devkit', project: 'Portal', repo: 'o/n', level: 'managed',
+    project: 'Portal', repo: 'o/n',
     commands: { check: 'npm test' }, branches: { main: 'main', production: 'production' },
   }));
   const data = mkdtempSync(join(tmpdir(), 'devkit data '));
@@ -434,46 +427,27 @@ function managedProject() {
   return { ...repo, data };
 }
 
-function hook(data, input) {
+/** The hook as Claude Code runs it; `_data` is unused, the guard reads only the project. */
+function hook(_data, input) {
   const stdin = typeof input === 'string' ? input : JSON.stringify(input);
-  return spawnSync(process.execPath, [GUARD, '--data', data], { input: stdin, encoding: 'utf8' });
+  return spawnSync(process.execPath, [GUARD], { input: stdin, encoding: 'utf8' });
 }
 
-const bash = (cwd, command, sessionId = 'other', tool_name = 'Bash') =>
-  ({ session_id: sessionId, cwd, hook_event_name: 'PreToolUse', tool_name, tool_input: { command } });
+const bash = (cwd, command, tool_name = 'Bash') =>
+  ({ session_id: 'other', cwd, hook_event_name: 'PreToolUse', tool_name, tool_input: { command } });
 
-test('the hook stops another session pushing main, with the reason on stderr', () => {
+test('the hook stops a session pushing main, with the reason on stderr, and lets it push its own branch', () => {
   const { dir, data } = managedProject();
   assert.match(dir, / /, 'the project folder holds a space');
-  takeRole(data, 'o/n', { sessionId: 'mgr', title: 'Release manager (v0.2.0)' });
-
   const result = hook(data, bash(dir, 'git push origin main'));
   assert.equal(result.status, 2);
-  assert.match(result.stderr, /^Only the release manager ships here: "Release manager \(v0\.2\.0\)" has held the role since \S+\. Hand your branch over with \/devkit:hand-over\. If this session is the release manager, retake the role with \/devkit:release-manager\.\s*$/);
-
-  const powershell = hook(data, bash(dir, 'git push origin main', 'other', 'PowerShell'));
+  assert.equal(result.stderr.trim(), PUSH_REASON);
+  const powershell = hook(data, bash(dir, 'git push origin main', 'PowerShell'));
   assert.equal(powershell.status, 2);
-  assert.match(powershell.stderr, /Only the release manager ships here/);
-});
-
-test('the hook lets the holder push, and other sessions push their own branches', () => {
-  const { dir, data } = managedProject();
-  takeRole(data, 'o/n', { sessionId: 'mgr', title: 'Release manager (v0.2.0)' });
-  for (const result of [
-    hook(data, bash(dir, 'git push origin main', 'mgr')),
-    hook(data, bash(dir, 'git push origin feat/12-x', 'other')),
-    hook(data, bash(join(dir, '.claude'), 'git status', 'other')),
-  ]) {
-    assert.equal(result.status, 0, result.stderr);
-    assert.equal(result.stderr, '');
+  for (const ok of [hook(data, bash(dir, 'git push origin feat/12-x')), hook(data, bash(join(dir, '.claude'), 'git status'))]) {
+    assert.equal(ok.status, 0, ok.stderr);
+    assert.equal(ok.stderr, '');
   }
-});
-
-test('the hook with no holder says no session holds the role', () => {
-  const { dir, data } = managedProject();
-  const result = hook(data, bash(dir, 'git push origin main'));
-  assert.equal(result.status, 2);
-  assert.match(result.stderr, /No session holds the release manager role for Portal\. Ask Jason which session ships before pushing\./);
 });
 
 test('the hook reads a bare push on an unknown branch as every branch', () => {
@@ -481,16 +455,11 @@ test('the hook reads a bare push on an unknown branch as every branch', () => {
   git('checkout', '-q', '--detach');
   const result = hook(data, bash(dir, 'git push'));
   assert.equal(result.status, 2);
-  assert.match(result.stderr, /No session holds/);
+  assert.match(result.stderr, /no session pushes/);
 });
 
-test('the hook allows a basics project and a project with no settings', () => {
-  const { dir, data } = managedProject();
-  writeFileSync(join(dir, '.claude', 'dev-toolkit.json'), JSON.stringify({
-    toolkit: 'devkit', project: 'Portal', repo: 'o/n', level: 'basics', commands: { check: 'npm test' },
-  }));
-  assert.equal(hook(data, bash(dir, 'git push origin main')).status, 0);
-
+test('the hook allows a project with no settings', () => {
+  const { data } = managedProject();
   const bare = tempRepo();
   const result = hook(data, bash(bare.dir, 'git push origin main'));
   assert.equal(result.status, 0, result.stderr);
@@ -519,12 +488,12 @@ test('the hook never stops work by breaking', () => {
 test('the hook reads a PowerShell command with PowerShell\'s quoting', () => {
   const { dir, data } = managedProject();
   const command = 'git -C "C:\\Software Development\\portal\\" push -u origin feat/1-x';
-  assert.equal(hook(data, bash(dir, command, 'other', 'PowerShell')).status, 0);
+  assert.equal(hook(data, bash(dir, command, 'PowerShell')).status, 0);
 });
 
 test('the hook ignores tools other than Bash and PowerShell', () => {
   const { dir, data } = managedProject();
-  assert.equal(hook(data, bash(dir, 'git push origin main', 'other', 'Write')).status, 0);
+  assert.equal(hook(data, bash(dir, 'git push origin main', 'Write')).status, 0);
 });
 
 // Final fix wave: the folder a push runs in, a branch switched before a push, the ship commands, a broken settings file.
@@ -536,20 +505,20 @@ const PORTAL = 'C:/Software Development/portal';
 const WORKTREE = 'C:/Software Development/portal/.claude/worktrees/feat-12-x';
 const UNADOPTED = 'C:/Software Development/scratch';
 const places = {
-  [folderKey(TOOLKIT)]: { root: TOOLKIT, settings: { ...basics, project: 'Dev toolkit', repo: 'o/toolkit' }, role: null, currentBranch: 'main' },
-  [folderKey(PORTAL)]: { root: PORTAL, settings, role, currentBranch: 'main' },
-  [folderKey(WORKTREE)]: { root: WORKTREE, settings, role, currentBranch: 'feat/12-x' },
-  [folderKey(UNADOPTED)]: { root: UNADOPTED, settings: null, role: null, currentBranch: 'main' },
+  [folderKey(TOOLKIT)]: { root: TOOLKIT, settings: null, currentBranch: 'main' },
+  [folderKey(PORTAL)]: { root: PORTAL, settings, currentBranch: 'main' },
+  [folderKey(WORKTREE)]: { root: WORKTREE, settings, currentBranch: 'feat/12-x' },
+  [folderKey(UNADOPTED)]: { root: UNADOPTED, settings: null, currentBranch: 'main' },
 };
 const lookup = (dir) => places[folderKey(dir)] ?? null;
-/** Whether a session without the role may run the command from the folder `cwd`. */
+/** Whether a session may run the command from the folder `cwd`. */
 const from = (cwd, command, shell = 'bash') => {
   const here = lookup(cwd);
-  return decide({ command, sessionId: 'other', settings: here.settings, role: here.role, currentBranch: here.currentBranch,
+  return decide({ command, settings: here.settings, currentBranch: here.currentBranch,
     shell, cwd, lookup }).allow;
 };
 
-test('a push into another folder is judged by that folder\'s project, settings and role', () => {
+test('a push into another folder is judged by that folder\'s project and settings', () => {
   for (const shell of ['bash', 'powershell']) {
     assert.equal(from(WORKTREE, `git -C "${TOOLKIT}" push --atomic origin main v0.1.1`, shell), true, shell);
     assert.equal(from(UNADOPTED, `git -C "${PORTAL}" push origin main`, shell), false, shell);
@@ -585,7 +554,7 @@ test('a folder that cannot be resolved keeps the cautious answer', () => {
 
 test('a branch switched earlier in the command is the one a later bare push is judged by', () => {
   const at = (command, shell = 'bash', currentBranch = 'feat/1-x') =>
-    decide({ command, sessionId: 'other', settings, role, currentBranch, shell }).allow;
+    decide({ command, settings, currentBranch, shell }).allow;
   for (const shell of ['bash', 'powershell']) {
     const and = shell === 'bash' ? ' && ' : '; ';
     for (const command of [
@@ -614,8 +583,8 @@ test('a branch switched earlier in the command is the one a later bare push is j
 test('the ship, patch and rollback commands are guarded like guard.commands, and npm.cmd is npm', () => {
   const shipping = { ...settings, guard: { commands: [] },
     commands: { ...settings.commands, ship: 'npm run deploy', patch: 'npx netlify deploy --prod', rollback: 'railway rollback' } };
-  const at = (command, shell = 'bash', s = shipping, sessionId = 'other') =>
-    decide({ command, sessionId, settings: s, role, currentBranch: 'feat/1-x', shell }).allow;
+  const at = (command, shell = 'bash', s = shipping) =>
+    decide({ command, settings: s, currentBranch: 'feat/1-x', shell }).allow;
   for (const shell of ['bash', 'powershell']) {
     for (const command of ['npm run deploy', 'npm.cmd run deploy', 'NPM.CMD run deploy', 'npx netlify deploy --prod',
       'npx.cmd netlify deploy --prod', 'railway rollback', 'cd x && npm run deploy']) {
@@ -624,8 +593,6 @@ test('the ship, patch and rollback commands are guarded like guard.commands, and
     for (const command of ['npm run deploy:preview', 'npm run build', 'npx netlify status', 'railway logs']) {
       assert.equal(at(command, shell), true, `${command} (${shell})`);
     }
-    assert.equal(at('npm run deploy', shell, shipping, 'mgr'), true, 'the holder ships');
-    assert.equal(at('npm run deploy', shell, { ...shipping, level: 'basics' }), true, 'a basics project ships freely');
     assert.equal(at('pnpm.cmd run release', shell, { ...shipping, guard: { commands: ['pnpm run release'] } }), false);
     assert.equal(at('yarn.cmd release', shell, { ...shipping, guard: { commands: ['yarn release'] } }), false);
   }
@@ -637,7 +604,7 @@ test('the ship, patch and rollback commands are guarded like guard.commands, and
 
 test('a broken settings file stops a push of the live branch names, with what to fix', () => {
   const at = (command, shell = 'bash', currentBranch = 'feat/1-x') =>
-    decide({ command, sessionId: 'other', settings: null, problem: 'not valid JSON: x', role: null, currentBranch, shell });
+    decide({ command, settings: null, problem: 'not valid JSON: x', currentBranch, shell });
   for (const shell of ['bash', 'powershell']) {
     for (const command of ['git push origin HEAD:main', 'git push origin master', 'git push origin production', 'git push',
       'git push origin', 'git push --all']) {
@@ -654,10 +621,6 @@ test('a broken settings file stops a push of the live branch names, with what to
 test('the hook judges a push by the folder the command names', () => {
   const managed = managedProject();
   const toolkit = tempRepo();
-  mkdirSync(join(toolkit.dir, '.claude'));
-  writeFileSync(join(toolkit.dir, '.claude', 'dev-toolkit.json'), JSON.stringify({
-    toolkit: '0.1.0', project: 'Toolkit', repo: 'o/toolkit', level: 'basics', commands: { check: 'npm test' },
-  }));
   const plain = tempRepo();
   const tree = join(managed.dir, '.claude', 'worktrees', 'feat-12-x');
   managed.git('add', '-A');
@@ -669,14 +632,14 @@ test('the hook judges a push by the folder the command names', () => {
     const and = tool === 'Bash' ? ' && ' : '; ';
     const cd = tool === 'Bash' ? 'cd' : 'Set-Location';
     const allowed = [
-      hook(managed.data, bash(tree, `git -C "${fwd(toolkit.dir)}" push --atomic origin main v0.1.1`, 'other', tool)),
-      hook(managed.data, bash(managed.dir, `${cd} "${fwd(tree)}"${and}git push -u origin HEAD`, 'other', tool)),
+      hook(managed.data, bash(tree, `git -C "${fwd(toolkit.dir)}" push --atomic origin main v0.1.1`, tool)),
+      hook(managed.data, bash(managed.dir, `${cd} "${fwd(tree)}"${and}git push -u origin HEAD`, tool)),
     ];
     for (const result of allowed) assert.equal(result.status, 0, `${tool}: ${result.stderr}`);
-    const refused = hook(managed.data, bash(plain.dir, `git -C "${fwd(managed.dir)}" push origin main`, 'other', tool));
+    const refused = hook(managed.data, bash(plain.dir, `git -C "${fwd(managed.dir)}" push origin main`, tool));
     assert.equal(refused.status, 2, tool);
-    assert.match(refused.stderr, /No session holds the release manager role for Portal/);
-    const switched = hook(managed.data, bash(tree, `git switch main${and}git push`, 'other', tool));
+    assert.match(refused.stderr, /In Portal no session pushes main/);
+    const switched = hook(managed.data, bash(tree, `git switch main${and}git push`, tool));
     assert.equal(switched.status, 2, tool);
   }
 });
@@ -685,15 +648,15 @@ test('the hook stops a live push when the settings file is broken, and allows ev
   const { dir, data } = managedProject();
   writeFileSync(join(dir, '.claude', 'dev-toolkit.json'), '{ broken');
   for (const tool of ['Bash', 'PowerShell']) {
-    const result = hook(data, bash(dir, 'git push origin HEAD:main', 'other', tool));
+    const result = hook(data, bash(dir, 'git push origin HEAD:main', tool));
     assert.equal(result.status, 2, tool);
     assert.match(result.stderr, /^fix \.claude\/dev-toolkit\.json first: not valid JSON/);
-    assert.equal(hook(data, bash(dir, 'git push origin feat/1-x', 'other', tool)).status, 0, tool);
+    assert.equal(hook(data, bash(dir, 'git push origin feat/1-x', tool)).status, 0, tool);
   }
-  writeFileSync(join(dir, '.claude', 'dev-toolkit.json'), JSON.stringify({ toolkit: '0.1.0', project: 'Portal', repo: 'o/n', level: 'sometimes' }));
+  writeFileSync(join(dir, '.claude', 'dev-toolkit.json'), JSON.stringify({ project: 'Portal', repo: 'o/n' }));
   const invalid = hook(data, bash(dir, 'git push'));
   assert.equal(invalid.status, 2);
-  assert.match(invalid.stderr, /fix \.claude\/dev-toolkit\.json first: .*level is required/);
+  assert.match(invalid.stderr, /fix \.claude\/dev-toolkit\.json first: .*commands\.check is required/);
   rmSync(join(dir, '.claude', 'dev-toolkit.json'));
   assert.equal(hook(data, bash(dir, 'git push origin main')).status, 0);
 });
@@ -701,19 +664,19 @@ test('the hook stops a live push when the settings file is broken, and allows ev
 // Guard round: a cd in a pipeline or the background, a checkout that may name a file, Push-Location, the main checkout's settings.
 
 test('a cd that ends at a pipe or a lone &, or follows a pipe, does not move the folder', () => {
-  const basicsDir = `"${TOOLKIT}"`;
-  for (const command of [`cd ${basicsDir} | git push origin main`, `cd ${basicsDir} & git push origin main`,
-    `echo x | cd ${basicsDir} && git push origin main`, `pushd ${basicsDir} | git push origin main`]) {
+  const plainDir = `"${UNADOPTED}"`;
+  for (const command of [`cd ${plainDir} | git push origin main`, `cd ${plainDir} & git push origin main`,
+    `echo x | cd ${plainDir} && git push origin main`, `pushd ${plainDir} | git push origin main`]) {
     assert.equal(from(WORKTREE, command), false, command);
   }
-  assert.equal(from(WORKTREE, `Set-Location ${basicsDir} | Out-Null; git push origin main`, 'powershell'), true,
+  assert.equal(from(WORKTREE, `Set-Location ${plainDir} | Out-Null; git push origin main`, 'powershell'), true,
     'in PowerShell a Set-Location in a pipeline moves the session');
-  assert.equal(from(WORKTREE, `cd ${basicsDir} && git push origin main`), true, 'cd x && still moves');
-  assert.equal(from(WORKTREE, `cd ${basicsDir}; git push origin main`), true, 'cd x; still moves');
+  assert.equal(from(WORKTREE, `cd ${plainDir} && git push origin main`), true, 'cd x && still moves');
+  assert.equal(from(WORKTREE, `cd ${plainDir}; git push origin main`), true, 'cd x; still moves');
 });
 
 test('a checkout of one word may be a file: a later bare push counts as that word and the branch before', () => {
-  const at = (command, shell, currentBranch) => decide({ command, sessionId: 'other', settings, role, currentBranch, shell }).allow;
+  const at = (command, shell, currentBranch) => decide({ command, settings, currentBranch, shell }).allow;
   for (const shell of ['bash', 'powershell']) {
     const and = shell === 'bash' ? ' && ' : '; ';
     assert.equal(at(`git checkout .${and}git push`, shell, 'main'), false, `checkout . (${shell})`);
@@ -733,7 +696,7 @@ test('Push-Location and Pop-Location are followed like pushd and popd', () => {
   }
   assert.equal(from(UNADOPTED, `Push-Location "${PORTAL}"; Pop-Location; git push origin main`, 'powershell'), true,
     'Pop-Location returns to the folder Push-Location left');
-  assert.equal(from(PORTAL, `pushd "${UNADOPTED}" && popd && git push origin main`), false, 'popd returns to the managed folder');
+  assert.equal(from(PORTAL, `pushd "${UNADOPTED}" && popd && git push origin main`), false, 'popd returns to the project folder');
   assert.equal(from(WORKTREE, `pushd "${TOOLKIT}" && popd && git push`), true, 'popd returns to the worktree and its own branch');
   assert.equal(from(WORKTREE, `Push-Location "${TOOLKIT}"; Pop-Location; git push`, 'powershell'), true, 'the same in PowerShell');
   assert.equal(from(WORKTREE, 'Pop-Location; git push', 'powershell'), false, 'a Pop-Location with nothing pushed: unknown, so a bare push is every branch');
@@ -759,38 +722,26 @@ function projectWithWorktree({ mainSettings, treeSettings }) {
   dataDirs.push(data);
   return { ...repo, tree, data };
 }
-const managedFile = { toolkit: '0.1.0', project: 'Portal', repo: 'o/n', level: 'managed', commands: { check: 'npm test', ship: 'npm run deploy' } };
-const basicsFile = { ...managedFile, level: 'basics' };
+const managedFile = { toolkit: '0.1.0', project: 'Portal', repo: 'o/n', commands: { check: 'npm test', ship: 'npm run deploy' } };
 
-test('a worktree from before the project became managed is judged by the main checkout\'s settings', () => {
+test('a worktree from before the project was adopted is judged by the main checkout\'s settings', () => {
   const p = projectWithWorktree({ mainSettings: managedFile });
   for (const tool of ['Bash', 'PowerShell']) {
     for (const command of ['git push origin main', 'git push origin HEAD:main', 'npm run deploy', 'gh pr merge 12']) {
-      const result = hook(p.data, bash(p.tree, command, 'other', tool));
+      const result = hook(p.data, bash(p.tree, command, tool));
       assert.equal(result.status, 2, `${command} (${tool})`);
-      assert.match(result.stderr, /No session holds the release manager role for Portal/);
+      assert.match(result.stderr, /^In Portal /);
     }
-    assert.equal(hook(p.data, bash(p.tree, 'git push -u origin HEAD', 'other', tool)).status, 0, tool);
-    assert.equal(hook(p.data, bash(p.tree, 'git status', 'other', tool)).status, 0, tool);
-    assert.equal(hook(p.data, bash(p.dir, `git -C "${p.tree.replace(/\\/g, '/')}" push origin main`, 'other', tool)).status, 2, tool);
+    assert.equal(hook(p.data, bash(p.tree, 'git push -u origin HEAD', tool)).status, 0, tool);
+    assert.equal(hook(p.data, bash(p.tree, 'git status', tool)).status, 0, tool);
+    assert.equal(hook(p.data, bash(p.dir, `git -C "${p.tree.replace(/\\/g, '/')}" push origin main`, tool)).status, 2, tool);
   }
-  const basicsTree = projectWithWorktree({ mainSettings: managedFile, treeSettings: basicsFile });
-  assert.equal(hook(basicsTree.data, bash(basicsTree.tree, 'git push origin main')).status, 2, 'a worktree whose own copy says basics');
 });
 
-test('the adopt worktree may still push main, and the release manager pushes from the main checkout', () => {
-  const adopting = projectWithWorktree({ treeSettings: basicsFile });
-  assert.equal(hook(adopting.data, bash(adopting.tree, 'git push origin main')).status, 0, 'own settings basics, main checkout has none');
-
-  const p = projectWithWorktree({ mainSettings: managedFile });
-  takeRole(p.data, 'o/n', { sessionId: 'mgr', title: 'Release manager (v0.2.0)' });
-  for (const tool of ['Bash', 'PowerShell']) {
-    const and = tool === 'Bash' ? ' && ' : '; ';
-    const cd = tool === 'Bash' ? 'cd' : 'Set-Location';
-    assert.equal(hook(p.data, bash(p.dir, 'git push --atomic origin main v0.2.0', 'mgr', tool)).status, 0, tool);
-    assert.equal(hook(p.data, bash(p.tree, `${cd} "${p.dir.replace(/\\/g, '/')}"${and}git push origin main v0.2.0`, 'mgr', tool)).status, 0, tool);
-    assert.equal(hook(p.data, bash(p.tree, 'git push origin main', 'mgr', tool)).status, 0, `the holder in an old worktree (${tool})`);
-  }
+test('the adopt worktree, its own copy the only one, is guarded by it', () => {
+  const adopting = projectWithWorktree({ treeSettings: managedFile });
+  assert.equal(hook(adopting.data, bash(adopting.tree, 'git push origin main')).status, 2);
+  assert.equal(hook(adopting.data, bash(adopting.tree, 'git push -u origin HEAD')).status, 0);
 });
 
 test('a broken settings file in the main checkout stops a live push from an old worktree', () => {
@@ -808,13 +759,13 @@ test('a folder that is not a repo, or a worktree whose main checkout cannot be r
   dataDirs.push(data);
   for (const tool of ['Bash', 'PowerShell']) {
     for (const command of ['git push origin main', 'npm test', 'git status']) {
-      const result = hook(data, bash(plain, command, 'other', tool));
+      const result = hook(data, bash(plain, command, tool));
       assert.equal(result.status, 0, `${command} (${tool})`);
       assert.equal(result.stderr, '');
     }
   }
   assert.equal(mainCheckoutOf(plain), null);
-  const p = projectWithWorktree({ treeSettings: basicsFile });
+  const p = projectWithWorktree({});
   assert.equal(mainCheckoutOf(p.tree).toLowerCase(), realpathSync.native(p.dir).toLowerCase(), 'a linked worktree names its main checkout');
   assert.equal(mainCheckoutOf(p.dir), p.dir);
   const gitFile = readFileSync(join(p.tree, '.git'), 'utf8');
@@ -833,17 +784,14 @@ test('in PowerShell a folder change in a pipeline is followed, and one whose fol
   }
   // An accepted gap: a folder that arrives through the pipe cannot be told, and is judged by the session's own folder.
   assert.equal(from(UNADOPTED, `"${PORTAL}" | Set-Location; git push origin main`, 'powershell'), true);
-  assert.equal(from(WORKTREE, `"${TOOLKIT}" | Set-Location; git push origin main`, 'powershell'), false, 'from a managed folder: cautious');
+  assert.equal(from(WORKTREE, `"${TOOLKIT}" | Set-Location; git push origin main`, 'powershell'), false, 'from a project on the toolkit: cautious');
 });
 
-test('a folder that cannot be told is judged by the session\'s own: nothing changes in a project that is not managed', () => {
+test('a folder that cannot be told is judged by the session\'s own: nothing changes in a folder not on the toolkit', () => {
   const lines = ['cd "$DIR" && git push origin main', '(cd web && npm run build) && git push origin main'];
-  const basicsHere = { ...places[folderKey(TOOLKIT)] };
   for (const command of lines) {
     assert.equal(from(UNADOPTED, command), true, `unadopted: ${command}`);
-    assert.equal(from(TOOLKIT, command), true, `basics: ${command}`);
-    assert.equal(basicsHere.settings.level, 'basics');
-    assert.equal(from(WORKTREE, command), false, `managed worktree without the role: ${command}`);
+    assert.equal(from(WORKTREE, command), false, `a worktree of a project on the toolkit: ${command}`);
   }
 });
 
@@ -862,7 +810,7 @@ test('bash |& is a pipe', () => {
   assert.equal(from(WORKTREE, `cd "${TOOLKIT}" |& cat; git push origin main`), false);
 });
 
-test('when both copies of the settings say managed, the guarded commands of both are guarded', () => {
+test('when both copies of the settings are there, the guarded commands of both are guarded', () => {
   const p = projectWithWorktree({
     mainSettings: { ...managedFile, guard: { commands: ['npm run release'] } },
     treeSettings: { ...managedFile, branches: { main: 'trunk' }, guard: { commands: ['npm run special'] }, commands: { check: 'npm test', ship: 'npm run ship-old' } },
@@ -874,24 +822,19 @@ test('when both copies of the settings say managed, the guarded commands of both
 });
 
 test('the pushes the sessions need still pass', () => {
-  const as = (sessionId, cwd, command, shell = 'bash') => {
+  const as = (cwd, command, shell = 'bash') => {
     const here = lookup(cwd);
-    return decide({ command, sessionId, settings: here.settings, role: here.role, currentBranch: here.currentBranch, shell, cwd, lookup }).allow;
+    return decide({ command, settings: here.settings, currentBranch: here.currentBranch, shell, cwd, lookup }).allow;
   };
-  assert.equal(as('other', WORKTREE, 'git push -u origin HEAD'), true);
-  assert.equal(as('other', PORTAL, `cd "${WORKTREE}" && git push -u origin HEAD`), true);
-  assert.equal(as('other', PORTAL, `Set-Location "${WORKTREE}"; git push -u origin HEAD`, 'powershell'), true);
-  assert.equal(as('mgr', PORTAL, 'git push --atomic origin main v0.2.0'), true);
-  assert.equal(as('mgr', WORKTREE, `cd "${PORTAL}" && git push --atomic origin main v0.2.0`), true);
-  assert.equal(as('other', WORKTREE, `git -C "${TOOLKIT}" push --atomic origin main v0.1.1`), true);
-  assert.equal(as('other', WORKTREE, 'git push origin --delete feat/1-x'), true);
+  assert.equal(as(WORKTREE, 'git push -u origin HEAD'), true);
+  assert.equal(as(PORTAL, `cd "${WORKTREE}" && git push -u origin HEAD`), true);
+  assert.equal(as(PORTAL, `Set-Location "${WORKTREE}"; git push -u origin HEAD`, 'powershell'), true);
+  assert.equal(as(WORKTREE, `git -C "${TOOLKIT}" push --atomic origin main v0.1.1`), true);
+  assert.equal(as(WORKTREE, 'git push origin --delete feat/1-x'), true);
   const p = projectWithWorktree({ mainSettings: managedFile });
-  takeRole(p.data, 'o/n', { sessionId: 'mgr', title: 'Release manager (v0.2.0)' });
   assert.equal(hook(p.data, bash(p.tree, 'git push -u origin HEAD')).status, 0);
   assert.equal(hook(p.data, bash(p.dir, `cd "${p.tree.replace(/\\/g, '/')}" && git push -u origin HEAD`)).status, 0);
-  assert.equal(hook(p.data, bash(p.dir, `Set-Location "${p.tree.replace(/\\/g, '/')}"; git push -u origin HEAD`, 'other', 'PowerShell')).status, 0);
-  assert.equal(hook(p.data, bash(p.dir, 'git push --atomic origin main v0.2.0', 'mgr')).status, 0);
-  assert.equal(hook(p.data, bash(p.tree, `cd "${p.dir.replace(/\\/g, '/')}" && git push --atomic origin main v0.2.0`, 'mgr')).status, 0);
+  assert.equal(hook(p.data, bash(p.dir, `Set-Location "${p.tree.replace(/\\/g, '/')}"; git push -u origin HEAD`, 'PowerShell')).status, 0);
   assert.equal(hook(p.data, bash(p.tree, 'git push origin --delete feat/1-x')).status, 0);
 });
 
@@ -924,15 +867,19 @@ test('a popd or Pop-Location with an argument makes the folder unknown', () => {
 
 const withDevelop = { ...settings, branches: { main: 'main', develop: 'develop', production: 'production' } };
 
-test('a work session is stopped pushing develop, and the release manager is not', () => {
+test('no session pushes develop by hand', () => {
   for (const shell of ['bash', 'powershell']) {
     for (const command of ['git push origin develop', 'git push origin HEAD:develop', 'git push -u origin develop', 'git push origin refs/heads/develop']) {
-      assert.equal(allowIn(command, shell, 'feat/1-x', 'other', withDevelop), false, `${command} (${shell})`);
-      assert.equal(allowIn(command, shell, 'develop', 'mgr', withDevelop), true, `the release manager: ${command} (${shell})`);
+      assert.equal(allowIn(command, shell, 'feat/1-x', withDevelop), false, `${command} (${shell})`);
+      assert.equal(allowIn(command, shell, 'develop', withDevelop), false, `from develop: ${command} (${shell})`);
     }
-    assert.equal(allowIn('git push -u origin feat/1-x', shell, 'feat/1-x', 'other', withDevelop), true, shell);
+    assert.equal(allowIn('git push -u origin feat/1-x', shell, 'feat/1-x', withDevelop), true, shell);
   }
-  assert.equal(allowIn('git push', 'bash', 'develop', 'other', withDevelop), false, 'a bare push from develop');
+  assert.equal(allowIn('git push', 'bash', 'develop', withDevelop), false, 'a bare push from develop');
+  assert.equal(decide({ command: 'git push origin develop', settings: withDevelop, currentBranch: 'x' }).reason,
+    'In Portal no session pushes main, develop or production by hand. '
+    + 'Jason merges a pull request with the app\'s Merge button, or finish.mjs does on his "merge it"; only ship.mjs pushes main. '
+  + 'Hand your own branch over with hand-over.mjs instead.');
 });
 
 const developFile = { ...managedFile, branches: { main: 'main', develop: 'develop' } };
@@ -966,104 +913,81 @@ test('a project refreshed onto develop, no copy on disk naming it: no work sessi
     writeFileSync(join(dir, '.claude', 'dev-toolkit.json'), JSON.stringify(managedFile));
   }
   for (const tool of ['Bash', 'PowerShell']) {
-    const fromTree = hook(p.data, bash(p.tree, 'git push origin develop', 'other', tool));
+    const fromTree = hook(p.data, bash(p.tree, 'git push origin develop', tool));
     assert.equal(fromTree.status, 2, `a worktree cut from main (${tool})`);
-    assert.match(fromTree.stderr, /No session holds the release manager role for Portal/);
-    assert.equal(hook(p.data, bash(p.dir, 'git push origin HEAD:develop', 'other', tool)).status, 2, `the main checkout (${tool})`);
+    assert.match(fromTree.stderr, /In Portal no session pushes main or develop/);
+    assert.equal(hook(p.data, bash(p.dir, 'git push origin HEAD:develop', tool)).status, 2, `the main checkout (${tool})`);
   }
   assert.equal(hook(p.data, bash(p.tree, 'git push -u origin feat/2-old')).status, 0, 'its own branch still goes');
-  takeRole(p.data, 'o/n', { sessionId: 'mgr', title: 'Release manager (v0.2.0)' });
-  assert.equal(hook(p.data, bash(p.dir, 'git push origin develop', 'mgr')).status, 0, 'the release manager pushes develop');
 });
 
-test('a work session in a managed project is stopped running finish.mjs or ship.mjs', () => {
-  const run = [
-    'node "C:/Users/Jason Fox/.claude/plugins/devkit/scripts/finish.mjs" feat/12-bills --cwd . --data x',
+test('any session runs finish.mjs, ship.mjs and hand-over.mjs, and printing a command is not stopped', () => {
+  for (const command of [
+    'node "C:/Users/Jason Fox/.claude/plugins/devkit/scripts/finish.mjs" 12 --cwd . --data x',
     'node scripts/ship.mjs --cwd . --data x', 'node.exe ./ship.mjs --dry-run',
-    'cd x && node "C:\\Program Files\\devkit\\scripts\\finish.mjs" feat/1-x --data y',
-  ];
-  for (const command of run) {
-    assert.equal(decide({ command, sessionId: 'other', settings, role, currentBranch: 'feat/1-x' }).allow, false, command);
+    'cd x && node "C:\\Program Files\\devkit\\scripts\\finish.mjs" --data y',
+    'node "C:/devkit/scripts/hand-over.mjs" --test none --data x',
+    'echo node scripts/ship.mjs', 'cat scripts/finish.mjs',
+  ]) {
+    assert.equal(decide({ command, settings: withDevelop, currentBranch: 'feat/1-x' }).allow, true, command);
   }
-  assert.equal(decide({ command: '& node "C:/devkit/scripts/ship.mjs" --data x', sessionId: 'other', settings, role, currentBranch: 'feat/1-x', shell: 'powershell' }).allow, false);
+  assert.equal(decide({ command: '& node "C:/devkit/scripts/ship.mjs" --data x', settings, currentBranch: 'feat/1-x', shell: 'powershell' }).allow, true);
 });
 
-test('the release manager runs finish.mjs and ship.mjs, and a work session runs hand-over.mjs', () => {
-  assert.equal(decide({ command: 'node "C:/devkit/scripts/ship.mjs" --data x', sessionId: 'mgr', settings, role, currentBranch: 'main' }).allow, true);
-  assert.equal(decide({ command: 'node "C:/devkit/scripts/finish.mjs" feat/1-x --data x', sessionId: 'mgr', settings, role, currentBranch: 'main' }).allow, true);
-  assert.equal(decide({ command: 'node "C:/devkit/scripts/hand-over.mjs" --test none --data x', sessionId: 'other', settings, role, currentBranch: 'feat/1-x' }).allow, true);
-});
-
-test('in a basics project anyone runs ship.mjs, and printing the command is not stopped', () => {
-  assert.equal(decide({ command: 'node "C:/devkit/scripts/ship.mjs" --branch feat/1-x --data x', sessionId: 'other', settings: basics, role, currentBranch: 'feat/1-x' }).allow, true);
-  assert.equal(decide({ command: 'echo node scripts/ship.mjs', sessionId: 'other', settings, role, currentBranch: 'feat/1-x' }).allow, true);
-  assert.equal(decide({ command: 'cat scripts/finish.mjs', sessionId: 'other', settings, role, currentBranch: 'feat/1-x' }).allow, true);
-});
-
-test('a release script is seen after a node option that takes a value', async () => {
-  const { runsReleaseScript } = await import('../plugins/devkit/hooks/guard.mjs');
-  assert.equal(runsReleaseScript(['node', '-r', './x.mjs', 'plugins/devkit/scripts/ship.mjs', '--cwd', '.']), true);
-  assert.equal(runsReleaseScript(['node', 'C:\\kit\\scripts\\finish.mjs', 'feat/1-a']), true);
-  assert.equal(runsReleaseScript(['node', 'plugins/devkit/scripts/check.mjs', '--cwd', '.']), false);
-  assert.equal(runsReleaseScript(['git', 'add', 'ship.mjs']), false);
-});
-
-test('a release script is judged by the project its --cwd names', () => {
-  const managed = { settings, role, currentBranch: 'main' };
-  const open = { settings: basics, role: null, currentBranch: 'main' };
-  const lookup = (folder) => (/managed$/.test(folder) ? managed : open);
-  const from = (here, sessionId, command) => decide({ command, sessionId, here, cwd: 'C:/here', lookup, currentBranch: 'main', settings: here.settings, role: here.role }).allow;
-  // From a basics project, a session without the role cannot ship the managed one.
-  assert.equal(from(open, 'other', 'node C:/devkit/scripts/ship.mjs --cwd C:/work/managed --data x'), false);
-  assert.equal(from(open, 'other', 'cd C:/elsewhere && node C:/devkit/scripts/finish.mjs feat/1-x --cwd C:/work/managed --data x'), false);
-  // Its release manager can, from wherever it sits, even a managed project whose role it lacks.
-  assert.equal(from(open, 'mgr', 'node C:/devkit/scripts/ship.mjs --cwd C:/work/managed --data x'), true);
-  const other = { settings, role: { ...role, sessionId: 'someone' }, currentBranch: 'feat/1-x' };
-  assert.equal(from(other, 'mgr', 'node C:/devkit/scripts/ship.mjs --cwd C:/work/managed --data x'), true);
-  // A --cwd that cannot be told is judged as the session's own project.
-  assert.equal(from(other, 'mgr', 'node C:/devkit/scripts/ship.mjs --cwd "$WHERE" --data x'), false);
-});
-
-// A project that works as Architect, builders and Integrator.
-const split = { ...settings, roles: 'split', acronym: 'P', branches: { main: 'main', develop: 'develop', production: 'production' } };
-const integrator = { sessionId: 'int', title: 'P Integrator · v0.2.0', since: '2026-12-17T10:00:00.000Z', agent: 'claude' };
-
-test('in a split project the release role holder pushes and ships; every other session is stopped, in the release role\'s words', () => {
-  for (const command of ['git push origin develop', 'git push origin main', 'node ship.mjs --as int --data d', 'gh pr merge 12']) {
-    assert.equal(decide({ command, sessionId: 'int', settings: split, role: integrator, currentBranch: 'develop' }).allow, true, command);
-    const verdict = decide({ command, sessionId: 'arch', settings: split, role: integrator, currentBranch: 'feat/1-x' });
-    assert.equal(verdict.allow, false, command);
-    assert.match(verdict.reason, /Only the session holding the release role ships here: "P Integrator · v0\.2\.0" holds it/);
-    assert.match(verdict.reason, /\/devkit:hand-over/);
-    assert.doesNotMatch(verdict.reason, /release manager|Jason|Architect/);
-  }
-  assert.equal(decide({ command: 'git push origin feat/1-x', sessionId: 'arch', settings: split, role: integrator, currentBranch: 'feat/1-x' }).allow, true);
-});
-
-test('in a split project with no holder, the refusal says how the role is taken, and asks no one', () => {
-  const verdict = decide({ command: 'git push origin develop', sessionId: 'arch', settings: split, role: null, currentBranch: 'develop' });
-  assert.equal(verdict.allow, false);
-  assert.match(verdict.reason, /No session holds the release role for Portal/);
-  assert.match(verdict.reason, /role\.mjs take/);
-  assert.doesNotMatch(verdict.reason, /Jason/);
-});
-
-test('a project moved on develop, its main checkout still basics: the hook guards it from the main checkout', () => {
+test('a project refreshed on develop, its main checkout\'s copy naming no develop: the hook guards develop from the main checkout', () => {
   const repo = tempRepo();
   const data = mkdtempSync(join(tmpdir(), 'devkit data '));
   dataDirs.push(data);
   developAhead(repo, { '.claude/dev-toolkit.json': {
-    project: 'Portal', repo: 'o/n', roles: 'split', commands: { check: 'npm test' }, branches: { develop: 'develop' },
+    project: 'Portal', repo: 'o/n', commands: { check: 'npm test' }, branches: { develop: 'develop' },
   } });
   mkdirSync(join(repo.dir, '.claude'), { recursive: true });
   writeFileSync(join(repo.dir, '.claude', 'dev-toolkit.json'), JSON.stringify({
-    project: 'Portal', repo: 'o/n', level: 'basics', commands: { check: 'npm test' },
+    project: 'Portal', repo: 'o/n', roles: 'split', commands: { check: 'npm test' },
   }));
-  const stopped = hook(data, bash(repo.dir, 'git push origin main', 'arch'));
-  assert.equal(stopped.status, 2);
-  assert.match(stopped.stderr, /No session holds the release role for Portal/);
-  takeRole(data, 'o/n', { sessionId: 'int', title: 'P Integrator · v0.2.0' });
-  assert.equal(hook(data, bash(repo.dir, 'git push origin main', 'int')).status, 0, 'the holder pushes');
-  assert.equal(hook(data, bash(repo.dir, 'git push origin main', 'arch')).status, 2);
-  assert.equal(hook(data, bash(repo.dir, 'git push origin feat/1-x', 'arch')).status, 0, 'its own branch goes');
+  for (const command of ['git push origin main', 'git push origin develop']) {
+    const stopped = hook(data, bash(repo.dir, command));
+    assert.equal(stopped.status, 2, command);
+    assert.match(stopped.stderr, /finish\.mjs/);
+  }
+  assert.equal(hook(data, bash(repo.dir, 'gh pr merge 3')).status, 2);
+  assert.equal(hook(data, bash(repo.dir, 'git push origin feat/1-x')).status, 0, 'its own branch goes');
+  assert.equal(hook(data, bash(repo.dir, 'node "C:/devkit/scripts/finish.mjs" --cwd . --data x')).status, 0);
+});
+
+// File edits: no edit in the main checkout of a project on the toolkit.
+
+const edit = (cwd, tool_name, path) => ({
+  session_id: 'other', cwd, hook_event_name: 'PreToolUse', tool_name,
+  tool_input: tool_name === 'NotebookEdit' ? { notebook_path: path, new_source: 'x' } : { file_path: path, content: 'x', old_string: 'a', new_string: 'b' },
+});
+const MOVE = /move to a worktree on develop first \(EnterWorktree\)/;
+
+test("an edit inside the main checkout of a project on the toolkit is refused, sent to a worktree on develop", () => {
+  const { dir, data } = managedProject();
+  for (const tool of ['Edit', 'Write', 'NotebookEdit']) {
+    const result = hook(data, edit(dir, tool, join(dir, 'README.md')));
+    assert.equal(result.status, 2, tool);
+    assert.match(result.stderr, MOVE, tool);
+  }
+  // A new file in a new folder, and a path given relative to the session's folder, are judged the same.
+  assert.equal(hook(data, edit(dir, 'Write', join(dir, 'src', 'new', 'file.js'))).status, 2);
+  assert.equal(hook(data, edit(dir, 'Edit', 'README.md')).status, 2);
+});
+
+test('an edit in a worktree, outside the repo, or in a project not on the toolkit goes through; so does input the guard cannot read', () => {
+  const { dir, data, git } = managedProject();
+  const tree = join(dir, '.claude', 'worktrees', 'feat-7-look');
+  git('worktree', 'add', '-q', '-b', 'feat/7-look', tree);
+  assert.equal(hook(data, edit(dir, 'Edit', join(tree, 'README.md'))).status, 0);
+  assert.equal(hook(data, edit(tree, 'Write', join(tree, 'src', 'new.js'))).status, 0);
+  // A folder under .claude/worktrees that is not yet a worktree of its own passes as well.
+  assert.equal(hook(data, edit(dir, 'Write', join(dir, '.claude', 'worktrees', 'plain', 'a.txt'))).status, 0);
+  const elsewhere = mkdtempSync(join(tmpdir(), 'devkit outside '));
+  dataDirs.push(elsewhere);
+  assert.equal(hook(data, edit(dir, 'Write', join(elsewhere, 'notes.md'))).status, 0);
+  const plain = tempRepo();
+  assert.equal(hook(data, edit(plain.dir, 'Edit', join(plain.dir, 'README.md'))).status, 0);
+  assert.equal(hook(data, { tool_name: 'Edit', tool_input: {} }).status, 0);
+  assert.equal(hook(data, 'not json').status, 0);
 });

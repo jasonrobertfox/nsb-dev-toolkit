@@ -17,14 +17,24 @@ test('hooks.json registers exactly the SessionStart and PreToolUse hooks: nothin
   assert.equal(entries.length, 2);
 });
 
+test('the guard judges shell commands and file edits', () => {
+  const group = config.hooks.PreToolUse[0];
+  assert.deepEqual(group.matcher.split('|').sort(), ['Bash', 'Edit', 'NotebookEdit', 'PowerShell', 'Write']);
+});
+
 test('every hook is a plain command string with no args key', () => {
   for (const { hook } of entries) {
     assert.equal('args' in hook, false);
     assert.equal(hook.type, 'command');
     assert.ok(hook.command.startsWith('node "'), hook.command);
     assert.ok(hook.command.includes('${CLAUDE_PLUGIN_ROOT}/hooks/'), hook.command);
-    assert.ok(hook.command.includes('--data "${CLAUDE_PLUGIN_DATA}"'), hook.command);
   }
+});
+
+test('the session-start line reads the data folder; the guard reads only the project', () => {
+  const command = (event) => entries.find((e) => e.event === event).hook.command;
+  assert.ok(command('SessionStart').includes('--data "${CLAUDE_PLUGIN_DATA}"'));
+  assert.ok(!command('PreToolUse').includes('--data'));
 });
 
 test('the file each command names exists', () => {

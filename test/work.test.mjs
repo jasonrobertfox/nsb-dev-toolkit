@@ -181,13 +181,10 @@ test('claim and setState keep an entry\'s jobs', () => {
   assert.deepEqual(readWork(data, 'o/n')[0].jobs, [job]);
 });
 
-test('an entry keeps when Jason looks at it, kept by a later claim; an old entry or another word reads as null', () => {
+test('an entry has no looks: an old entry\'s is dropped when it is read', () => {
   const data = tempDir();
   claim(data, 'o/n', entry('feat/12-bills', { looks: 'before-merge' }));
-  claim(data, 'o/n', { branch: 'feat/12-bills', sessionId: 'abc' });
-  claim(data, 'o/n', entry('feat/13-due', { looks: 'later' }));
-  claim(data, 'o/n', entry('feat/14-old'));
-  assert.deepEqual(readWork(data, 'o/n').map((e) => e.looks), ['before-merge', null, null]);
+  assert.equal('looks' in readWork(data, 'o/n')[0], false);
 });
 
 test('a corrupt file reads as empty and the next claim rewrites it', () => {
@@ -588,17 +585,6 @@ test('the command line starts and ends a job, and list shows it running, then do
   cli(p.dir, p.data, 'job', 'feat/12-bills', 'start', '--agent', 'codex', '--task', 'task 4');
   cli(p.dir, p.data, 'job', 'feat/12-bills', 'end');
   assert.match(cli(p.dir, p.data, 'list').stdout, /2 jobs done/);
-});
-
-test('the list says when Jason looks before the piece is merged', () => {
-  const p = project();
-  p.git('branch', 'feat/12-bills', 'main');
-  p.git('branch', 'feat/13-due', 'main');
-  claim(p.data, 'o/n', ours(p, 'feat/12-bills', { looks: 'before-merge' }));
-  claim(p.data, 'o/n', ours(p, 'feat/13-due', { looks: 'on-develop' }));
-  const out = cli(p.dir, p.data, 'list').stdout.split('\n');
-  assert.match(out.find((l) => l.startsWith('feat/12-bills')), /Jason looks before merge/);
-  assert.doesNotMatch(out.find((l) => l.startsWith('feat/13-due')), /looks/);
 });
 
 test('bad job arguments exit non-zero with the reason and no stack trace', () => {

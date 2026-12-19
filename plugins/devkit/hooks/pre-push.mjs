@@ -1,19 +1,22 @@
 #!/usr/bin/env node
-// The release role's guard for any agent: a git pre-push hook. In a project
-// that works as Architect, builders and Integrator (`roles: "split"` in any
-// copy of its settings), a push to a live branch (main, develop, production,
-// and the names its settings give them) goes only when the environment
-// variable DEVKIT_ROLE names the session holding the release role. The
-// toolkit's scripts set it for their own pushes when run with --as <id>.
-// Every other push passes untouched, as does every push in a project that
-// has not moved. A guard against mistakes, not a lock: anyone can set the
-// variable by hand, and the rules say never to.
+// The push guard for any agent: a git pre-push hook. In a project on the
+// toolkit (any copy of its settings readable), a push to a protected branch
+// (main, develop, production, and the names its settings give them) or of a
+// piece's branch (feat/, fix/, chore/), its deletion too, goes only when the
+// environment variable DEVKIT_PUSH is set, which only the toolkit's own
+// scripts do for their own pushes (lib/protected-push.mjs). A piece's branch
+// is pushed by hand-over.mjs, which checks its commits first; Jason merges it
+// with the app's Merge button, or finish.mjs on his "merge it"; a release goes
+// out with ship.mjs. Every other push passes untouched, as does every push in
+// a folder with no settings.
+// A guard against mistakes, not a lock: anyone can set the variable by hand,
+// and the rules say never to.
 //
 // It imports nothing from the toolkit: git-hook.mjs copies it into the
 // repo's hooks folder, so it keeps working when the toolkit's own folder
 // moves with a new version.
 // Usage (from the hooks folder's pre-push, git's ref lines on stdin):
-//   node devkit-pre-push.mjs --data <dir> <remote> <url>
+//   node devkit-pre-push.mjs <remote> <url>
 // A refusal writes its reason to stderr and exits 1.
 
 import { execFileSync } from 'node:child_process';
@@ -26,7 +29,6 @@ const LIVE_NAMES = ['main', 'develop', 'production'];
 const SETTINGS_FILE = '.claude/dev-toolkit.json';
 /** The ref origin's develop's settings are read from, as lib/project.mjs reads them. */
 const DEVELOP_REF = 'refs/remotes/origin/develop';
-const REPO = /^([^/\\\s.][^/\\\s]*)\/([^/\\\s.][^/\\\s]*)$/;
 
 const isText = (v) => typeof v === 'string' && v.trim() !== '';
 
@@ -57,38 +59,44 @@ function liveNames(copies) {
   return names;
 }
 
-/** Whether any copy of the settings says the project has moved. */
-const moved = (copies) => copies.some((copy) => copy?.roles === 'split');
+/** A piece's branch, pushed only by the toolkit's scripts. */
+const PIECE = /^(feat|fix|chore)\/./;
+
+/** Whether the project is on the toolkit: any copy of its settings is there. */
+const onToolkit = (copies) => copies.some(Boolean);
 
 /** A list of names as text: `main`, `main and develop`, `main, develop and production`. */
 const listed = (names) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
 
 /**
  * Whether the push may go.
- * @param {{ refs: string, copies: (object | null)[], role: { sessionId: string, title: string } | null,
- *   env: Record<string, string | undefined> }} input
+ * @param {{ refs: string, copies: (object | null)[], env: Record<string, string | undefined> }} input
  *   `copies` are the settings as raw JSON (null where a copy is missing or unreadable)
  * @returns {{ allow: boolean, reason?: string }}
  */
-export function judge({ refs, copies, role, env }) {
+export function judge({ refs, copies, env }) {
   const pushed = pushedBranches(refs);
   if (!pushed.length) return { allow: true };
   const live = liveNames(copies);
   const hits = [...new Set(pushed.filter((branch) => live.has(branch)))];
-  if (!hits.length || !moved(copies)) return { allow: true };
-  const as = env.DEVKIT_ROLE;
-  if (role && isText(as) && as === role.sessionId) return { allow: true };
-  return { allow: false, reason: refusal(hits, role) };
+  const pieces = [...new Set(pushed.filter((branch) => !live.has(branch) && PIECE.test(branch)))];
+  if ((!hits.length && !pieces.length) || !onToolkit(copies)) return { allow: true };
+  if (isText(env.DEVKIT_PUSH)) return { allow: true };
+  return { allow: false, reason: hits.length ? refusal(hits) : pieceRefusal(pieces) };
 }
 
-function refusal(hits, role) {
-  const names = listed(hits);
-  const holder = role
-    ? `"${role.title}" holds the release role.`
-    : 'No session holds the release role: the Architect starts the Integrator, which takes it.';
-  return `devkit: this push to ${names} is refused. Only the session holding the release role pushes ${names}, `
-    + `through the toolkit's scripts run with --as <its id>. ${holder} `
-    + 'Hand your branch over instead (/devkit:hand-over), or push your own branch and say so on its issue.';
+const NEVER = 'Never set DEVKIT_PUSH by hand, and never push with --no-verify.';
+
+function refusal(hits) {
+  return `devkit: this push to ${listed(hits)} is refused: only the toolkit's scripts push it. `
+    + 'Merge your work through its pull request with the app\'s Merge button, or finish.mjs on Jason\'s "merge it"; a release goes out with ship.mjs. '
+    + NEVER;
+}
+
+function pieceRefusal(pieces) {
+  return `devkit: this push of ${listed(pieces)} is refused: a piece's branch pushes through /devkit:hand-over (hand-over.mjs), `
+    + 'which checks its commits first, before its pull request and after it. '
+    + NEVER;
 }
 
 function git(cwd, args) {
@@ -129,27 +137,6 @@ export function settingsCopies(cwd) {
   ];
 }
 
-/**
- * The session holding the release role, from the file role.mjs writes:
- * `<data>/roles/<owner>__<name>.json`. Null when there is none or it cannot be read.
- * @param {string | undefined} data
- * @param {string | undefined} repo
- * @returns {{ sessionId: string, title: string } | null}
- */
-export function readHolder(data, repo) {
-  const match = REPO.exec(repo ?? '');
-  if (!isText(data) || !match) return null;
-  const obj = parsed(() => readFileSync(join(data, 'roles', `${match[1]}__${match[2]}.json`), 'utf8'));
-  if (!isText(obj?.sessionId)) return null;
-  return { sessionId: obj.sessionId, title: isText(obj.title) ? obj.title : obj.sessionId };
-}
-
-/** The repo a role is read for: the first copy that says split and names one, else any copy's. */
-function repoOf(copies) {
-  const named = (copy) => isText(copy?.repo);
-  return (copies.find((copy) => copy?.roles === 'split' && named(copy)) ?? copies.find(named))?.repo;
-}
-
 async function readStdin() {
   let text = '';
   process.stdin.setEncoding('utf8');
@@ -157,16 +144,14 @@ async function readStdin() {
   return text;
 }
 
-async function main(argv) {
-  const at = argv.indexOf('--data');
-  const data = at === -1 ? undefined : argv[at + 1];
+async function main() {
   const refs = await readStdin();
   const pushed = pushedBranches(refs);
   if (!pushed.length) return;
   let verdict;
   try {
     const copies = settingsCopies(process.cwd());
-    verdict = judge({ refs, copies, role: readHolder(data, repoOf(copies)), env: process.env });
+    verdict = judge({ refs, copies, env: process.env });
   } catch (err) {
     // Past the quick pass, a failure refuses a push to a live branch by its usual name, saying why.
     const hits = pushed.filter((branch) => LIVE_NAMES.includes(branch));
@@ -194,7 +179,7 @@ function runAsScript() {
 }
 
 if (runAsScript()) {
-  main(process.argv.slice(2)).catch((err) => {
+  main().catch((err) => {
     process.stderr.write(`devkit: the push guard failed: ${err.message}\n`);
     process.exitCode = 1;
   });

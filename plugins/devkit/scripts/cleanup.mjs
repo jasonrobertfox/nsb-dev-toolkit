@@ -4,15 +4,17 @@
 // A dry run unless --apply; it never forces a removal and never loses work.
 // --apply sweeps this clone's worktrees and branches and never touches origin;
 // --apply --remote deletes only the merged branches on origin and removes nothing here.
-// --branch <name> sweeps that one piece and nothing else, as the release manager does when it is finished.
+// --branch <name> sweeps that one piece and nothing else, as ship.mjs does when a patch is shipped.
 // Usage: node cleanup.mjs --cwd <dir> --data <dir> [--keep <folder> …] [--branch <name>] [--apply] [--remote] [--json]
 
 import { existsSync, lstatSync, readdirSync, realpathSync, rmdirSync, statSync, unlinkSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
+import { RELEASE_CHECKOUT } from './develop.mjs';
 import { baseRef, finishedRefs } from './lib/base.mjs';
 import { isMain } from './lib/main.mjs';
 import { givePortBack } from './lib/ports.mjs';
 import { projectSettings } from './lib/project.mjs';
+import { asToolkitPush } from './lib/protected-push.mjs';
 import { run } from './lib/run.mjs';
 import { SettingsError } from './lib/settings.mjs';
 import { drop, readWork } from './lib/work.mjs';
@@ -131,12 +133,12 @@ function lookAround(projectDir, dataDir, exec) {
 
   const protectedBranches = new Set([names.main, names.develop, names.production, main.branch].filter(Boolean));
   const cwd = process.cwd();
-  // The release manager's develop checkout, kept whatever it holds and even before the settings name develop.
+  // A develop checkout, such as the live folder, kept whatever it holds.
   const developTree = join(root, '.claude', 'worktrees', 'develop');
-  // The Integrator's checkout, on no branch at develop, where the roles are split: kept the same way.
-  const integrateTree = join(root, '.claude', 'worktrees', 'integrate');
-  // The main checkout, the develop and Integrator's checkouts, the worktree named by --cwd, and any worktree this process stands in.
-  const protectedTree = (path) => [root, here, developTree, integrateTree].some((p) => folderKey(p) === folderKey(path)) || within(cwd, path);
+  // The release checkout ship.mjs works in, on no branch at develop (develop.mjs): kept the same way.
+  const releaseTree = join(root, ...RELEASE_CHECKOUT);
+  // The main checkout, the develop and release checkouts, the worktree named by --cwd, and any worktree this process stands in.
+  const protectedTree = (path) => [root, here, developTree, releaseTree].some((p) => folderKey(p) === folderKey(path)) || within(cwd, path);
   return { here, trees, root, git, exists, names, repo, board, problems, protectedBranches, protectedTree };
 }
 
@@ -478,7 +480,7 @@ function sweepOrigin(projectDir, plan, keep, dataDir, branch, exec, removed, fai
       const ref = `refs/remotes/origin/${name}`;
       if (!look.exists(ref)) throw new Error('it is no longer on origin');
       if (!finishedIn(git, ref, remoteFinished)) throw new Error(`it has commits not on ${shortName(baseRef(look.exists, look.names) ?? look.names.main)} now`);
-      git('push', 'origin', '--delete', name);
+      exec('git', ['push', 'origin', '--delete', name], { cwd: projectDir, ...asToolkitPush('cleanup.mjs') });
       removed.push(what);
     } catch (err) {
       failed.push({ what, error: firstLine(err.message) });

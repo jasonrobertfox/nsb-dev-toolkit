@@ -66,7 +66,6 @@ export function rowLine(r) {
   const area = r.paths.length ? r.paths.join(', ') : 'no area claimed';
   const files = `${r.files.length} file${r.files.length === 1 ? '' : 's'} changed`;
   const parts = [r.branch, STATE_WORDS[r.state], issues, area, files];
-  if (r.looks === 'before-merge') parts.push('Jason looks before merge');
   if (r.overlapsWith.length) parts.push(`overlaps with ${r.overlapsWith.join(', ')}`);
   for (const job of runningJobs(r)) parts.push(jobWords(job));
   const ended = (r.jobs ?? []).length - runningJobs(r).length;

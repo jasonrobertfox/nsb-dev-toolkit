@@ -1,9 +1,9 @@
 // The toolkit's sections of a project's CLAUDE.md and AGENTS.md, for the
 // audit, new-project and refresh. The CLAUDE.md section is for cloud
-// sessions, which have no plugin; the AGENTS.md section, in a project whose
-// roles are split, for any other agent (Codex), which reads it every turn. A
-// local Claude session reads the rules from the plugin, so a section that lags
-// its template is brought up with the project's next release, never as a patch.
+// sessions, which have no plugin; the AGENTS.md section for any other agent
+// (Codex), which reads it every turn. A local Claude session reads the rules
+// from the plugin, so a section that lags its template is brought up by
+// refresh.mjs --pr, never as a patch.
 
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -29,10 +29,10 @@ function orList(names) {
 
 /**
  * The toolkit's section, filled for the project, with `\n` line endings and
- * one at the end. `{{base}}` is the branch work is cut from (`develop` where
- * the project names one, else `main`); `{{live}}` the branches only the
- * session that ships pushes: main, develop where named, and production, named
- * even where the project has none, since the guard stops it anyway.
+ * one at the end. Every project has develop, so the templates name it as it
+ * is. `{{live}}` is the branches only the toolkit's scripts push: main,
+ * develop and production, named even where the project has none, since the
+ * guard stops it anyway.
  * @param {{ project: string, commands: { check: string | null }, branches?: { main?: string, develop?: string | null, production?: string | null } }} settings
  * @returns {string}
  */
@@ -56,15 +56,13 @@ export function filledAgentsSection(settings) {
 /** A section's template at `file`, filled for the project. */
 function filled(file, settings) {
   const main = settings.branches?.main ?? 'main';
-  const develop = settings.branches?.develop ?? null;
   const production = settings.branches?.production ?? 'production';
   const own = String(settings.repo ?? '').split('/').pop() === TOOLKIT_REPO;
   const text = unix(readFileSync(file, 'utf8'))
     .replaceAll('{{project}}', () => settings.project)
     .replaceAll('{{toolkit}}', () => (own ? 'plugins/devkit' : `../${TOOLKIT_REPO}/plugins/devkit`))
     .replaceAll('{{check}}', () => settings.commands?.check ?? '')
-    .replaceAll('{{base}}', () => develop ?? main)
-    .replaceAll('{{live}}', () => orList([main, develop, production].filter(Boolean)));
+    .replaceAll('{{live}}', () => orList([main, 'develop', production]));
   return `${text.trimEnd()}\n`;
 }
 

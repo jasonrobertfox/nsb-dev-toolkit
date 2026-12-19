@@ -1,25 +1,38 @@
 # devkit-panel
 
-A panel beside the chat in Claude Code, titled "Development standing". It shows what `/devkit:dashboard` shows, without asking for it. It opens by itself in the desktop app, once the app is attached to the session; in a terminal, type `/standing`. A session started in the background, with nothing to draw in, does not open it. Minimized, it is one line for what waits on you and one for each release: `v0.48.0 1 building · 1 on you · ◆ 2 finished`.
+A panel beside the chat in Claude Code, titled "Development standing". It shows what `/devkit:dashboard` shows, without asking for it. It opens by itself in the desktop app, once the app is attached to the session; in a terminal, type `/standing`. A session started in the background, with nothing to draw in, does not open it. Minimized, it is one line for what waits on you and one for each release: `v0.48.0 1 building · 1 on you · ◆ 2 merged`.
+
+## Which projects
+
+The project of the session the panel is open in, by the session's folder, is drawn in full, as below. Every other project is one line of what waits on you there, `Build Portal: 2 waiting on you` (looks, pull requests waiting on your merge, sessions asking you, a release to say yes to), or nothing when nothing does. A session in no project's folder sees every project in full.
 
 ## A project
 
-Each project in progress leads with its name, big, then one dim line: `v0.48.0 next · ◆ 2 finished · live v0.47.0`, or `nothing shipped yet`. The ◆ count opens the project's `finished` issues on GitHub. With nothing still out and a minor release called ready, the line ends `ready to ship on your yes`, in green. A patch ships when it is green, so it never says so.
+Each project in progress leads with its name, big, then one dim line: `v0.48.0 next · ◆ 2 merged · live v0.47.0`, or `nothing shipped yet`. The ◆ count opens the project's merged issues (labelled `finished`) on GitHub. With nothing still out and a minor release called ready, the line ends `ready to ship on your yes`, in green. A patch ships when it is green, so it never says so.
 
 Under that line:
 
-- **The Architect's row:** `◇ Architect · RC v0.48.0`, its title without the project's acronym. With no Architect recorded, the release role's holder sits here, under its own title.
-- **The Integrator's row,** while one runs: `⇄ Integrator · v0.48.0`, when a session other than the Architect holds the release role.
-- **The bar:** one segment for each piece still out, amber for waiting on you, then its caption: `2 building · 1 waiting on you`.
-- **A card for each piece still out.** A piece with a builder on the board leads with the builder's title (`◔ Builder #35 · side panel`), then a dim line for each of its issues. A piece with no builder is one line: its icon, number and title. The icons are ● waiting on you and ◔ building. A finished piece has no card; it is counted on the line under the name.
-- **Under a card:** the question its session asks you, then a bar for each lane of its plan, then a line for each Codex job running for it: `▸ codex  Write the drill test · 14:02 · log`.
+- **The Architect's row:** `◇ Architect · RC v0.48.0`, its title without the project's acronym. With no Architect recorded there is no row.
+- **The bar:** one segment for each issue still out, amber for waiting on you, then its caption: `2 building · 1 waiting on you · 1 stale`.
+- **One line for each open issue**, its stage as an icon, its number and title, in this order, the oldest first within each:
+  - ● waiting on you: your looks first, then the pull requests waiting on your merge, each named under its line (`pull request #61 · waits on your merge`);
+  - ◔ building: on the board;
+  - ◌ stale: labelled building with no one on the board;
+  - ◆ merged: on develop, shipping next;
+  - ○ not started.
+  The first three are cards; merged and not started are one dim line each. The other issues a piece's board entry claims ride on its lead's card as one dim line, `with #43 #44`, never lines of their own. Live is not drawn: a shipped issue is closed, and the line under the name says what is live.
+- **Under a card:** its pull request (`pull request #61 · draft · checks failing`), or for a piece being built its progress (`29 commits · 12 min ago: Refresh brings… · 6 of 8`: commits past develop, the last one's age and subject, its plan ticked of total); the question a session asks you about it; a bar for each lane of the plan it leads; a line for each Codex job running for it: `▸ codex  Write the drill test · 14:02 · log`.
 
 A thin rule divides projects in progress. The quiet ones are gathered at the bottom under "Nothing in progress", one dim line each. Sessions in no project's folder are listed under "Other sessions".
 
+## After a merge
+
+You merge a pull request with the app's Merge button. When a reading shows a piece's pull request merged, the panel runs the toolkit's `finish.mjs --after-merge` in that project's folder, once per pull request across every session: the issues are labelled `finished`, the piece leaves the board, the live folder moves to develop and its dev preview restarts where the merge needs it, and the branch is deleted on GitHub. A dim line at the bottom says what it did: `NSB portal: Merged: #143, labelled finished and off the board.`
+
 ## What a click opens
 
-- A role's row or a builder's card opens that session in the app. Each session saves its link under its own id, and under the issue its worktree is named for.
-- A card with no saved link opens its issue on GitHub.
+- The Architect's row opens its session in the app. Each session saves its link under its own id.
+- An issue's line opens its pull request on GitHub where it has one, else the issue.
 - A job's "log" shows the log file selected in its folder (Explorer's `/select,`, or `open -R` on a Mac). It never opens or runs the file, and does nothing for a path that is not absolute.
 
 Nothing else is ever opened: only a session link, a github.com address or a log to show.
@@ -30,18 +43,20 @@ A session waits on you while a prompt waits during its turn, while it asks you a
 
 A waiting session is drawn:
 
-1. on its role's row, when the role record names its id;
-2. on its builder's card, when the board names its id;
-3. on an issue's card, when its worktree is named for that issue (`feat-7-look`);
-4. otherwise as a row under its project, named `Integrator` for `.claude/worktrees/integrate`, else by its own title, its worktree's name, or the project folder's name.
+1. on the Architect's row, when the Architect's record names its id;
+2. on its builder's lead issue, when the board names its id;
+3. on an issue's line, when its worktree is named for that issue (`feat-7-look`);
+4. otherwise as a row under its project, named by its own title, its worktree's name, or the project folder's name.
 
 Titles, questions, tasks and log paths are other sessions' words. They are shown as text with their control characters taken out, cut to 80 characters, and never become links.
 
 ## Where the figures come from
 
-Everything comes from the toolkit's `dashboard.mjs --json`, which only reads and which any agent can run. It is run with `--data` set to the devkit plugin's data folder, where the board of work in flight and the role records are kept. Each project carries:
+Everything comes from the toolkit's `dashboard.mjs --json`, which only reads and which any agent can run. It is run with `--data` set to the devkit plugin's data folder, where the board of work in flight and the Architects' records are kept. Each project carries:
 
-- `roles`: the Architect and the release role's holder;
+- `items`: every open issue at the roadmap's status, from `roadmap.mjs`'s `statusesOf` (the board, the labels and the open pull requests), the same reading as `roadmap.mjs status`: there is no second;
+- on a building piece's lead issue, `work`: its progress, from local git and the board only;
+- `architect`: its Architect, or null;
 - `builders`: the board's entries;
 - `jobs`: the jobs running for its pieces;
 - `plans`: each building piece's lanes, read from its plan and superpowers' progress files.

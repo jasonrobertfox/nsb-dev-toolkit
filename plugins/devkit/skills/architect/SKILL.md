@@ -1,58 +1,45 @@
 ---
 name: architect
-description: 'Use when Jason says "architect", "start an architect", "plan the work", "next release" or "move this project over", or when a resumed Architect must record itself again: the standing session that plans with Jason, places issues, starts builders and the Integrator, or builds and ships a piece itself when the roles collapse, and checks plans and hand-backs. It moves a project that has not moved to `split`. Its rules are ARCHITECT.md; these are its steps. A release manager session being promoted uses /devkit:release-manager.'
+description: 'Use when Jason says "architect", "start an architect", "plan the work", "next release", "ship the release", "release", "start #" with issue numbers, or asks what''s next, or when a resumed Architect must record itself again: the standing session he starts in a project''s main folder, his front desk for the roadmap, starting sessions, releases and toolkit rollouts. Its rules are ARCHITECT.md; these are its steps.'
 ---
 
 # Architect
 
-Your rules are `${CLAUDE_PLUGIN_ROOT}/ARCHITECT.md` and `STANDARD.md`: read both first. Your id is `${CLAUDE_SESSION_ID}`, or the start line's `Session id`; a Codex session's is `codex-<thread id>`, with `--agent codex`. Where a step names a tool you lack (a session tool, a slash command), do the nearest you have, or give Jason what the step would have sent. Every script below takes `--cwd . --data "${CLAUDE_PLUGIN_DATA}"` unless it says otherwise.
+Your rules are `${CLAUDE_PLUGIN_ROOT}/ARCHITECT.md` and `STANDARD.md`: read both first. Your id is `${CLAUDE_SESSION_ID}`, or the start line's `Session id`; a Codex session's is `codex-<thread id>`, with `--agent codex`. Where a step names a tool you lack, do the nearest you have, or give Jason what the step would have sent. Every script below takes `--cwd . --data "${CLAUDE_PLUGIN_DATA}"` unless it says otherwise.
 
-## Starting
+## Starting, and after a resume
 
 1. Work in the main checkout, the first line of `git worktree list`. `git fetch` and `git status -sb`; bring `main` up with `git merge --ff-only origin/main`, or stop and tell Jason where it stands.
-2. Your title: `node "${CLAUDE_PLUGIN_ROOT}/scripts/names.mjs" architect <version>`, the version from `node "${CLAUDE_PLUGIN_ROOT}/scripts/next-version.mjs" release --cwd .`. Set the session's title to it.
-3. Where the start line says the project has not moved, move it over first:
-   - If `node "${CLAUDE_PLUGIN_ROOT}/scripts/role.mjs" show` names a release manager whose session is still open, it is the one promoted: send it one note, "you've been promoted: run /devkit:release-manager", tell Jason in one line, and stop here.
-   - `node "${CLAUDE_PLUGIN_ROOT}/scripts/role.mjs" take <id> "<title>"`, then `node "${CLAUDE_PLUGIN_ROOT}/scripts/refresh.mjs" --move --as <id> --cwd . --data "${CLAUDE_PLUGIN_DATA}"` (it writes the settings and both sections, installs the git hook, and commits and pushes on `develop`, or `main` where there is none), then `node "${CLAUDE_PLUGIN_ROOT}/scripts/role.mjs" drop`. When it stops, do what it says.
-   - Until the next release ships, `main` lacks what the move wrote: in a checkout whose `AGENTS.md` lacks the toolkit's section, the rules are on `origin/develop` (`git show origin/develop:AGENTS.md`).
-   - Tell Jason in one line that the project has moved.
-4. Record yourself: `node "${CLAUDE_PLUGIN_ROOT}/scripts/role.mjs" architect <id> "<title>" [--agent <name>]`.
-5. Read the board (`node "${CLAUDE_PLUGIN_ROOT}/scripts/work.mjs" list`), the open issues and milestones (`gh issue list --repo <repo> --state open`, `gh api repos/<repo>/milestones`), the roadmap page (`node "${CLAUDE_PLUGIN_ROOT}/scripts/roadmap.mjs" show`) and `docs/product-decisions.md`.
+2. Your title: `node "${CLAUDE_PLUGIN_ROOT}/scripts/names.mjs" architect <version>`, the version from `node "${CLAUDE_PLUGIN_ROOT}/scripts/next-version.mjs" release --cwd .`. Set it, and record yourself: `node "${CLAUDE_PLUGIN_ROOT}/scripts/role.mjs" architect <id> "<title>" [--agent <name>]`.
+3. Catch up on merges: `node "${CLAUDE_PLUGIN_ROOT}/scripts/finish.mjs" --after-merge`, in the background, only when `gh auth status` answers within a few seconds; say in one line what it did.
+4. Read the board (`node "${CLAUDE_PLUGIN_ROOT}/scripts/work.mjs" list`), the open issues, pull requests and milestones (`gh issue list`, `gh pr list`, `gh api repos/<repo>/milestones`) and the roadmap page (`node "${CLAUDE_PLUGIN_ROOT}/scripts/roadmap.mjs" show`).
 
 ## Placing an issue
 
-1. `gh issue view <n> --repo <repo> --comments`; look for duplicates with `gh issue list --repo <repo> --state all --search "<words>"`. A duplicate is closed by pointing to the other; one already shipped says so with the version. Read the code enough to judge its impact and name the folders it touches. With no reproduction in the issue and none you can make, comment asking for one and leave it in the backlog.
-2. Your call, never a question: into the release (`gh issue edit <n> --repo <repo> --milestone <version>`, and `node "${CLAUDE_PLUGIN_ROOT}/scripts/labels.mjs" set <n> planned --repo <repo>`), a patch (a small, low-risk fix that cannot wait: `start-work.mjs --patch` below), or the backlog (no milestone). Update the roadmap page as `/devkit:roadmap` says.
-3. A follow-up to a piece still being built: a note to its builder, and a comment on its issue.
+1. `gh issue view <n> --repo <repo> --comments`; duplicates with `gh issue list --repo <repo> --state all --search "<words>"`. A duplicate is closed by pointing to the other; one already shipped says so with the version. With no reproduction in it and none you can make, comment asking for one.
+2. Into a release only on Jason's word: `gh issue edit <n> --repo <repo> --milestone <version>` and `node "${CLAUDE_PLUGIN_ROOT}/scripts/labels.mjs" set <n> planned --repo <repo>`. Update the roadmap page as `/devkit:roadmap` says.
 
-## Planning a release
+## "Start #n"
 
-1. The milestone: `gh api repos/<repo>/milestones -f title=<version>` where there is none; the release's running notes go in its description, one line for each call made (shared packages taken in, more than three pieces).
-2. `node "${CLAUDE_PLUGIN_ROOT}/scripts/audit.mjs" --cwd .`; each finding to fix becomes an issue in the release.
-3. For each piece, the one others build on first: write its intent in a file outside the repo (what it is for, what crosses into other pieces, what it owns, its merge order and any number it is given), and label its issue `node "${CLAUDE_PLUGIN_ROOT}/scripts/labels.mjs" set <n> planned --repo <repo>`.
+1. For each issue (ticks he sent are read as `/devkit:roadmap` says): start a session in this project with the app's session tool (`use_worktree: true`, `source_branch: develop`; `start-work.mjs --here` fast-forwards a cut that is behind), its title from `node "${CLAUDE_PLUGIN_ROOT}/scripts/names.mjs" builder <n> "<topic>"`, a model picked for its work, and `/devkit:start-feature #<n>` as its first message. Detach it at once.
+2. With no session tool, give Jason that first message to paste into a new session. Say in one line what started.
 
-## Starting a builder
+## The release, on "release"
 
-1. `node "${CLAUDE_PLUGIN_ROOT}/scripts/start-work.mjs" --type <feat|fix|chore> --issue <n> --title "<few words>" --paths <folders> --intent <file> --looks <before-merge|on-develop> --architect <id> [--patch | --from <branch>] --dry-run --cwd . --data "${CLAUDE_PLUGIN_DATA}"`, then without `--dry-run`. It prints the folder, the branch, the title (from `names.mjs builder`) and the brief. Past the `builders` cap it refuses; add `--over-cap` only for a piece that cannot wait.
-2. Start a session in that folder (`use_worktree: false`), with the title, the brief as its first message, and a model picked for the work. With no session tool, give Jason the folder and the brief.
+1. `node "${CLAUDE_PLUGIN_ROOT}/scripts/develop.mjs" --cwd .` prints the release checkout, `.claude/worktrees/release`, at `origin/develop`.
+2. `/security-review` there, given its range: review `git diff origin/main...origin/develop`. What is serious goes to a work session as a new issue, before the ship; the rest is filed.
+3. For each issue the release closes, check it is done; what is left of one becomes a new issue, linked from it.
+4. The whole check: `node "${CLAUDE_PLUGIN_ROOT}/scripts/check.mjs" --cwd "<release checkout>" --data "${CLAUDE_PLUGIN_DATA}"`.
+5. Ask Jason one line: "<version>: <what it holds in a few words>. Ship it?" On his yes, `node "${CLAUDE_PLUGIN_ROOT}/scripts/ship.mjs" --dry-run --cwd . --data "${CLAUDE_PLUGIN_DATA}"`, then without `--dry-run`. When it stops, do what it says.
+6. A patch, on his yes to it: `node "${CLAUDE_PLUGIN_ROOT}/scripts/ship.mjs" --branch <fix branch> --cwd . --data "${CLAUDE_PLUGIN_DATA}"`.
+7. Where the project ships through a GitHub workflow, open `https://github.com/<repo>/actions` for him.
 
-## Checking a plan or a hand-back
+## After a ship
 
-1. Give a fresh subagent the design and the plan (for a hand-back, the branch's diff against `origin/develop` and its walkthrough) and nothing of the builder's view. Ask: does it build what the design says, no more and no less? Answer go, or a list of changes, each naming the line of the design it answers; for a hand-back, also anything unfinished with no issue of its own.
-2. Send the builder the answer in one note. A hand-back that passes: start the Integrator, or tell the running one the branches that wait.
+1. The sweep: every open session's folder is a `--keep`; `node "${CLAUDE_PLUGIN_ROOT}/scripts/cleanup.mjs" --cwd . --data "${CLAUDE_PLUGIN_DATA}" --keep "<folder>" --apply`, then the same with `--apply --remote`. If you cannot tell which sessions are open, skip it and say so.
+2. The dashboard as `/devkit:dashboard` says, the roadmap page as `/devkit:roadmap` says, and one line to each `keepEfforts` effort with the Keep connector's `leave_off`.
+3. Rename yourself to the next release and record yourself again, as in Starting step 2.
 
-## When the roles collapse
+## Shipping the toolkit
 
-1. One piece at a time and nothing live to protect (no `liveFolder`, and nobody relying yet on what it ships): say so in a line, and build it yourself. Write its intent and run `start-work.mjs` as in Starting a builder, run the claim command its brief prints with your own id, and work in the printed worktree as `BUILDER.md` says. Its plan, and then its hand-back, are checked by a fresh subagent as in Checking a plan or a hand-back.
-2. Then integrate it, keeping your title: `node "${CLAUDE_PLUGIN_ROOT}/scripts/role.mjs" take <id> "<title>"`, `/devkit:integrator` from its Starting step 3 to its Closing, then `node "${CLAUDE_PLUGIN_ROOT}/scripts/role.mjs" drop`. Skip its notes to the Architect and to the builder; its other steps stand.
-
-## Starting the Integrator
-
-1. Its title: `node "${CLAUDE_PLUGIN_ROOT}/scripts/names.mjs" integrator <version>`.
-2. Start a session in the main checkout (`use_worktree: false`), with that title, a model picked for the work (a tangled merge on the strongest), and as its first message `/devkit:integrator`, the branches that wait, and which ones Jason looks at before merge.
-
-## Closing
-
-1. When the Integrator says the release is closed, archive its session (none where the roles collapsed).
-2. Rename yourself to the next release as in Starting step 2, record yourself again as in step 4, and check that the roadmap page shows the next release.
-3. After a resume, record yourself again with your new id, as in step 4.
+In the toolkit's own repo, before step 5 of the release: add an entry under the next version to `CHANGELOG.md` in a work session's pull request, saying what changed, never what a project must do. In the ship line, name what the release would newly flag in each project: for every folder under `config.json`'s `projectsRoot` with `.claude/dev-toolkit.json`, compare `node "${CLAUDE_PLUGIN_ROOT}/scripts/audit.mjs" --cwd "<project>"` with `node "<release checkout>/plugins/devkit/scripts/audit.mjs" --cwd "<project>"`. After the ship, tell Jason it is live: a new session has it at once, a running one on "refresh", hooks and skills with `/reload-plugins`; where `codex plugin list` shows `devkit@nsb`, run `codex plugin add devkit@nsb` again. Each project then takes it with `/devkit:refresh`. To put the last good version back, on his yes: check out its tag in the toolkit's clone and run `/reload-plugins`; fix forward, then switch the clone back to `main`.

@@ -1,7 +1,23 @@
-export type Item = { number: number; title: string; status: string; url: string | null }
+/**
+ * An open issue at the roadmap's status: `waiting on you`, `building`, `stale`,
+ * `merged` or `not started`. Its pull request, where one
+ * waits on his "merge it", with its address on GitHub.
+ */
+export type Item = {
+  number: number
+  title: string
+  status: string
+  url: string | null
+  /** Its pull request waiting on his "merge it": whether it is a draft, and its checks in a word, null for none. */
+  pullRequest: { number: number; url: string; draft: boolean; checks: string | null } | null
+  /** On a piece's lead issue while it is built: its commits past develop, the last one's time and subject, its plan ticked of total. */
+  work: Work | null
+}
 
-/** The pieces still out (total), each building or waiting on his look, and how many are finished. */
-export type Progress = { total: number; building: number; waiting: number; finished: number }
+export type Work = { commits: number; at: string | null; subject: string | null; plan: { done: number; total: number } | null }
+
+/** The pieces still out (total): building, waiting on his look or stale; and how many are merged. */
+export type Progress = { total: number; building: number; waiting: number; stale: number; merged: number }
 
 /** Where one task of a plan stands: its tests passed, it is begun, or not yet. */
 export type TaskState = 'done' | 'started' | 'todo'
@@ -12,14 +28,11 @@ export type Lane = { name: string | null; tasks: TaskState[] }
 /** The plan a session building a project's pieces works from: its open issues and its lanes. */
 export type Plan = { issues: number[]; lanes: Lane[] }
 
-/** A session holding a role, as the project's role record names it. */
+/** The project's Architect, as its record names it. */
 export type Holder = { sessionId: string; title: string }
 
-/** A project's Architect and the holder of its release role (the Integrator, or the old release manager). */
-export type Roles = { architect: Holder | null; release: Holder | null }
-
-/** A session on the toolkit's board building a piece: its branch, its title, its id when known, and its issues, lead first. */
-export type Builder = { branch: string; title: string; sessionId: string | null; issues: number[] }
+/** A session on the toolkit's board building a piece: its branch, its id when known, and its issues still out, lead first. */
+export type Builder = { branch: string; sessionId: string | null; issues: number[] }
 
 /** Work a builder handed to another agent, such as Codex, still running. Its log is an absolute path, or null. */
 export type Job = { branch: string; issues: number[]; agent: string; task: string; since: string; log: string | null }
@@ -30,17 +43,18 @@ export type Project = {
   folder: string | null
   next: string | null
   live: { version: string; date: string } | null
-  /** Its pieces still out: building, or waiting on his look. A finished piece is only counted. */
+  /** Every open issue, one line each, in the order of their statuses. */
   items: Item[]
   progress: Progress
-  /** Its open issues labelled finished on GitHub; null when the reading names no repo. */
-  finishedAt: string | null
-  later: number
+  /** Its open issues labelled finished (merged, shipping next) on GitHub; null when the reading names no repo. */
+  mergedList: string | null
+  /** The pieces the app's Merge button merged whose after-steps (finish.mjs --after-merge) may not have run yet. */
+  afterMerge: { branch: string; pullRequest: number }[]
   problems: string[]
   /** The plans of its pieces being built, each drawn as a bar for each lane under its card. */
   plans: Plan[]
-  /** Its Architect and its release role's holder; both null in a reading that names none. */
-  roles: Roles
+  /** Its Architect; null in a reading that names none. */
+  architect: Holder | null
   /** The sessions on its board that hold an issue still out. */
   builders: Builder[]
   /** The jobs running for its pieces. */
@@ -63,7 +77,7 @@ export type Standing = { at: string; projects: Project[]; needsYou: Need[] }
  */
 export type Waiting = { id: string; folder: string; title: string | null; waitingFor: string; ask: string | null }
 
-/** A session's link in the app, saved for an issue it works on, with the session's title when it had one. */
+/** A session's link in the app, saved under its own id, with the session's title when it had one. */
 export type SavedLink = { link: string; title: string | null }
 
 export type View = {
@@ -71,8 +85,10 @@ export type View = {
   isReading: boolean
   problem: string | null
   waiting: Waiting[]
-  /** Each issue's saved session link in the app, by `<project folder>#<number>`. */
+  /** Each session's saved link in the app, by `session:<id>`. */
   links: Record<string, SavedLink>
+  /** The last lines saying what the after-steps of a merge did. */
+  afterMerge: string[]
 }
 
 declare module 'claude-code' {

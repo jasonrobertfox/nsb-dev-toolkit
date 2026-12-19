@@ -14,8 +14,9 @@ import { isMain } from './lib/main.mjs';
 import { projectFile, projectSettings } from './lib/project.mjs';
 import { run } from './lib/run.mjs';
 import { filledAgentsSection, filledSection, sectionOf } from './lib/section.mjs';
-import { SETTINGS_FILE, SettingsError } from './lib/settings.mjs';
+import { DROPPED_SETTINGS, SETTINGS_FILE, SettingsError } from './lib/settings.mjs';
 import { nextVersion } from './next-version.mjs';
+import { rulesCheck } from './rules.mjs';
 
 /** @typedef {import('./lib/run.mjs').Exec} Exec */
 /** @typedef {{ id: string, ok: boolean, found: string, change: string }} Finding */
@@ -196,6 +197,17 @@ const CHECKS = [
     standard: `${SETTINGS_FILE} reads without problems`,
     check(ctx) {
       const { error, ref } = ctx.settings();
+      if (!error) {
+        // A key the toolkit dropped is read past by every script, and named here until refresh's pull request takes it out.
+        let raw = {};
+        try {
+          raw = JSON.parse(projectFile(ctx.projectDir, ref, SETTINGS_FILE) ?? '{}');
+        } catch {
+          // it read cleanly above, so this does not happen
+        }
+        const dropped = DROPPED_SETTINGS.filter((key) => key in raw);
+        if (dropped.length) return notOk(`the settings hold keys the toolkit dropped: ${dropped.join(', ')}`, 'run refresh.mjs --pr, which takes them out');
+      }
       // A refresh that went onto develop reaches main with the next release; until then develop's copy is the project's.
       if (!error && ref) return ok("the settings file reads cleanly; origin/develop's copy is the one in use until main has it");
       if (!error) return ok('the settings file reads cleanly');
@@ -247,11 +259,10 @@ const CHECKS = [
   },
   {
     id: 'milestone',
-    standard: 'ships full: an open milestone named for the next release',
+    standard: 'an open milestone named for the next release',
     check(ctx) {
       const settings = ctx.needSettings();
       if (typeof settings === 'string') return notOk(settings, `write ${SETTINGS_FILE} first`);
-      if (settings.shipping === 'light') return ok('ships light: no milestone needed');
       const repo = ctx.repo();
       if (repo === null) return notOk('no GitHub repo to read', 'open a milestone once the repo is on GitHub');
       const titles = JSON.parse(ctx.gh(['api', `repos/${repo}/milestones?state=open&per_page=100`]))
@@ -276,50 +287,51 @@ const CHECKS = [
   },
   {
     id: 'develop-branch',
-    standard: 'a managed project names develop, and origin has it',
+    standard: 'the project names develop, and origin has it',
     check(ctx) {
       const settings = ctx.needSettings();
       if (typeof settings === 'string') return notOk(settings, `write ${SETTINGS_FILE} first`);
-      if (settings.level !== 'managed') return ok('basics: no develop needed');
       const name = settings.branches.develop;
-      // A split project reads as managed but works on what it has: with no develop, work is cut from main.
-      if (!name && settings.roles === 'split') return ok(`split, with no develop: work is cut from ${settings.branches.main}`);
-      if (!name) {
-        return notOk('managed, and its settings name no develop',
-          'make develop with develop.mjs, run the whole check on it, push it, and set branches.develop, as /devkit:release-manager does at the start of a release');
-      }
+      if (!name) return notOk('its settings name no develop', 'run refresh.mjs --pr, which makes develop from main and names it');
       if (!ctx.refs().includes(`refs/remotes/origin/${name}`)) {
-        return notOk(`origin has no ${name}`, `make it with develop.mjs if it is not here, run the whole check on it, then push it`);
+        return notOk(`origin has no ${name}`, `run refresh.mjs --pr, which makes ${name} from main`);
       }
       return ok(`${name} is on origin`);
     },
   },
   {
     id: 'claude-md',
-    standard: "CLAUDE.md holds the toolkit's section, and AGENTS.md too in a split project",
+    standard: "CLAUDE.md and AGENTS.md hold the toolkit's sections",
     check(ctx) {
       // Read where the settings were: a section filled for a project with develop differs from the one main still holds.
       const text = projectFile(ctx.projectDir, ctx.settings().ref, 'CLAUDE.md');
       if (text === null) return notOk('no CLAUDE.md', "write CLAUDE.md with the toolkit's section");
       const have = sectionOf(text);
       if (have === null) return notOk("CLAUDE.md without the toolkit's section", "add the toolkit's section to CLAUDE.md");
-      // The section is a copy of the toolkit's template for cloud sessions; one that lags it fails nothing, since
-      // a local session reads the rules from the plugin and the release manager brings the section up with each release.
+      // The sections are copies of the toolkit's templates for cloud sessions and other agents (Codex); ones that lag
+      // fail nothing, since a local session reads the rules from the plugin and refresh.mjs --pr brings them up.
       const settings = ctx.needSettings();
       if (typeof settings === 'string') return ok("the toolkit's section is there; with no settings to fill it, it could not be compared");
-      const current = have === filledSection(settings).trim();
-      if (settings.roles !== 'split') {
-        if (current) return ok("the toolkit's section is there and current");
-        return ok("the toolkit's section is there; it differs from the toolkit's template, and the release manager brings it up with the next release");
-      }
-      // A split project's other agents (Codex) read the rules in AGENTS.md; refresh.mjs writes both sections.
-      const fix = "run refresh.mjs --cwd ., which writes both sections";
+      const fix = 'run refresh.mjs --pr, which writes both sections';
       const agents = projectFile(ctx.projectDir, ctx.settings().ref, 'AGENTS.md');
-      if (agents === null) return notOk("no AGENTS.md: a split project's other agents read the toolkit's rules there", fix);
+      if (agents === null) return notOk("no AGENTS.md: other agents read the toolkit's rules there", fix);
       const theirs = sectionOf(agents);
       if (theirs === null) return notOk("AGENTS.md without the toolkit's section", fix);
-      if (current && theirs === filledAgentsSection(settings).trim()) return ok("the toolkit's sections are there and current, in CLAUDE.md and AGENTS.md");
-      return ok("the toolkit's sections are there, in CLAUDE.md and AGENTS.md; they differ from the toolkit's templates, and the Integrator brings them up with the next release");
+      if (have === filledSection(settings).trim() && theirs === filledAgentsSection(settings).trim()) {
+        return ok("the toolkit's sections are there and current, in CLAUDE.md and AGENTS.md");
+      }
+      return ok("the toolkit's sections are there, in CLAUDE.md and AGENTS.md; they differ from the toolkit's templates, and refresh.mjs --pr brings them up");
+    },
+  },
+  {
+    id: 'rules-files',
+    standard: 'no rules file names a retired thing or restates a section rule',
+    check(ctx) {
+      const { findings } = rulesCheck(ctx.projectDir, { home: dirname(ctx.userSettingsPath) });
+      if (!findings.length) return ok('none');
+      const shown = findings.slice(0, 3).map((f) => `${f.file}:${f.line} ${f.why}`).join('; ');
+      return notOk(`${findings.length} line${findings.length === 1 ? '' : 's'}: ${shown}${findings.length > 3 ? '; …' : ''}`,
+        'refresh.mjs --dry-run shows them all: tracked lines go in its pull request with --drop-rules, the rest by hand on Jason\'s yes');
     },
   },
   {
@@ -439,6 +451,7 @@ export function audit(projectDir, { exec, userSettingsPath, desktopDataDir = nul
   const ctx = {
     projectDir,
     shared,
+    userSettingsPath,
     /** The highest vX.Y.Z tag of a GitHub repo, or null when it has none; read once per repo. */
     latest(repo) {
       if (!releases.has(repo)) {

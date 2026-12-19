@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-// The ship, after Jason's yes, in one command. Three ways:
-// - a managed release (no --branch): develop, brought up to origin's, goes into main;
-// - a patch (--branch in a project with develop): the handed-over fix/ branch goes into main,
-//   and main is merged back into develop, checked and pushed;
-// - a basics ship (--branch in a project with no develop): the branch goes into main,
-//   by fast-forward or by a merge commit that is checked first.
+// The ship, after Jason's yes, in one command. Two ways:
+// - a release (no --branch): develop, brought up to origin's in the release
+//   checkout (develop.mjs), goes into main;
+// - a patch (--branch): the handed-over fix/ branch goes into main, its
+//   draft pull request is closed saying the version, and main is merged back
+//   into develop, checked and pushed.
+// A project with no develop is refused: refresh.mjs --pr makes it.
 // The code that ships must have passed the whole check: a receipt that stands
 // for it (or for the commit before a version commit that only changes
 // package.json, CHANGELOG.md or a plugin.json) makes that free; else the check
@@ -12,12 +13,11 @@
 // pushed. Then: the version commit, main pushed, the project's ship command
 // (`commands.patch` for a patch where named), `commands.live` where named,
 // the tag, the GitHub release with its notes, the shipped issues closed, and
-// in a full project the milestone.
-// With --as <id> (the release role holder's id) its pushes and the project's
-// ship or patch command carry DEVKIT_ROLE=<id>, which the push guard's git hook
-// asks for; the check and commands.live do not. In a moved project
-// (`roles: "split"`) it refuses to ship for anyone but that holder; a dry run is not refused.
-// Usage: node ship.mjs [--branch <b>] [--kind release|patch] [--dry-run] [--as <id>] --cwd <dir> --data <dir>
+// the release's milestone closed.
+// Its pushes and the project's ship or patch command carry DEVKIT_PUSH
+// (lib/protected-push.mjs), which the push guard's git hook asks for; the
+// check and commands.live do not. Any session runs it, on Jason's yes.
+// Usage: node ship.mjs [--branch <b>] [--kind release|patch] [--dry-run] --cwd <dir> --data <dir>
 
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -28,10 +28,10 @@ import { develop } from './develop.mjs';
 import { mainTop, sweepPiece } from './finish.mjs';
 import { isMain } from './lib/main.mjs';
 import { projectSettings } from './lib/project.mjs';
-import { asRoleHolder, requireReleaseRole } from './lib/release-role.mjs';
+import { asToolkitPush } from './lib/protected-push.mjs';
 import { run } from './lib/run.mjs';
 import { nextVersion } from './next-version.mjs';
-import { notes, reportedIssues, shipped } from './release-notes.mjs';
+import { notes, shipped } from './release-notes.mjs';
 
 /** @typedef {import('./lib/run.mjs').Exec} Exec */
 /** @typedef {(command: string, cwd: string, opts?: { env?: NodeJS.ProcessEnv }) => { ok: boolean, error?: string }} Runner */
@@ -61,8 +61,8 @@ function compareVersions(a, b) {
  * the plugins/<name>/.claude-plugin/plugin.json files (and their
  * .codex-plugin/plugin.json beside them, Codex's manifest) that carry the
  * project's version, the highest among them: a plugin that keeps a lower
- * version of its own is left alone. Commit them in one sentence. Nothing to
- * set, nothing committed.
+ * version of its own is left alone. Commit them in one sentence that reports
+ * the issues the version ships, as every commit does. Nothing to set, nothing committed.
  */
 function versionCommit(tree, version, exec) {
   const bare = version.replace(/^v/, '');
@@ -90,8 +90,10 @@ function versionCommit(tree, version, exec) {
     }
   }
   if (!changed.length) return false;
+  const issues = shipped(tree, {}, exec).issues;
+  if (!issues.length) throw new Error(`nothing since the last version reports an issue, so ${version} would ship nothing: nothing was pushed`);
   exec('git', ['add', '--', ...changed], { cwd: tree });
-  exec('git', ['commit', '-q', '-m', `The version is ${bare}.`], { cwd: tree });
+  exec('git', ['commit', '-q', '-m', `The version is ${bare}.\n\nReports: ${issues.map((n) => `#${n}`).join(', ')}`], { cwd: tree });
   return true;
 }
 
@@ -100,20 +102,19 @@ function versionCommit(tree, version, exec) {
  * pushed nothing has moved on origin.
  * @param {string} projectDir any folder of the project
  * @param {string} dataDir
- * @param {{ branch?: string, kind?: 'release' | 'patch', dryRun?: boolean, as?: string, exec?: Exec, runCheck?: Runner, runShell?: Runner }} opts
+ * @param {{ branch?: string, kind?: 'release' | 'patch', dryRun?: boolean, exec?: Exec, runCheck?: Runner, runShell?: Runner }} opts
  * @returns {{ version: string, shipped: number[], steps: string[], problems: string[] }}
  */
-export function ship(projectDir, dataDir, { branch, kind, dryRun = false, as, exec = run, runCheck = shellRun, runShell = shellRun } = {}) {
-  const asHolder = asRoleHolder(as);
+export function ship(projectDir, dataDir, { branch, kind, dryRun = false, exec = run, runCheck = shellRun, runShell = shellRun } = {}) {
+  const toolkitPush = asToolkitPush('ship.mjs');
   const top = mainTop(projectDir, exec);
   const { settings } = projectSettings(top, exec);
-  const { repo, shipping, branches: names, commands } = settings;
-  if (!dryRun) requireReleaseRole(settings, dataDir, as);
+  const { repo, branches: names, commands } = settings;
   const git = (...args) => exec('git', args, { cwd: top });
-  const way = branch ? (names.develop ? 'patch' : 'basics') : 'release';
-  if (way === 'release' && !names.develop) throw new Error('a basics project ships a branch: give --branch <its branch>');
+  if (!names.develop) throw new Error('this project has no develop branch: run refresh.mjs --pr, which makes it');
+  const way = branch ? 'patch' : 'release';
   if (branch && [names.main, names.develop, names.production].includes(branch)) throw new Error(`--branch names a piece's branch, not ${branch}`);
-  const versionKind = kind ?? (way === 'patch' ? 'patch' : way === 'basics' && branch.startsWith('fix/') ? 'patch' : 'release');
+  const versionKind = kind ?? way;
 
   git('fetch', '-q', '--tags', 'origin');
   // From origin's tags: a tag made here whose push failed is this ship's own, so a second run takes the same version.
@@ -123,13 +124,13 @@ export function ship(projectDir, dataDir, { branch, kind, dryRun = false, as, ex
   const steps = [
     way === 'release' ? `bring develop up to origin/${names.develop}, checked` : `take origin/${branch} onto origin/${names.main}, checked`,
     `the version commit for ${version}, then ${names.main} pushed`,
-    ...(way === 'patch' ? [`${names.main} merged back into ${names.develop}, checked and pushed; ${branch} swept`] : []),
+    ...(way === 'patch' ? [`its pull request closed, saying ${version}; ${names.main} merged back into ${names.develop}, checked and pushed; ${branch} swept`] : []),
     shipCommand ? `run ${shipCommand}` : 'no ship command: pushing main is the ship',
     ...(commands.live ? [`see it live with ${commands.live}`] : []),
     `tag ${version} and push the tag`,
     `publish the GitHub release ${version} with its notes`,
     'close the issues the shipped commits name',
-    ...(shipping === 'full' ? [`close the milestone ${version}`] : []),
+    `close the milestone ${version}`,
   ];
   if (dryRun) return { version, shipped: [], steps, problems: [] };
 
@@ -144,7 +145,7 @@ export function ship(projectDir, dataDir, { branch, kind, dryRun = false, as, ex
   const problems = [];
 
   if (way === 'release') {
-    const tree = develop(top, { as, dataDir }, exec).worktree;
+    const tree = develop(top, exec).worktree;
     const dev = (...args) => exec('git', args, { cwd: tree });
     if (dev('status', '--porcelain')) throw new Error(`${tree} has uncommitted changes: commit them or put them back first`);
     dev('fetch', '-q', 'origin');
@@ -156,7 +157,7 @@ export function ship(projectDir, dataDir, { branch, kind, dryRun = false, as, ex
     }
     checked(tree, names.develop);
     versionCommit(tree, version, exec);
-    exec('git', ['push', '-q', 'origin', `HEAD:refs/heads/${names.develop}`], { cwd: tree, ...asHolder });
+    exec('git', ['push', '-q', 'origin', `HEAD:refs/heads/${names.develop}`], { cwd: tree, ...toolkitPush });
     try {
       git('merge', '-q', '--ff-only', `origin/${names.develop}`);
     } catch (err) {
@@ -171,29 +172,15 @@ export function ship(projectDir, dataDir, { branch, kind, dryRun = false, as, ex
     }
     const folder = mkdtempSync(join(tmpdir(), 'devkit ship '));
     const tree = join(folder, 'w');
-    git('worktree', 'add', '-q', '--detach', tree, way === 'patch' ? remote : `origin/${names.main}`);
+    git('worktree', 'add', '-q', '--detach', tree, remote);
     const tmp = (...args) => exec('git', args, { cwd: tree });
     try {
-      if (way === 'patch') {
-        try {
-          tmp('merge-base', '--is-ancestor', `origin/${names.main}`, 'HEAD');
-        } catch {
-          throw new Error(`${branch} is not on origin/${names.main}: a patch rebases on origin/${names.main} when it hands over`);
-        }
-      } else {
-        try {
-          tmp('merge', '-q', '--ff-only', remote);
-        } catch {
-          const issues = reportedIssues(tmp('log', '--format=%B', `HEAD..${remote}`));
-          const reports = issues.length ? `\n\nReports: ${issues.map((n) => `#${n}`).join(', ')}` : '';
-          try {
-            tmp('merge', '-q', '--no-ff', '-m', `The work on ${branch} is merged into ${names.main}.${reports}`, remote);
-          } catch (err) {
-            throw new Error(`${branch} does not merge cleanly into ${names.main}: rebase it on origin/${names.main} and hand it over again (${err.message.split('\n')[0]})`);
-          }
-        }
+      try {
+        tmp('merge-base', '--is-ancestor', `origin/${names.main}`, 'HEAD');
+      } catch {
+        throw new Error(`${branch} is not on origin/${names.main}: a patch rebases on origin/${names.main} when it hands over`);
       }
-      checked(tree, way === 'patch' ? branch : `${branch} merged into ${names.main}`);
+      checked(tree, branch);
       versionCommit(tree, version, exec);
       git('merge', '-q', '--ff-only', tmp('rev-parse', 'HEAD'));
     } finally {
@@ -206,26 +193,37 @@ export function ship(projectDir, dataDir, { branch, kind, dryRun = false, as, ex
       rmSync(folder, { recursive: true, force: true });
     }
   }
-  exec('git', ['push', '-q', 'origin', names.main], { cwd: top, ...asHolder });
+  exec('git', ['push', '-q', 'origin', names.main], { cwd: top, ...toolkitPush });
+
+  // A patch's pull request, a draft into main, is closed saying the version, before its branch is swept;
+  // GitHub has marked it merged already where main holds its head.
+  if (way === 'patch') {
+    try {
+      const open = JSON.parse(exec('gh', ['pr', 'list', '--repo', repo, '--head', branch, '--base', names.main, '--state', 'open', '--json', 'number']) || '[]');
+      for (const { number } of open) exec('gh', ['pr', 'close', String(number), '--repo', repo, '--comment', `Shipped in ${version}.`]);
+    } catch (err) {
+      problems.push(`could not close ${branch}'s pull request: ${err.message.split('\n')[0]}`);
+    }
+  }
 
   if (way === 'patch') {
     try {
-      const tree = develop(top, { as, dataDir }, exec).worktree;
+      const tree = develop(top, exec).worktree;
       const dev = (...args) => exec('git', args, { cwd: tree });
       dev('fetch', '-q', 'origin');
       dev('merge', '-q', '--ff-only', `origin/${names.develop}`);
       dev('merge', '-q', '--no-edit', '-m', `${names.main} is merged back into ${names.develop} after ${version}.`, `origin/${names.main}`);
       const result = check(tree, { dataDir, runCommand: runCheck });
-      if (result.ok) exec('git', ['push', '-q', 'origin', `HEAD:refs/heads/${names.develop}`], { cwd: tree, ...asHolder });
+      if (result.ok) exec('git', ['push', '-q', 'origin', `HEAD:refs/heads/${names.develop}`], { cwd: tree, ...toolkitPush });
       else problems.push(`the whole check failed on ${names.develop} after the merge back: fix it there, commit, check and push ${names.develop}`);
     } catch (err) {
       problems.push(`could not merge ${names.main} back into ${names.develop}: ${err.message.split('\n')[0]}`);
     }
   }
-  if (branch) problems.push(...sweepPiece(top, dataDir, branch, { exec }).problems);
+  if (way === 'patch') problems.push(...sweepPiece(top, dataDir, branch, { exec }).problems);
 
   if (shipCommand) {
-    const done = runShell(shipCommand, top, asHolder);
+    const done = runShell(shipCommand, top, toolkitPush);
     if (!done.ok) throw new Error(`${names.main} is pushed, but ${shipCommand} failed${done.error ? ` (${done.error})` : ''}: fix it and run it again, then tag ${version}`);
   }
   if (commands.live) {
@@ -234,7 +232,7 @@ export function ship(projectDir, dataDir, { branch, kind, dryRun = false, as, ex
   }
   // Origin has no such tag (the version comes from origin's tags), so one left here by a run that stopped is moved to this commit.
   git('tag', '-f', version);
-  exec('git', ['push', '-q', 'origin', version], { cwd: top, ...asHolder });
+  exec('git', ['push', '-q', 'origin', version], { cwd: top, ...toolkitPush });
 
   const folder = mkdtempSync(join(tmpdir(), 'devkit notes '));
   try {
@@ -254,14 +252,12 @@ export function ship(projectDir, dataDir, { branch, kind, dryRun = false, as, ex
       problems.push(`could not close #${n}: ${err.message.split('\n')[0]}`);
     }
   }
-  if (shipping === 'full') {
-    try {
-      const list = exec('gh', ['api', `repos/${repo}/milestones`, '--jq', '.[] | [.number, .title] | @tsv']);
-      const line = list.split(/\r?\n/).find((l) => l.split('\t')[1] === version);
-      if (line) exec('gh', ['api', '-X', 'PATCH', `repos/${repo}/milestones/${line.split('\t')[0]}`, '-f', 'state=closed']);
-    } catch (err) {
-      problems.push(`could not close the milestone ${version}: ${err.message.split('\n')[0]}`);
-    }
+  try {
+    const list = exec('gh', ['api', `repos/${repo}/milestones`, '--jq', '.[] | [.number, .title] | @tsv']);
+    const line = list.split(/\r?\n/).find((l) => l.split('\t')[1] === version);
+    if (line) exec('gh', ['api', '-X', 'PATCH', `repos/${repo}/milestones/${line.split('\t')[0]}`, '-f', 'state=closed']);
+  } catch (err) {
+    problems.push(`could not close the milestone ${version}: ${err.message.split('\n')[0]}`);
   }
   return { version, shipped: issues, steps, problems };
 }
@@ -271,7 +267,7 @@ function main(argv) {
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--dry-run') flags.dryRun = true;
-    else if (['--branch', '--kind', '--cwd', '--data', '--as'].includes(arg)) {
+    else if (['--branch', '--kind', '--cwd', '--data'].includes(arg)) {
       const v = argv[i + 1];
       if (v === undefined || v.startsWith('--')) throw new Error(`${arg} needs a value`);
       flags[arg.slice(2)] = v;
@@ -279,7 +275,7 @@ function main(argv) {
     } else throw new Error(`"${arg}" is not an option`);
   }
   if (!flags.data) throw new Error("--data needs the plugin's data folder");
-  const done = ship(flags.cwd ?? process.cwd(), flags.data, { branch: flags.branch, kind: flags.kind, dryRun: flags.dryRun, as: flags.as });
+  const done = ship(flags.cwd ?? process.cwd(), flags.data, { branch: flags.branch, kind: flags.kind, dryRun: flags.dryRun });
   if (flags.dryRun) {
     console.log(`Would ship ${done.version}:`);
     for (const step of done.steps) console.log(`  ${step}`);

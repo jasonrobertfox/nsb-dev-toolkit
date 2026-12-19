@@ -1,17 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  acronymOf,
-  architectTitle,
-  branchName,
-  builderTitle,
-  integratorTitle,
-  issueOfBranch,
-  managerTitle,
-  releaseBranch,
-  sessionTitle,
-  slug,
-} from '../plugins/devkit/scripts/lib/names.mjs';
+import * as names from '../plugins/devkit/scripts/lib/names.mjs';
+
+const { acronymOf, architectTitle, branchName, builderTitle, issueOfBranch, slug } = names;
 
 test('slug lower-cases, drops a trailing (#n), joins words with hyphens and keeps the first few', () => {
   assert.equal(slug('Work in hand: internal landing page (#143)'), 'work-in-hand-internal-landing');
@@ -25,16 +16,9 @@ test('branchName is kind/issue-few-words', () => {
   assert.equal(branchName('chore', 9, 'Tidy'), 'chore/9-tidy');
 });
 
-test('sessionTitle is #issue title, at most 60 characters', () => {
-  assert.equal(sessionTitle(143, 'Work in hand'), '#143 Work in hand');
-  const long = sessionTitle(12, 'A very long title that goes on and on well past the sixty character limit');
-  assert.ok(long.length <= 60, `"${long}" is ${long.length} characters`);
-  assert.ok(long.startsWith('#12 A very long title'));
-});
-
-test('release branch and release manager title', () => {
-  assert.equal(releaseBranch('v0.47.0'), 'release/v0.47.0');
-  assert.equal(managerTitle('v0.47.0'), 'Release manager (v0.47.0)');
+test('no name nothing uses: no bare session title and no release branch', () => {
+  assert.equal('sessionTitle' in names, false);
+  assert.equal('releaseBranch' in names, false);
 });
 
 test('issueOfBranch finds the issue in a branch name, or null', () => {
@@ -59,9 +43,8 @@ test('acronymOf takes the initials, small words left out, upper case', () => {
   }
 });
 
-test('the Architect, a builder and the Integrator are titled by role and acronym', () => {
+test('the Architect and a builder are titled by role and acronym', () => {
   assert.equal(architectTitle('Devkit', 'v0.10.0'), 'Devkit Architect · RC v0.10.0');
-  assert.equal(integratorTitle('Devkit', 'v0.10.0'), 'Devkit Integrator · v0.10.0');
   assert.equal(builderTitle('ABC', 12, '  topic  '), 'ABC Builder #12 · topic');
 });
 

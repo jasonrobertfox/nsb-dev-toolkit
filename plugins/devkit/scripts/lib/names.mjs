@@ -1,5 +1,5 @@
 /**
- * The names every project uses for its branches, sessions and releases.
+ * The names every project uses for its branches and sessions.
  */
 
 const SESSION_TITLE_MAX = 60;
@@ -47,15 +47,6 @@ function cutTitle(full, keep) {
   return cut.slice(0, end).trimEnd();
 }
 
-/**
- * @param {number} issue
- * @param {string} title
- * @returns {string} like `#143 Work in hand`, at most 60 characters
- */
-export function sessionTitle(issue, title) {
-  return cutTitle(`#${issue} ${title.trim()}`, `#${issue}`);
-}
-
 /** Words left out of a project's acronym. */
 const SMALL_WORDS = new Set(['a', 'an', 'and', 'the', 'of', 'for', 'to', 'in', 'on', 'at', 'by', 'with', 'or']);
 
@@ -90,31 +81,6 @@ export function architectTitle(acronym, version) {
 export function builderTitle(acronym, issue, topic) {
   const role = `${acronym} Builder #${issue} · `;
   return cutTitle(`${role}${topic.trim()}`, role);
-}
-
-/**
- * @param {string} acronym
- * @param {string} version like `v0.10.0`
- * @returns {string} like `ABC Integrator · v0.10.0`
- */
-export function integratorTitle(acronym, version) {
-  return `${acronym} Integrator · ${version}`;
-}
-
-/**
- * @param {string} version like `v0.47.0`
- * @returns {string} like `release/v0.47.0`
- */
-export function releaseBranch(version) {
-  return `release/${version}`;
-}
-
-/**
- * @param {string} version like `v0.47.0`
- * @returns {string} like `Release manager (v0.47.0)`
- */
-export function managerTitle(version) {
-  return `Release manager (${version})`;
 }
 
 /**

@@ -12,8 +12,7 @@ import { worktreesOf } from './lib/lanes.mjs';
 import { isMain } from './lib/main.mjs';
 import { run } from './lib/run.mjs';
 import { readSettings, SETTINGS_FILE, SettingsError, settingsFrom } from './lib/settings.mjs';
-import { RETIRED_LABELS } from './labels.mjs';
-import { readArchitect, readRole } from './lib/role.mjs';
+import { readArchitect } from './lib/role.mjs';
 import { readWork, shortTime } from './lib/work.mjs';
 import { homeAsTilde, problemLine, standing } from './standing.mjs';
 
@@ -21,9 +20,8 @@ import { homeAsTilde, problemLine, standing } from './standing.mjs';
 /** @typedef {import('./standing.mjs').Standing} Standing */
 /** @typedef {{ project: string, folder: string, problems: string[] }} Unread */
 /**
- * Who holds a role, as the role record says.
+ * The project's Architect, as its record says.
  * @typedef {{ sessionId: string, title: string, since: string, agent: string }} Holder
- * @typedef {{ architect: Holder | null, release: Holder | null }} Roles
  * A session building a piece, as the project's board says.
  * @typedef {{ branch: string, title: string, sessionId: string, issues: number[], state: string }} Builder
  */
@@ -38,23 +36,12 @@ import { homeAsTilde, problemLine, standing } from './standing.mjs';
 const CONFIG = join(dirname(fileURLToPath(import.meta.url)), '..', 'config.json');
 const TITLE_WIDTH = 48;
 
-/** How each status reads to a person. */
-const STATUS_WORDS = {
-  planned: 'planned',
-  building: 'building',
-  'to-look': 'waiting on you',
-  finished: 'finished',
-};
-/** A status as the toolkit names it now: an old label as the status it became. */
-const statusOf = (status) => (Object.hasOwn(RETIRED_LABELS, status) ? RETIRED_LABELS[status] : status);
-const statusWords = (status) => {
-  const now = statusOf(status);
-  return Object.hasOwn(STATUS_WORDS, now) ? STATUS_WORDS[now] : now;
-};
-/** A project's items still out: waiting on his look or being built. */
-const outOf = (p) => (p.items ?? []).filter((i) => statusOf(i.status) !== 'finished');
-/** A project's finished items. */
-const finishedOf = (p) => (p.items ?? []).filter((i) => statusOf(i.status) === 'finished');
+/** The statuses of the pieces still out, as the roadmap's statusesOf gives them; merged and not started are not out. */
+const OUT = ['waiting on you', 'building', 'stale'];
+/** A project's items still out: waiting on his look, being built, or stale. */
+const outOf = (p) => (p.items ?? []).filter((i) => OUT.includes(i.status));
+/** A project's merged items. */
+const mergedOf = (p) => (p.items ?? []).filter((i) => i.status === 'merged');
 
 /** The projects folder named in the toolkit's config.json. */
 export function defaultRoot() {
@@ -211,22 +198,20 @@ export function gatherNeedsYou(projects) {
  * @param {Date} [now]
  * @returns {Dashboard}
  */
-const NO_ROLES = Object.freeze({ architect: null, release: null });
-
 /**
- * A project's Architect and the holder of its release role, from the role
- * record in the data folder. Reads only. A record that cannot be read adds a problem line.
+ * A project's Architect, from its record in the data folder, or null. Reads
+ * only. A record that cannot be read adds a problem line.
  * @param {string | undefined} data
  * @param {{ repo?: string, problems: string[] }} project
- * @returns {Roles}
+ * @returns {Holder | null}
  */
-export function rolesOf(data, project) {
-  if (!data || !project.repo) return { ...NO_ROLES };
+export function architectOf(data, project) {
+  if (!data || !project.repo) return null;
   try {
-    return { architect: readArchitect(data, project.repo), release: readRole(data, project.repo) };
+    return readArchitect(data, project.repo);
   } catch (err) {
-    project.problems.push(problemLine('could not read the role record', err));
-    return { ...NO_ROLES };
+    project.problems.push(problemLine("could not read the Architect's record", err));
+    return null;
   }
 }
 
@@ -249,6 +234,7 @@ export function buildersOf(data, project) {
 }
 
 export function dashboard({ root, data }, exec, now = new Date()) {
+  if (!data) throw new Error("the dashboard needs the toolkit's data folder, where the board is: each status reads it");
   const { folders, also, found } = findProjects(root, exec);
   const projects = folders.map((folder) => {
     const elsewhere = found.get(folder);
@@ -266,8 +252,8 @@ export function dashboard({ root, data }, exec, now = new Date()) {
       project.problems.push(`its folder is on ${elsewhere.branch ?? 'no branch'}, not ${elsewhere.settings.branches.main}`);
     }
     for (const other of also.get(folder) ?? []) project.problems.push(`also found in ${other}`);
-    // Who the project's sessions are, for a reader that names them by role, such as the side panel.
-    project.roles = rolesOf(data, project);
+    // Who the project's sessions are, for a reader that names them, such as the side panel.
+    project.architect = architectOf(data, project);
     project.builders = buildersOf(data, project);
     return project;
   });
@@ -301,8 +287,9 @@ const liveText = (p) => (p.live ? `live ${p.live.version} (${p.live.date})` : 'n
 function progressOf(p) {
   if (p.progress) return p.progress;
   const items = p.items ?? [];
-  const count = (status) => items.filter((i) => statusOf(i.status) === status).length;
-  return { total: items.length, building: count('building'), waiting: count('to-look'), finished: count('finished') };
+  const count = (status) => items.filter((i) => i.status === status).length;
+  const progress = { building: count('building'), waiting: count('waiting on you'), stale: count('stale'), merged: count('merged') };
+  return { ...progress, total: progress.building + progress.waiting + progress.stale + progress.merged };
 }
 
 /**
@@ -329,12 +316,12 @@ export function renderText(d) {
   const numW = widest(items.map((i) => `#${i.number}`));
   const tw = widest(items.map((i) => cut(i.title)));
 
-  // Each header is columns: name, next release, how many are finished, building
+  // Each header is columns: name, next release, how many are merged, building
   // and waiting on him, what is live. A column no project fills is left out; an empty cell is padded.
   const headers = new Map(read.map((p) => {
-    const { building, waiting, finished } = progressOf(p);
-    return [p, [p.project, `next ${p.next}`, finished ? `◆ ${finished} finished` : '',
-      building ? `${building} building` : '', waiting ? `${waiting} ${statusWords('to-look')}` : '', liveText(p)]];
+    const { building, waiting, merged } = progressOf(p);
+    return [p, [p.project, `next ${p.next}`, merged ? `◆ ${merged} merged` : '',
+      building ? `${building} building` : '', waiting ? `${waiting} waiting on you` : '', liveText(p)]];
   }));
   const COUNTED = [0, 1, 2, 3, 4];
   const widths = COUNTED.map((col) => widest([...headers.values()].map((h) => h[col])));
@@ -349,9 +336,9 @@ export function renderText(d) {
         .map((col) => cells[col].padEnd(widths[col]))
         .concat(cells[5])
         .join('  '));
-      // The finished pieces are counted in the header, not listed.
+      // The merged pieces are counted in the header, not listed.
       for (const i of outOf(p)) {
-        lines.push(`  ${`#${i.number}`.padEnd(numW)} ${cut(i.title).padEnd(tw)}  ${statusWords(i.status)}`);
+        lines.push(`  ${`#${i.number}`.padEnd(numW)} ${cut(i.title).padEnd(tw)}  ${i.status}`);
       }
       for (const job of p.jobs ?? []) {
         const log = job.log ? `, log ${homeAsTilde(job.log)}` : '';
@@ -409,19 +396,21 @@ const SEARCH = 'A standing page for software projects. For each project it shows
 const FONTS = 'https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600&family=Barlow:wght@400;500;600&display=swap';
 
 // Neutrals lean slightly toward the pine accent. The three status colours:
-// finished (deep pine), waiting on his look (ochre), building (slate).
+// merged (deep pine), waiting on his look (ochre), building (slate).
 const LIGHT = {
   bg: '#f4f6f5', ink: '#18211d', muted: '#536059', rule: '#d5ddd8', accent: '#1c6a4e',
-  'st-finished': '#237a55', 'st-look': '#c98418', 'st-building': '#8592a3',
+  'st-merged': '#237a55', 'st-look': '#c98418', 'st-building': '#8592a3',
 };
 const DARK = {
   bg: '#121816', ink: '#e4ebe7', muted: '#9aa8a1', rule: '#2b3531', accent: '#7fcfa8',
-  'st-finished': '#56c08f', 'st-look': '#e0a03c', 'st-building': '#66748a',
+  'st-merged': '#56c08f', 'st-look': '#e0a03c', 'st-building': '#66748a',
 };
 const tokens = (palette) => Object.entries(palette).map(([name, value]) => `--${name}: ${value};`).join(' ');
 
-/** Each status's class, the token it colours with, and its words. */
-const STATUS_TOKENS = { finished: 'finished', 'to-look': 'look', building: 'building', planned: 'building' };
+/** Each status's class, and the token it colours with: stale in the building grey. */
+const STATUS_TOKENS = { merged: 'merged', 'to-look': 'look', building: 'building', stale: 'building' };
+/** Each status's class: waiting on you is the to-look one. */
+const STATUS_CLASS = { merged: 'merged', 'waiting on you': 'to-look', building: 'building', stale: 'stale' };
 
 const STYLE = `
 :root { color-scheme: light; ${tokens(LIGHT)}
@@ -496,26 +485,26 @@ function needsYouSection(d) {
 }
 
 const MAX_SEGMENTS = 24;
-const statusClass = (status) => (Object.hasOwn(STATUS_TOKENS, statusOf(status)) ? statusOf(status) : 'building');
+const statusClass = (status) => (Object.hasOwn(STATUS_CLASS, status) ? STATUS_CLASS[status] : 'building');
 
 /**
  * The release's bar and its caption, the caption also being the bar's label.
- * The bar is the pieces still out; a finished piece has no segment, only the count.
+ * The bar is the pieces still out; a merged piece has no segment, only the count.
  */
 function progressBlock(p) {
-  const { building, waiting, finished } = progressOf(p);
+  const { building, waiting, merged } = progressOf(p);
   const out = outOf(p);
-  if (out.length === 0 && finished === 0) {
+  if (out.length === 0 && merged === 0) {
     return '<div class="progress"><div class="bar empty" role="img" aria-label="Nothing in progress"></div>'
       + '<p class="caption">Nothing in progress</p></div>';
   }
-  const done = finished ? `◆ ${finished} finished` : '';
+  const done = merged ? `◆ ${merged} merged` : '';
   if (out.length === 0) {
-    // Everything is finished: no bar; ready only when standing called it so.
+    // Everything is merged: no bar; ready only when standing called it so.
     const ready = (p.needsYou ?? []).some((n) => n.number === null);
     return `<div class="progress"><p class="caption${ready ? ' ready' : ''}">${esc(ready ? `${done}: ready to ship on your yes` : done)}</p></div>`;
   }
-  const caption = [building && `${building} building`, waiting && `${waiting} ${statusWords('to-look')}`, done]
+  const caption = [building && `${building} building`, waiting && `${waiting} waiting on you`, done]
     .filter(Boolean).join(' · ');
   let segs;
   if (out.length <= MAX_SEGMENTS) {
@@ -555,10 +544,10 @@ function projectSection(p, year) {
       : '<p class="live">Nothing shipped yet</p>');
     parts.push(progressBlock(p));
     if (p.items.length > 0) {
-      // The pieces still out, then the finished ones under them.
-      parts.push(`<ul class="rows">\n${[...outOf(p), ...finishedOf(p)].map((i) => `<li class="row"><span class="num">${issueRef(i.number, i.url)}</span>`
+      // The pieces still out, then the merged ones under them.
+      parts.push(`<ul class="rows">\n${[...outOf(p), ...mergedOf(p)].map((i) => `<li class="row"><span class="num">${issueRef(i.number, i.url)}</span>`
         + `<span class="title">${esc(i.title)}</span>`
-        + `<span class="chip st-${statusClass(i.status)}">${esc(statusWords(i.status))}</span></li>`).join('\n')}\n</ul>`);
+        + `<span class="chip st-${statusClass(i.status)}">${esc(i.status)}</span></li>`).join('\n')}\n</ul>`);
     }
     if (p.jobs?.length) parts.push(jobsList(p));
   }

@@ -10,7 +10,7 @@ import { developAhead, tempRepo } from './helpers.mjs';
 
 const FILE = '.claude/dev-toolkit.json';
 /** A managed project's settings from before it had develop, as main still holds them. `project` tells the copies apart: `toolkit` is no longer read. */
-const OLD = { toolkit: '0.6.0', project: 'Portal on main', repo: 'o/n', level: 'managed', commands: { check: 'npm test' } };
+const OLD = { toolkit: '0.6.0', project: 'Portal on main', repo: 'o/n', commands: { check: 'npm test' } };
 /** The same project's settings after its refresh, as origin/develop holds them. */
 const NEW = { ...OLD, toolkit: '0.7.0', project: 'Portal on develop', branches: { main: 'main', develop: 'develop' } };
 
@@ -74,7 +74,7 @@ test("origin/develop's copy is passed over when it is broken or names no develop
     '{ not json',
     JSON.stringify(OLD),
     JSON.stringify({ ...NEW, branches: { develop: 'next' } }),
-    JSON.stringify({ ...NEW, level: 'odd' }),
+    JSON.stringify({ ...NEW, builders: 0 }),
   ];
   for (const copy of copies) {
     const repo = repoWith();
@@ -146,42 +146,7 @@ test("git failing gives the folder's own", () => {
   assert.equal(projectFile(repo.dir, DEVELOP_REF, 'CLAUDE.md', never), null);
 });
 
-/** The same project after it moved over on develop: split, with its acronym. */
-const MOVED = { ...NEW, project: 'Portal moved', roles: 'split', acronym: 'Devkit' };
-
-test("origin/develop's split settings are read where the folder's are not split, though they name develop", () => {
-  const repo = repoWith({ ...NEW, project: 'Portal, its own file' });
-  developAhead(repo, { [FILE]: MOVED });
-  const { settings, ref } = projectSettings(repo.dir);
-  assert.equal(ref, DEVELOP_REF);
-  assert.equal(settings.roles, 'split');
-  assert.equal(settings.acronym, 'Devkit');
-});
-
-test("origin/develop's split settings are read where the folder's name no develop, or are missing, though the copy names none", () => {
-  const { branches, ...namingNone } = MOVED;
-  for (const own of [OLD, null]) {
-    const repo = repoWith(own);
-    developAhead(repo, { [FILE]: namingNone });
-    const { settings, ref } = projectSettings(repo.dir);
-    assert.equal(ref, DEVELOP_REF, JSON.stringify(own));
-    assert.equal(settings.acronym, 'Devkit');
-  }
-});
-
-test("the folder's own split settings win, and a broken split copy is passed over", () => {
-  let repo = repoWith({ ...MOVED, acronym: 'Own' });
-  developAhead(repo, { [FILE]: { ...MOVED, acronym: 'There' } });
-  assert.equal(projectSettings(repo.dir).ref, null);
-  assert.equal(projectSettings(repo.dir).settings.acronym, 'Own');
-
-  repo = repoWith({ ...NEW, project: 'Portal, its own file' });
-  developAhead(repo, { [FILE]: { ...MOVED, builders: 0 } });
-  assert.equal(projectSettings(repo.dir).ref, null);
-  assert.equal(projectSettings(repo.dir).settings.roles, 'release-manager');
-});
-
-test('a plain folder with release-manager settings naming develop still never asks git', () => {
+test('a plain folder with settings naming develop never asks git', () => {
   const plain = mkdtempSync(join(tmpdir(), 'devkit plain '));
   dirs.push(plain);
   write(plain, FILE, NEW);

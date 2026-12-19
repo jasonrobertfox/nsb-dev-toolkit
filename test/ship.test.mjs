@@ -7,20 +7,22 @@ import { develop } from '../plugins/devkit/scripts/develop.mjs';
 import { ship } from '../plugins/devkit/scripts/ship.mjs';
 import { setState } from '../plugins/devkit/scripts/lib/work.mjs';
 import { run } from '../plugins/devkit/scripts/lib/run.mjs';
-import { commitOn, ghFake, moveOver, piece, project } from './helpers.mjs';
+import { install } from '../plugins/devkit/scripts/git-hook.mjs';
+import { asToolkitPush } from '../plugins/devkit/scripts/lib/protected-push.mjs';
+import { commitOn, fakeExec, ghFake, piece, project } from './helpers.mjs';
 
 /** A stand-in for the check and the project's shell commands, answering per command; every call recorded. */
 function shell(answers = {}) {
   const calls = [];
-  /** For each command, the DEVKIT_ROLE it was run with, if any. */
-  const roles = {};
+  /** For each command, the DEVKIT_PUSH it was run with, if any. */
+  const pushes = {};
   const runShell = (command, cwd, opts) => {
     calls.push(command);
-    roles[command] = opts?.env?.DEVKIT_ROLE;
+    pushes[command] = opts?.env?.DEVKIT_PUSH;
     return { ok: answers[command] ?? true };
   };
   runShell.calls = calls;
-  runShell.roles = roles;
+  runShell.pushes = pushes;
   return runShell;
 }
 
@@ -40,12 +42,12 @@ function onMain(p, files, message) {
   p.git('commit', '-q', '-m', message);
 }
 
-/** Commit `files` in a checkout and push its branch. */
+/** Commit `files` in the release checkout, on no branch, and push them to origin's develop. */
 function inTree(tree, files, message) {
   for (const [file, text] of Object.entries(files)) writeFileSync(join(tree, file), text);
   run('git', ['add', '-A'], { cwd: tree });
   run('git', ['commit', '-q', '-m', message], { cwd: tree });
-  run('git', ['push', '-q', 'origin', 'HEAD'], { cwd: tree });
+  run('git', ['push', '-q', 'origin', 'HEAD:refs/heads/develop'], { cwd: tree });
 }
 
 /** A managed project with a tag v0.1.0 on main, a package.json, and a finished piece on develop whose check passed. */
@@ -60,7 +62,7 @@ function releaseReady({ extra = {} } = {}) {
   p.git('checkout', '-q', 'main');
   commitOn(p.dir, 'develop', { 'bills.txt': 'bills\n' }, 'The bills list.\n\nReports: #12');
   p.git('push', '-q', 'origin', 'develop');
-  const tree = develop(p.dir, {}).worktree;
+  const tree = develop(p.dir).worktree;
   run('git', ['merge', '-q', '--ff-only', 'origin/develop'], { cwd: tree });
   check(tree, { dataDir: p.data, runCommand: () => ({ ok: true }) });
   return { ...p, tree };
@@ -79,6 +81,17 @@ test('a release: version commit on develop, main fast-forwarded, both pushed, ta
   assert.ok(exec.calls.some((c) => c.startsWith('gh release create v0.2.0 --repo o/n')), exec.calls.join('\n'));
   assert.ok(exec.calls.some((c) => c.startsWith('gh issue close 12 --repo o/n')), exec.calls.join('\n'));
   assert.deepEqual(done.shipped, [1, 12]);
+  assert.ok(exec.calls.includes('gh api repos/o/n/milestones --jq .[] | [.number, .title] | @tsv'), 'its milestone is looked for');
+  // The version commit keeps the commit message's form: it reports the issues it ships.
+  assert.equal(run('git', ['log', '-1', '--format=%B', 'refs/heads/main'], { cwd: p.bare }).trim(), 'The version is 0.2.0.\n\nReports: #1, #12');
+});
+
+test('the release\'s milestone is closed, in every project', () => {
+  const p = releaseReady();
+  const gh = fakeExec({ 'gh api repos/o/n/milestones --jq': '4\tv0.2.0\n5\tv0.3.0', gh: '' });
+  const exec = (cmd, args, opts) => (cmd === 'gh' ? gh(cmd, args, opts) : run(cmd, args, opts));
+  ship(p.dir, p.data, { exec, runShell: shell(), runCheck: shell() });
+  assert.ok(gh.calls.includes('gh api -X PATCH repos/o/n/milestones/4 -f state=closed'), gh.calls.join('\n'));
 });
 
 test('a code commit on develop since its last passing check earns the check, and a failure stops before anything moves', () => {
@@ -105,7 +118,7 @@ test('a CHANGELOG commit since the check is allowed, with no second run', () => 
 test('a patch ships from main and is merged back into develop and checked', () => {
   const p = releaseReady();
   const w = piece(p, 'fix/14-total', { base: 'main', issues: [14] });
-  w.git('push', '-q', '-u', 'origin', 'fix/14-total');
+  run('git', ['push', '-q', '-u', 'origin', 'fix/14-total'], { cwd: w.tree, ...asToolkitPush('hand-over.mjs') });
   setState(p.data, 'o/n', 'fix/14-total', 'handed-over');
   const runCheck = shell();
   const done = ship(p.dir, p.data, { branch: 'fix/14-total', exec: ghFake(), runShell: shell(), runCheck });
@@ -117,32 +130,43 @@ test('a patch ships from main and is merged back into develop and checked', () =
   assert.equal(originRef(p, 'refs/heads/fix/14-total'), null, 'the patch is swept');
 });
 
+test("a patch's pull request into main, a draft, is closed once main is pushed, saying the version, unless GitHub marked it merged", () => {
+  const p = releaseReady();
+  const w = piece(p, 'fix/14-total', { base: 'main', issues: [14] });
+  run('git', ['push', '-q', '-u', 'origin', 'fix/14-total'], { cwd: w.tree, ...asToolkitPush('hand-over.mjs') });
+  setState(p.data, 'o/n', 'fix/14-total', 'handed-over');
+  const exec = ghFake({ gh: '', 'gh pr list': JSON.stringify([{ number: 9 }]) });
+  ship(p.dir, p.data, { branch: 'fix/14-total', exec, runShell: shell(), runCheck: shell() });
+  assert.ok(exec.calls.includes('gh pr list --repo o/n --head fix/14-total --base main --state open --json number'), exec.calls.join('\n'));
+  assert.ok(exec.calls.includes('gh pr close 9 --repo o/n --comment Shipped in v0.1.1.'), exec.calls.join('\n'));
+
+  const q = releaseReady();
+  const v = piece(q, 'fix/15-tax', { base: 'main', issues: [15] });
+  run('git', ['push', '-q', '-u', 'origin', 'fix/15-tax'], { cwd: v.tree, ...asToolkitPush('hand-over.mjs') });
+  const merged = ghFake({ gh: '', 'gh pr list': '[]' });
+  ship(q.dir, q.data, { branch: 'fix/15-tax', exec: merged, runShell: shell(), runCheck: shell() });
+  assert.equal(merged.calls.some((c) => c.startsWith('gh pr close')), false, 'GitHub marked it merged: nothing to close');
+});
+
 test('a patch runs commands.patch where the project names one, else commands.ship', () => {
   const p = releaseReady({ extra: { commands: { check: 'npm test', ship: 'npm run ship', patch: 'npm run patch' } } });
   const w = piece(p, 'fix/14-total', { base: 'main', issues: [14] });
-  w.git('push', '-q', '-u', 'origin', 'fix/14-total');
+  run('git', ['push', '-q', '-u', 'origin', 'fix/14-total'], { cwd: w.tree, ...asToolkitPush('hand-over.mjs') });
   setState(p.data, 'o/n', 'fix/14-total', 'handed-over');
   const runShell = shell();
   ship(p.dir, p.data, { branch: 'fix/14-total', exec: ghFake(), runShell, runCheck: shell() });
   assert.deepEqual(runShell.calls, ['npm run patch']);
 });
 
-test('a basics ship that needs a merge commit checks it before main is pushed', () => {
-  const p = project({ develop: false, level: 'basics' });
+test('a project with no develop is sent to refresh.mjs --pr, with or without --branch, and nothing moves', () => {
+  const p = project({ develop: false });
   const w = piece(p, 'feat/12-bills', { base: 'main', issues: [12] });
-  w.git('push', '-q', '-u', 'origin', 'feat/12-bills');
-  onMain(p, { 'other.txt': 'other\n' }, 'Other work.\n\nReports: #2');
-  p.git('push', '-q', 'origin', 'main');
+  run('git', ['push', '-q', '-u', 'origin', 'feat/12-bills'], { cwd: w.tree, ...asToolkitPush('hand-over.mjs') });
   const main = originRef(p, 'refs/heads/main');
-  assert.throws(() => ship(p.dir, p.data, { branch: 'feat/12-bills', exec: ghFake(), runShell: shell(), runCheck: shell({ 'npm test': false }) }), /check failed/);
-  assert.equal(originRef(p, 'refs/heads/main'), main, 'nothing pushed');
-  inTree(w.tree, { 'fix.txt': 'fixed\n' }, 'The fix for the failing check.\n\nReports: #12');
-  w.git('push', '-q', 'origin', 'feat/12-bills');
-  const runCheck = shell();
-  const done = ship(p.dir, p.data, { branch: 'feat/12-bills', kind: 'release', exec: ghFake(), runShell: shell(), runCheck });
-  assert.deepEqual(runCheck.calls, ['npm test']);
-  assert.equal(done.version, 'v0.1.0');
-  assert.equal(run('git', ['rev-list', '--count', '--merges', 'refs/heads/main'], { cwd: p.bare }), '1');
+  for (const branch of [undefined, 'feat/12-bills']) {
+    assert.throws(() => ship(p.dir, p.data, { branch, exec: ghFake(), runShell: shell(), runCheck: shell() }), /no develop branch: run refresh\.mjs --pr/);
+  }
+  assert.equal(originRef(p, 'refs/heads/main'), main);
 });
 
 test('a failing commands.live stops before the tag', () => {
@@ -207,59 +231,46 @@ test('a release stops before anything is pushed when main holds work develop lac
   assert.equal(originRef(p, 'refs/heads/develop'), before);
 });
 
-test('with --as its pushes and the ship command run as the release role holder, through the push guard\'s hook', () => {
+test('with the push guard\'s hook in the clone, its pushes and the ship command carry DEVKIT_PUSH', () => {
   const p = releaseReady();
-  moveOver(p);
+  install(p.dir);
   check(p.tree, { dataDir: p.data, runCommand: () => ({ ok: true }) });
   const runShell = shell();
-  const done = ship(p.dir, p.data, { as: 'integrator-1', exec: ghFake(), runShell, runCheck: shell() });
+  const done = ship(p.dir, p.data, { exec: ghFake(), runShell, runCheck: shell() });
   assert.equal(done.version, 'v0.2.0');
   assert.equal(originRef(p, 'refs/heads/main'), originRef(p, 'refs/heads/develop'), 'main is develop');
   assert.equal(originRef(p, 'refs/tags/v0.2.0^{commit}'), originRef(p, 'refs/heads/main'));
-  assert.equal(runShell.roles['npm run ship'], 'integrator-1', 'the ship command may push a live branch itself');
-  assert.equal(runShell.roles['npm run live'], undefined, 'the live check is not given the role');
+  assert.equal(runShell.pushes['npm run ship'], 'ship.mjs', 'the ship command may push a live branch itself');
+  assert.equal(runShell.pushes['npm run live'], undefined, 'the live check is not given it');
 });
 
-test('in a moved project it refuses anyone but the release role holder before anything moves; a dry run is not refused', () => {
-  const p = releaseReady();
-  moveOver(p);
-  const mainBefore = originRef(p, 'refs/heads/main');
-  const go = (as, more = {}) => ship(p.dir, p.data, { as, exec: ghFake(), runShell: shell(), runCheck: shell(), ...more });
-  assert.throws(() => go(undefined), /run this with --as <id>/);
-  assert.throws(() => go('architect-1'), /architect-1 does not hold the release role/);
-  assert.throws(() => go('architect-1', { branch: 'fix/20-typo' }), /architect-1 does not hold the release role/);
-  assert.equal(originRef(p, 'refs/heads/main'), mainBefore, 'nothing shipped');
-  assert.equal(go(undefined, { dryRun: true }).version, 'v0.2.0');
-});
-
-test('a patch runs commands.patch, and its merge back into develop, as the release role holder', () => {
+test('a patch runs commands.patch, and its merge back into develop, carrying DEVKIT_PUSH', () => {
   const p = releaseReady({ extra: { commands: { check: 'npm test', ship: 'npm run ship', patch: 'npm run patch' } } });
-  moveOver(p);
+  install(p.dir);
   const fix = piece(p, 'fix/20-typo', { base: 'main', issues: [20] });
-  fix.git('push', '-q', '-u', 'origin', 'fix/20-typo');
+  run('git', ['push', '-q', '-u', 'origin', 'fix/20-typo'], { cwd: fix.tree, ...asToolkitPush('hand-over.mjs') });
   setState(p.data, 'o/n', 'fix/20-typo', 'handed-over');
   const runShell = shell();
-  ship(p.dir, p.data, { branch: 'fix/20-typo', as: 'integrator-1', exec: ghFake(), runShell, runCheck: shell() });
-  assert.equal(runShell.roles['npm run patch'], 'integrator-1');
+  ship(p.dir, p.data, { branch: 'fix/20-typo', exec: ghFake(), runShell, runCheck: shell() });
+  assert.equal(runShell.pushes['npm run patch'], 'ship.mjs');
   assert.equal(originRef(p, 'refs/heads/main'), p.git('rev-parse', 'main'));
   assert.ok(run('git', ['merge-base', '--is-ancestor', 'refs/heads/main', 'refs/heads/develop'], { cwd: p.bare }) === '', 'main is merged back into develop');
 });
 
-test('split: a release ships from the Integrator\'s checkout, on no branch, and a patch merges back into develop there', () => {
+test('a release ships from the release checkout, on no branch, and a patch merges back into develop there', () => {
   const p = releaseReady();
-  moveOver(p);
-  check(p.tree, { dataDir: p.data, runCommand: () => ({ ok: true }) });
-  const done = ship(p.dir, p.data, { as: 'integrator-1', exec: ghFake(), runShell: shell(), runCheck: shell() });
-  const integrate = join(p.dir, '.claude', 'worktrees', 'integrate');
-  assert.throws(() => run('git', ['symbolic-ref', '-q', 'HEAD'], { cwd: integrate }), 'the Integrator\'s checkout holds no branch');
+  install(p.dir);
+  const done = ship(p.dir, p.data, { exec: ghFake(), runShell: shell(), runCheck: shell() });
+  const release = join(p.dir, '.claude', 'worktrees', 'release');
+  assert.throws(() => run('git', ['symbolic-ref', '-q', 'HEAD'], { cwd: release }), 'the release checkout holds no branch');
   assert.equal(done.version, 'v0.2.0');
   assert.equal(originRef(p, 'refs/heads/main'), originRef(p, 'refs/heads/develop'), 'main is develop');
   assert.match(originFile(p, 'refs/heads/develop', 'package.json'), /"version": "0.2.0"/);
 
   const w = piece(p, 'fix/14-total', { base: 'main', issues: [14] });
-  w.git('push', '-q', '-u', 'origin', 'fix/14-total');
+  run('git', ['push', '-q', '-u', 'origin', 'fix/14-total'], { cwd: w.tree, ...asToolkitPush('hand-over.mjs') });
   setState(p.data, 'o/n', 'fix/14-total', 'handed-over');
-  const patch = ship(p.dir, p.data, { branch: 'fix/14-total', as: 'integrator-1', exec: ghFake(), runShell: shell(), runCheck: shell() });
+  const patch = ship(p.dir, p.data, { branch: 'fix/14-total', exec: ghFake(), runShell: shell(), runCheck: shell() });
   assert.equal(patch.version, 'v0.2.1');
   assert.deepEqual(patch.problems, []);
   assert.equal(originFile(p, 'refs/heads/develop', 'fix-14-total.txt'), 'fix/14-total', 'merged back into develop');

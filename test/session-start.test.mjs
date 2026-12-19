@@ -7,25 +7,25 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startLine } from '../plugins/devkit/hooks/session-start.mjs';
 import { install } from '../plugins/devkit/scripts/git-hook.mjs';
-import { recordArchitect, takeRole } from '../plugins/devkit/scripts/lib/role.mjs';
+import { recordArchitect } from '../plugins/devkit/scripts/lib/role.mjs';
 import { claim, workFile } from '../plugins/devkit/scripts/lib/work.mjs';
-import { filledSection } from '../plugins/devkit/scripts/lib/section.mjs';
+import { filledAgentsSection, filledSection } from '../plugins/devkit/scripts/lib/section.mjs';
+import { run } from '../plugins/devkit/scripts/lib/run.mjs';
 import { developAhead, tempRepo } from './helpers.mjs';
 
 const HOOK = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'devkit', 'hooks', 'session-start.mjs');
-const PLUGIN_VERSION = JSON.parse(readFileSync(
-  join(dirname(HOOK), '..', '.claude-plugin', 'plugin.json'), 'utf8',
-)).version;
 
 const settings = {
-  toolkit: '0.1.0', project: 'Portal', repo: 'o/n', level: 'managed', keepEfforts: [],
-  branches: { main: 'main', production: null },
+  project: 'Portal', repo: 'o/n', acronym: 'PT', keepEfforts: [],
+  branches: { main: 'main', develop: 'develop', production: null },
   commands: { check: 'npm test', ship: null, patch: null, rollback: null, live: null },
-  guard: { commands: [] }, counters: {}, devServer: null, shipping: 'light',
+  guard: { commands: [] }, devServer: null,
 };
-const basics = { ...settings, level: 'basics' };
-const holder = { sessionId: 'mgr', title: 'Release manager (v0.53.0)', since: '2026-12-09T10:00:00.000Z' };
-const base = { settings, role: null, sessionId: 'abc', unmerged: 0, isGitHubRepo: true };
+const architect = { sessionId: 'arch', title: 'PT Architect · RC v0.2.0', since: '2026-12-17T09:00:00.000Z', agent: 'claude' };
+const installed = { state: 'installed', inWorkTree: false };
+const base = { settings, sessionId: 'abc', isGitHubRepo: true, architect, hook: installed, installCommand: 'node git-hook.mjs install' };
+
+const MERGES = 'A work session merges its own pull request with finish.mjs; only ship.mjs pushes main.';
 
 const lineCount = (text) => text.trimEnd().split('\n').length;
 
@@ -43,71 +43,48 @@ test('a GitHub repo with no settings file: not on the toolkit, and how to adopt 
   assert.match(text, /Session id: abc/);
 });
 
-test('basics: the project and its level, and no release manager suggestion under two unmerged worktrees', () => {
-  for (const unmerged of [0, 1]) {
-    const text = startLine({ ...base, settings: basics, unmerged });
-    assert.match(text, /Portal/);
-    assert.match(text, /basics/);
-    assert.doesNotMatch(text, /start a release manager/);
-    assert.match(text, /Session id: abc/);
-  }
-});
-
-test('basics with two or more unmerged worktrees suggests a release manager', () => {
-  const text = startLine({ ...base, settings: basics, unmerged: 2 });
-  assert.match(text, /start a release manager/);
-  assert.match(text, /\b2\b/);
-});
-
-test('managed, this session holds the role: it is the release manager', () => {
-  const text = startLine({ ...base, role: holder, sessionId: 'mgr' });
-  assert.match(text, /Portal/);
-  assert.match(text, /managed/);
-  assert.match(text, /This session is the release manager/);
-  assert.match(text, /Session id: mgr/);
-  assert.doesNotMatch(text, /never pushes main/);
-});
-
-test('managed, another session holds it: the holder, never pushes main, and this session id', () => {
-  const text = startLine({ ...base, role: holder });
-  assert.match(text, /Release manager \(v0\.53\.0\)/);
-  assert.match(text, /never pushes main/);
-  assert.match(text, /Session id: abc/);
-});
-
-test('managed, no holder: nobody holds the role, and this session id', () => {
-  const text = startLine({ ...base });
-  assert.match(text, /No session holds the release manager role/);
-  assert.match(text, /Session id: abc/);
-});
-
-test('settings on any toolkit, or naming none, say nothing of the toolkit', () => {
-  const { toolkit, ...none } = settings;
-  for (const s of [basics, settings, { ...settings, toolkit: '0.0.1' }, none]) {
-    const text = startLine({ ...base, settings: s });
-    assert.doesNotMatch(text, /behind|toolkit \d|\/devkit:refresh/, text);
-  }
-});
-
 test('an invalid settings file: says it has problems and names the first', () => {
-  const text = startLine({ ...base, settings: null, settingsProblems: ['level is required', 'repo is wrong'] });
+  const text = startLine({ ...base, settings: null, settingsProblems: ['commands.check is required', 'repo is wrong'] });
   assert.match(text, /\.claude\/dev-toolkit\.json has problems/);
-  assert.match(text, /level is required/);
+  assert.match(text, /commands\.check is required/);
   assert.doesNotMatch(text, /repo is wrong/);
   assert.match(text, /Session id: abc/);
 });
 
-test('managed: names the open release, or says nothing of one when there is none', () => {
-  assert.match(startLine({ ...base, openRelease: 'release/v0.47.0' }), /Open release: release\/v0\.47\.0/);
-  assert.doesNotMatch(startLine({ ...base, openRelease: null }), /release\//);
-  assert.doesNotMatch(startLine({ ...base, settings: basics, openRelease: 'release/v0.47.0' }), /Open release/);
+test('a project: the acronym, the Architect, and once that a work session merges its own pull request', () => {
+  const text = startLine(base);
+  assert.match(text, /^devkit: Portal \(PT\) is on the toolkit\. The Architect is "PT Architect · RC v0\.2\.0"\.\n/);
+  assert.equal(text.split(MERGES).length, 2, 'said once');
+  assert.match(text, /Session id: abc/);
+  assert.doesNotMatch(text, /release role|release manager|Integrator|managed|basics|ships|git hook|behind|\/devkit:refresh/);
 });
 
-test('the level comes with how the project ships, light or full', () => {
-  assert.match(startLine({ ...base, settings: basics }), /basics level, ships light/);
-  assert.match(startLine({ ...base }), /managed, ships light/);
-  assert.match(startLine({ ...base, settings: { ...settings, shipping: 'full' }, role: holder }), /managed, ships full/);
-  assert.match(startLine({ ...base, settings: { ...basics, shipping: 'full' } }), /basics level, ships full/);
+test('a project not current with the toolkit gets one line saying so; a current one nothing', () => {
+  const old = startLine({ ...base, oldRules: true });
+  assert.equal(old.split('\n').filter((l) => l === 'This project is on the old toolkit rules: say refresh.').length, 1);
+  assert.doesNotMatch(startLine(base), /old toolkit rules/);
+  assert.doesNotMatch(startLine({ ...base, settings: null, oldRules: true }), /old toolkit rules/, 'a project not on the toolkit is told to adopt it');
+});
+
+test('no Architect recorded, and a session that is the Architect', () => {
+  const none = startLine({ ...base, architect: null });
+  assert.match(none, /No Architect is recorded\./);
+  assert.ok(none.includes(MERGES));
+  assert.match(startLine({ ...base, sessionId: 'arch' }), /This session is the Architect\./);
+});
+
+test('a git hook missing or out of date gets one line with the install command; installed says nothing of it', () => {
+  const missing = startLine({ ...base, hook: { state: 'not installed', inWorkTree: false } });
+  assert.match(missing, /The push guard's git hook is not in this clone: node git-hook\.mjs install\n/);
+  assert.match(startLine({ ...base, hook: { state: 'another pre-push', inWorkTree: false } }), /is not in this clone: node git-hook\.mjs install/);
+  assert.match(startLine({ ...base, hook: { state: 'out of date', inWorkTree: false } }), /The push guard's git hook in this clone is out of date: node git-hook\.mjs install\n/);
+  assert.match(startLine({ ...base, hook: { state: 'not installed', inWorkTree: true } }), /cannot go in this clone: git's hooks folder is inside the project/);
+  assert.doesNotMatch(startLine({ ...base, hook: null }), /git hook/);
+});
+
+test('names the open release, or says nothing of one when there is none', () => {
+  assert.match(startLine({ ...base, openRelease: 'develop, 2 commits not on main yet' }), /Open release: develop, 2 commits not on main yet\n/);
+  assert.doesNotMatch(startLine({ ...base, openRelease: null }), /Open release/);
 });
 
 const bills = { branch: 'feat/12-bills', paths: ['src/bills'], state: 'building' };
@@ -147,11 +124,8 @@ test('every case is seven lines at most', () => {
   const cases = [
     { ...base, settings: null },
     { ...base, settings: null, settingsProblems: ['x'] },
-    { ...base, settings: { ...basics, toolkit: '0.0.1' }, unmerged: 5 },
-    { ...base, settings: { ...settings, toolkit: '0.0.1' }, role: holder, openRelease: 'release/v0.1.0' },
-    { ...base, settings: { ...settings, toolkit: '0.0.1' }, role: holder, sessionId: 'mgr', openRelease: 'release/v0.1.0' },
-    { ...base, settings: { ...settings, toolkit: '0.0.1' }, openRelease: 'release/v0.1.0' },
-    { ...base, settings: { ...settings, toolkit: '0.0.1', shipping: 'full' }, openRelease: 'release/v0.1.0' },
+    { ...base, openRelease: 'develop, 1 commit not on main yet', hook: { state: 'out of date', inWorkTree: false }, oldRules: true },
+    { ...base, architect: null, openRelease: 'release/v0.1.0' },
   ];
   const work = [bills, login, bills, login, bills];
   for (const input of cases) assert.ok(lineCount(startLine({ ...input, work })) <= 7, startLine({ ...input, work }));
@@ -175,16 +149,15 @@ function writeSettings(dir, obj) {
   writeFileSync(join(dir, '.claude', 'dev-toolkit.json'), typeof obj === 'string' ? obj : JSON.stringify(obj));
 }
 
-/** A repo whose origin is on GitHub, with origin/main known locally. */
-function gitHubRepo(level) {
+/** The settings file of a project on the toolkit, naming develop. */
+const SETTINGS_FILE = { project: 'Portal', repo: 'o/n', commands: { check: 'npm test' }, branches: { develop: 'develop' } };
+
+/** A repo whose origin is on GitHub, with origin/main known locally, and settings (none when `settingsFile` is null). */
+function gitHubRepo(settingsFile = SETTINGS_FILE) {
   const repo = tempRepo();
   repo.git('remote', 'add', 'origin', 'https://github.com/o/n.git');
   repo.git('update-ref', 'refs/remotes/origin/main', 'HEAD');
-  if (level) {
-    writeSettings(repo.dir, {
-      toolkit: PLUGIN_VERSION, project: 'Portal', repo: 'o/n', level, commands: { check: 'npm test' },
-    });
-  }
+  if (settingsFile) writeSettings(repo.dir, settingsFile);
   return { ...repo, data: tempDir('devkit data ') };
 }
 
@@ -239,46 +212,8 @@ test('the hook says a GitHub repo with no settings file is not on the toolkit', 
   assert.match(text, /Session id: abc/);
 });
 
-test('the hook gives the basics level, and suggests a release manager for two unmerged worktrees', () => {
-  const { dir, data, git } = gitHubRepo('basics');
-  let text = says(hook(data, start(dir)));
-  assert.match(text, /Portal/);
-  assert.match(text, /basics level, ships light/);
-  assert.doesNotMatch(text, /start a release manager/);
-  assert.doesNotMatch(text, /behind/);
-  assert.match(text, /Session id: abc/);
-
-  for (const name of ['feat/1-a', 'feat/2-b']) {
-    const at = join(tempDir('devkit worktree '), 'tree');
-    git('worktree', 'add', '-q', '-b', name, at);
-    spawnSync('git', ['commit', '-q', '--allow-empty', '-m', `Work on ${name}`], { cwd: at });
-  }
-  // a third worktree with nothing origin/main lacks does not count
-  git('worktree', 'add', '-q', '-b', 'feat/3-c', join(tempDir('devkit worktree '), 'tree'));
-  text = says(hook(data, start(dir)));
-  assert.match(text, /start a release manager/);
-  assert.match(text, /\b2\b/);
-});
-
-test('the hook tells the holder it is the release manager', () => {
-  const { dir, data } = gitHubRepo('managed');
-  takeRole(data, 'o/n', { sessionId: 'mgr', title: 'Release manager (v0.53.0)' });
-  const text = says(hook(data, start(dir, 'mgr')));
-  assert.match(text, /This session is the release manager/);
-  assert.match(text, /Session id: mgr/);
-});
-
-test('the hook tells another session who holds the role and that it never pushes main', () => {
-  const { dir, data } = gitHubRepo('managed');
-  takeRole(data, 'o/n', { sessionId: 'mgr', title: 'Release manager (v0.53.0)' });
-  const text = says(hook(data, start(dir, 'abc')));
-  assert.match(text, /Release manager \(v0\.53\.0\)/);
-  assert.match(text, /never pushes main/);
-  assert.match(text, /Session id: abc/);
-});
-
 test('the hook names the open release from local and remote-tracking refs, the highest winning', () => {
-  const { dir, data, git } = gitHubRepo('managed');
+  const { dir, data, git } = gitHubRepo();
   assert.doesNotMatch(says(hook(data, start(dir))), /Open release/);
 
   git('branch', 'release/v0.2.0');
@@ -295,61 +230,55 @@ test('the hook names the open release from local and remote-tracking refs, the h
 });
 
 test('the hook names a release known only as origin/release/v0.3.0', () => {
-  const { dir, data, git } = gitHubRepo('managed');
+  const { dir, data, git } = gitHubRepo();
   git('update-ref', 'refs/remotes/origin/release/v0.3.0', 'HEAD');
   assert.match(says(hook(data, start(dir))), /Open release: release\/v0\.3\.0\n/);
 });
 
-test('the hook does not count main or production worktrees as unmerged', () => {
-  const { dir, data, git } = gitHubRepo(null);
-  writeSettings(dir, {
-    toolkit: PLUGIN_VERSION, project: 'Portal', repo: 'o/n', level: 'basics', commands: { check: 'x' },
-    branches: { main: 'main', production: 'production' },
-  });
-  git('commit', '-q', '--allow-empty', '-m', 'Local main ahead of origin/main');
-  const production = join(tempDir('devkit worktree '), 'tree');
-  git('worktree', 'add', '-q', '-b', 'production', production);
-  spawnSync('git', ['commit', '-q', '--allow-empty', '-m', 'On production'], { cwd: production });
-  const feature = join(tempDir('devkit worktree '), 'tree');
-  git('worktree', 'add', '-q', '-b', 'feat/1-a', feature);
-  spawnSync('git', ['commit', '-q', '--allow-empty', '-m', 'Feature work'], { cwd: feature });
-  assert.doesNotMatch(says(hook(data, start(dir))), /start a release manager/);
-});
+const OLD = 'This project is on the old toolkit rules: say refresh.';
+/** A project current with the toolkit on local files: its settings, both sections and the git hooks. */
+function currentRepo() {
+  const repo = gitHubRepo();
+  const filled = { ...SETTINGS_FILE, branches: { main: 'main', develop: 'develop', production: null } };
+  writeSettings(repo.dir, filled);
+  writeFileSync(join(repo.dir, 'CLAUDE.md'), `# Portal\n\n${filledSection(filled)}`);
+  writeFileSync(join(repo.dir, 'AGENTS.md'), filledAgentsSection(filled));
+  install(repo.dir);
+  return repo;
+}
 
-test('the hook still prints when the role file cannot be read', () => {
-  const { dir, data } = gitHubRepo('managed');
-  mkdirSync(join(data, 'roles', 'o__n.json'), { recursive: true });
-  const text = says(hook(data, start(dir)));
-  assert.match(text, /No session holds the release manager role/);
-  assert.match(text, /Session id: abc/);
-});
-
-test('the hook says when nobody holds the role', () => {
-  const { dir, data } = gitHubRepo('managed');
-  const text = says(hook(data, start(dir, 'abc')));
-  assert.match(text, /managed, ships light/);
-  assert.match(text, /No session holds the release manager role/);
-  assert.match(text, /Session id: abc/);
-});
-
-test('the hook says nothing of the toolkit for settings on an old one, or a section that differs from the template', () => {
-  const { dir, data } = gitHubRepo(null);
-  writeSettings(dir, { toolkit: '0.0.1', project: 'Portal', repo: 'o/n', level: 'basics', commands: { check: 'x' } });
-  writeFileSync(join(dir, 'CLAUDE.md'), '# Portal\n\n<!-- devkit:start -->\n- An older rule.\n<!-- devkit:end -->\n');
-  assert.doesNotMatch(says(hook(data, start(dir))), /behind|toolkit \d|\/devkit:refresh/);
+test('the hook says, from local files only, when the project is on the old toolkit rules: refresh would change it, or the rules check names a line', () => {
+  const current = currentRepo();
+  assert.doesNotMatch(says(hook(current.data, start(current.dir))), /old toolkit rules/);
+  // A section that differs from the template.
+  const lagging = currentRepo();
+  writeFileSync(join(lagging.dir, 'CLAUDE.md'), '# Portal\n\n<!-- devkit:start -->\n- An older rule.\n<!-- devkit:end -->\n');
+  assert.ok(says(hook(lagging.data, start(lagging.dir))).includes(`${OLD}\n`));
+  // Settings with keys refresh takes out.
+  const dropped = currentRepo();
+  writeSettings(dropped.dir, { ...SETTINGS_FILE, branches: { main: 'main', develop: 'develop', production: null }, roles: 'split', level: 'managed' });
+  assert.ok(says(hook(dropped.data, start(dropped.dir))).includes(OLD));
+  // A line the rules check names.
+  const retired = currentRepo();
+  writeFileSync(join(retired.dir, 'CLAUDE.local.md'), 'Ask the release manager.\n');
+  assert.ok(says(hook(retired.data, start(retired.dir))).includes(OLD));
+  // The git hooks missing.
+  const unhooked = currentRepo();
+  run('git', ['config', 'core.hooksPath', join(tempDir('devkit hooks '), 'none')], { cwd: unhooked.dir });
+  assert.ok(says(hook(unhooked.data, start(unhooked.dir))).includes(OLD));
 });
 
 test('the hook writes no record of the session', () => {
-  const { dir, data } = gitHubRepo('basics');
+  const { dir, data } = gitHubRepo();
   says(hook(data, start(dir)));
   assert.equal(existsSync(join(data, 'sessions')), false);
 });
 
 test('the hook names the first problem of an invalid settings file and exits 0', () => {
   const { dir, data } = gitHubRepo(null);
-  writeSettings(dir, { toolkit: '0.1.0', project: 'Portal', repo: 'o/n', commands: { check: 'x' } });
+  writeSettings(dir, { project: 'Portal', repo: 'o/n' });
   let text = says(hook(data, start(dir)));
-  assert.match(text, /\.claude\/dev-toolkit\.json has problems: level is required/);
+  assert.match(text, /\.claude\/dev-toolkit\.json has problems: commands\.check is required/);
   assert.match(text, /Session id: abc/);
 
   writeSettings(dir, '{ "toolkit": ');
@@ -358,9 +287,9 @@ test('the hook names the first problem of an invalid settings file and exits 0',
 });
 
 test('the hook reads its project from a cwd inside the repo', () => {
-  const { dir, data } = gitHubRepo('managed');
+  const { dir, data } = gitHubRepo();
   const text = says(hook(data, start(join(dir, '.claude'))));
-  assert.match(text, /No session holds/);
+  assert.match(text, /^devkit: Portal \(P\) is on the toolkit\./);
 });
 
 test('the hook prints nothing and exits 0 on garbage or missing input', () => {
@@ -368,7 +297,7 @@ test('the hook prints nothing and exits 0 on garbage or missing input', () => {
   quiet(hook(data, 'not json {'));
   quiet(hook(data, ''));
   quiet(hook(data, 'null'));
-  const { dir } = gitHubRepo('managed');
+  const { dir } = gitHubRepo();
   const noData = spawnSync(process.execPath, [HOOK], { input: JSON.stringify(start(dir)), encoding: 'utf8' });
   quiet(noData);
 });
@@ -380,7 +309,7 @@ test('the hook never calls the network: no gh in its source, and git runs no rem
   assert.doesNotMatch(source, /['"`]gh['"`]/);
 
   // git: every git command the hook runs is traced, and none reaches a remote.
-  const { dir, data, git } = gitHubRepo('basics');
+  const { dir, data, git } = gitHubRepo();
   git('worktree', 'add', '-q', '-b', 'feat/1-a', join(tempDir('devkit worktree '), 'tree'));
   const trace = join(tempDir('devkit trace '), 'git trace.txt');
   says(hook(data, start(dir), { ...process.env, GIT_TRACE: trace }));
@@ -390,7 +319,7 @@ test('the hook never calls the network: no gh in its source, and git runs no rem
 });
 
 test('the hook names the work in flight from the board, leaving out its own branch', () => {
-  const { dir, data, git } = gitHubRepo('managed');
+  const { dir, data, git } = gitHubRepo();
   assert.doesNotMatch(says(hook(data, start(dir))), /In flight/);
   claim(data, 'o/n', { branch: 'feat/12-bills', sessionId: null, title: '#12 Bills', issues: [12], paths: ['src/bills'] });
   claim(data, 'o/n', { branch: 'fix/14-login', sessionId: 'x', title: '#14 Login', issues: [14], paths: [] });
@@ -404,7 +333,7 @@ test('the hook names the work in flight from the board, leaving out its own bran
 });
 
 test('the hook still prints, with no in-flight line, when the board cannot be read', () => {
-  const { dir, data } = gitHubRepo('managed');
+  const { dir, data } = gitHubRepo();
   mkdirSync(workFile(data, 'o/n'), { recursive: true });
   const text = says(hook(data, start(dir)));
   assert.doesNotMatch(text, /In flight/);
@@ -413,22 +342,9 @@ test('the hook still prints, with no in-flight line, when the board cannot be re
 
 // develop
 
-const withDevelop = { ...settings, branches: { main: 'main', develop: 'develop', production: null } };
-
-test('managed with develop: the release manager alone pushes main and develop', () => {
-  assert.match(startLine({ ...base, settings: withDevelop, role: holder, sessionId: 'mgr' }), /only it pushes main and develop\./);
-  assert.match(startLine({ ...base, settings: withDevelop, role: holder }), /never pushes main and develop;/);
-  assert.match(startLine({ ...base, settings: withDevelop }), /before pushing main or develop\./);
-  assert.doesNotMatch(startLine({ ...base, role: holder }), /develop/);
-});
-
-/** A managed project naming develop, with origin/main and origin/develop at HEAD. */
-function developRepo(level = 'managed') {
-  const repo = gitHubRepo(null);
-  writeSettings(repo.dir, {
-    toolkit: PLUGIN_VERSION, project: 'Portal', repo: 'o/n', level, commands: { check: 'npm test' },
-    branches: { main: 'main', develop: 'develop', production: null },
-  });
+/** A project naming develop, with origin/main and origin/develop at HEAD. */
+function developRepo() {
+  const repo = gitHubRepo();
   repo.git('update-ref', 'refs/remotes/origin/develop', 'HEAD');
   return repo;
 }
@@ -456,18 +372,10 @@ test('the hook names a release branch, as before, while origin has no develop ye
   assert.match(says(hook(data, start(dir))), /Open release: release\/v0\.2\.0\n/);
 });
 
-test('the hook counts unmerged worktrees against the base: work cut from develop with nothing of its own does not count', () => {
-  const { dir, data, git } = developRepo('basics');
-  git('commit', '-q', '--allow-empty', '-m', 'On develop, not main');
-  git('update-ref', 'refs/remotes/origin/develop', 'HEAD');
-  for (const name of ['feat/1-a', 'feat/2-b']) git('worktree', 'add', '-q', '-b', name, join(tempDir('devkit worktree '), 'tree'), 'origin/develop');
-  assert.doesNotMatch(says(hook(data, start(dir))), /start a release manager/);
-});
-
 test('a project refreshed onto develop, its main still on the older settings, says nothing of the toolkit, and develop is its open release', () => {
   const repo = gitHubRepo(null);
-  const old = { toolkit: '0.0.1', project: 'Portal', repo: 'o/n', level: 'managed', commands: { check: 'npm test' } };
-  const refreshed = { ...old, toolkit: PLUGIN_VERSION, branches: { main: 'main', develop: 'develop', production: null } };
+  const old = { toolkit: '0.0.1', project: 'Portal', repo: 'o/n', roles: 'split', commands: { check: 'npm test' } };
+  const refreshed = { project: 'Portal', repo: 'o/n', commands: { check: 'npm test' }, branches: { main: 'main', develop: 'develop', production: null } };
   writeSettings(repo.dir, old);
   writeFileSync(join(repo.dir, 'CLAUDE.md'), '# Portal\n\n<!-- devkit:start -->\nolder rules\n<!-- devkit:end -->\n');
   repo.git('add', '-A');
@@ -479,71 +387,26 @@ test('a project refreshed onto develop, its main still on the older settings, sa
   developAhead(repo, { '.claude/dev-toolkit.json': refreshed, 'CLAUDE.md': `# Portal\n\n${filledSection(refreshed)}` });
   const text = says(hook(repo.data, start(repo.dir)));
   assert.match(text, /Open release: develop, 1 commit not on main yet\n/);
-  assert.match(text, /ask Jason which session ships before pushing main or develop\./);
+  assert.ok(text.includes(MERGES), text);
   assert.doesNotMatch(text, /behind/);
   assert.doesNotMatch(text, /release\/v0\.2\.0/);
 });
 
-// A project that works as Architect, builders and Integrator
-
-const split = { ...settings, roles: 'split', acronym: 'PT', shipping: 'full', branches: { main: 'main', develop: 'develop', production: null } };
-const integrator = { sessionId: 'int', title: 'PT Integrator · v0.2.0', since: '2026-12-17T10:00:00.000Z', agent: 'claude' };
-const architect = { sessionId: 'arch', title: 'PT Architect · RC v0.2.0', since: '2026-12-17T09:00:00.000Z', agent: 'claude' };
-const installed = { state: 'installed', inWorkTree: false };
-const splitBase = { ...base, settings: split, architect, hook: installed, installCommand: 'node git-hook.mjs install' };
-
-test('split: the acronym, the Architect, the release role\'s holder, and that this session never pushes the live branches', () => {
-  const text = startLine({ ...splitBase, role: integrator });
-  assert.match(text, /^devkit: Portal \(PT\) works as Architect, builders and Integrator\. The Architect is "PT Architect · RC v0\.2\.0"\.\n/);
-  assert.match(text, /"PT Integrator · v0\.2\.0" holds the release role\. This session never pushes main and develop; hand work over with \/devkit:hand-over\./);
-  assert.match(text, /Session id: abc/);
-  assert.doesNotMatch(text, /release manager|managed|ships full|git hook/);
-});
-
-test('split: this session holds the release role, so only it pushes, with --as its own id', () => {
-  const text = startLine({ ...splitBase, role: integrator, sessionId: 'int' });
-  assert.match(text, /This session holds the release role \("PT Integrator · v0\.2\.0"\): only it pushes main and develop, through the toolkit's scripts run with --as int\./);
-  assert.doesNotMatch(text, /never pushes/);
-});
-
-test('split: no holder, no Architect recorded, and a session that is the Architect', () => {
-  const none = startLine({ ...splitBase, architect: null });
-  assert.match(none, /No Architect is recorded\./);
-  assert.match(none, /No session holds the release role: this session never pushes main and develop unless it takes it\./);
-  assert.match(startLine({ ...splitBase, sessionId: 'arch' }), /This session is the Architect\./);
-  const all = startLine({ ...splitBase, role: { ...integrator, sessionId: 'arch' }, sessionId: 'arch' });
-  assert.match(all, /This session is the Architect\./);
-  assert.match(all, /This session holds the release role/, 'one session may hold every role');
-});
-
-test('split: a git hook missing or out of date gets one line with the install command; installed says nothing of it', () => {
-  const missing = startLine({ ...splitBase, hook: { state: 'not installed', inWorkTree: false } });
-  assert.match(missing, /The push guard's git hook is not in this clone: node git-hook\.mjs install\n/);
-  assert.match(startLine({ ...splitBase, hook: { state: 'another pre-push', inWorkTree: false } }), /is not in this clone: node git-hook\.mjs install/);
-  assert.match(startLine({ ...splitBase, hook: { state: 'out of date', inWorkTree: false } }), /The push guard's git hook in this clone is out of date: node git-hook\.mjs install\n/);
-  assert.match(startLine({ ...splitBase, hook: { state: 'not installed', inWorkTree: true } }), /cannot go in this clone: git's hooks folder is inside the project/);
-  assert.doesNotMatch(startLine({ ...splitBase, hook: null }), /git hook/);
-});
-
-test('the hook in a split project: the holder and Architect from the role record, and the install line until the git hook is in', () => {
-  const repo = gitHubRepo(null);
-  writeSettings(repo.dir, { project: 'Portal Tools', repo: 'o/n', roles: 'split', commands: { check: 'npm test' }, branches: { develop: 'develop' } });
-  takeRole(repo.data, 'o/n', { sessionId: 'int', title: 'PT Integrator · v0.2.0' });
+test('the hook: the Architect from its record, and the install line until the git hook is in', () => {
+  const repo = gitHubRepo({ ...SETTINGS_FILE, project: 'Portal Tools' });
   recordArchitect(repo.data, 'o/n', { sessionId: 'arch', title: 'PT Architect · RC v0.2.0' });
   const before = says(hook(repo.data, start(repo.dir)));
-  assert.match(before, /^devkit: Portal Tools \(PT\) works as Architect, builders and Integrator\. The Architect is "PT Architect · RC v0\.2\.0"\./);
-  assert.match(before, /"PT Integrator · v0\.2\.0" holds the release role/);
-  assert.match(before, /The push guard's git hook is not in this clone: node ".+git-hook\.mjs" install --cwd \. --data ".+"\n/);
-  install(repo.dir, repo.data);
+  assert.match(before, /^devkit: Portal Tools \(PT\) is on the toolkit\. The Architect is "PT Architect · RC v0\.2\.0"\./);
+  assert.ok(before.includes(MERGES), before);
+  assert.match(before, /The push guard's git hook is not in this clone: node ".+git-hook\.mjs" install --cwd \.\n/);
+  install(repo.dir);
   assert.doesNotMatch(says(hook(repo.data, start(repo.dir))), /git hook/);
 });
 
-test('the hook in a project moved on develop, its main still on the older settings, speaks of the split roles', () => {
-  const repo = gitHubRepo('managed');
-  developAhead(repo, { '.claude/dev-toolkit.json': {
-    project: 'Portal', repo: 'o/n', roles: 'split', commands: { check: 'npm test' }, branches: { develop: 'develop' },
-  } });
-  const text = says(hook(repo.data, start(repo.dir)));
-  assert.match(text, /^devkit: Portal \(P\) works as Architect, builders and Integrator\./);
-  assert.match(text, /No session holds the release role/);
+test('the hook still prints when the Architect\'s file cannot be read', () => {
+  const { dir, data } = gitHubRepo();
+  mkdirSync(join(data, 'roles', 'o__n.json'), { recursive: true });
+  const text = says(hook(data, start(dir)));
+  assert.match(text, /No Architect is recorded/);
+  assert.match(text, /Session id: abc/);
 });

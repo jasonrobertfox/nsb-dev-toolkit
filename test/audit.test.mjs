@@ -21,7 +21,7 @@ const section = (project = 'Portal', check = 'npm test', base = 'develop') => SE
 
 const IDS = [
   'github-remote', 'settings', 'production-branch', 'version-tag', 'status-labels', 'milestone',
-  'branch-names', 'develop-branch', 'claude-md', 'feedback', 'shared-packages', 'keep-efforts', 'plugins', 'remote-control',
+  'branch-names', 'develop-branch', 'claude-md', 'rules-files', 'feedback', 'shared-packages', 'keep-efforts', 'plugins', 'remote-control',
 ];
 
 // User settings live in their own temp folder, away from the repo under audit.
@@ -37,11 +37,10 @@ function userSettings(obj) {
 const NO_USER_SETTINGS = join(userDir, 'not-there.json');
 
 const settings = {
-  toolkit: '0.1.0', project: 'Portal', repo: 'o/n', level: 'managed', keepEfforts: ['Portal'],
+  project: 'Portal', repo: 'o/n', keepEfforts: ['Portal'],
   branches: { main: 'main', develop: 'develop', production: 'production' },
   commands: { check: 'npm test' },
 };
-const full = { ...settings, shipping: 'full', commands: { check: 'npm test', ship: 'npm run ship', rollback: 'npm run rollback' } };
 
 function write(dir, file, content) {
   mkdirSync(dirname(join(dir, file)), { recursive: true });
@@ -71,6 +70,7 @@ function goodProject() {
   write(repo.dir, 'package.json', { name: 'n', version: '0.3.0' });
   write(repo.dir, 'app/package.json', { dependencies: { react: '^19.0.0', 'nsb-feedback': '^1.0.0' } });
   write(repo.dir, 'CLAUDE.md', `# N\n\n${section()}`);
+  write(repo.dir, 'AGENTS.md', filledAgentsSection(settings));
   repo.git('add', '.');
   repo.git('commit', '-m', 'The project');
   repo.git('tag', 'v0.3.0');
@@ -86,7 +86,7 @@ function goodProject() {
   return { repo, exec };
 }
 
-test('a project that meets the standard passes all fourteen, in order', () => {
+test('a project that meets the standard passes all fifteen, in order', () => {
   const { repo, exec } = goodProject();
   const findings = auditReadOnly(repo, { exec, userSettingsPath: userSettings({ remoteControlAtStartup: true }) });
   assert.deepEqual(findings.map((f) => f.id), IDS);
@@ -97,11 +97,11 @@ test('a project that meets the standard passes all fourteen, in order', () => {
   }
 });
 
-test('a bare repo fails every check it can and still returns all fourteen', () => {
+test('a bare repo fails every check it can and still returns all fifteen', () => {
   const repo = tempRepo();
   const exec = fakeExec({});
   const findings = auditReadOnly(repo, { exec });
-  assert.equal(findings.length, 14);
+  assert.equal(findings.length, 15);
   assert.deepEqual(findings.map((f) => f.id), IDS);
   for (const id of ['github-remote', 'settings', 'version-tag', 'status-labels', 'milestone', 'claude-md', 'keep-efforts']) {
     assert.equal(byId(findings, id).ok, false, id);
@@ -116,10 +116,10 @@ test('a bare repo fails every check it can and still returns all fourteen', () =
 
 test('a settings file with problems says so in the checks that need it', () => {
   const repo = tempRepo();
-  write(repo.dir, '.claude/dev-toolkit.json', { ...settings, level: 'huge' });
+  write(repo.dir, '.claude/dev-toolkit.json', { ...settings, builders: 0 });
   const findings = auditReadOnly(repo);
   assert.equal(byId(findings, 'settings').ok, false);
-  assert.match(byId(findings, 'settings').found, /level/);
+  assert.match(byId(findings, 'settings').found, /builders/);
   for (const id of ['milestone', 'keep-efforts']) {
     assert.equal(byId(findings, id).found, 'settings file has problems', id);
   }
@@ -166,29 +166,35 @@ test('a tag that differs from package.json is found', () => {
   assert.match(f.found, /0\.52\.0/);
 });
 
-test('a managed project without develop, or with develop not on origin, is told to make it', () => {
+test('a project without develop, named or on origin, is told refresh.mjs --pr makes it', () => {
   const repo = tempRepo();
   write(repo.dir, '.claude/dev-toolkit.json', { ...settings, branches: { main: 'main', production: 'production' } });
   const none = byId(auditReadOnly(repo), 'develop-branch');
   assert.equal(none.ok, false);
   assert.match(none.found, /settings name no develop/);
-  assert.match(none.change, /develop\.mjs/);
+  assert.match(none.change, /refresh\.mjs --pr/);
   write(repo.dir, '.claude/dev-toolkit.json', settings);
   repo.git('branch', 'develop');
   const local = byId(auditReadOnly(repo), 'develop-branch');
   assert.equal(local.ok, false);
   assert.match(local.found, /origin has no develop/);
-  assert.match(local.change, /push/);
+  assert.match(local.change, /refresh\.mjs --pr/);
 });
 
-test('a managed project with develop on origin, and a basics project without one, pass develop-branch', () => {
+test('a project with develop on origin passes develop-branch', () => {
   const repo = tempRepo();
   write(repo.dir, '.claude/dev-toolkit.json', settings);
   repo.git('update-ref', 'refs/remotes/origin/develop', 'HEAD');
   assert.equal(byId(auditReadOnly(repo), 'develop-branch').ok, true);
-  write(repo.dir, '.claude/dev-toolkit.json', { ...settings, level: 'basics', branches: { main: 'main', production: null } });
-  const basics = byId(auditReadOnly(repo), 'develop-branch');
-  assert.deepEqual([basics.ok, basics.found], [true, 'basics: no develop needed']);
+});
+
+test('settings that still hold keys the toolkit dropped are named, and refresh.mjs --pr takes them out', () => {
+  const repo = tempRepo();
+  write(repo.dir, '.claude/dev-toolkit.json', { ...settings, roles: 'split', level: 'managed' });
+  const f = byId(auditReadOnly(repo), 'settings');
+  assert.equal(f.ok, false);
+  assert.equal(f.found, 'the settings hold keys the toolkit dropped: roles, level');
+  assert.match(f.change, /refresh\.mjs --pr/);
 });
 
 test('develop is not an odd branch', () => {
@@ -230,13 +236,13 @@ test('a feat branch without an issue number does not fit', () => {
 test('gh failing marks status-labels and milestone "could not reach GitHub" and the rest still run', () => {
   const repo = tempRepo();
   repo.git('remote', 'add', 'origin', 'git@github.com:o/n.git');
-  write(repo.dir, '.claude/dev-toolkit.json', full);
+  write(repo.dir, '.claude/dev-toolkit.json', settings);
   const exec = fakeExec({ 'gh': new Error('HTTP 401') });
   const f = auditReadOnly(repo, { exec, userSettingsPath: NO_USER_SETTINGS });
   assert.equal(byId(f, 'status-labels').found, 'could not reach GitHub');
   assert.equal(byId(f, 'milestone').found, 'could not reach GitHub');
   assert.equal(byId(f, 'status-labels').ok, false);
-  assert.equal(f.length, 14);
+  assert.equal(f.length, 15);
   assert.equal(byId(f, 'github-remote').ok, true);
   assert.equal(byId(f, 'settings').ok, true);
 });
@@ -271,34 +277,17 @@ test('missing and old status labels are named together', () => {
   assert.equal(f.found, 'missing: finished; old: in-release');
 });
 
-test('a full project with no open version milestone is told which to open, whatever its level', () => {
+test('a project with no open version milestone is told which to open', () => {
   const repo = tempRepo();
   repo.git('remote', 'add', 'origin', 'https://github.com/o/n.git');
   repo.git('tag', 'v0.3.0');
-  for (const level of ['managed', 'basics']) {
-    write(repo.dir, '.claude/dev-toolkit.json', { ...full, level });
-    const exec = fakeExec({ 'gh label list': '[]', 'gh api repos/o/n/milestones': JSON.stringify([{ title: 'Someday' }]) });
-    const findings = auditReadOnly(repo, { exec });
-    assert.equal(findings.length, 14);
-    const f = byId(findings, 'milestone');
-    assert.equal(f.ok, false, level);
-    assert.match(f.change, /v0\.4\.0/);
-  }
-});
-
-test('a light project needs no milestone, whatever its level, and gh is not asked', () => {
-  const repo = tempRepo();
-  repo.git('remote', 'add', 'origin', 'https://github.com/o/n.git');
-  for (const level of ['managed', 'basics']) {
-    write(repo.dir, '.claude/dev-toolkit.json', { ...settings, level });
-    const calls = fakeExec({ 'gh label list': '[]' });
-    const findings = auditReadOnly(repo, { exec: calls });
-    assert.equal(findings.length, 14);
-    const f = byId(findings, 'milestone');
-    assert.equal(f.ok, true, level);
-    assert.match(f.found, /light/);
-    assert.equal(calls.calls.some((c) => c.includes('milestones')), false);
-  }
+  write(repo.dir, '.claude/dev-toolkit.json', settings);
+  const exec = fakeExec({ 'gh label list': '[]', 'gh api repos/o/n/milestones': JSON.stringify([{ title: 'Someday' }]) });
+  const findings = auditReadOnly(repo, { exec });
+  assert.equal(findings.length, 15);
+  const f = byId(findings, 'milestone');
+  assert.equal(f.ok, false);
+  assert.match(f.change, /v0\.4\.0/);
 });
 
 test('a remote that is not GitHub fails github-remote and asks gh nothing', () => {
@@ -429,8 +418,8 @@ test('Remote Control passes when nothing turns it off, and says whether terminal
   assert.equal(broken.ok, true, 'a user settings file that does not parse sets nothing');
 });
 
-test('settings on an old toolkit, or naming none, fail nothing, and no check is of the toolkit\'s version', () => {
-  for (const s of [{ ...settings, toolkit: '0.0.1' }, (({ toolkit, ...rest }) => rest)(settings)]) {
+test('no check is of the toolkit\'s version', () => {
+  for (const s of [settings]) {
     const { repo, exec } = goodProject();
     write(repo.dir, '.claude/dev-toolkit.json', s);
     const findings = auditReadOnly(repo, { exec, userSettingsPath: userSettings({ remoteControlAtStartup: true }) });
@@ -439,21 +428,32 @@ test('settings on an old toolkit, or naming none, fail nothing, and no check is 
   }
 });
 
-test('a section older than the template passes, saying the next release brings it up', () => {
+test('a rules file naming a retired thing, or restating a section rule, is found, with how refresh takes it out', () => {
+  const { repo, exec } = goodProject();
+  write(repo.dir, 'CLAUDE.md', `# N\n\nThe Integrator ships.\n\n${section()}`);
+  const found = byId(auditReadOnly(repo, { exec }), 'rules-files');
+  assert.equal(found.ok, false);
+  assert.equal(found.found, '1 line: CLAUDE.md:3 names the Integrator, which the toolkit retired');
+  assert.match(found.change, /refresh\.mjs --dry-run[^\n]*--drop-rules/);
+});
+
+test('sections older than the templates pass, saying refresh.mjs --pr brings them up', () => {
   const repo = tempRepo();
   write(repo.dir, '.claude/dev-toolkit.json', settings);
   write(repo.dir, 'CLAUDE.md', '# N\n\n<!-- devkit:start -->\n## How Portal is worked on\n\n- An older rule.\n<!-- devkit:end -->\n\nThe project\'s own notes.\n');
+  write(repo.dir, 'AGENTS.md', filledAgentsSection(settings));
   const f = byId(auditReadOnly(repo), 'claude-md');
   assert.deepEqual([f.ok, f.change], [true, '']);
-  assert.equal(f.found, "the toolkit's section is there; it differs from the toolkit's template, and the release manager brings it up with the next release");
+  assert.equal(f.found, "the toolkit's sections are there, in CLAUDE.md and AGENTS.md; they differ from the toolkit's templates, and refresh.mjs --pr brings them up");
 });
 
 test('the current section, filled for the project, passes, whatever its line endings and what surrounds it', () => {
   const repo = tempRepo();
   write(repo.dir, '.claude/dev-toolkit.json', settings);
   write(repo.dir, 'CLAUDE.md', `# N\r\n\r\nNotes of its own.\r\n\r\n${section().replace(/\n/g, '\r\n')}\r\nMore notes.\r\n`);
+  write(repo.dir, 'AGENTS.md', filledAgentsSection(settings));
   const f = byId(auditReadOnly(repo), 'claude-md');
-  assert.deepEqual([f.ok, f.found], [true, "the toolkit's section is there and current"]);
+  assert.deepEqual([f.ok, f.found], [true, "the toolkit's sections are there and current, in CLAUDE.md and AGENTS.md"]);
 });
 
 test('with no settings to fill it, the section is only seen to be there', () => {
@@ -469,7 +469,7 @@ test('a check that throws is reported for its id and the others still run', () =
   mkdirSync(join(repo.dir, 'CLAUDE.md'));
   write(repo.dir, 'package.json', '{ not json');
   const findings = auditReadOnly(repo);
-  assert.equal(findings.length, 14);
+  assert.equal(findings.length, 15);
   for (const id of ['claude-md', 'version-tag']) {
     assert.equal(byId(findings, id).ok, false);
     assert.match(byId(findings, id).found, /^could not check: /, id);
@@ -477,7 +477,7 @@ test('a check that throws is reported for its id and the others still run', () =
   assert.equal(byId(findings, 'production-branch').ok, true);
 });
 
-test('a folder that is not a git repo still gets fourteen findings', () => {
+test('a folder that is not a git repo still gets fifteen findings', () => {
   const dir = mkdtempSync(join(tmpdir(), 'devkit not a repo '));
   try {
     const findings = audit(dir, { exec: fakeExec({}), userSettingsPath: NO_USER_SETTINGS });
@@ -511,7 +511,7 @@ test('the table has three columns, a mark on each row, and fits 100 columns', ()
   assert.match(text, /The change/);
   for (const line of text.split('\n')) assert.ok(line.length <= 100, `too wide: "${line}"`);
   const marks = text.split('\n').filter((line) => /^[✓✗] /.test(line));
-  assert.equal(marks.length, 14);
+  assert.equal(marks.length, 15);
   assert.ok(marks.some((line) => line.startsWith('✓')));
   assert.ok(marks.some((line) => line.startsWith('✗')));
   assert.match(text, /claude\/app-rename-/);
@@ -575,14 +575,14 @@ test('shared packages: none used, none released, or GitHub out of reach', () => 
 
 test('a project refreshed onto develop, its main still on the older settings, is audited as origin/develop has it', () => {
   const { repo, exec } = goodProject();
-  write(repo.dir, '.claude/dev-toolkit.json', { ...settings, toolkit: '0.0.9', branches: { main: 'main', production: 'production' } });
+  write(repo.dir, '.claude/dev-toolkit.json', { ...settings, branches: { main: 'main', production: 'production' } });
   write(repo.dir, 'CLAUDE.md', `# N\n\n${section('Portal', 'npm test', 'main')}`);
   repo.git('commit', '-q', '-am', 'As main stands: the older toolkit, no develop');
   repo.git('update-ref', '-d', 'refs/remotes/origin/develop');
   const lagging = auditReadOnly(repo, { exec });
   assert.equal(byId(lagging, 'develop-branch').ok, false, 'develop-branch before develop holds the refresh');
 
-  developAhead(repo, { '.claude/dev-toolkit.json': settings, 'CLAUDE.md': `# N\n\n${section()}` });
+  developAhead(repo, { '.claude/dev-toolkit.json': settings, 'CLAUDE.md': `# N\n\n${section()}`, 'AGENTS.md': filledAgentsSection(settings) });
   const findings = auditReadOnly(repo, { exec });
   for (const id of ['settings', 'develop-branch', 'claude-md']) {
     assert.equal(byId(findings, id).ok, true, `${id}: ${byId(findings, id).found}`);
@@ -590,43 +590,21 @@ test('a project refreshed onto develop, its main still on the older settings, is
   assert.equal(byId(findings, 'settings').found, "the settings file reads cleanly; origin/develop's copy is the one in use until main has it");
 });
 
-// A project whose roles are split: it works on what it has, and AGENTS.md carries the section for any other agent
+// AGENTS.md carries the section for any other agent
 
-const splitSettings = { toolkit: '0.10.0', project: 'Portal', repo: 'o/n', roles: 'split', acronym: 'P', keepEfforts: ['Portal'],
-  branches: { main: 'main', production: 'production' }, commands: { check: 'npm test' } };
-
-test('a split project with no develop passes develop-branch; one naming a develop origin lacks still fails', () => {
-  const repo = tempRepo();
-  write(repo.dir, '.claude/dev-toolkit.json', splitSettings);
-  const none = byId(auditReadOnly(repo), 'develop-branch');
-  assert.deepEqual([none.ok, none.found], [true, 'split, with no develop: work is cut from main']);
-  write(repo.dir, '.claude/dev-toolkit.json', { ...splitSettings, branches: { main: 'main', develop: 'develop' } });
-  const missing = byId(auditReadOnly(repo), 'develop-branch');
-  assert.equal(missing.ok, false);
-  assert.match(missing.found, /origin has no develop/);
-});
-
-test("a split project needs the AGENTS.md section beside CLAUDE.md's, and refresh.mjs writes it", () => {
-  const repo = tempRepo();
-  write(repo.dir, '.claude/dev-toolkit.json', splitSettings);
-  write(repo.dir, 'CLAUDE.md', `# N\n\n${section('Portal', 'npm test', 'main')}`);
-  const none = byId(auditReadOnly(repo), 'claude-md');
-  assert.equal(none.ok, false);
-  assert.equal(none.found, "no AGENTS.md: a split project's other agents read the toolkit's rules there");
-  assert.match(none.change, /refresh\.mjs/);
-  write(repo.dir, 'AGENTS.md', '# Agents\n');
-  const bare = byId(auditReadOnly(repo), 'claude-md');
-  assert.deepEqual([bare.ok, bare.found], [false, "AGENTS.md without the toolkit's section"]);
-  write(repo.dir, 'AGENTS.md', `# Agents\n\n${filledAgentsSection({ ...splitSettings, level: 'managed' })}`);
-  const both = byId(auditReadOnly(repo), 'claude-md');
-  assert.equal(both.ok, true, both.found);
-  assert.match(both.found, /AGENTS\.md/);
-});
-
-test('a project that has not moved is not asked for AGENTS.md', () => {
+test("every project needs the AGENTS.md section beside CLAUDE.md's, and refresh.mjs --pr writes it", () => {
   const repo = tempRepo();
   write(repo.dir, '.claude/dev-toolkit.json', settings);
   write(repo.dir, 'CLAUDE.md', `# N\n\n${section()}`);
-  const f = byId(auditReadOnly(repo), 'claude-md');
-  assert.deepEqual([f.ok, f.found], [true, "the toolkit's section is there and current"]);
+  const none = byId(auditReadOnly(repo), 'claude-md');
+  assert.equal(none.ok, false);
+  assert.equal(none.found, "no AGENTS.md: other agents read the toolkit's rules there");
+  assert.match(none.change, /refresh\.mjs --pr/);
+  write(repo.dir, 'AGENTS.md', '# Agents\n');
+  const bare = byId(auditReadOnly(repo), 'claude-md');
+  assert.deepEqual([bare.ok, bare.found], [false, "AGENTS.md without the toolkit's section"]);
+  write(repo.dir, 'AGENTS.md', `# Agents\n\n${filledAgentsSection(settings)}`);
+  const both = byId(auditReadOnly(repo), 'claude-md');
+  assert.equal(both.ok, true, both.found);
+  assert.match(both.found, /AGENTS\.md/);
 });

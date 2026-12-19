@@ -4,13 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sample project roadmap</title>
-<meta name="claude:search" content="A numbered list of the work left on a software project after its latest release: status tiles, what went out, tasks to do by hand, the open work grouped by area with the items waiting on an answer marked, and a proposed order for the next release. Each item has a small drawing and can be answered by its number. Also called a roadmap or outstanding work page.">
+<meta name="claude:search" content="The work left on a software project after its latest release: status tiles, what went out, the open issues grouped by area, each numbered by its issue with a status chip and a small drawing, a proposed order for the next release, and the merged issues crossed off. Ticking issues and pressing Send to Claude asks Claude to start them. Also called a roadmap or outstanding work page.">
 <!--
   THE ROADMAP PAGE'S TEMPLATE. Every word a reader sees below is sample content: replace all of it
-  and keep the structure, the class names and the styles. Take data-template off <html> when no
-  sample content is left; roadmap.mjs check refuses a page that still has it.
-  The parts, in order: byline, title, lead, status tiles, group links, the release card,
-  the groups of numbered items, the proposal for the next release.
+  and keep the structure, the class names, the styles and the script. Take data-template off <html>
+  when no sample content is left; roadmap.mjs check refuses a page that still has it.
+  The parts, in order: byline, title, lead, status tiles, group links, the release card, the groups
+  of open items, the proposal for the next release, the merged items, the send bar.
+  Each item is numbered by its issue (#12), carries one status chip from roadmap.mjs status, and,
+  while open, a tick. When the page is first made, declare the capabilities the script below names
+  in its JSON (declare_capabilities, after the first publish).
 -->
 <style>
 :root { --bg:#faf9f6; --ink:#1f1d1a; --soft:#5d5a54; --line:#d9d5cc; --card:#ffffff; --fill:#e2d2ad; --fill2:#cdb98c; --edge:#5a4a2f; --hot:#c8552d; --hotbg:#f7e3da; --cool:#2f6f8f; --coolbg:#dcebf2; --ok:#3d7a4a; --okbg:#dff0e2; }
@@ -43,6 +46,28 @@ ol.n > li:last-child { border-bottom:0; }
 .tag.go { background:var(--okbg); color:var(--ok); border-color:transparent; }
 .tag.big { background:var(--coolbg); color:var(--cool); border-color:transparent; }
 .q { font-size:14px; color:var(--soft); margin-top:4px; }
+/* The status chips, one per item, one class per status roadmap.mjs status gives. */
+.st { display:inline-block; font-size:12px; border-radius:999px; padding:1px 9px; margin-right:4px; border:1px solid transparent; }
+.st-building { background:var(--coolbg); color:var(--cool); }
+.st-waiting { background:var(--hotbg); color:var(--hot); }
+.st-merged { background:var(--okbg); color:var(--ok); }
+.st-stale { border-color:var(--hot); color:var(--hot); }
+.st-not-started { border-color:var(--line); color:var(--soft); }
+/* A merged item, last on the page: crossed off. */
+#done ~ ol.n .t { text-decoration:line-through; color:var(--soft); }
+/* The tick on each open item, and the bar that sends the ticked issues. */
+.tick { width:22px; height:22px; margin:2px 0 0; accent-color:var(--hot); }
+ol.n > li { grid-template-columns:26px 56px 124px 1fr; }
+ol.n > li:not(:has(.tick)) { grid-template-columns:56px 124px 1fr; }
+ol.plan { list-style:none; padding:0; margin:8px 0; }
+ol.plan li { margin:6px 0; }
+.step { display:inline-block; font-weight:600; color:var(--hot); min-width:22px; }
+.sendbar { position:sticky; bottom:0; background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 14px; margin-top:18px; display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+.sendbar #ticked { font-weight:600; flex:1 1 220px; }
+.sendbar button { font:inherit; font-size:15px; min-height:44px; padding:8px 14px; border-radius:8px; border:1px solid var(--ok); background:var(--ok); color:var(--card); cursor:pointer; }
+.sendbar button:disabled { opacity:.5; cursor:default; }
+.sendbar button:focus-visible, .tick:focus-visible { outline:3px solid var(--cool); outline-offset:2px; }
+#msg { font-size:14px; color:var(--soft); flex-basis:100%; }
 ol.steps { padding-left:20px; margin:6px 0; }
 ol.steps li { margin:4px 0; }
 code { font:13px ui-monospace, SFMono-Regular, Consolas, monospace; background:var(--card); border:1px solid var(--line); border-radius:4px; padding:0 4px; }
@@ -59,9 +84,9 @@ code { font:13px ui-monospace, SFMono-Regular, Consolas, monospace; background:v
 .xs { fill:var(--soft); font:11px system-ui, sans-serif; }          /* a small label */
 .xh { fill:var(--hot); font:600 13px system-ui, sans-serif; }       /* a word that matters */
 @media (max-width:560px) {
-  ol.n > li { grid-template-columns:32px 1fr; }
-  ol.n > li .pic { grid-column:2; max-width:160px; }
-  ol.n > li .body { grid-column:2; }
+  ol.n > li, ol.n > li:not(:has(.tick)) { grid-template-columns:26px 1fr; }
+  ol.n > li .num, ol.n > li .pic, ol.n > li .body { grid-column:2; }
+  ol.n > li .pic { max-width:160px; }
 }
 </style>
 </head>
@@ -69,123 +94,160 @@ code { font:13px ui-monospace, SFMono-Regular, Consolas, monospace; background:v
 <main>
 
 <!-- BYLINE: the project's name, who wrote the page, the date. -->
-<p class="soft">Sample project · written by the release manager, 2026-01-15</p>
+<p class="soft">Sample project · written by the Architect, 2026-01-15</p>
 <!-- TITLE: "Outstanding work after <the live version>". -->
 <h1>Outstanding work after v0.3.0</h1>
-<!-- LEAD: says the numbers are for answering aloud, with two examples from this page. -->
-<p>Everything left, numbered so you can answer by voice: "2, yes, by link" or "move 5 up".</p>
+<!-- LEAD: says the numbers are the issues', for answering aloud, and how to start a batch. -->
+<p>Everything left, numbered by its issue so you can answer by voice: "#12, yes, by link". Tick the ones to build and press <b>Send to Claude</b>. The backlog's order is this page's suggestion, not a milestone's.</p>
 
-<!-- STATUS TILES: three or four. What is live; what is open; what waits on Jason; and, where the
-     project has them, what is his to do by hand. A big value and one small line each. -->
+<!-- STATUS TILES: three or more, counting the chips below. What is live; what is building; what
+     waits on Jason; what is not started; and, where the project has them, what is his to do by hand. -->
 <div class="status">
 <div><b>v0.3.0</b><span>live since 2026-01-14, commit 1a2b3c4</span></div>
-<div><b>6 issues</b><span>open, 2 of them planned for v0.4.0</span></div>
-<div><b>2 answers</b><span>wait on you: items 2 and 4</span></div>
-<div><b>1 by hand</b><span>the mail key: still off</span></div>
+<div><b>1 building</b><span>#21, with 1 stale: #22</span></div>
+<div><b>1 waits on you</b><span>#12, its pull request #30 open</span></div>
+<div><b>2 not started</b><span>#15 and #18; by hand: the mail key</span></div>
 </div>
 
 <!-- GROUP LINKS: one per group below, in the page's order. -->
 <nav>
-<a href="#by-hand">By hand</a>
 <a href="#accounts">Accounts</a>
 <a href="#reports">Reports</a>
-<a href="#housekeeping">Housekeeping</a>
 <a href="#next">Next release</a>
+<a href="#done">Merged</a>
 </nav>
 
 <!-- THE RELEASE CARD: the release just shipped. What went out, what was checked after the ship,
-     what was not checked, and the way back. Leave a line out only when it has nothing to say. -->
+     what was not checked, the way back, and what is Jason's to do by hand. Leave a line out only when it has nothing to say. -->
 <div class="card">
 <p><span class="t">What went out.</span> Bookings by the week, a member list, and the first month report. The <a href="https://github.com/owner/sample-project/releases/tag/v0.3.0">release notes</a> list it all.</p>
 <p><span class="t">Checked after the ship.</span> The live site names the shipped commit; a booking can be made and cancelled in a browser.</p>
-<p><span class="t">Not checked.</span> Nothing was tried on a real phone. Mail cannot be tried until the key is in (item 1).</p>
+<p><span class="t">Not checked.</span> Nothing was tried on a real phone.</p>
 <p><span class="t">The way back.</span> <code>npm run rollback</code> puts production back on v0.2.1.</p>
+<p><span class="t">Yours by hand.</span> The mail key: add the domain at the mail service, then put its key on the server as <code>MAIL_API_KEY</code>.</p>
 </div>
 
-<!-- A GROUP: a heading with an id, one soft line saying what the group is, and its items.
-     The first group, only where there is such work, is what only Jason can do by hand.
-     Then one group per area of the project. The numbers run on from group to group. -->
-<h2 id="by-hand">Yours to do by hand</h2>
-<p class="soft">The release is live without these. Each one switches something on.</p>
-<ol class="n">
-<!-- AN ITEM: its number, its drawing, then its title, its issue, its tags and one short plain
-     paragraph. A hand task with no issue has no issue link. Steps go in ol.steps. -->
-<li><span class="num">1</span>
-<div class="pic"><svg viewBox="0 0 120 80" role="img" aria-label="An envelope with a key beside it"><rect class="f" x="12" y="20" width="62" height="40" rx="4"/><path class="e" d="M12 24 L43 44 L74 24"/><circle class="k" cx="92" cy="34" r="8"/><path class="c" d="M92 42 V62 M92 54 H100 M92 60 H98"/></svg></div>
-<div class="body"><span class="t">The mail key</span> <span class="tag you">first</span>
-<ol class="steps">
-<li>Add the project's domain at the mail service and verify it.</li>
-<li>Put its key on the server as <code>MAIL_API_KEY</code>.</li>
-</ol>
-<p class="q">Until then a booking is confirmed on the screen only.</p></div></li>
-</ol>
-
+<!-- A GROUP: a heading with an id, one soft line saying what the group is, and its open items, in any order. -->
 <h2 id="accounts">Accounts</h2>
 <p class="soft">Who can sign in, and what they see of their own.</p>
 <ol class="n">
-<!-- AN ITEM WAITING ON JASON: the tag "you" says what it waits for, and p.q gives the first question. -->
-<li><span class="num">2</span>
+<!-- AN ITEM: its tick, its issue's number, its drawing, then its title, its status chip, its issue
+     link, any tags and one short plain paragraph. One WAITING ON JASON gives its first question in p.q
+     and its pull request in the chip. -->
+<li><input type="checkbox" class="tick" data-issue="12" aria-label="Tick #12"><span class="num">#12</span>
 <div class="pic"><svg viewBox="0 0 120 80" role="img" aria-label="A sign-in box with a link arriving by mail"><rect class="f" x="10" y="16" width="52" height="48" rx="4"/><rect class="k" x="18" y="28" width="36" height="10" rx="2"/><rect class="h" x="18" y="46" width="36" height="10" rx="2"/><path class="a" d="M70 40 H88"/><path class="a" d="M83 35 L90 40 L83 45"/><rect class="f2" x="94" y="30" width="20" height="20" rx="2"/></svg></div>
-<div class="body"><span class="t">Sign-in by an emailed link</span> <span class="ref"><a href="https://github.com/owner/sample-project/issues/12">#12</a></span> <span class="tag you">2 questions</span>
+<div class="body"><span class="t">Sign-in by an emailed link</span> <span class="st st-waiting">waiting on you · PR #30</span> <span class="ref"><a href="https://github.com/owner/sample-project/issues/12">issue</a></span>
 <p>Members sign in with a password today. This sends a link instead, so nobody has a password to forget.</p>
 <p class="q">First question: does a link stay good for an hour, or for a day?</p></div></li>
 
-<!-- AN ITEM THAT NEEDS NOTHING FROM JASON: the tag "go". -->
-<li><span class="num">3</span>
+<li><input type="checkbox" class="tick" data-issue="15" aria-label="Tick #15"><span class="num">#15</span>
 <div class="pic"><svg viewBox="0 0 120 80" role="img" aria-label="A card with a person's details"><rect class="f" x="18" y="14" width="84" height="52" rx="5"/><circle class="h" cx="40" cy="34" r="9"/><path class="e" d="M58 30 H92 M58 40 H92 M28 54 H92"/></svg></div>
-<div class="body"><span class="t">A page for your own details</span> <span class="ref"><a href="https://github.com/owner/sample-project/issues/15">#15</a></span> <span class="tag go">ready to build</span>
+<div class="body"><span class="t">A page for your own details</span> <span class="st st-not-started">not started</span> <span class="ref"><a href="https://github.com/owner/sample-project/issues/15">issue</a></span> <span class="tag go">ready to build</span>
 <p>A member can see their name and address but not change them. Designed and approved; it waits only for a session.</p></div></li>
 </ol>
 
 <h2 id="reports">Reports</h2>
 <p class="soft">What the club's treasurer reads at the end of the month.</p>
 <ol class="n">
-<li><span class="num">4</span>
-<div class="pic"><svg viewBox="0 0 120 80" role="img" aria-label="A bar chart beside a table, one to pick"><path class="e" d="M12 64 H58"/><rect class="h" x="16" y="40" width="9" height="24"/><rect class="h" x="30" y="26" width="9" height="38"/><rect class="h" x="44" y="34" width="9" height="30"/><rect class="d" x="68" y="18" width="42" height="46"/><path class="d" d="M68 30 H110 M68 42 H110 M68 54 H110 M86 18 V64"/></svg></div>
-<div class="body"><span class="t">The month report as a chart</span> <span class="ref"><a href="https://github.com/owner/sample-project/issues/9">#9</a></span> <span class="tag you">pick a look</span>
-<p>The report is a table of bookings by day. Two looks are drawn for the chart that would sit above it.</p>
-<p class="q">First question: bars by day, or one line for the month?</p></div></li>
+<!-- SEVERAL ISSUES AS ONE ITEM: the lead issue's number, the others linked. -->
+<li><input type="checkbox" class="tick" data-issue="21" aria-label="Tick #21"><span class="num">#21</span>
+<div class="pic"><svg viewBox="0 0 120 80" role="img" aria-label="A bar chart beside a table"><path class="e" d="M12 64 H58"/><rect class="h" x="16" y="40" width="9" height="24"/><rect class="h" x="30" y="26" width="9" height="38"/><rect class="h" x="44" y="34" width="9" height="30"/><rect class="f2" x="68" y="18" width="42" height="46"/><path class="e" d="M68 30 H110 M68 42 H110 M68 54 H110 M86 18 V64"/></svg></div>
+<div class="body"><span class="t">The month report as a chart</span> <span class="st st-building">building</span> <span class="ref"><a href="https://github.com/owner/sample-project/issues/21">issue</a>, with <a href="https://github.com/owner/sample-project/issues/23">#23</a></span>
+<p>The report is a table of bookings by day; bars by day go above it.</p></div></li>
 
-<!-- A LARGE ITEM, OR ONE FOR LATER: the tag "big" gives its size; a plain tag says "later" or "to explore". -->
-<li><span class="num">5</span>
+<!-- A STALE ITEM: labelled building, with no session on the board. Say what to do about it. -->
+<li><input type="checkbox" class="tick" data-issue="22" aria-label="Tick #22"><span class="num">#22</span>
+<div class="pic"><svg viewBox="0 0 120 80" role="img" aria-label="A gauge with its needle stuck"><path class="e" d="M24 60 A36 36 0 0 1 96 60"/><path class="d" d="M60 60 L84 38"/><path class="a" d="M60 60 L38 36"/><circle class="k" cx="60" cy="60" r="5"/></svg></div>
+<div class="body"><span class="t">A faster first load</span> <span class="st st-stale">stale</span> <span class="ref"><a href="https://github.com/owner/sample-project/issues/22">issue</a></span>
+<p>Marked building, but no session holds it: tick it to start it again.</p></div></li>
+
+<!-- A LARGE ITEM, OR ONE FOR LATER: the tag "big" gives its size; a plain tag says "later". -->
+<li><input type="checkbox" class="tick" data-issue="18" aria-label="Tick #18"><span class="num">#18</span>
 <div class="pic"><svg viewBox="0 0 120 80" role="img" aria-label="A report going out as a spreadsheet file"><rect class="f" x="12" y="14" width="40" height="52" rx="3"/><path class="e" d="M18 26 H46 M18 36 H46 M18 46 H46"/><path class="a" d="M58 40 H76"/><path class="a" d="M71 35 L78 40 L71 45"/><path class="k" d="M84 18 H102 L110 26 V62 H84 Z"/></svg></div>
-<div class="body"><span class="t">Export to a spreadsheet</span> <span class="ref"><a href="https://github.com/owner/sample-project/issues/18">#18</a></span> <span class="tag big">large</span> <span class="tag">later</span>
+<div class="body"><span class="t">Export to a spreadsheet</span> <span class="st st-not-started">not started</span> <span class="ref"><a href="https://github.com/owner/sample-project/issues/18">issue</a></span> <span class="tag big">large</span> <span class="tag">later</span>
 <p>Every report as a file the treasurer can open. No design yet; it starts with one you say yes to.</p></div></li>
 </ol>
 
-<h2 id="housekeeping">Housekeeping</h2>
-<p class="soft">Nothing here changes what a member sees. It makes later work cheaper.</p>
-<ol class="n">
-<!-- SEVERAL SMALL ISSUES AS ONE ITEM: every issue linked. -->
-<li><span class="num">6</span>
-<div class="pic"><svg viewBox="0 0 120 80" role="img" aria-label="A gauge with its needle moving to fast"><path class="e" d="M24 60 A36 36 0 0 1 96 60"/><path class="d" d="M60 60 L38 36"/><path class="a" d="M60 60 L84 38"/><circle class="k" cx="60" cy="60" r="5"/></svg></div>
-<div class="body"><span class="t">A faster first load</span> <span class="ref"><a href="https://github.com/owner/sample-project/issues/21">#21</a>, <a href="https://github.com/owner/sample-project/issues/22">#22</a></span> <span class="tag go">no answers needed</span>
-<p>The calendar's code loaded only when it is opened, and the pictures sent at the size they are shown.</p></div></li>
-</ol>
-
-<!-- THE PROPOSAL: always the last group, id "next". A suggested order for the next release, each
-     step naming the items it takes by their numbers, numbered on like every other item. Then one
-     soft line naming what is held for later. -->
+<!-- THE PROPOSAL: the last group of open work, id "next". A suggested order for the next release,
+     lettered A, B, C, each step naming the items it takes by their issue numbers. Then one soft line
+     naming what is held for later. -->
 <h2 id="next">A proposal for v0.4.0</h2>
-<p class="soft">My suggestion, yours to reorder. It puts first what unblocks the most for the least of your time.</p>
-<ol class="n">
-<li><span class="num">7</span>
-<div class="pic"><svg viewBox="0 0 120 80" role="img" aria-label="A key first"><circle class="k" cx="34" cy="40" r="12"/><path class="c" d="M46 40 H96 M84 40 V52 M92 40 V50"/></svg></div>
-<div class="body"><span class="t">The mail key, by hand: item 1</span>
-<p>Ten minutes of your time, and confirmations start arriving.</p></div></li>
-
-<li><span class="num">8</span>
-<div class="pic"><svg viewBox="0 0 120 80" role="img" aria-label="A speech bubble holding two numbers"><path class="f" d="M14 14 H106 V54 H50 L36 68 V54 H14 Z"/><text class="x" x="44" y="40">2 · 4</text></svg></div>
-<div class="body"><span class="t">One sitting of answers: items 2 and 4</span>
-<p>Three questions in all, read out one at a time. Both pieces can then be built side by side.</p></div></li>
-
-<li><span class="num">9</span>
-<div class="pic"><svg viewBox="0 0 120 80" role="img" aria-label="Two pieces built side by side"><rect class="f" x="14" y="22" width="40" height="36" rx="3"/><rect class="f2" x="66" y="22" width="40" height="36" rx="3"/><path class="c" d="M26 40 L32 46 L43 32 M78 40 L84 46 L95 32"/></svg></div>
-<div class="body"><span class="t">Then build: items 3 and 6</span>
-<p>Neither needs an answer, so they go on while you answer the others.</p></div></li>
+<p class="soft">My suggestion, yours to reorder: it puts first what unblocks the most for the least of your time.</p>
+<ol class="plan">
+<li><span class="step">A</span> Answer #12's two questions, then merge its pull request.</li>
+<li><span class="step">B</span> Start #15 beside #21: they touch different code.</li>
+<li><span class="step">C</span> Restart #22, now that #21 holds the report code.</li>
 </ol>
-<p class="soft">Held for a later release unless you move it up: the spreadsheet export (5).</p>
+<p class="soft">Held for a later release unless you move it up: the spreadsheet export (#18).</p>
+
+<!-- THE MERGED ITEMS: after the proposal, id "done": on develop, shipping next. Crossed off, no tick. -->
+<h2 id="done">Merged, shipping next</h2>
+<ol class="n">
+<li><span class="num">#9</span>
+<div class="pic"><svg viewBox="0 0 120 80" role="img" aria-label="A calendar with one week marked"><rect class="f" x="18" y="14" width="84" height="52" rx="4"/><path class="e" d="M18 28 H102"/><rect class="h" x="26" y="36" width="68" height="10" rx="2"/></svg></div>
+<div class="body"><span class="t">Bookings by the week</span> <span class="st st-merged">merged</span> <span class="ref"><a href="https://github.com/owner/sample-project/issues/9">issue</a></span></div></li>
+</ol>
+
+<!-- THE SEND BAR: the ticked issues, and Send to Claude. Leave it as it is. -->
+<div class="sendbar" id="sendbar"><span id="ticked">Ticked: none</span><button type="button" id="send" disabled>Send to Claude</button><span id="msg">Ticks are kept with this page as you go.</span></div>
 
 </main>
+<script type="application/json" id="capabilities">{ "db": { "rules": [{ "path": "ticks", "read": "view", "write": "admin" }] }, "comments": {} }</script>
+<script>
+{
+  const ticks = [...document.querySelectorAll('input.tick')];
+  const $ = (id) => document.getElementById(id);
+  const say = (text) => { $('msg').textContent = text; };
+  let db = null;
+  let comments = null;
+  const ticked = () => ticks.filter((t) => t.checked).map((t) => '#' + t.dataset.issue);
+  function draw() {
+    const on = ticked();
+    $('ticked').textContent = on.length ? 'Ticked: ' + on.join(', ') : 'Ticked: none';
+    $('send').disabled = on.length === 0;
+  }
+  function save(t) {
+    if (!db) return;
+    db.doc('ticks/' + t.dataset.issue).set({ on: t.checked, at: Date.now() }).catch(() => say('Not kept with the page; sending still works.'));
+  }
+  ticks.forEach((t) => t.addEventListener('change', () => { draw(); save(t); }));
+  $('send').addEventListener('click', async () => {
+    const text = 'Start: ' + ticked().join(', ');
+    if (comments) {
+      try {
+        if (await comments.canSendToClaude() === 'available') {
+          const anchor = await comments.anchorFor($('sendbar'));
+          await comments.sendToClaude({ anchor, text });
+          say('Sent to Claude. Its reply arrives in the comment thread and in the chat.');
+          return;
+        }
+      } catch (e) {
+        if (e && e.code === 'consent_required') { say('Allow the page to comment as you, then press Send again.'); return; }
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      say('Sending is not available here, so the line is copied: paste it into the chat.');
+    } catch {
+      say('Paste this into the chat: ' + text);
+    }
+  });
+  // Ticks come back from the page's database for every issue still on the page.
+  window.claude?.use('db').then((d) => {
+    if (!d) return;
+    db = d;
+    d.collection('ticks').onSnapshot((snap) => {
+      if (snap.metadata && snap.metadata.fromCache && !snap.docs.length) return;
+      snap.docs.forEach((doc) => {
+        const t = ticks.find((x) => x.dataset.issue === doc.id);
+        if (t) t.checked = Boolean(doc.data().on);
+      });
+      draw();
+    }, () => say('The kept ticks could not be read; ticking still works.'));
+  });
+  window.claude?.use('comments').then((c) => { comments = c; });
+  draw();
+}
+</script>
 </body>
 </html>

@@ -1,12 +1,11 @@
 {
   "project": "Example Project",
   "repo": "owner/example-project",
-  "roles": "split",
   "acronym": "EP",
   "builders": 3,
   "liveFolder": null,
   "keepEfforts": [],
-  "branches": { "main": "main", "develop": null, "production": "production" },
+  "branches": { "main": "main", "develop": "develop", "production": "production" },
   "commands": {
     "check": "npm run typecheck && npm run lint && npm test",
     "ship": null,
@@ -16,5 +15,6 @@
   },
   "guard": { "commands": [] },
   "devServer": { "command": "npm run dev -- --port {port}", "oneAtATime": false },
-  "preview": null
+  "preview": null,
+  "livePreview": null
 }

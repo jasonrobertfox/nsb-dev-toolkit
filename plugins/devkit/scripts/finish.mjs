@@ -1,34 +1,51 @@
 #!/usr/bin/env node
-// The release manager's side of a hand-over, in one command: in the develop
-// checkout, bring develop up to origin's, merge each handed-over piece (one
-// built on another after it), run the whole check once, and only on a pass
-// push develop, label the pieces' issues `finished` and sweep each piece
-// (its worktree, port, local branch, board entry and branch on GitHub). It
-// stops for a conflict or a failed check, and run again after the fix, it
-// skips what is merged. A patch is refused: it ships from main (ship.mjs).
-// With --as <id> (the release role holder's id) its push of develop carries
-// DEVKIT_ROLE=<id>, which the push guard's git hook asks for; in a moved
-// project (`roles: "split"`) it refuses to run for anyone but that holder, and
-// merges in the Integrator's own checkout (see develop.mjs), pushing its HEAD to
-// develop; then, where the settings name a live folder, it brings that folder
-// to develop, only ever by fast-forward.
-// Usage: node finish.mjs <branch> [<branch> …] [--no-sweep] [--as <id>] --cwd <dir> --data <dir>
+// After a piece's pull request is merged into develop, its after-steps, each
+// best effort: the settings read again from origin's develop and the live
+// folder fast-forwarded to it, the dev preview restarted there with
+// `livePreview.restart` where the merge changed a path under
+// `livePreview.when`, the issues labelled `finished`, the board entry
+// dropped, the branch deleted on GitHub. The worktree and the local branch
+// are left for the app's archive and /devkit:cleanup.
+// - --after-merge, from the main checkout: Jason merges with the app's Merge
+//   button; this finds every piece on the board whose pull request GitHub
+//   shows merged and runs its after-steps once (the side panel and the
+//   Architect's start run it).
+// - Without it, where there is no app (Codex): the work session merges its
+//   own pull request on his "merge it", from its worktree: the branch's open
+//   pull request (or the one numbered), into develop, not a draft; the branch
+//   exactly what the pull request holds, pushed and with nothing uncommitted;
+//   the own-issue check (lib/own-issue.mjs) on what it brings; then `gh pr
+//   merge --merge --match-head-commit`, and the after-steps. No local merge,
+//   no push of develop, no whole check: that runs at the release.
+// A patch is refused: it ships from main (ship.mjs --branch). A project with
+// no develop is refused: refresh.mjs --pr makes it.
+// Usage: node finish.mjs [<pull request number>] --cwd <worktree> --data <dir>
+//        node finish.mjs --after-merge --cwd <main checkout> --data <dir>
 
-import { existsSync } from 'node:fs';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { check } from './check.mjs';
+import { existsSync } from 'node:fs';
+import { dirname, isAbsolute, resolve } from 'node:path';
 import { cleanup, planCleanup } from './cleanup.mjs';
-import { develop } from './develop.mjs';
+import { uncommittedWork } from './hand-over.mjs';
 import { setStatus } from './labels.mjs';
 import { isMain } from './lib/main.mjs';
-import { projectSettings } from './lib/project.mjs';
-import { asRoleHolder, requireReleaseRole } from './lib/release-role.mjs';
+import { answeredIssues, checkOwnIssues } from './lib/own-issue.mjs';
+import { projectFile, projectSettings } from './lib/project.mjs';
+import { asToolkitPush } from './lib/protected-push.mjs';
 import { run } from './lib/run.mjs';
+import { SETTINGS_FILE, settingsFrom } from './lib/settings.mjs';
 import { drop, readWork } from './lib/work.mjs';
 import { reportedIssues } from './release-notes.mjs';
 
 /** @typedef {import('./lib/run.mjs').Exec} Exec */
+/** @typedef {(command: string, cwd: string) => { ok: boolean, error?: string }} Runner */
+
+/** Run a command in `cwd` through the shell, its output shown. */
+function shellRun(command, cwd) {
+  const child = spawnSync(command, { cwd, shell: true, stdio: 'inherit', windowsHide: true });
+  if (child.error) return { ok: false, error: `it could not start: ${child.error.message}` };
+  return child.status === 0 ? { ok: true } : { ok: false, error: `exit ${child.status}` };
+}
 
 /** The main checkout's top folder, from any folder of the repo. */
 export function mainTop(projectDir, exec = run) {
@@ -68,7 +85,7 @@ export function sweepPiece(projectDir, dataDir, branch, { keep = [], exec = run 
 
 /**
  * Bring the live folder to origin's develop, only ever by fast-forward, after
- * develop is pushed. A relative path is the main checkout's. It is left as it
+ * develop has moved. A relative path is the main checkout's. It is left as it
  * is, with the reason, when it is not there, not a checkout of this project,
  * not on develop, holds uncommitted changes, or cannot fast-forward; never an error.
  * @param {string} top the main checkout
@@ -114,147 +131,250 @@ export function fastForwardLive(top, path, developName, exec = run) {
   return { folder, moved: true, why: null };
 }
 
-/** `branches` in an order where a piece built on another listed one comes after it. */
-function ordered(branches, entries) {
-  const out = [];
-  const place = (b, seen = new Set()) => {
-    if (out.includes(b) || seen.has(b)) return;
-    seen.add(b);
-    const under = entries.get(b)?.base;
-    if (under && branches.includes(under)) place(under, seen);
-    out.push(b);
-  };
-  for (const b of branches) place(b);
-  return out;
+/**
+ * Merge a pull request through GitHub, only while its head is still `sha`:
+ * a merge commit whose subject is the pull request's title and whose body
+ * names the issues it reports. GitHub marks the pull request merged.
+ * @param {string} repo
+ * @param {{ number: number, sha: string, title: string, issues: number[] }} pr
+ * @param {Exec} [exec]
+ */
+export function mergeOnGitHub(repo, { number, sha, title, issues }, exec = run) {
+  exec('gh', ['pr', 'merge', String(number), '--repo', repo, '--merge', '--match-head-commit', sha,
+    '--subject', title, '--body', `Reports: ${issues.map((i) => `#${i}`).join(', ')}`]);
 }
 
 /**
- * Take handed-over pieces into develop. Throws, with what to do, on a
- * refusal, a conflict (the merge left in progress) or a failed check; nothing
- * is pushed then.
- * @param {string} projectDir any folder of the project
+ * The steps after a pull request is merged into develop, each best effort,
+ * a failure a line in `problems`: the settings read again from origin's
+ * develop, the live folder fast-forwarded to it, the dev preview restarted
+ * where `changed` holds a path under `livePreview.when`, the issues labelled
+ * `finished`, the board entry dropped, the branch deleted on GitHub (gone
+ * already when GitHub deleted it itself).
+ * @param {string} top the main checkout
  * @param {string} dataDir
- * @param {{ branches: string[], sweep?: boolean, as?: string, exec?: Exec,
- *   runCheck?: (command: string, cwd: string) => { ok: boolean, error?: string } }} opts
- * @returns {{ merged: string[], skipped: string[], pushed: boolean, finished: number[],
- *   swept: { branch: string, kept: string | null }[], live: { folder: string, moved: boolean, why: string | null } | null,
- *   problems: string[] }}
+ * @param {{ settings: import('./lib/settings.mjs').Settings, branch: string, issues: number[], changed: string[], exec: Exec, runShell: Runner }} piece
+ * @returns {{ live: { folder: string, moved: boolean, why: string | null } | null,
+ *   preview: { command: string, restarted: boolean } | null, problems: string[] }}
  */
-export function finish(projectDir, dataDir, { branches, sweep = true, as, exec = run, runCheck = shellCheck }) {
-  if (!branches?.length) throw new Error('name the handed-over branches to finish');
-  const top = mainTop(projectDir, exec);
-  const { settings } = projectSettings(top, exec);
-  const { repo, branches: names, liveFolder } = settings;
-  requireReleaseRole(settings, dataDir, as);
-  if (!names.develop) throw new Error('this project has no develop branch: a basics project ships its branch with ship.mjs --branch');
-  const entries = new Map(readWork(dataDir, repo).map((e) => [e.branch, e]));
-  for (const b of branches) {
-    const entry = entries.get(b);
-    if (!entry || entry.state !== 'handed-over') throw new Error(`${b} is not handed over on the board: only handed-over work is merged`);
-    if (entry.base === names.main) throw new Error(`${b} is a patch: it ships from main with ship.mjs --branch ${b}, and is merged back into develop then`);
-  }
-
-  const tree = develop(top, { as, dataDir }, exec).worktree;
-  const git = (...args) => exec('git', args, { cwd: tree });
-  if (existsSync(join(git('rev-parse', '--absolute-git-dir'), 'MERGE_HEAD'))) {
-    throw new Error(`a merge is in progress in ${tree}: resolve it and commit, then run finish.mjs again`);
-  }
-  if (git('status', '--porcelain')) throw new Error(`${tree} has uncommitted changes: commit them or put them back first`);
-  git('fetch', '-q', 'origin');
-  try {
-    git('merge', '-q', '--ff-only', `origin/${names.develop}`);
-  } catch (err) {
-    throw new Error(`${names.develop} cannot fast-forward to origin/${names.develop}: tell Jason where it stands (${err.message.split('\n')[0]})`);
-  }
-  const before = git('rev-parse', `origin/${names.develop}`);
-
-  const merged = [];
-  const skipped = [];
-  for (const b of ordered(branches, entries)) {
-    let inHead = false;
-    try {
-      git('merge-base', '--is-ancestor', `origin/${b}`, 'HEAD');
-      inHead = true;
-    } catch {
-      // not merged yet
-    }
-    if (inHead) {
-      skipped.push(b);
-      continue;
-    }
-    const issues = [...new Set([...(entries.get(b).issues ?? []), ...reportedIssues(git('log', '--format=%B', `HEAD..origin/${b}`))])].sort((x, y) => x - y);
-    const message = `The work on ${b} is merged into ${names.develop}.${issues.length ? `\n\nReports: ${issues.map((n) => `#${n}`).join(', ')}` : ''}`;
-    try {
-      git('merge', '-q', '--no-ff', '-m', message, `origin/${b}`);
-    } catch (err) {
-      const files = git('diff', '--name-only', '--diff-filter=U');
-      const where = files ? ` in ${files.split(/\r?\n/).join(', ')}` : '';
-      throw new Error(`merging ${b} stopped on a conflict${where}, left in progress in ${tree}: resolve it, commit, `
-        + `then run finish.mjs again with the same branches${files ? '' : ` (${err.message.split('\n')[0]})`}`);
-    }
-    merged.push(b);
-  }
-
-  const result = check(tree, { dataDir, runCommand: runCheck });
-  if (!result.ok) {
-    throw new Error(`the whole check failed on ${names.develop}${result.note ? ` (${result.note})` : ''}: nothing was pushed. `
-      + `Fix it in ${tree}, commit, and run finish.mjs again; the fix earns the next run`);
-  }
-  exec('git', ['push', '-q', 'origin', `HEAD:refs/heads/${names.develop}`], { cwd: tree, ...asRoleHolder(as) });
-  const live = liveFolder ? fastForwardLive(top, liveFolder.path, names.develop, exec) : null;
-
+function afterSteps(top, dataDir, { settings, branch, issues, changed, exec, runShell }) {
+  const { repo, branches: names } = settings;
+  const git = (...args) => exec('git', args, { cwd: top });
   const problems = [];
-  const finished = reportedIssues(git('log', '--format=%B', `${before}..HEAD`));
-  for (const b of branches) for (const n of entries.get(b).issues ?? []) if (!finished.includes(n)) finished.push(n);
-  finished.sort((x, y) => x - y);
-  for (const n of finished) {
+  let { liveFolder, livePreview } = settings;
+  try {
+    git('fetch', '-q', 'origin');
+    const text = projectFile(top, `refs/remotes/origin/${names.develop}`, SETTINGS_FILE, exec);
+    if (text !== null) ({ liveFolder, livePreview } = settingsFrom(text));
+  } catch (err) {
+    problems.push(`could not read the settings on origin/${names.develop} again, so the ones from before the merge are used: ${err.message.split('\n')[0]}`);
+  }
+  const live = liveFolder ? fastForwardLive(top, liveFolder.path, names.develop, exec) : null;
+  let preview = null;
+  if (live?.moved && livePreview && changed.some((file) => livePreview.when.some((start) => file.startsWith(start)))) {
+    const done = runShell(livePreview.restart, live.folder);
+    preview = { command: livePreview.restart, restarted: done.ok };
+    if (!done.ok) problems.push(`the dev preview did not restart with ${livePreview.restart}${done.error ? ` (${done.error})` : ''}: restart it by hand in ${live.folder}`);
+  }
+  for (const i of issues) {
     try {
-      setStatus(repo, n, 'finished', exec);
+      setStatus(repo, i, 'finished', exec);
     } catch (err) {
-      problems.push(`could not label #${n} finished: ${err.message}`);
+      problems.push(`could not label #${i} finished: ${err.message.split('\n')[0]}`);
     }
   }
-  const swept = [];
-  if (sweep) {
-    for (const b of branches) {
-      const { kept, problems: more } = sweepPiece(top, dataDir, b, { exec });
-      swept.push({ branch: b, kept });
-      problems.push(...more);
-    }
+  try {
+    drop(dataDir, repo, branch);
+  } catch (err) {
+    problems.push(`could not take ${branch} off the board: ${err.message}`);
   }
-  return { merged, skipped, pushed: true, finished, swept, live, problems };
+  try {
+    if (git('ls-remote', '--heads', 'origin', `refs/heads/${branch}`)) exec('git', ['push', '-q', 'origin', '--delete', branch], { cwd: top, ...asToolkitPush('finish.mjs') });
+  } catch (err) {
+    problems.push(`could not delete ${branch} on GitHub: ${err.message.split('\n')[0]}`);
+  }
+  return { live, preview, problems };
 }
 
-/** Run the check command in `cwd` through the shell, its output shown. */
-function shellCheck(command, cwd) {
-  const child = spawnSync(command, { cwd, shell: true, stdio: 'inherit', windowsHide: true });
-  if (child.error) return { ok: false, error: `The check could not start: ${child.error.message}` };
-  if (child.status === null) return { ok: false, error: 'The check was stopped before it finished: no receipt kept.' };
-  return { ok: child.status === 0 };
+/**
+ * The board's pieces whose pull request into develop GitHub shows merged
+ * since the piece was claimed: merged by the app's Merge button, waiting on
+ * the after-steps. A patch is left: ship.mjs --branch ships and sweeps it.
+ * Throws when GitHub cannot be read.
+ * @param {string} repo
+ * @param {import('./lib/work.mjs').Entry[]} entries  the board's
+ * @param {{ main: string, develop?: string | null }} names  the project's branches
+ * @param {Exec} [exec]
+ * @returns {{ entry: import('./lib/work.mjs').Entry, pr: { number: number, title: string, url: string, body: string } }[]}
+ */
+export function mergedPieces(repo, entries, names, exec = run) {
+  const waiting = entries.filter((e) => e.base !== names.main);
+  if (!waiting.length || !names.develop) return [];
+  const prs = JSON.parse(exec('gh', ['pr', 'list', '--repo', repo, '--state', 'merged', '--limit', '100',
+    '--json', 'number,title,url,headRefName,baseRefName,body,mergedAt']) || '[]');
+  return waiting.flatMap((entry) => {
+    const pr = prs.find((x) => x.headRefName === entry.branch && x.baseRefName === names.develop
+      && !(entry.since && x.mergedAt && x.mergedAt < entry.since));
+    return pr ? [{ entry, pr: { number: pr.number, title: pr.title, url: pr.url, body: pr.body ?? '' } }] : [];
+  });
+}
+
+/**
+ * The after-steps for every piece the app's Merge button merged, run from
+ * the main checkout: once each, since each step takes the piece off the
+ * board, so a second run does nothing.
+ * @param {string} projectDir  any folder of the project; its main checkout is used
+ * @param {string} dataDir
+ * @param {{ exec?: Exec, runShell?: Runner }} [opts]
+ * @returns {{ merged: { branch: string, pullRequest: { number: number, title: string, url: string }, issues: number[],
+ *   live: { folder: string, moved: boolean, why: string | null } | null, preview: { command: string, restarted: boolean } | null,
+ *   problems: string[] }[], problems: string[] }}
+ */
+export function afterMerge(projectDir, dataDir, { exec = run, runShell = shellRun } = {}) {
+  const top = mainTop(projectDir, exec);
+  const { settings } = projectSettings(top, exec);
+  const { repo, branches: names } = settings;
+  if (!names.develop) throw new Error('this project has no develop branch: run refresh.mjs --pr, which makes it');
+  let pieces;
+  try {
+    pieces = mergedPieces(repo, readWork(dataDir, repo), names, exec);
+  } catch (err) {
+    return { merged: [], problems: [`could not read the merged pull requests of ${repo}, so nothing was done: ${err.message.split('\n')[0]}`] };
+  }
+  const merged = pieces.map(({ entry, pr }) => {
+    const own = [];
+    let changed = [];
+    try {
+      changed = JSON.parse(exec('gh', ['pr', 'view', String(pr.number), '--repo', repo, '--json', 'files'])).files.map((f) => f.path);
+    } catch (err) {
+      own.push(`could not read the files #${pr.number} changed, so the dev preview is not restarted for it: ${err.message.split('\n')[0]}`);
+    }
+    const issues = [...new Set([...answeredIssues(entry.branch, entry), ...reportedIssues(pr.body)])].sort((a, b) => a - b);
+    const steps = afterSteps(top, dataDir, { settings, branch: entry.branch, issues, changed, exec, runShell });
+    return { branch: entry.branch, pullRequest: { number: pr.number, title: pr.title, url: pr.url }, issues,
+      live: steps.live, preview: steps.preview, problems: [...own, ...steps.problems] };
+  });
+  return { merged, problems: [] };
+}
+
+/** What `gh pr view` is asked for. */
+const PR_FIELDS = 'number,state,isDraft,baseRefName,headRefName,headRefOid,title,url';
+
+/**
+ * Merge the work session's own pull request through GitHub. Throws, with what
+ * to do, at a refusal; nothing has moved then.
+ * @param {string} projectDir the piece's worktree
+ * @param {string} dataDir
+ * @param {{ pr?: number, exec?: Exec, runShell?: Runner }} opts  `pr`: the pull request's number; else the open one of
+ *   this checkout's branch. `runShell` runs the dev preview's restart.
+ * @returns {{ pullRequest: { number: number, title: string, url: string }, finished: number[],
+ *   live: { folder: string, moved: boolean, why: string | null } | null,
+ *   preview: { command: string, restarted: boolean } | null, problems: string[] }}
+ */
+export function finish(projectDir, dataDir, { pr, exec = run, runShell = shellRun } = {}) {
+  const git = (...args) => exec('git', args, { cwd: projectDir });
+  const top = mainTop(projectDir, exec);
+  const { settings } = projectSettings(top, exec);
+  const { repo, branches: names } = settings;
+  if (!names.develop) throw new Error('this project has no develop branch: run refresh.mjs --pr, which makes it');
+  let branch;
+  try {
+    branch = git('symbolic-ref', '--quiet', '--short', 'HEAD');
+  } catch {
+    throw new Error('this checkout is on no branch: run finish.mjs from the piece\'s own worktree');
+  }
+  const entry = readWork(dataDir, repo).find((e) => e.branch === branch) ?? null;
+  if (entry?.base === names.main) throw new Error(`${branch} is a patch: its pull request goes into main, and it ships with ship.mjs --branch ${branch} on Jason's yes, which merges it back into develop`);
+  if (uncommittedWork(git).length) throw new Error('there are uncommitted changes: commit them and hand over again, or put them back, then run finish.mjs again');
+
+  let view;
+  try {
+    view = JSON.parse(exec('gh', ['pr', 'view', pr === undefined ? branch : String(pr), '--repo', repo, '--json', PR_FIELDS]));
+  } catch (err) {
+    throw new Error(`there is no open pull request for ${pr === undefined ? branch : `#${pr}`}: open it with hand-over.mjs (${err.message.split('\n')[0]})`);
+  }
+  const n = view.number;
+  if (view.state === 'MERGED') {
+    throw new Error(`pull request #${n} is merged already: its after-steps run with finish.mjs --after-merge from the main checkout, which the side panel runs by itself`);
+  }
+  if (view.state !== 'OPEN') throw new Error(`pull request #${n} is ${String(view.state).toLowerCase()}, not open: nothing to merge`);
+  if (view.isDraft) throw new Error(`pull request #${n} is a draft: mark it ready (gh pr ready ${n}) once Jason has looked, then run finish.mjs again`);
+  if (view.baseRefName !== names.develop) {
+    throw new Error(`pull request #${n} goes into ${view.baseRefName}, not ${names.develop}: only work for ${names.develop} is merged here`);
+  }
+  if (view.headRefName !== branch) {
+    throw new Error(`pull request #${n} is ${view.headRefName}'s, not this checkout's ${branch}: run finish.mjs from its own worktree`);
+  }
+
+  git('fetch', '-q', 'origin');
+  const sha = view.headRefOid;
+  const at = (ref) => {
+    try {
+      return git('rev-parse', '--verify', '--quiet', `${ref}^{commit}`);
+    } catch {
+      return null;
+    }
+  };
+  if (at(`refs/remotes/origin/${branch}`) !== sha) {
+    throw new Error(`origin/${branch} is not the pull request's head (${sha.slice(0, 7)}): push the branch, or hand it over again, then run finish.mjs again`);
+  }
+  if (at('HEAD') !== sha) {
+    throw new Error(`this checkout's HEAD is not the pull request's head (${sha.slice(0, 7)}): it holds commits not pushed: `
+      + 'push it, or hand it over again, then run finish.mjs again');
+  }
+  const answers = answeredIssues(branch, entry);
+  const commits = checkOwnIssues(git, `origin/${names.develop}..origin/${branch}`, answers, 'nothing was merged');
+  const finished = [...new Set([...answers, ...commits.flatMap((c) => reportedIssues(c.body))])].sort((a, b) => a - b);
+  const changed = git('diff', '--name-only', `origin/${names.develop}...origin/${branch}`).split(/\r?\n/).filter(Boolean);
+
+  mergeOnGitHub(repo, { number: n, sha, title: view.title, issues: finished }, exec);
+
+  // Past the merge, nothing stops: each failure is a line in `problems`.
+  const { live, preview, problems } = afterSteps(top, dataDir, { settings, branch, issues: finished, changed, exec, runShell });
+  return { pullRequest: { number: n, title: view.title, url: view.url }, finished, live, preview, problems };
+}
+
+/** The lines that say what the after-steps did for one pull request. */
+function afterLines(done) {
+  const lines = [`Merged: ${done.issues.map((i) => `#${i}`).join(', ') || 'no issue named'}, labelled finished and off the board.`];
+  if (done.live?.moved) lines.push(`The live folder ${done.live.folder} is fast-forwarded to develop.`);
+  else if (done.live) lines.push(`The live folder ${done.live.folder} is left as it is: ${done.live.why}.`);
+  if (done.preview?.restarted) lines.push(`The dev preview is restarted with ${done.preview.command}.`);
+  return lines;
 }
 
 function main(argv) {
-  const branches = [];
   const flags = {};
+  let pr;
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
-    if (arg === '--no-sweep') flags.noSweep = true;
-    else if (arg === '--cwd' || arg === '--data' || arg === '--as') {
+    if (arg === '--after-merge') flags.afterMerge = true;
+    else if (arg === '--cwd' || arg === '--data') {
       const v = argv[i + 1];
       if (v === undefined || v.startsWith('--')) throw new Error(`${arg} needs a value`);
       flags[arg.slice(2)] = v;
       i += 1;
     } else if (arg.startsWith('--')) throw new Error(`"${arg}" is not an option`);
-    else branches.push(arg);
+    else if (/^\d+$/.test(arg) && pr === undefined) pr = Number(arg);
+    else throw new Error(`"${arg}" is not a pull request: give the pull request's number, or nothing for this branch's own`);
   }
   if (!flags.data) throw new Error("--data needs the plugin's data folder");
-  const done = finish(flags.cwd ?? process.cwd(), flags.data, { branches, sweep: !flags.noSweep, as: flags.as });
-  if (done.merged.length) console.log(`Merged into develop: ${done.merged.join(', ')}.`);
-  if (done.skipped.length) console.log(`Already on develop: ${done.skipped.join(', ')}.`);
-  console.log(`The whole check passed and develop is pushed. Finished: ${done.finished.map((n) => `#${n}`).join(', ') || 'no issue named'}.`);
-  if (done.live?.moved) console.log(`The live folder ${done.live.folder} is fast-forwarded to develop.`);
-  else if (done.live) console.log(`The live folder ${done.live.folder} is left as it is: ${done.live.why}.`);
-  for (const s of done.swept) console.log(s.kept ? `${s.branch}: its worktree is kept (${s.kept})` : `${s.branch}: swept here and on GitHub.`);
+  if (flags.afterMerge) {
+    if (pr !== undefined) throw new Error('--after-merge takes no pull request: it finds every piece the app merged');
+    const after = afterMerge(flags.cwd ?? process.cwd(), flags.data);
+    if (!after.merged.length && !after.problems.length) console.log('No pull request merged since the last run.');
+    for (const done of after.merged) {
+      console.log(`Pull request #${done.pullRequest.number}, "${done.pullRequest.title}", was merged into develop: ${done.pullRequest.url}`);
+      for (const line of afterLines(done)) console.log(`  ${line}`);
+      for (const problem of done.problems) console.error(problem);
+    }
+    for (const problem of after.problems) console.error(problem);
+    return;
+  }
+  const done = finish(flags.cwd ?? process.cwd(), flags.data, { pr });
+  const { pullRequest: p } = done;
+  console.log(`Pull request #${p.number}, "${p.title}", is merged into develop: ${p.url}`);
+  for (const line of afterLines({ ...done, issues: done.finished })) console.log(line);
   for (const problem of done.problems) console.error(problem);
 }
 

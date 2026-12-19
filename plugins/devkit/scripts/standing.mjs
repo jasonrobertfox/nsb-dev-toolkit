@@ -1,36 +1,50 @@
 #!/usr/bin/env node
-// Where one project stands: what is live, the next release, each open piece
-// of work by its status label, and what is waiting on Jason. It only reads:
-// the project's settings, its local version tags, through gh its open issues
-// and, given the toolkit's data folder, its board of work in flight.
-// Usage: node standing.mjs --cwd <dir> [--data <dir>] [--json]
+// Where one project stands: what is live, the next release, each open issue
+// at its status, and what is waiting on Jason. Each status is the roadmap's
+// (roadmap.mjs's statusesOf, from the board, the labels and the open pull
+// requests): there is no second reading of them. It only reads: the
+// project's settings, its local version tags, through gh its open issues and
+// pull requests, and the board of work in flight in the toolkit's data folder;
+// and the board's pieces whose pull request the app's Merge button merged.
+// Usage: node standing.mjs --cwd <dir> --data <dir> [--json]
 
+import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { RETIRED_LABELS, STATUS_LABELS } from './labels.mjs';
+import { join } from 'node:path';
+import { mergedPieces } from './finish.mjs';
 import { readLanes, worktreesOf } from './lib/lanes.mjs';
 import { isMain } from './lib/main.mjs';
 import { run } from './lib/run.mjs';
 import { readSettings } from './lib/settings.mjs';
 import { readWork, runningJobs } from './lib/work.mjs';
 import { nextVersion } from './next-version.mjs';
+import { ISSUE_LIMIT, statusesOf } from './roadmap.mjs';
 
 /** @typedef {import('./lib/run.mjs').Exec} Exec */
 /**
  * @typedef {{
- *   project: string, folder: string, repo: string, level: string, shipping: string,
+ *   project: string, folder: string, repo: string,
  *   live: { version: string, date: string } | null,
  *   next: string,
- *   items: { number: number, title: string, status: string, url: string }[],
- *   progress: { total: number, building: number, waiting: number, finished: number },
+ *   items: Item[],
+ *   progress: { total: number, building: number, waiting: number, stale: number, merged: number },
  *   later: number,
  *   needsYou: { number: number | null, title: string, why: string, url: string | null }[],
  *   batches: Batch[],
  *   plans: Plan[],
  *   jobs: RunningJob[],
+ *   afterMerge: { branch: string, pullRequest: number }[],
  *   lastWork: string | null,
  *   readAt: string,
  *   problems: string[],
  * }} Standing
+ * @typedef {{ number: number, title: string, status: string, url: string, pullRequest: number | null,
+ *   draft: boolean | null, checks: string | null, work: Work | null }} Item
+ *   an open issue at the roadmap's status: waiting on you, building, stale, merged or not started; its
+ *   pull request's draft and checks where one waits on him; `work` on a piece's lead issue while it is built
+ * @typedef {{ commits: number, at: string | null, subject: string | null, plan: { done: number, total: number } | null }} Work
+ *   how far a piece being built has come: its commits past origin's develop, the last one's time and subject,
+ *   and its plan's tasks ticked of all
  * @typedef {{ branch: string, title: string, state: string, issues: number[] }} Batch
  * @typedef {{ branch: string, issues: number[], lanes: import('./lib/lanes.mjs').Lane[] }} Plan
  * @typedef {{ branch: string, issues: number[], agent: string, task: string, since: string, log: string | null,
@@ -38,12 +52,14 @@ import { nextVersion } from './next-version.mjs';
  */
 
 const VERSION_TAG = /^v?(\d+)\.(\d+)\.(\d+)$/;
-const [PLANNED, BUILDING, TO_LOOK, FINISHED] = STATUS_LABELS;
+
+/** The roadmap's statuses, in the order the items are listed: waiting on you first, not started last. */
+export const LISTED = Object.freeze(['waiting on you', 'building', 'stale', 'merged', 'not started']);
+const [WAITING, BUILDING, STALE, MERGED, NOT_STARTED] = LISTED;
 
 export const WAITING_ON_LOOK = 'waiting on you';
-export const READY_TO_SHIP = 'everything is finished: ready to ship on your yes';
+export const READY_TO_SHIP = 'everything is merged: ready to ship on your yes';
 
-const ISSUE_LIMIT = 200;
 const DETAIL_WIDTH = 120;
 
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -85,13 +101,6 @@ function highestVersion(tags) {
     .filter(({ m }) => m)
     .sort((a, b) => b.m[1] - a.m[1] || b.m[2] - a.m[2] || b.m[3] - a.m[3])[0]?.tag ?? null;
 }
-
-/** A label as a status: an old one as the status it became, any other label as itself. */
-const statusOf = (label) => (Object.hasOwn(RETIRED_LABELS, label) ? RETIRED_LABELS[label] : label);
-/** How far along a status is: its place in STATUS_LABELS. */
-const rank = (status) => STATUS_LABELS.indexOf(status);
-/** The order items are listed in: waiting on his look, then building, then finished. */
-const LISTED = [TO_LOOK, BUILDING, FINISHED];
 
 /**
  * The sessions on the board that work on more than one of the project's
@@ -143,6 +152,54 @@ export function plansOf(entries, projectDir, exec) {
 }
 
 /**
+ * How far each piece being built has come, from local git and the board
+ * only: for each building entry whose branch is here, on its lead issue still
+ * building, its commits past origin's develop, the last one's time and subject,
+ * and its plan's tasks (a plan the branch adds under docs/superpowers/plans,
+ * read from its worktree where there is one, else from the branch) ticked of
+ * all. Progress is a nicety: anything missing or failing gives none, and no problem line.
+ * @param {import('./lib/work.mjs').Entry[]} entries
+ * @param {{ number: number, status: string }[]} items
+ * @param {string} projectDir
+ * @param {string} develop
+ * @param {Exec} exec
+ * @returns {{ lead: number, work: Work }[]}
+ */
+export function workOf(entries, items, projectDir, develop, exec) {
+  const building = new Set(items.filter((item) => item.status === 'building').map((item) => item.number));
+  const wanted = entries.filter((entry) => entry.state === 'building' && entry.issues.some((n) => building.has(n)));
+  if (!wanted.length) return [];
+  const git = (...args) => exec('git', args, { cwd: projectDir });
+  let trees = new Map();
+  try {
+    trees = worktreesOf(git('worktree', 'list', '--porcelain'));
+  } catch {
+    // no worktrees known: plans are read from the branches
+  }
+  const base = `refs/remotes/origin/${develop}`;
+  const found = [];
+  for (const entry of wanted) {
+    try {
+      const ref = `refs/heads/${entry.branch}`;
+      const commits = Number(git('rev-list', '--count', `${base}..${ref}`));
+      const [at, subject] = commits > 0 ? git('log', '-1', '--format=%cI%x1f%s', ref).split('\x1f') : [null, null];
+      let plan = null;
+      const file = git('diff', '--name-only', '--diff-filter=A', `${base}...${ref}`, '--', 'docs/superpowers/plans').split(/\r?\n/).find((f) => f.endsWith('.md'));
+      if (file) {
+        const tree = trees.get(entry.branch);
+        const text = tree !== undefined && existsSync(join(tree, file)) ? readFileSync(join(tree, file), 'utf8') : git('show', `${ref}:${file}`);
+        const boxes = [...text.matchAll(/^\s*[-*] \[([ xX])\]/gm)].map((m) => m[1]);
+        if (boxes.length) plan = { done: boxes.filter((b) => b !== ' ').length, total: boxes.length };
+      }
+      found.push({ lead: entry.issues.find((n) => building.has(n)), work: { commits, at, subject, plan } });
+    } catch {
+      // the branch is not here, or git cannot say: no progress for it
+    }
+  }
+  return found;
+}
+
+/**
  * The jobs running on the board's entries, oldest first.
  * @param {import('./lib/work.mjs').Entry[]} entries
  * @returns {RunningJob[]}
@@ -160,12 +217,13 @@ export function jobsOf(entries) {
  * @param {string} projectDir
  * @param {Exec} exec  every git and gh call goes through it
  * @param {Date} [now]
- * @param {{ dataDir?: string, settings?: import('./lib/settings.mjs').Settings }} [opts]  dataDir: the toolkit's data folder,
- *   which holds the board; none, no batches. settings: the project's, read elsewhere; none, read from projectDir
+ * @param {{ dataDir: string, settings?: import('./lib/settings.mjs').Settings }} opts  dataDir: the toolkit's data folder,
+ *   which holds the board. settings: the project's, read elsewhere; none, read from projectDir
  * @returns {Standing}
  * @throws {import('./lib/settings.mjs').SettingsError} when the settings are missing or invalid
  */
 export function standing(projectDir, exec, now = new Date(), { dataDir, settings: given } = {}) {
+  if (!dataDir) throw new Error('standing needs the toolkit\'s data folder, where the board is: each status reads it');
   const settings = given ?? readSettings(projectDir);
   const problems = [];
 
@@ -194,69 +252,60 @@ export function standing(projectDir, exec, now = new Date(), { dataDir, settings
     // no order to give: the project sorts with the ones never worked on
   }
 
-  let items = [];
-  let later = 0;
-  let allIssues = false;
+  // The board first: a status reads it. One that cannot be read is a problem, and reads as empty.
+  let entries = [];
   try {
-    const issues = JSON.parse(exec('gh', [
-      'issue', 'list', '--repo', settings.repo, '--state', 'open', '--limit', String(ISSUE_LIMIT),
-      '--json', 'number,title,labels,url',
-    ], { cwd: projectDir }));
-    for (const { number, title, labels, url } of issues) {
-      // An old label counts as the status it became; an issue carrying two
-      // status labels counts at the one furthest along.
-      const status = (labels ?? []).map((l) => statusOf(l.name)).filter((name) => rank(name) !== -1)
-        .sort((a, b) => rank(b) - rank(a))[0];
-      // Planned work is not started: it counts as later, with the unlabelled.
-      if (status === undefined || status === PLANNED) later += 1;
-      else items.push({ number, title, status, url });
-    }
-    // gh stops at the limit without saying so; at exactly the limit, more may exist.
-    if (issues.length >= ISSUE_LIMIT) {
-      problems.push(`showing the ${ISSUE_LIMIT} newest open issues; older ones are not counted`);
-    } else allIssues = true;
-    items.sort((a, b) => LISTED.indexOf(a.status) - LISTED.indexOf(b.status) || a.number - b.number);
+    entries = readWork(dataDir, settings.repo);
   } catch (err) {
-    items = [];
-    later = 0;
-    problems.push(problemLine('could not read GitHub issues', err));
+    problems.push(problemLine('could not read the board of work in flight', err));
   }
 
+  let items = [];
+  let allIssues = false;
+  try {
+    items = statusesOf(settings.repo, entries, exec)
+      .map(({ number, title, url, status, pullRequest, draft, checks }) => ({ number, title, status, url, pullRequest, draft, checks, work: null }))
+      .sort((a, b) => LISTED.indexOf(a.status) - LISTED.indexOf(b.status) || a.number - b.number);
+    // gh stops at the limit without saying so; at exactly the limit, more may exist.
+    if (items.length >= ISSUE_LIMIT) {
+      problems.push(`showing the ${ISSUE_LIMIT} newest open issues; older ones are not counted`);
+    } else allIssues = true;
+  } catch (err) {
+    items = [];
+    problems.push(problemLine('could not read GitHub', err));
+  }
+  const count = (status) => items.filter((item) => item.status === status).length;
+
   const needsYou = items
-    .filter((item) => item.status === TO_LOOK)
+    .filter((item) => item.status === WAITING)
     .map(({ number, title, url }) => ({ number, title, why: WAITING_ON_LOOK, url }));
-  const progress = {
-    total: items.length,
-    building: items.filter((item) => item.status === BUILDING).length,
-    waiting: items.filter((item) => item.status === TO_LOOK).length,
-    finished: items.filter((item) => item.status === FINISHED).length,
-  };
-  // Jason's call: once something is finished and nothing is still being built
-  // or waiting on his look, the release is his to say yes to.
+  const progress = { building: count(BUILDING), waiting: count(WAITING), stale: count(STALE), merged: count(MERGED) };
+  progress.total = progress.building + progress.waiting + progress.stale + progress.merged;
+  // Jason's call: once something is merged and nothing is still being built,
+  // stale or waiting on his look, the release is his to say yes to.
   // Never a guess: not when some issues went unread, nor when the next version is unknown.
   const known = allIssues && next !== 'unknown';
-  if (known && progress.finished > 0 && progress.building === 0 && progress.waiting === 0) {
+  if (known && progress.merged > 0 && progress.total === progress.merged) {
     needsYou.push({ number: null, title: next, why: READY_TO_SHIP, url: null });
   }
 
   // The sessions working on several of its items, so a reader can show each
-  // as one, and how far along each piece being built is, by its plan's lanes.
-  let batches = [];
-  let plans = [];
-  let jobs = [];
-  if (dataDir) {
-    let entries = null;
-    try {
-      entries = readWork(dataDir, settings.repo);
-    } catch (err) {
-      problems.push(problemLine('could not read the board of work in flight', err));
-    }
-    if (entries !== null) {
-      // A finished issue is no session's work any more: only those still out make a batch.
-      batches = batchesOf(entries, items.filter((item) => item.status !== FINISHED));
-      plans = plansOf(entries, projectDir, exec);
-      jobs = jobsOf(entries);
-    }
+  // as one, how far along each piece being built is by its plan's lanes, and its jobs.
+  // A merged or not started issue is no session's work: only those still out make a batch.
+  const batches = batchesOf(entries, items.filter((item) => item.status !== MERGED && item.status !== NOT_STARTED));
+  const plans = plansOf(entries, projectDir, exec);
+  const jobs = jobsOf(entries);
+  for (const { lead, work } of workOf(entries, items, projectDir, settings.branches?.develop ?? 'develop', exec)) {
+    items.find((item) => item.number === lead).work = work;
+  }
+
+  // The pieces the app's Merge button merged, whose after-steps finish.mjs --after-merge runs.
+  let afterMerge = [];
+  try {
+    const names = { main: settings.branches?.main ?? 'main', develop: settings.branches?.develop ?? null };
+    afterMerge = mergedPieces(settings.repo, entries, names, exec).map(({ entry, pr }) => ({ branch: entry.branch, pullRequest: pr.number }));
+  } catch (err) {
+    problems.push(problemLine('could not read the merged pull requests', err));
   }
 
   return {
@@ -264,17 +313,16 @@ export function standing(projectDir, exec, now = new Date(), { dataDir, settings
     // The project's folder, so a reader can tell which project a session's folder is in.
     folder: projectDir,
     repo: settings.repo,
-    level: settings.level,
-    shipping: settings.shipping,
     live,
     next,
     items,
     progress,
-    later,
+    later: count(NOT_STARTED),
     needsYou,
     batches,
     plans,
     jobs,
+    afterMerge,
     lastWork,
     readAt: now.toISOString(),
     problems,
@@ -291,7 +339,7 @@ export async function main(argv, opts = {}) {
   if (!projectDir || projectDir.startsWith('--')) throw new Error('--cwd needs a folder');
   const dataAt = argv.indexOf('--data');
   const dataDir = dataAt === -1 ? undefined : argv[dataAt + 1];
-  if (dataAt !== -1 && (!dataDir || dataDir.startsWith('--'))) throw new Error('--data needs a folder');
+  if (!dataDir || dataDir.startsWith('--')) throw new Error('--data needs a folder: the toolkit\'s data folder, where the board is');
   const out = opts.out ?? ((text) => console.log(text));
   const s = standing(projectDir, opts.exec ?? run, new Date(), { dataDir });
   if (argv.includes('--json')) {

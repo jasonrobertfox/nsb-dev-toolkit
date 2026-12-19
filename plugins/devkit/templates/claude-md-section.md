@@ -3,13 +3,12 @@
 
 These rules hold in every session, including a cloud session that has no plugins.
 
-- {{project}} is worked by an Architect (plans with Jason, starts the work), a builder per piece (designs and builds it) and an Integrator (holds the release role, merges, ships); with one piece at a time and nothing live, the Architect holds all three. Until the project moves over, its release manager is the Architect.
-- Work on a branch named `feat/<issue>-<few-words>`, `fix/<issue>-<few-words>` or `chore/<issue>-<few-words>`, cut from `origin/{{base}}`.
-- Shipping is the job of the one session holding the release role, on Jason's yes: every other session, and every cloud session, must never push {{live}}, merge a pull request, or run the project's ship commands.
+- Only a request to change something starts work; a question or an idea gets an answer and nothing more. Each change has a GitHub issue: search open and closed ones first, else file one in Jason's words, and say its number before any work.
+- Work on `feat/<issue>-<few-words>`, `fix/<issue>-<few-words>` or `chore/<issue>-<few-words>`, in a worktree, cut from `origin/develop`; never edit the main checkout. One issue lands whole through one pull request.
+- Consider a request whole first: where else it occurs, whether it changes how something works, who already solved it. Show Jason pictures, not documents. Write no code before he has said yes to what it will be (a throwaway prototype on his yes is never kept); then build test-first.
 - A commit message is one plain sentence saying what changed, ending with its own line `Reports: #n`. Never GitHub's closing words ("fixes #n", "closes #n").
-- Write no code before Jason has approved a design and its plan is checked by the Architect; then build test-first.
-- Before pushing, rebase on `origin/{{base}}` and run only the tests for what you touched. The whole check, `{{check}}`, is run by whoever ships, on the code that ships.
-- In a cloud session, push your own branch and open a draft pull request for it against `{{base}}`; never merge it.
+- Before the pull request, run only the tests for what you touched and review your own diff; `hand-over.mjs` brings the branch up to `origin/develop`. The whole check, `{{check}}`, runs once, at the release.
+- Never push {{live}} or run a raw `gh pr merge`: Jason merges with the app's Merge button, or on his "merge it" the toolkit's `finish.mjs` does, and only its `ship.mjs` pushes `main`. A cloud session opens a draft pull request for it against `develop` and never merges it.
 - How to talk to Jason and ask him is his own instructions' to say, and they win. A session without them asks one question at a time, with two to four lettered options and its pick; a plain go-ahead is one line, yes or no. Draw anything visual, never in ASCII art.
 - Never set `remoteControlAtStartup` to `false` in this project.
 

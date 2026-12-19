@@ -1,18 +1,16 @@
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 /**
- * Who holds a repo's release role (the Integrator, or the release manager):
- * the one agent that may push the live branches; and who its Architect is,
- * so builders and other projects know whom to tell (that grants no
- * shipping). One small file per repo under the data folder:
+ * Who a repo's Architect is, so work sessions and other projects know whom
+ * to tell (that grants no shipping). One small file per repo under the data
+ * folder:
  *
- *   { sessionId, title, since, agent, architect: { sessionId, title, since, agent } }
+ *   { architect: { sessionId, title, since, agent } }
  *
- * the first four absent when nobody holds the release role, `architect`
- * absent when none is recorded. A file from 0.9.0 holds only the first three.
  * `sessionId` is any agent's own id: a Claude session id, or for Codex
- * `codex-` and its thread id or title.
+ * `codex-` and its thread id or title. Anything else in the file is dropped
+ * the next time an Architect is recorded.
  *
  * @typedef {{ sessionId: string, title: string, since: string, agent: string }} Role
  */
@@ -35,7 +33,7 @@ export function isAgentName(name) {
 }
 
 /**
- * The file that holds a repo's role: `<dataDir>/roles/<owner>__<name>.json`.
+ * The file that holds a repo's Architect: `<dataDir>/roles/<owner>__<name>.json`.
  * @param {string} dataDir
  * @param {string} repo  owner/name
  * @returns {string}
@@ -69,12 +67,8 @@ function holderIn(obj) {
   };
 }
 
-/** Write the record whole, through a file renamed into place; remove the file when the record is empty. */
+/** Write the record whole, through a file renamed into place. */
 function writeRecord(dataDir, file, record) {
-  if (Object.keys(record).length === 0) {
-    rmSync(file, { force: true });
-    return;
-  }
   mkdirSync(join(dataDir, 'roles'), { recursive: true });
   const temp = `${file}.${process.pid}.tmp`;
   writeFileSync(temp, `${JSON.stringify(record, null, 2)}\n`);
@@ -87,17 +81,6 @@ function holderFrom(who) {
 }
 
 /**
- * The agent holding the release role, or null when none does. A file that
- * does not name one reads as null.
- * @param {string} dataDir
- * @param {string} repo  owner/name
- * @returns {Role | null}
- */
-export function readRole(dataDir, repo) {
-  return holderIn(readRecord(roleFile(dataDir, repo)));
-}
-
-/**
  * The project's Architect, or null when none is recorded.
  * @param {string} dataDir
  * @param {string} repo  owner/name
@@ -107,28 +90,8 @@ export function readArchitect(dataDir, repo) {
   return holderIn(readRecord(roleFile(dataDir, repo)).architect);
 }
 
-/** The Architect part of a record, as it is kept on a rewrite. */
-function architectPart(record) {
-  const architect = holderIn(record.architect);
-  return architect ? { architect } : {};
-}
-
 /**
- * Give the release role to an agent, replacing whoever held it and keeping the Architect.
- * @param {string} dataDir
- * @param {string} repo  owner/name
- * @param {{ sessionId: string, title: string, agent?: string }} who
- * @returns {Role}
- */
-export function takeRole(dataDir, repo, who) {
-  const file = roleFile(dataDir, repo);
-  const role = holderFrom(who);
-  writeRecord(dataDir, file, { ...role, ...architectPart(readRecord(file)) });
-  return role;
-}
-
-/**
- * Record the project's Architect, replacing any other and keeping the release role.
+ * Record the project's Architect, replacing any other.
  * @param {string} dataDir
  * @param {string} repo  owner/name
  * @param {{ sessionId: string, title: string, agent?: string }} who
@@ -137,16 +100,6 @@ export function takeRole(dataDir, repo, who) {
 export function recordArchitect(dataDir, repo, who) {
   const file = roleFile(dataDir, repo);
   const architect = holderFrom(who);
-  writeRecord(dataDir, file, { ...(holderIn(readRecord(file)) ?? {}), architect });
+  writeRecord(dataDir, file, { architect });
   return architect;
-}
-
-/**
- * Leave the release role empty, keeping the Architect.
- * @param {string} dataDir
- * @param {string} repo  owner/name
- */
-export function dropRole(dataDir, repo) {
-  const file = roleFile(dataDir, repo);
-  writeRecord(dataDir, file, architectPart(readRecord(file)));
 }

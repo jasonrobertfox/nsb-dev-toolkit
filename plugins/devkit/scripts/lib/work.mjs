@@ -23,9 +23,7 @@ import { readSettings } from './settings.mjs';
  * @typedef {{ ref: string | null, agent: string, task: string, log: string | null, since: string,
  *   ended: string | null, result: 'ok' | 'failed' | null }} Job
  * @typedef {{ branch: string, sessionId: string | null, title: string, issues: number[], paths: string[],
- *   state: WorkState, since: string, clone: string | null, seen: boolean, base: string | null, jobs: Job[],
- *   looks: 'before-merge' | 'on-develop' | null }} Entry
- * `looks`, where the roles are split, is when Jason looks at the piece: before it is merged, or on develop.
+ *   state: WorkState, since: string, clone: string | null, seen: boolean, base: string | null, jobs: Job[] }} Entry
  * @typedef {Entry & { files: string[], overlapsWith: string[] }} Row
  */
 
@@ -118,7 +116,6 @@ function cleanEntry(obj) {
     seen: obj.seen === true,
     base: isPlain(obj.base) ? obj.base : null,
     jobs: Array.isArray(obj.jobs) ? obj.jobs.map(cleanJob).filter(Boolean) : [],
-    looks: ['before-merge', 'on-develop'].includes(obj.looks) ? obj.looks : null,
   };
 }
 
@@ -346,7 +343,7 @@ function branchIn(clone, branch) {
  *   clone?: string, base?: string }} claimed
  * @returns {Entry}
  */
-export function claim(dataDir, repo, { branch, sessionId, title, issues, paths, clone, base, looks }) {
+export function claim(dataDir, repo, { branch, sessionId, title, issues, paths, clone, base }) {
   if (!isPlain(branch)) throw new Error('a claim needs a branch name with no line breaks or control characters');
   const bad = (paths ?? []).find((p) => !isPlain(p));
   if (bad !== undefined) throw new Error(`a claimed path must be text, not empty, with no line breaks or control characters, not ${JSON.stringify(bad)}`);
@@ -367,7 +364,6 @@ export function claim(dataDir, repo, { branch, sessionId, title, issues, paths, 
       seen: Boolean(existsNow || keepSeen),
       base: base ?? old?.base,
       jobs: old?.jobs,
-      looks: looks ?? old?.looks,
     });
     return { entries: [...entries.filter((e) => e.branch !== branch), entry], result: entry };
   });

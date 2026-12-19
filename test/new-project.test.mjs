@@ -14,7 +14,7 @@ import { fakeExec } from './helpers.mjs';
 const PLUGIN = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'devkit');
 const SCRIPT = join(PLUGIN, 'scripts', 'new-project.mjs');
 const TEMPLATE = readFileSync(join(PLUGIN, 'templates', 'claude-md-section.md'), 'utf8');
-const FIRST_COMMIT = "The project's first commit: the development toolkit's basics";
+const FIRST_COMMIT = "The project's first commit: the development toolkit's settings and sections";
 
 const madeDirs = [];
 after(() => {
@@ -49,6 +49,7 @@ function testExec(ghTable, { laterViews = [], failGit } = {}) {
       return answer;
     }
     if (cmd === 'git' && args[0] === failGit) throw new Error(`git ${failGit} failed: simulated`);
+    if (cmd === 'git' && args[0] === 'push') return ''; // origin is GitHub's, made by the faked gh repo create
     if (cmd === 'git') {
       return run('git', [
         '-c', 'user.name=Devkit Test', '-c', 'user.email=devkit-test@example.invalid',
@@ -73,13 +74,12 @@ test('planNewProject: the repo, the folder and the settings', () => {
   assert.equal(plan.repo, 'jasonrobertfox/tank-level-alarm');
   assert.ok(plan.dir.endsWith('tank-level-alarm'));
   assert.equal(plan.visibility, 'private');
-  assert.deepEqual(Object.keys(plan.files).sort(), ['.claude/dev-toolkit.json', '.gitignore', 'CLAUDE.md', 'README.md']);
+  assert.deepEqual(Object.keys(plan.files).sort(), ['.claude/dev-toolkit.json', '.gitignore', 'AGENTS.md', 'CLAUDE.md', 'README.md']);
 
   const s = JSON.parse(plan.files['.claude/dev-toolkit.json']);
   assert.deepEqual(validateSettings(s), []);
-  assert.equal(s.level, 'basics');
-  assert.equal(s.shipping, 'light');
-  assert.deepEqual(s.branches, { main: 'main', develop: null, production: null }, 'a new project is basics: no develop branch');
+  for (const key of ['level', 'shipping', 'roles']) assert.equal(key in s, false, key);
+  assert.deepEqual(s.branches, { main: 'main', develop: 'develop', production: null }, 'every project has develop');
   assert.deepEqual(s.keepEfforts, ['Wood Boiler']);
   assert.equal('toolkit' in s, false, 'a new project names no toolkit version');
   assert.equal(s.project, 'Tank Level Alarm');
@@ -88,6 +88,7 @@ test('planNewProject: the repo, the folder and the settings', () => {
   assert.equal('remoteControlAtStartup' in s, false);
 
   assert.match(plan.files['CLAUDE.md'], /<!-- devkit:start -->/);
+  assert.match(plan.files['AGENTS.md'], /<!-- devkit:start -->/);
   assert.match(plan.files['.gitignore'], /^\.env$/m);
   assert.match(plan.files['.gitignore'], /^node_modules$/m);
   assert.match(plan.files['.gitignore'], /^\.claude\/worktrees$/m);
@@ -98,7 +99,7 @@ test('planNewProject: CLAUDE.md is the name, then the template filled in', () =>
   const plan = planNewProject({ name: 'Tank Level Alarm', config });
   const expected = '# Tank Level Alarm\n\n'
     + TEMPLATE.replaceAll('{{project}}', 'Tank Level Alarm').replaceAll('{{check}}', 'echo no checks yet')
-      .replaceAll('{{base}}', 'main').replaceAll('{{live}}', '`main` or `production`');
+      .replaceAll('{{base}}', 'develop').replaceAll('{{live}}', '`main`, `develop` or `production`');
   assert.equal(plan.files['CLAUDE.md'], expected);
   assert.doesNotMatch(plan.files['CLAUDE.md'], /\{\{/);
 });
@@ -174,7 +175,9 @@ test('createProject: the folder, the four files, one commit on main, the repo an
   assert.equal(git('rev-list', '--count', 'HEAD'), '1');
   assert.equal(git('log', '-1', '--format=%s'), FIRST_COMMIT);
   assert.equal(git('status', '--porcelain'), '');
-  assert.deepEqual(git('ls-files').split('\n').sort(), ['.claude/dev-toolkit.json', '.gitignore', 'CLAUDE.md', 'README.md']);
+  assert.deepEqual(git('ls-files').split('\n').sort(), ['.claude/dev-toolkit.json', '.gitignore', 'AGENTS.md', 'CLAUDE.md', 'README.md']);
+  const pushAt = exec.calls.findIndex((call) => call.key === 'git push -q origin main:refs/heads/develop');
+  assert.ok(pushAt > exec.calls.findIndex((call) => call.key.startsWith('gh repo create')), 'develop is pushed once the repo is made');
 
   const ghCalls = exec.calls.filter((call) => call.cmd === 'gh');
   assert.equal(ghCalls[0].key, 'gh repo view jasonrobertfox/tank-level-alarm');
@@ -306,7 +309,7 @@ test('createProject: the labels failing says the repo was made', () => {
   const exec = testExec({ ...notOnGitHub, 'gh label list': new Error('gh label list failed: HTTP 502') });
   assert.throws(
     () => createProject(plan, exec),
-    /made the folder, the first commit and the GitHub repo; not all the status labels were made: gh label list failed: HTTP 502/,
+    /made the folder, the first commit, the GitHub repo and develop; not all the status labels were made: gh label list failed: HTTP 502/,
   );
   assert.ok(existsSync(plan.dir));
 });

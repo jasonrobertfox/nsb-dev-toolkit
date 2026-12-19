@@ -1,20 +1,17 @@
 #!/usr/bin/env node
-// Who holds a project's release role (the Integrator, or the release manager), and who its Architect is.
+// Who a project's Architect is, so work sessions and other projects know
+// whom to tell (that grants no shipping).
 // Usage: node role.mjs show [--json] --data <dir> --cwd <projectDir>
-//        node role.mjs take <id> "<title>" [--agent <name>] --data <dir> --cwd <projectDir>
 //        node role.mjs architect <id> "<title>" [--agent <name>] --data <dir> --cwd <projectDir>
-//        node role.mjs drop --data <dir> --cwd <projectDir>
 // <id> is any agent's own id: a Claude session id, or for Codex `codex-` and its thread id or title.
-// --agent defaults to claude. Recording the Architect grants no shipping. drop keeps the Architect.
+// --agent defaults to claude.
 
 import { isMain } from './lib/main.mjs';
 import { projectSettings } from './lib/project.mjs';
-import {
-  dropRole, isAgentName, readArchitect, readRole, recordArchitect, takeRole,
-} from './lib/role.mjs';
+import { isAgentName, readArchitect, recordArchitect } from './lib/role.mjs';
 import { run } from './lib/run.mjs';
 
-const COMMANDS = ['show', 'take', 'architect', 'drop'];
+const COMMANDS = ['show', 'architect'];
 
 /** The value after `--name`, and the arguments without the pair. */
 function option(argv, name) {
@@ -37,7 +34,7 @@ function projectDir(dir) {
   }
 }
 
-/** How a holder is named: `session <id>` for Claude, `<agent> <id>` for any other. */
+/** How an Architect is named: `session <id>` for Claude, `<agent> <id>` for any other. */
 const who = (role) => `${role.agent === 'claude' ? 'session' : role.agent} ${role.sessionId}`;
 
 function main(argv) {
@@ -46,54 +43,36 @@ function main(argv) {
   const data = option(agent.rest, '--data');
   const cwd = option(data.rest, '--cwd');
   const [command, ...args] = cwd.rest;
-
   if (!COMMANDS.includes(command)) {
-    throw new Error('usage: role.mjs show [--json]|take <id> <title>|architect <id> <title>|drop [--agent <name>] --data <dir> --cwd <projectDir>; '
-      + 'the command must be show, take or drop, or architect');
+    throw new Error('usage: role.mjs show [--json]|architect <id> <title> [--agent <name>] --data <dir> --cwd <projectDir>; '
+      + 'the command must be show or architect');
   }
   if (json.rest.includes('--agent') && !isAgentName(agent.value)) {
     throw new Error('--agent needs an agent\'s name, letters, digits and hyphens, like claude or codex');
   }
   if (!data.value || data.value.startsWith('--')) throw new Error('--data needs the plugin\'s data folder');
   if (cwd.value !== undefined && (!cwd.value || cwd.value.startsWith('--'))) throw new Error('--cwd needs a folder');
-  if (agent.value !== undefined && !['take', 'architect'].includes(command)) throw new Error('--agent goes with take or architect');
+  if (agent.value !== undefined && command !== 'architect') throw new Error('--agent goes with architect');
   if (json.on && command !== 'show') throw new Error('--json goes with show');
 
-  const { project, repo, roles } = projectSettings(projectDir(cwd.value ?? process.cwd())).settings;
-  const nobody = `No session holds the release role for ${project}.`;
-  const architectLine = (architect) => `"${architect.title}" (${who(architect)}) is the Architect for ${project} since ${architect.since}.`;
+  const { project, repo } = projectSettings(projectDir(cwd.value ?? process.cwd())).settings;
 
   if (command === 'show') {
-    const role = readRole(data.value, repo);
     const architect = readArchitect(data.value, repo);
     if (json.on) {
-      console.log(JSON.stringify({ project, repo, roles, release: role, architect }, null, 2));
+      console.log(JSON.stringify({ project, repo, architect }, null, 2));
       return;
     }
-    console.log(role ? `"${role.title}" (${who(role)}) holds the release role for ${project} since ${role.since}.` : nobody);
-    if (architect) console.log(architectLine(architect));
-    return;
-  }
-
-  if (command === 'drop') {
-    dropRole(data.value, repo);
-    console.log(nobody);
-    const architect = readArchitect(data.value, repo);
-    if (architect) console.log(`"${architect.title}" stays the Architect.`);
+    console.log(architect
+      ? `"${architect.title}" (${who(architect)}) is the Architect for ${project} since ${architect.since}.`
+      : `No Architect is recorded for ${project}.`);
     return;
   }
 
   const [id, title] = args;
-  if (!id || !title || id.startsWith('--')) {
-    throw new Error(command === 'take' ? 'take needs a session id and a title' : 'architect needs an id and a title');
-  }
-  if (command === 'architect') {
-    const architect = recordArchitect(data.value, repo, { sessionId: id, title, agent: agent.value });
-    console.log(`"${architect.title}" is the Architect for ${project} now, since ${architect.since}. It grants no shipping.`);
-    return;
-  }
-  const role = takeRole(data.value, repo, { sessionId: id, title, agent: agent.value });
-  console.log(`"${role.title}" holds the release role for ${project} now, since ${role.since}.`);
+  if (!id || !title || id.startsWith('--')) throw new Error('architect needs an id and a title');
+  const architect = recordArchitect(data.value, repo, { sessionId: id, title, agent: agent.value });
+  console.log(`"${architect.title}" is the Architect for ${project} now, since ${architect.since}. It grants no shipping.`);
 }
 
 if (isMain(import.meta.url)) {
