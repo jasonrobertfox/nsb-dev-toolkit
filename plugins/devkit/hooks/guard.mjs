@@ -7,7 +7,9 @@
 // The toolkit's own finish.mjs (which merges a pull request) and ship.mjs
 // (which pushes main) are not stopped here: their pushes carry DEVKIT_PUSH,
 // which the git pre-push hook (pre-push.mjs) asks for, and any agent meets
-// that hook as well. That they run only on Jason's word is a rule. No
+// that hook as well. A run of ship.mjs is put to Jason instead: the hook
+// answers "ask", and Claude Code asks him to allow it (under Codex, that it
+// waits for his yes stays a rule). That finish.mjs runs on his word is a rule. No
 // session edits a file in the project's main checkout: work happens in a
 // worktree on develop; an edit there, or outside the repo, goes through.
 // Usage (as a hook, the hook's JSON on stdin): node guard.mjs
@@ -112,6 +114,8 @@ import { SettingsError, readSettings } from '../scripts/lib/settings.mjs';
 // - The guarded commands are `guard.commands` and the settings' ship, patch
 //   and rollback commands, when set; `npm.cmd`, `npx.cmd`, `pnpm.cmd` and
 //   `yarn.cmd` match as npm, npx, pnpm and yarn.
+// - ship.mjs run with node by any path, in a project on the toolkit, comes
+//   back as an ask, judged by the folder it runs in, after every refusal.
 // - A push target is live when it is a live branch's name or ends in
 //   `/<name>`: git reads `heads/main` and `refs/heads/main` as main.
 // - A push with `--no-verify` (or a prefix git takes for it) or with
@@ -662,6 +666,27 @@ function setsDevkitPush(words) {
   return SETS_VARIABLE.has(programName(words[start])) && words.slice(start + 1).some((word) => DEVKIT_PUSH_NAMED.test(word));
 }
 
+/** node options that take the next word as their value. */
+const NODE_OPTIONS_WITH_VALUE = new Set(['-r', '--require', '--import', '--loader', '--experimental-loader', '-C', '--conditions',
+  '--env-file', '--input-type', '--title', '--inspect-port', '--stack-size']);
+/** node options after which it runs no script file. */
+const NODE_RUNS_NO_FILE = /^(-e|--eval|-p|--print|--test|-c|--check)$/;
+
+/**
+ * Whether a command runs the toolkit's ship.mjs with node, by any path.
+ * @param {string[]} command  words starting at the program
+ */
+function runsShip(command) {
+  if (!command.length || programName(command[0]) !== 'node') return false;
+  for (let i = 1; i < command.length; i++) {
+    const word = command[i];
+    if (NODE_RUNS_NO_FILE.test(word)) return false;
+    if (!word.startsWith('-')) return programName(word) === 'ship.mjs';
+    if (NODE_OPTIONS_WITH_VALUE.has(word)) i++;
+  }
+  return false;
+}
+
 /** .NET's way to set a variable from PowerShell, which the reader cuts at its parentheses: read from the text. */
 const SETS_DEVKIT_PUSH_TEXT = /SetEnvironmentVariable\s*\(\s*['"]?DEVKIT_PUSH\b/i;
 
@@ -960,7 +985,7 @@ const eitherOf = (names) => (names.length < 2 ? names.join('') : `${names.slice(
  * The reason a command is stopped in a place, for a push, a pull request
  * merge (`merge`) or one of the project's guarded commands (`command`).
  * @param {Place} place
- * @param {'push' | 'merge' | 'command' | 'hook'} [what]
+ * @param {'push' | 'merge' | 'command' | 'hook' | 'ship'} [what]
  */
 function refusal(place, what = 'push') {
   const { settings } = place;
@@ -970,6 +995,7 @@ function refusal(place, what = 'push') {
       + 'its checks run in hand-over.mjs before the pull request opens, and in finish.mjs.';
   }
   if (what === 'command') return `In ${project} the project's guarded commands run inside ship.mjs, on Jason's yes, never by hand.`;
+  if (what === 'ship') return `In ${project} ship.mjs ships only on Jason's yes: Claude Code asks him to allow this run.`;
   if (what === 'hook') {
     return `In ${project} no session skips the git hook or sets DEVKIT_PUSH: the hook is the one guard that stops any agent. `
       + 'Push your own branch with hand-over.mjs; only the toolkit\'s scripts push.';
@@ -1029,7 +1055,10 @@ function runsGuarded(settings, action, structured) {
  * @param {{ command: string, settings: Settings | null,
  *   currentBranch: string, shell?: Shell, problem?: string, cwd?: string, here?: Place,
  *   lookup?: (folder: string) => Place | null }} input
- * @returns {{ allow: boolean, reason?: string }}
+ * A command that may run but runs ship.mjs in a project on the toolkit comes
+ * back with `ask`: the hook puts it to Jason through Claude Code's own
+ * permission ask, so a release goes out only when he allows it.
+ * @returns {{ allow: boolean, reason?: string, ask?: string }}
  */
 export function decide({ command, settings, currentBranch, shell = 'bash', problem, cwd, here: given, lookup }) {
   /** @type {Place} */
@@ -1060,6 +1089,7 @@ export function decide({ command, settings, currentBranch, shell = 'bash', probl
   if (unreadablePush(read, command)) found.unshift({ kind: 'push', place: here, targets: 'all' });
   if (SETS_DEVKIT_PUSH_TEXT.test(command)) found.unshift({ kind: 'sets', place: here });
   const structured = found.filter((action) => action.kind === 'run' && !action.net);
+  let ask;
   for (const action of found) {
     if ((action.kind === 'sets' || action.skipsHook) && guardedHere(action.place)) {
       return { allow: false, reason: refusal(action.place, 'hook') };
@@ -1071,9 +1101,10 @@ export function decide({ command, settings, currentBranch, shell = 'bash', probl
     } else if (guardedHere(action.place)) {
       if (mergesPullRequest(action.words)) return { allow: false, reason: refusal(action.place, 'merge') };
       if (runsGuarded(action.place.settings, action, structured)) return { allow: false, reason: refusal(action.place, 'command') };
+      if (!ask && runsShip(action.words)) ask = refusal(action.place, 'ship');
     }
   }
-  return { allow: true };
+  return ask ? { allow: true, ask } : { allow: true };
 }
 
 /**
@@ -1258,6 +1289,10 @@ async function main() {
   if (!verdict.allow) {
     process.stderr.write(`${verdict.reason}\n`);
     process.exitCode = 2;
+  } else if (verdict.ask) {
+    process.stdout.write(JSON.stringify({
+      hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: verdict.ask },
+    }));
   }
 }
 
