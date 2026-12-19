@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -47,7 +47,7 @@ test('installed in a project on the toolkit: a feature branch pushes, main and d
   assert.ok(existsSync(join(hooks(p), 'devkit-pre-push.mjs')));
 
   p.git('checkout', '-q', '-b', 'feat/12-due');
-  p.git('commit', '-q', '--allow-empty', '-m', 'A piece.');
+  p.git('commit', '-q', '--allow-empty', '-m', 'A piece.\n\nReports: #12');
   assert.equal(push(p.dir, ['-u', 'origin', 'feat/12-due']).ok, true);
   p.git('checkout', '-q', 'main');
 
@@ -69,7 +69,7 @@ test('a push from a linked worktree meets the same hook', () => {
   const tree = join(p.dir, '.claude', 'worktrees', 'piece');
   p.git('worktree', 'add', '-q', '-b', 'feat/13-x', tree, 'develop');
   const git = (...args) => run('git', args, { cwd: tree });
-  git('commit', '-q', '--allow-empty', '-m', 'A piece.');
+  git('commit', '-q', '--allow-empty', '-m', 'A piece.\n\nReports: #12');
   assert.equal(push(tree, ['origin', 'feat/13-x']).ok, true);
   assert.equal(push(tree, ['origin', 'HEAD:develop']).ok, false);
   assert.equal(push(tree, ['origin', 'HEAD:develop'], { DEVKIT_PUSH: 'ship.mjs' }).ok, true);
@@ -79,7 +79,7 @@ test('a clone with no settings pushes main as before, hook or no hook', () => {
   const p = project();
   install(p.dir);
   p.git('rm', '-q', '.claude/dev-toolkit.json');
-  p.git('commit', '-q', '-m', 'Off the toolkit.');
+  p.git('commit', '-q', '-m', 'Off the toolkit.\n\nReports: #12');
   p.git('update-ref', '-d', 'refs/remotes/origin/develop');
   assert.equal(push(p.dir, ['origin', 'main']).ok, true);
 });
@@ -117,14 +117,14 @@ test('a pre-push already there is kept, runs after the guard with the same ref l
   assert.equal(readFileSync(join(hooks(p), 'pre-push.before-devkit'), 'utf8'), theirs);
 
   p.git('checkout', '-q', '-b', 'feat/14-y');
-  p.git('commit', '-q', '--allow-empty', '-m', 'A piece.');
+  p.git('commit', '-q', '--allow-empty', '-m', 'A piece.\n\nReports: #12');
   assert.equal(push(p.dir, ['origin', 'feat/14-y']).ok, true);
   const text = readFileSync(seen, 'utf8');
   assert.match(text, /^args: origin/);
   assert.match(text, /refs\/heads\/feat\/14-y [0-9a-f]{40} refs\/heads\/feat\/14-y 0{40}/);
 
   writeFileSync(`${seen}.stop`, '');
-  p.git('commit', '-q', '--allow-empty', '-m', 'More.');
+  p.git('commit', '-q', '--allow-empty', '-m', 'More.\n\nReports: #12');
   assert.equal(push(p.dir, ['origin', 'feat/14-y']).ok, false, 'their refusal still stops the push');
 
   // The guard's refusal comes first: theirs does not run.
@@ -147,17 +147,25 @@ test('install twice chains one hook, not two; status says each state; remove put
   install(p.dir);
   install(p.dir);
   assert.deepEqual(readdirSync(hooks(p)).filter((name) => !name.endsWith('.sample')).sort(),
-    ['devkit-pre-push.mjs', 'pre-push', 'pre-push.before-devkit']);
+    ['commit-msg', 'devkit-commit-msg.mjs', 'devkit-pre-push.mjs', 'pre-push', 'pre-push.before-devkit']);
   assert.deepEqual((({ state, chained }) => ({ state, chained }))(hookStatus(p.dir)), { state: 'installed', chained: true });
 
   writeFileSync(join(hooks(p), 'devkit-pre-push.mjs'), '// an older copy\n');
   assert.equal(hookStatus(p.dir).state, 'out of date', 'an older copy of the hook');
   install(p.dir);
   assert.equal(hookStatus(p.dir).state, 'installed');
+  // The commit message check is one of the hooks: missing, or another's, is out of date; install chains another's.
+  rmSync(join(hooks(p), 'commit-msg'));
+  assert.equal(hookStatus(p.dir).state, 'out of date', 'no commit message check');
+  writeFileSync(join(hooks(p), 'commit-msg'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  assert.equal(hookStatus(p.dir).state, 'out of date', "another's commit-msg");
+  install(p.dir);
+  assert.equal(readFileSync(join(hooks(p), 'commit-msg.before-devkit'), 'utf8'), '#!/bin/sh\nexit 0\n');
+  assert.equal(hookStatus(p.dir).state, 'installed');
 
   const gone = remove(p.dir);
   assert.equal(gone.restored, true);
-  assert.deepEqual(readdirSync(hooks(p)).filter((name) => !name.endsWith('.sample')), ['pre-push']);
+  assert.deepEqual(readdirSync(hooks(p)).filter((name) => !name.endsWith('.sample')).sort(), ['commit-msg', 'pre-push']);
   assert.equal(readFileSync(join(hooks(p), 'pre-push'), 'utf8'), '#!/bin/sh\nexit 0\n');
   assert.equal(hookStatus(p.dir).state, 'another pre-push');
 });

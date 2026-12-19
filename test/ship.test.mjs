@@ -81,6 +81,8 @@ test('a release: version commit on develop, main fast-forwarded, both pushed, ta
   assert.ok(exec.calls.some((c) => c.startsWith('gh issue close 12 --repo o/n')), exec.calls.join('\n'));
   assert.deepEqual(done.shipped, [1, 12]);
   assert.ok(exec.calls.includes('gh api repos/o/n/milestones --jq .[] | [.number, .title] | @tsv'), 'its milestone is looked for');
+  // The version commit keeps the commit message's form: it reports the issues it ships.
+  assert.equal(run('git', ['log', '-1', '--format=%B', 'refs/heads/main'], { cwd: p.bare }).trim(), 'The version is 0.2.0.\n\nReports: #1, #12');
 });
 
 test('the release\'s milestone is closed, in every project', () => {

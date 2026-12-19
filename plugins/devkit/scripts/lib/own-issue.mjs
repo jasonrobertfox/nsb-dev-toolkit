@@ -1,20 +1,16 @@
 // The own-issue check, shared by hand-over.mjs and finish.mjs: every commit a
-// branch brings that is not a merge commit has at least one line of its own
-// `Reports: #n`, uses none of GitHub's closing words, and reports only the
-// issues the branch answers: its board entry's, else the number in its name.
+// branch brings that is not a merge commit keeps the commit message's form
+// (hooks/commit-msg.mjs, the one place it is written: one plain sentence, its
+// own `Reports: #n`, no closing words), and reports only the issues the
+// branch answers: its board entry's, else the number in its name.
 // A merge commit (more than one parent), such as the base merged into a
 // branch already pushed, is skipped: it is never the branch's own work.
 
+import { closingWords, messageFaults } from '../../hooks/commit-msg.mjs';
 import { reportedIssues } from '../release-notes.mjs';
 import { issueOfBranch } from './names.mjs';
 
-/** GitHub's words that close an issue when the commit reaches the default branch. */
-const CLOSING = /\b(close[sd]?|fix(e[sd])?|resolve[sd]?)\b:?\s+#\d+/i;
-
-/** Whether a commit message uses one of GitHub's closing words on an issue. */
-export function closingWords(message) {
-  return CLOSING.test(message);
-}
+export { closingWords };
 
 /**
  * The issues a branch answers: its board entry's, else the number in its name; none when neither names one.
@@ -48,10 +44,8 @@ export function checkOwnIssues(git, range, answers, nothing) {
     return { sha, subject, body: body ?? '' };
   });
   const bad = commits.flatMap((c) => {
-    const why = [];
+    const why = messageFaults(c.body);
     const reported = reportedIssues(c.body);
-    if (!reported.length) why.push('it has no line of its own Reports: #n');
-    if (closingWords(c.body)) why.push("it uses one of GitHub's closing words");
     if (why.length) why.push('fix its message (git commit --amend for the last, a rebase for older ones)');
     const stray = reported.filter((n) => !answers.includes(n));
     if (stray.length) {

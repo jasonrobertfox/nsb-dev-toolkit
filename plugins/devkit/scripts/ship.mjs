@@ -60,8 +60,8 @@ function compareVersions(a, b) {
  * the plugins/<name>/.claude-plugin/plugin.json files (and their
  * .codex-plugin/plugin.json beside them, Codex's manifest) that carry the
  * project's version, the highest among them: a plugin that keeps a lower
- * version of its own is left alone. Commit them in one sentence. Nothing to
- * set, nothing committed.
+ * version of its own is left alone. Commit them in one sentence that reports
+ * the issues the version ships, as every commit does. Nothing to set, nothing committed.
  */
 function versionCommit(tree, version, exec) {
   const bare = version.replace(/^v/, '');
@@ -89,8 +89,10 @@ function versionCommit(tree, version, exec) {
     }
   }
   if (!changed.length) return false;
+  const issues = shipped(tree, {}, exec).issues;
+  if (!issues.length) throw new Error(`nothing since the last version reports an issue, so ${version} would ship nothing: nothing was pushed`);
   exec('git', ['add', '--', ...changed], { cwd: tree });
-  exec('git', ['commit', '-q', '-m', `The version is ${bare}.`], { cwd: tree });
+  exec('git', ['commit', '-q', '-m', `The version is ${bare}.\n\nReports: ${issues.map((n) => `#${n}`).join(', ')}`], { cwd: tree });
   return true;
 }
 

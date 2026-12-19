@@ -36,7 +36,7 @@ Every one of Jason's projects works this way. This page is for every session; `B
 - Every change has a GitHub issue. Jason never files one by hand, and nobody closes one by hand: the ship closes the issues its commits name.
 - One issue lands whole through one pull request; a pull request may carry several issues it fully solves; an issue too big for one is split into issues first. Every commit a branch brings reports only its own issues.
 - Leftovers and side fixes become new issues, linked from the old one, with no milestone: never a reopen, never a sub-issue. A defect in a piece's own work holds the piece.
-- A commit message is one plain sentence saying what changed, ending with its own line `Reports: #n`. Never GitHub's closing words ("fixes #n", "closes #n"): they close the issue before the fix is live. Stage files by their paths, never everything at once.
+- A commit message is one plain sentence saying what changed, its first line at most 100 characters, ending with its own line `Reports: #n`. Never GitHub's closing words ("fixes #n", "closes #n"): they close the issue before the fix is live. The git `commit-msg` hook refuses one that is not. Stage files by their paths, never everything at once.
 - An open issue carries one status label: `planned` (in a release), `building`, `to-look` (waiting on Jason) or `finished` (on `develop`, shipping next). The scripts set them; `scripts/labels.mjs` by hand.
 - Where a piece stands is read from evidence, never from memory: its label, the board, its pull request and git.
 - A milestone is a release, its description the release's running notes: release planning only, never priority. The backlog's order is the roadmap page's suggestion.
