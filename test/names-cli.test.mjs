@@ -94,7 +94,7 @@ test('the role titles refuse bad arguments with a plain message', () => {
   try {
     for (const [args, message] of [
       [['architect', '--cwd', dir], /vX\.Y\.Z/],
-      [['integrator', 'v0.10.0', '--cwd', dir], /^the Integrator is retired: there is no release role\. names\.mjs names branch, architect or builder\n$/],
+      [['integrator', 'v0.10.0', '--cwd', dir], /^usage: names\.mjs branch\|architect\|builder/],
       [['builder', 'abc', 'topic', '--cwd', dir], /issue number/],
       [['builder', '3', '--cwd', dir], /topic/],
       [['builder', '3', '  ', '--cwd', dir], /topic/],
