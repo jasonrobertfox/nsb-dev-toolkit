@@ -182,6 +182,13 @@ test('the old way is gone: no Integrator, no release role, no moving over', () =
   }
 });
 
+test('the project settings in the standard name the related test command and its file placeholder', () => {
+  const settings = read('STANDARD.md').split('## What a project has')[1].split('\n## ')[0];
+  for (const term of ['commands.related', '{files}', '--test']) {
+    assert.ok(settings.includes(term), `What a project has lacks ${term}`);
+  }
+});
+
 test('the standard is one way: two kinds of session, no release role, the guard and the settings', () => {
   const text = read('STANDARD.md');
   assert.match(text, /^## Sessions/m);
