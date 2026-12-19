@@ -25,7 +25,8 @@ test('a project is told to cut from, rebase on and open its draft against develo
   const text = filledSection({ ...settings, branches: { main: 'main', develop: 'develop', production: 'production' } });
   assert.equal(text.match(/`origin\/develop`/g)?.length, 2, text);
   assert.match(text, /cut from `origin\/develop`/);
-  assert.match(text, /rebase on `origin\/develop`/);
+  assert.match(text, /`hand-over\.mjs` brings the branch up to `origin\/develop`/);
+  assert.doesNotMatch(text, /rebase on `origin\/develop`/);
   assert.match(text, /draft pull request for it against `develop`/);
   assert.match(text, /Never push `main`, `develop` or `production` or run a raw `gh pr merge`[^\n]*"merge it"[^\n]*`finish\.mjs`[^\n]*`ship\.mjs`/);
   assert.doesNotMatch(text, /cut from `origin\/main`|rebase on `origin\/main`/);

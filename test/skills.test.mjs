@@ -115,7 +115,7 @@ test('each rule lives in one place', () => {
     'a flaky test (D15)': /\bflaky\b/i,
     'finish what you find (D16)': /not a fence/i,
     'a builder starts its own dev servers (D26)': /starts? (its|your) own dev servers?/i,
-    'a different feature filed without asking': /no milestone and no label/i,
+    'a leftover filed as a follow-up without asking': /filed as a follow-up[^\n]*without asking/i,
     'what a sweep may remove': /never unmerged work/i,
     'stage files by their paths': /by (its|their) paths?/i,
     'dependency work': /files an issue in that (repo|project)/i,
@@ -128,7 +128,9 @@ test('each rule lives in one place', () => {
     'pictures, not documents': /Pictures, not documents/,
     'a lesson, once': /A lesson, once/,
     'fix forward': /Fix forward/,
-    'rules only in tracked files': /Rules live only in tracked files/,
+    'rules only in tracked files': /rules live only in tracked files/i,
+    'the merge is the app\'s Merge button': /merges a pull request with the app's Merge button/,
+    'where Superpowers differs, these pages win': /Superpowers and these pages differ/,
     'never offer what it cannot do': /never offers what it cannot do/i,
     'a release only on "release"': /A release starts only on Jason's "release"/,
     'one issue, one pull request': /One issue lands whole through one pull request/,
@@ -219,15 +221,16 @@ test('a work session starts from the issue, in a worktree, and never needs the A
   assert.doesNotMatch(skill, /`EnterWorktree` with that `path`/);
 });
 
-test('the hand-over reviews the diff, opens the pull request, and merges on "merge it"', () => {
+test('the hand-over reviews the branch, opens the pull request, and Jason merges with the Merge button, or "merge it" without the app', () => {
   const text = read('skills/hand-over/SKILL.md');
   assert.match(text, /--follow-up "<words>\|#<n>"/);
   assert.match(text, /files each follow-up in words as a plain issue/);
-  for (const word of [/file each thing you found and did not finish/, /\/code-review/, /hand-over\.mjs" --test/, /Review only/, /Decision needed/,
-    /"merge it"/, /finish\.mjs" --cwd/, /Codex/]) {
+  for (const word of [/each thing you found and did not finish is a `--follow-up`/, /`\/code-review <your branch>`/, /hand-over\.mjs" --test/, /Review only/,
+    /Decision needed/, /app's Merge button/, /after-steps[^\n]*run by themselves/, /auto-archive/, /"merge it"/, /finish\.mjs" --cwd/, /Codex/, /never a plain push/]) {
     assert.match(text, word);
   }
   assert.ok(text.indexOf('/code-review') < text.indexOf('hand-over.mjs"'), 'the review comes before the pull request');
+  assert.ok(text.indexOf('ports.mjs" give-back') < text.indexOf('hand-over.mjs"'), 'the dev servers stop and the port goes back before the pull request');
 });
 
 test('a change to the toolkit is filed with its Architect, from no personal path', () => {
@@ -296,6 +299,10 @@ test('the work session page says what it changes in superpowers, in one table', 
   assert.match(text, /^\| .*\| .*\|$/m);
   assert.match(text, /finishing-a-development-branch \| only as "push and create a pull request", through `\/devkit:hand-over`: no menu, no full suite, no local merge/);
   assert.match(text, /requesting-code-review[^\n]*`\/code-review`/);
+  assert.match(text, /\| receiving-code-review \| kept \|/);
+  assert.doesNotMatch(text, /subagent-driven-development/, 'a work session builds inline');
+  assert.match(text, /brainstorming, writing-plans[^\n]*drawn design and drawn plan[^\n]*never sent to read[^\n]*inline, not asked[^\n]*no companion offer/);
+  assert.doesNotMatch(text, /Where Superpowers and this page differ/, 'the line lives in STANDARD.md');
 });
 
 test('every skill has its frontmatter, its name and the words a person would say', () => {

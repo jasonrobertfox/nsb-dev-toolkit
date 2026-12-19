@@ -6,10 +6,11 @@ Every one of Jason's projects works this way. This page is for every session; `B
 
 - Two kinds: work sessions, each making one change Jason asked for, and the Architect, one standing session he starts when he wants it. There is no release role.
 - Every session starts with a line naming the Architect, the open release, the work in flight and its own id, and saying when the project is on the old toolkit rules (then Jason says "refresh"); it knows where it stands before it changes anything.
-- Work starts only on Jason's word, with no milestone first, and only a request to change something starts it: a question, a look around or talk about an idea gets an answer and nothing else (no issue, no branch, no claim). An idea goes to the roadmap page or its issue only when he says to keep it. Each session talks to him in its own chat; sessions do not report to each other.
+- Work starts only on Jason's word, with no milestone first, and only a request to change something starts it: a question, a look around or talk about an idea gets an answer and nothing else (no issue, no branch, no claim). An idea goes to the roadmap page or its issue only when he says to keep it. Talk about an idea writes no doc: brainstorming's design and plan are written only in a work session, on its branch. Each session talks to him in its own chat; sessions do not report to each other.
+- Where Superpowers and these pages differ, these pages win.
 - Use Claude Code's own tools first: app sessions and worktrees, the pull-request tools, `/code-review`, `/security-review`, the archive after a merge. The toolkit keeps only what they lack: the push guard, the board, the merge's checks, the release and the ship.
 - A session never offers what it cannot do: a merge, a ship, a tool it lacks.
-- Rules live only in tracked files: these pages and the sections in `CLAUDE.md` and `AGENTS.md`, never `CLAUDE.local.md` or a memory note.
+- Project rules live only in tracked files: these pages and the sections in `CLAUDE.md` and `AGENTS.md`, never `CLAUDE.local.md` or a memory note. Jason's own instructions are his, and win.
 - A change to the process goes on a toolkit issue and lands as a toolkit release. A running session keeps the rules it started with until Jason says "refresh" (`/devkit:refresh`).
 - Work on a dependency (the toolkit, a shared package, another project): the session that needs it files an issue in that repo (what, why, a link back) and links it from its own (for the toolkit, `/devkit:improve-toolkit`). It never edits the other project; the change comes back as that project's release.
 - A change to the toolkit works the same under Claude Code and Codex: rules live in pages both read, steps in scripts any agent runs, the guard in git. A part only one harness has only adds to what a script already does, and is never the only way.
@@ -33,19 +34,19 @@ Every one of Jason's projects works this way. This page is for every session; `B
 
 ## Issues, pull requests and labels
 
-- Every change has a GitHub issue. Jason never files one by hand, and nobody closes one by hand: the ship closes the issues its commits name.
+- Every change has a GitHub issue. Jason never files one by hand, and a done one is never closed by hand: the ship closes the issues its commits name. A duplicate is closed pointing to the other.
 - One issue lands whole through one pull request; a pull request may carry several issues it fully solves; an issue too big for one is split into issues first. Every commit a branch brings reports only its own issues.
 - Leftovers and side fixes become new issues, linked from the old one, with no milestone: never a reopen, never a sub-issue. A defect in a piece's own work holds the piece.
 - A commit message is one plain sentence saying what changed, its first line at most 100 characters, ending with its own line `Reports: #n`. Never GitHub's closing words ("fixes #n", "closes #n"): they close the issue before the fix is live. The git `commit-msg` hook refuses one that is not. Stage files by their paths, never everything at once.
-- An open issue carries one status label: `planned` (in a release), `building`, `to-look` (waiting on Jason) or `finished` (on `develop`, shipping next). The scripts set them; `scripts/labels.mjs` by hand.
+- An open issue carries at most one status label: `planned` (in a release), `building`, `to-look` (waiting on Jason) or `finished` (on `develop`, shipping next). The backlog has none. The scripts set them; `scripts/labels.mjs` by hand.
 - Where a piece stands is read from evidence, never from memory: its label, the board, its pull request and git.
 - A milestone is a release, its description the release's running notes: release planning only, never priority. The backlog's order is the roadmap page's suggestion.
 
 ## Merging and shipping
 
-- A work session merges its own pull request, on Jason's "merge it", only with `scripts/finish.mjs`: it checks the commits, merges through GitHub, follows the live folder and the dev preview, labels the issues and clears the board.
+- Jason merges a pull request with the app's Merge button. Its checks ran before it opened, in `hand-over.mjs`, and every fix pushed after it goes through it again. The after-steps (labels, board, live folder, dev preview, branch) run by themselves: `scripts/finish.mjs --after-merge`, from the side panel and the Architect's start. Without the app he says "merge it" and the work session runs `finish.mjs`. Nothing else merges but `refresh.mjs`, on his yes to the refresh.
 - A release starts only on Jason's "release", never because a milestone filled. Only `scripts/ship.mjs` pushes `main`, on his yes, and only on code that passed the whole check.
-- The guard: the Claude hook refuses a raw `gh pr merge`, the project's guarded commands, a push of `main`, `develop` or `production`, and an edit in the main checkout, from any session; a git `pre-push` hook (`scripts/git-hook.mjs`) refuses those pushes for any agent unless `DEVKIT_PUSH` is set, which only the toolkit's scripts do. It guards against mistakes, not a lock: never set `DEVKIT_PUSH` by hand, and never `git push --no-verify`.
+- The guard: the Claude hook refuses a raw `gh pr merge`, the project's guarded commands, a push of `main`, `develop` or `production`, and an edit in the main checkout, from any session; a git `pre-push` hook (`scripts/git-hook.mjs`) refuses those pushes for any agent unless `DEVKIT_PUSH` is set, which only the toolkit's scripts do. The raw merge and the main-checkout edit are guarded only under Claude; any other agent keeps them as rules. It guards against mistakes, not a lock: never set `DEVKIT_PUSH` by hand, and never `git push --no-verify`.
 
 ## Checking
 
