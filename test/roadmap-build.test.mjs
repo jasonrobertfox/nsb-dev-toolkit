@@ -208,3 +208,11 @@ test('a linked issue with its own area, type or status needs its own row', () =>
     assert.throws(() => build({}, list), /#23.*own item/);
   }
 });
+
+test('two waiting issues sharing a pull request count twice but name the pull request once', () => {
+  const list = statuses().map((s) => ([21, 23].includes(s.number)
+    ? { ...s, status: 'waiting on you', chip: 'st-waiting', pullRequest: 32 } : s));
+  const tiles = build({}, list).split('<nav>')[0];
+  assert.match(tiles, /3 waits on you/);
+  assert.equal(tiles.match(/#32\b/g)?.length, 1);
+});

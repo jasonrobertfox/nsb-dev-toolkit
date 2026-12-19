@@ -342,9 +342,9 @@ function tilesHtml(input, statuses) {
   const live = input.live
     ? `<div><b>${escapeHtml(input.live.version)}</b><span>${words(input.live.note ?? 'live')}</span></div>`
     : '<div><b>No release yet</b><span>nothing is live</span></div>';
-  const prs = waiting.filter((s) => s.pullRequest).map((s) => `#${s.pullRequest}`);
+  const prs = [...new Set(waiting.filter((s) => s.pullRequest).map((s) => `#${s.pullRequest}`))];
   const waitingWords = waiting.length
-    ? `${numbers(waiting.map((s) => s.number))}${prs.length ? `, ${prs.length > 1 ? 'their pull requests' : 'its pull request'} ${prs.join(', ')} open` : ''}`
+    ? `${numbers(waiting.map((s) => s.number))}${prs.length ? `, ${prs.length > 1 ? 'their pull requests' : waiting.length > 1 ? 'pull request' : 'its pull request'} ${prs.join(', ')} open` : ''}`
     : 'none';
   const buildingWords = [building.length ? numbers(building) : '', stale.length ? `with ${stale.length} stale: ${numbers(stale)}` : '']
     .filter(Boolean).join(', ') || 'none';

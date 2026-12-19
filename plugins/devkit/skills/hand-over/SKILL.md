@@ -8,7 +8,7 @@ description: 'Use when a work session''s change is built and its tests pass, or 
 This is how a piece ends, in place of `superpowers:finishing-a-development-branch`. Every script below takes `--cwd . --data "${CLAUDE_PLUGIN_DATA}"`.
 
 1. What is left first: each thing you found and did not finish is a `--follow-up` in step 4, as `BUILDER.md` says.
-2. `/code-review <your branch>`. Fix what is serious and commit it; the rest goes to `--follow-up` below.
+2. `/code-review <your branch>`. Fix what is serious and commit it; the rest goes to `--follow-up` below. Search existing issues first. Pass `#<n>` for an open match. Skip work already covered in the pull request.
 3. Stop any dev server this session started, and give its port back: `node "${CLAUDE_PLUGIN_ROOT}/scripts/ports.mjs" give-back --cwd . --data "${CLAUDE_PLUGIN_DATA}"`.
 4. Open the pull request, naming the tests for what you touched (`--test none` when none covers it; else `commands.related` on the changed files):
 

@@ -117,3 +117,8 @@ test('the Architect reconciles the backlog on adoption and roadmap updates and t
   assert.match(text, /area:[^\n]*group/i);
   assert.doesNotMatch(text, /each `issue`, `group`/);
 });
+
+test('a question stops after reading status, before classification or publishing', () => {
+  const readOnly = text.slice(text.indexOf('roadmap.mjs" status'), text.indexOf('The Architect reconciles'));
+  assert.match(readOnly, /question[^\n]*read-only[^\n]*stop/i);
+});

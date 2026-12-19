@@ -438,3 +438,8 @@ test('both tracked sections send filing, pickup and follow-ups through the same 
     assert.match(read(`skills/${skill}/SKILL.md`), /classif[^\n]*\/devkit:start-feature/i, skill);
   }
 });
+
+test('search for the existing follow-up before hand-over can file it', () => {
+  const steps = read('skills/hand-over/SKILL.md').split('hand-over.mjs" --test')[0];
+  assert.match(steps, /search[^\n]*#<n>/i);
+});
