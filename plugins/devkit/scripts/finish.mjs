@@ -59,23 +59,24 @@ export function mainTop(projectDir, exec = run) {
  * the board. One failure does not stop the rest.
  * @returns {{ kept: string | null, problems: string[] }}
  */
-export function sweepPiece(projectDir, dataDir, branch, { keep = [], exec = run } = {}) {
+export function sweepPiece(projectDir, dataDir, branch, { keep = [], exec = run, settingsRef } = {}) {
   const top = mainTop(projectDir, exec);
+  const opts = { keep, dataDir, branch, settingsRef };
   const problems = [];
   let kept = null;
   try {
-    const here = planCleanup(top, { keep, dataDir, branch }, exec);
+    const here = planCleanup(top, opts, exec);
     kept = here.kept.find((k) => k.branch === branch)?.why ?? null;
-    const done = cleanup(top, here, { keep, dataDir, branch }, exec);
+    const done = cleanup(top, here, opts, exec);
     problems.push(...done.failed.map((f) => `${f.what}: ${f.error}`));
-    const there = planCleanup(top, { keep, dataDir, branch, fetch: false }, exec);
-    const gone = cleanup(top, there, { remote: true, keep, dataDir, branch }, exec);
+    const there = planCleanup(top, { ...opts, fetch: false }, exec);
+    const gone = cleanup(top, there, { ...opts, remote: true }, exec);
     problems.push(...gone.failed.map((f) => `${f.what}: ${f.error}`));
   } catch (err) {
     problems.push(`could not sweep ${branch}: ${err.message}`);
   }
   try {
-    const { repo } = projectSettings(top, exec).settings;
+    const { repo } = projectSettings(top, exec, settingsRef).settings;
     drop(dataDir, repo, branch);
   } catch (err) {
     problems.push(`could not take ${branch} off the board: ${err.message}`);

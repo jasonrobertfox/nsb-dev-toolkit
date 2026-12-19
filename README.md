@@ -89,6 +89,8 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
 
 ## Confirming a deploy
 
+Shipping reads deployment commands from the code being shipped. If the main checkout has local edits, it stays at its current commit. The commands run in the checked release or patch worktree under `.claude/worktrees/`. Fresh patch worktrees with an npm lockfile run `npm ci` before the check.
+
 In `.claude/dev-toolkit.json`, set `commands.live` to a project check, or leave it null to skip verification. For a GitHub Actions workflow triggered by a push, use the path to the installed toolkit, for example
 
     node "C:/Software Development/nsb-dev-toolkit/plugins/devkit/scripts/live.mjs" workflow deploy.yml

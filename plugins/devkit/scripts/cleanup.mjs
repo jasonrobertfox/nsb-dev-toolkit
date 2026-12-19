@@ -88,7 +88,7 @@ function worktrees(exec, cwd) {
 }
 
 /** The main checkout, the worktree the command runs in, the main ref, the protected names and the board. */
-function lookAround(projectDir, dataDir, exec) {
+function lookAround(projectDir, dataDir, exec, settingsRef) {
   const here = resolve(exec('git', ['rev-parse', '--show-toplevel'], { cwd: projectDir }));
   const trees = worktrees(exec, here);
   const main = trees[0];
@@ -106,8 +106,8 @@ function lookAround(projectDir, dataDir, exec) {
   const problems = [];
   let settings = null;
   try {
-    // origin's develop's copy where the main checkout's own name no develop and that one does (lib/project.mjs)
-    settings = projectSettings(root, exec).settings;
+    // A patch sweep uses the shipped revision even when main has local edits.
+    settings = projectSettings(root, exec, settingsRef).settings;
   } catch (err) {
     if (!(err instanceof SettingsError && err.code === 'missing')) problems.push(err.message);
   }
@@ -235,11 +235,11 @@ function unsafeFolder(exec, folder) {
  * Fetches from origin first (unless `fetch` is false); changes nothing else.
  * @param {string} projectDir
  * With `branch`, only that branch, its worktree and its branch on origin are looked at.
- * @param {{ keep?: string[], dataDir?: string, fetch?: boolean, branch?: string }} opts
+ * @param {{ keep?: string[], dataDir?: string, fetch?: boolean, branch?: string, settingsRef?: string }} opts
  * @param {Exec} exec
  * @returns {Plan}
  */
-export function planCleanup(projectDir, { keep = [], dataDir, fetch = true, branch: only } = {}, exec = run) {
+export function planCleanup(projectDir, { keep = [], dataDir, fetch = true, branch: only, settingsRef } = {}, exec = run) {
   // Fetched first: the settings are read after it, so a refresh onto origin's develop counts at once.
   let fetchProblem = null;
   try {
@@ -247,7 +247,7 @@ export function planCleanup(projectDir, { keep = [], dataDir, fetch = true, bran
   } catch (err) {
     fetchProblem = `could not fetch from origin, so this plan uses what this clone last knew: ${firstLine(err.message)}`;
   }
-  const look = lookAround(projectDir, dataDir, exec);
+  const look = lookAround(projectDir, dataDir, exec, settingsRef);
   const { trees, git, board, problems, protectedBranches, protectedTree } = look;
   if (fetchProblem) problems.unshift(fetchProblem);
   const { finished, base, remote } = finishingOf(look);
@@ -375,8 +375,8 @@ function removeFolderLinks(folder, exec) {
 }
 
 /** The local half of a sweep: each planned worktree and branch, checked again first. */
-function sweepHere(projectDir, plan, keep, dataDir, exec, removed, failed) {
-  const look = lookAround(projectDir, dataDir, exec);
+function sweepHere(projectDir, plan, { keep, dataDir, settingsRef }, exec, removed, failed) {
+  const look = lookAround(projectDir, dataDir, exec, settingsRef);
   const { root, git, repo, protectedBranches, protectedTree } = look;
   const { finished, base } = finishingOf(look);
 
@@ -390,7 +390,7 @@ function sweepHere(projectDir, plan, keep, dataDir, exec, removed, failed) {
       const tree = worktree ? worktrees(exec, root).find((t) => folderKey(t.path) === folderKey(worktree)) : null;
       const ref = branch ? `refs/heads/${branch}` : tree?.head;
       if (!ref || !finishedIn(git, ref, finished)) throw new Error(`it has commits not on ${shortName(base)} now`);
-      const board = lookAround(projectDir, dataDir, exec).board;
+      const board = lookAround(projectDir, dataDir, exec, settingsRef).board;
       if (board === null) throw new Error('the work board could not be read');
       if (branch && board.has(branch) && board.get(branch) !== 'handed-over') throw new Error(`it is on the board as ${board.get(branch)} now`);
 
@@ -458,9 +458,9 @@ function sweepHere(projectDir, plan, keep, dataDir, exec, removed, failed) {
  * after a fresh fetch, and deleted only if a fresh plan with the same `keep`
  * still lists it, so a branch kept here for any reason stays on origin too.
  */
-function sweepOrigin(projectDir, plan, keep, dataDir, branch, exec, removed, failed) {
+function sweepOrigin(projectDir, plan, opts, exec, removed, failed) {
   if (!plan.remote.length) return;
-  const look = lookAround(projectDir, dataDir, exec);
+  const look = lookAround(projectDir, opts.dataDir, exec, opts.settingsRef);
   const { git, protectedBranches } = look;
   try {
     git('fetch', '--prune', 'origin');
@@ -468,7 +468,7 @@ function sweepOrigin(projectDir, plan, keep, dataDir, branch, exec, removed, fai
     for (const name of plan.remote) failed.push({ what: `origin/${name}`, error: `could not fetch from origin first: ${firstLine(err.message)}` });
     return;
   }
-  const now = planCleanup(projectDir, { keep, dataDir, fetch: false, branch }, exec);
+  const now = planCleanup(projectDir, { ...opts, fetch: false }, exec);
   const remoteFinished = finishingOf(look).finished.filter((r) => r.startsWith('refs/remotes/'));
   for (const name of plan.remote) {
     const what = `origin/${name}`;
@@ -500,15 +500,16 @@ function sweepOrigin(projectDir, plan, keep, dataDir, branch, exec, removed, fai
  * @param {string} projectDir
  * @param {Plan} plan
  * `branch` is the one piece the plan was made for, if it was.
- * @param {{ remote?: boolean, keep?: string[], dataDir?: string, branch?: string }} opts
+ * @param {{ remote?: boolean, keep?: string[], dataDir?: string, branch?: string, settingsRef?: string }} opts
  * @param {Exec} exec
  * @returns {{ removed: string[], failed: { what: string, error: string }[] }}
  */
-export function cleanup(projectDir, plan, { remote = false, keep = [], dataDir, branch } = {}, exec = run) {
+export function cleanup(projectDir, plan, { remote = false, keep = [], dataDir, branch, settingsRef } = {}, exec = run) {
   const removed = [];
   const failed = [];
-  if (remote) sweepOrigin(projectDir, plan, keep, dataDir, branch, exec, removed, failed);
-  else sweepHere(projectDir, plan, keep, dataDir, exec, removed, failed);
+  const opts = { keep, dataDir, branch, settingsRef };
+  if (remote) sweepOrigin(projectDir, plan, opts, exec, removed, failed);
+  else sweepHere(projectDir, plan, opts, exec, removed, failed);
   return { removed, failed };
 }
 

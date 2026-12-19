@@ -20,6 +20,7 @@
 // Usage: node ship.mjs [--branch <b>] [--kind release|patch] [--dry-run] --cwd <dir> --data <dir>
 
 import { spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -30,6 +31,7 @@ import { isMain } from './lib/main.mjs';
 import { projectSettings } from './lib/project.mjs';
 import { asToolkitPush } from './lib/protected-push.mjs';
 import { run } from './lib/run.mjs';
+import { readSettings, SETTINGS_FILE, settingsFrom } from './lib/settings.mjs';
 import { nextVersion } from './next-version.mjs';
 import { notes, shipped } from './release-notes.mjs';
 
@@ -98,8 +100,8 @@ function versionCommit(tree, version, exec) {
 }
 
 /**
- * Ship. Throws, with what to do, at a refusal or a failure; before main is
- * pushed nothing has moved on origin.
+ * Ship. The whole check must pass before either branch moves on origin.
+ * A live check failure leaves the push in place without announcing a ship.
  * @param {string} projectDir any folder of the project
  * @param {string} dataDir
  * @param {{ branch?: string, kind?: 'release' | 'patch', dryRun?: boolean, exec?: Exec, runCheck?: Runner, runShell?: Runner }} opts
@@ -108,8 +110,7 @@ function versionCommit(tree, version, exec) {
 export function ship(projectDir, dataDir, { branch, kind, dryRun = false, exec = run, runCheck = shellRun, runShell = shellRun } = {}) {
   const toolkitPush = asToolkitPush('ship.mjs');
   const top = mainTop(projectDir, exec);
-  const { settings } = projectSettings(top, exec);
-  const { repo, branches: names, commands } = settings;
+  const { repo, branches: names } = projectSettings(top, exec, 'HEAD').settings;
   const git = (...args) => exec('git', args, { cwd: top });
   if (!names.develop) throw new Error('this project has no develop branch: run refresh.mjs --pr, which makes it');
   const way = branch ? 'patch' : 'release';
@@ -120,97 +121,105 @@ export function ship(projectDir, dataDir, { branch, kind, dryRun = false, exec =
   // From origin's tags: a tag made here whose push failed is this ship's own, so a second run takes the same version.
   const originTags = git('ls-remote', '--tags', '--refs', 'origin').split(/\r?\n/).map((line) => line.split('refs/tags/')[1]).filter(Boolean);
   const version = nextVersion(originTags, versionKind);
-  const shipCommand = (way === 'patch' && commands.patch) || commands.ship;
-  const steps = [
-    way === 'release' ? `bring develop up to origin/${names.develop}, checked` : `take origin/${branch} onto origin/${names.main}, checked`,
-    `the version commit for ${version}, then ${names.main} pushed`,
-    shipCommand ? `run ${shipCommand}` : 'no ship command: pushing main is the ship',
-    ...(commands.live ? [`confirm the pushed commit is live with ${commands.live}`] : []),
-    ...(way === 'patch' ? [`its pull request closed, saying ${version}; ${names.main} merged back into ${names.develop}, checked and pushed; ${branch} swept`] : []),
-    `tag ${version} and push the tag`,
-    `publish the GitHub release ${version} with its notes`,
-    'close the issues the shipped commits name',
-    `close the milestone ${version}`,
-  ];
-  if (dryRun) return { version, shipped: [], steps, problems: [] };
+  const plan = ({ commands, branches }) => {
+    const shipCommand = (way === 'patch' && commands.patch) || commands.ship;
+    const deployBranch = (shipCommand && branches.production) || names.main;
+    const steps = [
+      way === 'release' ? `bring develop up to origin/${names.develop}, checked` : `take origin/${branch} onto origin/${names.main}, checked`,
+      `the version commit for ${version}, then ${names.main} pushed`,
+      shipCommand ? `run ${shipCommand}` : 'no ship command: pushing main is the ship',
+      ...(commands.live ? [`confirm the pushed commit on ${deployBranch} is live with ${commands.live}`] : []),
+      ...(way === 'patch' ? [`its pull request closed, saying ${version}; ${names.main} merged back into ${names.develop}, checked and pushed; ${branch} swept`] : []),
+      `tag ${version} and push the tag`,
+      `publish the GitHub release ${version} with its notes`,
+      'close the issues the shipped commits name',
+      `close the milestone ${version}`,
+    ];
+    return { shipCommand, liveCommand: commands.live, deployBranch, steps };
+  };
+  if (dryRun) {
+    const source = settingsFrom(git('show', `origin/${branch || names.develop}:${SETTINGS_FILE}`));
+    return { version, shipped: [], steps: plan(source).steps, problems: [] };
+  }
 
   if (git('symbolic-ref', '--quiet', '--short', 'HEAD') !== names.main) {
     throw new Error(`the main checkout ${top} is not on ${names.main}: switch it back first`);
   }
-  const checked = (tree, what) => {
-    if (checkedBase(tree, dataDir, 'HEAD', exec)) return;
-    const result = check(tree, { dataDir, runCommand: runCheck });
-    if (!result.ok) throw new Error(`the whole check failed on ${what}${result.note ? ` (${result.note})` : ''}: nothing was pushed`);
-  };
   const problems = [];
-
-  if (way === 'release') {
-    const tree = develop(top, exec).worktree;
-    const dev = (...args) => exec('git', args, { cwd: tree });
-    if (dev('status', '--porcelain')) throw new Error(`${tree} has uncommitted changes: commit them or put them back first`);
-    dev('fetch', '-q', 'origin');
-    dev('merge', '-q', '--ff-only', `origin/${names.develop}`);
-    try {
-      dev('merge-base', '--is-ancestor', `origin/${names.main}`, 'HEAD');
-    } catch {
-      throw new Error(`${names.main} cannot fast-forward to ${names.develop}: ${names.main} holds work ${names.develop} lacks. Tell Jason; never force. Nothing was pushed`);
-    }
-    checked(tree, names.develop);
-    versionCommit(tree, version, exec);
-    exec('git', ['push', '-q', 'origin', `HEAD:refs/heads/${names.develop}`], { cwd: tree, ...toolkitPush });
-    try {
-      git('merge', '-q', '--ff-only', `origin/${names.develop}`);
-    } catch (err) {
-      throw new Error(`${names.main} cannot fast-forward to ${names.develop}: tell Jason; never force (${err.message.split('\n')[0]})`);
-    }
-  } else {
+  let tree;
+  if (way === 'patch') {
     const remote = `origin/${branch}`;
     try {
       git('rev-parse', '--verify', '--quiet', `${remote}^{commit}`);
     } catch {
       throw new Error(`origin has no ${branch}: the piece pushes it when it hands over`);
     }
-    const folder = mkdtempSync(join(tmpdir(), 'devkit ship '));
-    const tree = join(folder, 'w');
+    tree = join(top, '.claude', 'worktrees', `patch-${randomUUID()}`);
     git('worktree', 'add', '-q', '--detach', tree, remote);
-    const tmp = (...args) => exec('git', args, { cwd: tree });
-    try {
-      try {
-        tmp('merge-base', '--is-ancestor', `origin/${names.main}`, 'HEAD');
-      } catch {
-        throw new Error(`${branch} is not on origin/${names.main}: a patch rebases on origin/${names.main} when it hands over`);
-      }
-      if (existsSync(join(tree, 'package-lock.json')) || existsSync(join(tree, 'npm-shrinkwrap.json'))) {
-        const install = runShell('npm ci', tree);
-        if (!install.ok) throw new Error(`npm ci failed on ${branch}${install.error ? ` (${install.error})` : ''}: nothing was pushed`);
-      }
-      checked(tree, branch);
-      versionCommit(tree, version, exec);
-      git('merge', '-q', '--ff-only', tmp('rev-parse', 'HEAD'));
-    } finally {
-      // A throwaway checkout this script made: forced, since a check may leave build files in it.
-      try {
-        git('worktree', 'remove', '--force', tree);
-      } catch {
-        // left for git's own prune
-      }
-      rmSync(folder, { recursive: true, force: true });
-    }
+  } else {
+    tree = develop(top, exec, names.develop).worktree;
   }
-  const sha = git('rev-parse', 'HEAD');
-  exec('git', ['push', '-q', 'origin', `${sha}:refs/heads/${names.main}`], { cwd: top, ...toolkitPush });
 
-  const stopped = 'nothing was tagged, published or closed';
-  if (shipCommand) {
-    const done = runShell(shipCommand, top, toolkitPush);
-    if (!done.ok) throw new Error(`${names.main} is pushed, but ${shipCommand} failed${done.error ? ` (${done.error})` : ''}: ${stopped}`);
-  }
-  if (commands.live) {
-    const deployBranch = (shipCommand && names.production) || names.main;
-    const env = { ...process.env, DEVKIT_SHIP_SHA: sha, DEVKIT_SHIP_BRANCH: deployBranch };
-    delete env.DEVKIT_PUSH;
-    const live = runShell(commands.live, top, { env });
-    if (!live.ok) throw new Error(`${commands.live} did not confirm ${sha} live on ${deployBranch}${live.error ? ` (${live.error})` : ''}: ${stopped}`);
+  // Keep the checked worktree until the deploy finishes. A dirty main checkout
+  // cannot even be fast-forwarded safely when local edits overlap the version.
+  const at = (...args) => exec('git', args, { cwd: tree });
+  let sha;
+  let steps;
+  try {
+    if (way === 'release') {
+      if (at('status', '--porcelain')) throw new Error(`${tree} has uncommitted changes: commit them or put them back first`);
+      at('fetch', '-q', 'origin');
+      at('merge', '-q', '--ff-only', `origin/${names.develop}`);
+    }
+    try {
+      at('merge-base', '--is-ancestor', `origin/${names.main}`, 'HEAD');
+    } catch {
+      if (branch) throw new Error(`${branch} is not on origin/${names.main}: a patch rebases on origin/${names.main} when it hands over`);
+      throw new Error(`${names.main} cannot fast-forward to ${names.develop}: ${names.main} holds work ${names.develop} lacks. Tell Jason; never force. Nothing was pushed`);
+    }
+    if (branch && (existsSync(join(tree, 'package-lock.json')) || existsSync(join(tree, 'npm-shrinkwrap.json')))) {
+      const install = runShell('npm ci', tree);
+      if (!install.ok) throw new Error(`npm ci failed on ${branch}${install.error ? ` (${install.error})` : ''}: nothing was pushed`);
+    }
+    if (!checkedBase(tree, dataDir, 'HEAD', exec)) {
+      const result = check(tree, { dataDir, runCommand: runCheck });
+      if (!result.ok) throw new Error(`the whole check failed on ${branch || names.develop}${result.note ? ` (${result.note})` : ''}: nothing was pushed`);
+    }
+    if (at('status', '--porcelain')) throw new Error(`${tree} has uncommitted changes after the check: nothing was pushed`);
+    const deployment = plan(readSettings(tree));
+    const { shipCommand, liveCommand, deployBranch } = deployment;
+    steps = deployment.steps;
+    versionCommit(tree, version, exec);
+    sha = at('rev-parse', 'HEAD');
+    const cwd = git('status', '--porcelain', '--untracked-files=normal') ? tree : top;
+    if (cwd === top) {
+      git('merge', '-q', '--ff-only', sha);
+      if (git('rev-parse', 'HEAD') !== sha) throw new Error(`local ${names.main} is ahead of the checked commit: nothing was pushed`);
+    }
+    const push = (name) => exec('git', ['push', '-q', 'origin', `${sha}:refs/heads/${name}`], { cwd: tree, ...toolkitPush });
+    if (way === 'release') push(names.develop);
+    push(names.main);
+
+    const stopped = 'nothing was tagged, published or closed';
+    if (shipCommand) {
+      const done = runShell(shipCommand, cwd, toolkitPush);
+      if (!done.ok) throw new Error(`${names.main} is pushed, but ${shipCommand} failed${done.error ? ` (${done.error})` : ''}: ${stopped}`);
+    }
+    if (liveCommand) {
+      const env = { ...process.env, DEVKIT_SHIP_SHA: sha, DEVKIT_SHIP_BRANCH: deployBranch };
+      delete env.DEVKIT_PUSH;
+      const live = runShell(liveCommand, cwd, { env });
+      if (!live.ok) throw new Error(`${liveCommand} did not confirm ${sha} live on ${deployBranch}${live.error ? ` (${live.error})` : ''}: ${stopped}`);
+    }
+  } finally {
+    if (way === 'patch') {
+      try {
+        // Only this invocation's throwaway tree, including any failed build's outputs.
+        git('worktree', 'remove', '--force', tree);
+      } catch (err) {
+        problems.push(`could not remove the patch checkout at ${tree}: ${err.message.split('\n')[0]}`);
+      }
+    }
   }
 
   // A patch's pull request, a draft into main, is closed saying the version, before its branch is swept;
@@ -226,7 +235,7 @@ export function ship(projectDir, dataDir, { branch, kind, dryRun = false, exec =
 
   if (way === 'patch') {
     try {
-      const tree = develop(top, exec).worktree;
+      const tree = develop(top, exec, names.develop).worktree;
       const dev = (...args) => exec('git', args, { cwd: tree });
       dev('fetch', '-q', 'origin');
       dev('merge', '-q', '--ff-only', `origin/${names.develop}`);
@@ -238,7 +247,7 @@ export function ship(projectDir, dataDir, { branch, kind, dryRun = false, exec =
       problems.push(`could not merge ${names.main} back into ${names.develop}: ${err.message.split('\n')[0]}`);
     }
   }
-  if (way === 'patch') problems.push(...sweepPiece(top, dataDir, branch, { exec }).problems);
+  if (way === 'patch') problems.push(...sweepPiece(top, dataDir, branch, { exec, settingsRef: sha }).problems);
 
   // Origin has no such tag (the version comes from origin's tags), so one left here by a run that stopped is moved to this commit.
   git('tag', '-f', version, sha);
@@ -247,7 +256,7 @@ export function ship(projectDir, dataDir, { branch, kind, dryRun = false, exec =
   const folder = mkdtempSync(join(tmpdir(), 'devkit notes '));
   try {
     const file = join(folder, 'notes.md');
-    writeFileSync(file, notes(top, { version }, exec));
+    writeFileSync(file, notes(top, { version, repo }, exec));
     exec('gh', ['release', 'create', version, '--repo', repo, '--title', version, '--notes-file', file]);
   } catch (err) {
     problems.push(`could not publish the GitHub release: ${err.message.split('\n')[0]}`);
