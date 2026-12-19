@@ -75,6 +75,39 @@ test('a second claim for the same branch replaces it and keeps since, issues and
   assert.deepEqual(readWork(data, 'o/n'), [second]);
 });
 
+test('claim accepts more issues until the named branch has a commit beyond origin/develop', () => {
+  const p = project();
+  const branch = 'feat/1-a';
+  developAhead(p, {});
+  p.git('checkout', '-q', '-b', branch, 'origin/develop');
+  claim(p.data, 'o/n', ours(p, branch));
+  const before = claim(p.data, 'o/n', ours(p, branch, { issues: [1, 2] }));
+  assert.deepEqual(before.issues, [1, 2]);
+
+  p.git('commit', '-q', '--allow-empty', '-m', 'First work');
+  p.git('checkout', '-q', 'main');
+  const r = cli(p.dir, p.data, 'claim', branch, '--session', 'other', '--issues', '1,2,3');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /file it as its own issue/);
+  assert.deepEqual(readWork(p.data, 'o/n'), [before]);
+
+  assert.deepEqual(claim(p.data, 'o/n', { branch, issues: [2, 1] }).issues, [2, 1]);
+  assert.deepEqual(claim(p.data, 'o/n', { branch, issues: [1] }).issues, [1]);
+});
+
+test('claim uses the saved clone and refuses a new issue even when it replaces another', () => {
+  const p = project();
+  const branch = 'feat/1-a';
+  developAhead(p, {});
+  p.git('update-ref', `refs/remotes/origin/${branch}`, 'main');
+  claim(p.data, 'o/n', ours(p, branch));
+  const before = claim(p.data, 'o/n', { branch, issues: [1, 2] }); // behind develop, no work of its own
+  p.git('commit', '-q', '--allow-empty', '-m', 'Work off the earlier base');
+  p.git('update-ref', `refs/remotes/origin/${branch}`, 'HEAD');
+  assert.throws(() => claim(p.data, 'o/n', { branch, issues: [1, 3] }), /file it as its own issue/);
+  assert.deepEqual(readWork(p.data, 'o/n'), [before]);
+});
+
 test('setState marks an entry handed over, and a branch with no entry throws plainly', () => {
   const data = tempDir();
   claim(data, 'o/n', entry('feat/12-bills'));
