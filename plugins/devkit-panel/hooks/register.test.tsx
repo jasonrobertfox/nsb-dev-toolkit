@@ -631,6 +631,26 @@ test('an issue waiting on his "merge it" names its pull request under its line, 
   await ui.unmount()
 })
 
+test("an issue waiting on his merge opens the session holding it, where its Merge button is, once that session saved its link; else its pull request", async ($, on) => {
+  mock.env(on, { OS: 'Windows_NT' })
+  const held = {
+    ...READING,
+    projects: READING.projects.map((p, at) =>
+      at === 0 ? { ...p, items: p.items.map(i => (i.number === 143 ? { ...i, pullRequest: 61, session: 'b43' } : i)) } : p,
+    ),
+  }
+  const { time, opened } = sessions(on, READ_AT + 5_000, {
+    'standing-9': { at: READING.at, standing: held },
+    'session:b43': { link: 'claude://claude.ai/epitaxy/local_0123abcd', title: 'Builder #143' },
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'line-0-143' })
+  expect(opened).toEqual([['explorer.exe', 'claude://claude.ai/epitaxy/local_0123abcd']])
+  await ui.unmount()
+})
+
 test('a pull request is named only for an issue waiting on him, and only where the repo is known', async ($, on) => {
   const [portal, timber] = READING.projects
   if (portal === undefined || timber === undefined) throw new Error('READING has two projects')

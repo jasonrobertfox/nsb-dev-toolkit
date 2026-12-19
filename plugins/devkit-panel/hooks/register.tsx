@@ -223,6 +223,8 @@ function pick(raw: unknown): Standing {
             ? { number: pr, url: `https://github.com/${repo}/pull/${pr}`, draft: i.draft === true, checks: CHECKS.includes(text(i.checks)) ? text(i.checks) : null }
             : null,
         work: workOf(i.work),
+        // The session holding it on the board, by its id: its saved link opens it, nothing else.
+        session: typeof i.session === 'string' && /^[\w-]{1,80}$/.test(i.session) ? i.session : null,
       }
     })
     const out = items.filter(isOut)
@@ -1202,11 +1204,14 @@ export const register: Register = on => {
      * ride on it ("with #43 #44"), then its pull
      * request waiting on his merge, the question a session asks about it and
      * its plan's lanes. Merged or not started, it is its one dim line. A click
-     * opens its pull request where it has one, else the issue on GitHub.
+     * opens the session holding a pull request waiting on his merge, where its
+     * Merge button is, once that session saved its link; else its pull request,
+     * else the issue on GitHub.
      */
     const drawLine = (p: Project, at: number, item: Item) => {
       const pr = item.pullRequest
-      const address = pr?.url ?? item.url
+      const holder = pr !== null && item.session !== null ? v.links[SESSION_PREFIX + item.session]?.link : undefined
+      const address = holder ?? pr?.url ?? item.url
       const press = () => (address === null ? undefined : openAddress($, address))
       const lanes = lanesOf(p, item)
       const progress = item.status === 'building' ? progressWords(item.work, now) : null

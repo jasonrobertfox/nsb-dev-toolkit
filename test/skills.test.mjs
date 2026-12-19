@@ -230,7 +230,9 @@ test('the hand-over reviews the branch, opens the pull request, and Jason merges
   assert.match(text, /--follow-up "<words>\|#<n>"/);
   assert.match(text, /files each follow-up in words as a plain issue/);
   for (const word of [/each thing you found and did not finish is a `--follow-up`/, /`\/code-review <your branch>`/, /hand-over\.mjs" --test/, /Review only/,
-    /Decision needed/, /app's Merge button/, /after-steps[^\n]*run by themselves/, /auto-archive/, /"merge it"/, /finish\.mjs" --cwd/, /Codex/, /never a plain push/]) {
+    /Decision needed/, /app's Merge button/, /after-steps[^\n]*run by themselves/, /auto-archive/, /"merge it"/, /finish\.mjs" --cwd/, /Codex/, /never a plain push/,
+    // The app tracks the branch's first name, so a renamed branch's pull request is bound for the Merge button to show (#83).
+    /bind the printed pull request where the app's pull-request status names none/, /offer the app's merge action first/]) {
     assert.match(text, word);
   }
   assert.ok(text.indexOf('/code-review') < text.indexOf('hand-over.mjs"'), 'the review comes before the pull request');

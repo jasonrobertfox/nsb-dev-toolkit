@@ -32,7 +32,7 @@ You merge a pull request with the app's Merge button. When a reading shows a pie
 ## What a click opens
 
 - The Architect's row opens its session in the app. Each session saves its link under its own id.
-- An issue's line opens its pull request on GitHub where it has one, else the issue.
+- An issue whose pull request waits on your merge opens the session holding it, where its Merge button is, once that session saved its link. Else an issue's line opens its pull request on GitHub where it has one, else the issue.
 - A job's "log" shows the log file selected in its folder (Explorer's `/select,`, or `open -R` on a Mac). It never opens or runs the file, and does nothing for a path that is not absolute.
 
 Nothing else is ever opened: only a session link, a github.com address or a log to show.

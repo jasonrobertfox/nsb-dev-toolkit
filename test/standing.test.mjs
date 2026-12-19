@@ -107,7 +107,7 @@ test('a project: live version and date, next release, items waiting on him first
     [150, 'not started'], [160, 'not started'], [161, 'not started'],
   ]);
   assert.deepEqual(s.items[4], {
-    number: 147, title: 'Waiting sheets', status: 'merged', url: 'https://github.com/o/portal/issues/147', pullRequest: null, draft: null, checks: null, work: null,
+    number: 147, title: 'Waiting sheets', status: 'merged', url: 'https://github.com/o/portal/issues/147', pullRequest: null, draft: null, checks: null, work: null, session: null,
   });
   assert.equal(s.later, 3, 'planned and unlabelled issues are not started, counted as later');
   assert.deepEqual(s.needsYou, [{ number: 143, title: 'Work in hand', why: 'waiting on you', url: 'https://github.com/o/portal/issues/143' }]);
@@ -437,6 +437,17 @@ test("an issue waiting on his merge carries its pull request's draft and checks,
     { number: 62, headRefName: 'feat/2-ok', body: '', isDraft: false, statusCheckRollup: [{ status: 'COMPLETED', conclusion: 'SUCCESS' }, { state: 'PENDING' }] }];
   const s = read(r.dir, ghIssues([issue(1, ['to-look']), issue(2, ['to-look']), issue(3, ['to-look'])], prs));
   assert.deepEqual(s.items.map((i) => [i.number, i.pullRequest, i.draft, i.checks]), [[1, 61, true, 'failing'], [2, 62, false, 'pending'], [3, null, null, null]]);
+});
+
+test("an issue still out carries the session holding it on the board, where its Merge button is; the later claim wins, and none for merged or not started", () => {
+  const r = project(['v0.46.0']);
+  const exec = ghIssues([issue(1, ['to-look']), issue(2, ['building']), issue(3, ['finished']), issue(4, ['planned']), issue(5, ['to-look'])]);
+  const s = read(r.dir, exec, [
+    { ...entry('feat/1-old', [1, 2], 'handed-over'), sessionId: 'old' },
+    { ...entry('feat/1-look', [1, 3]), sessionId: 'abc' },
+    { ...entry('feat/5-none', [5]), sessionId: null },
+  ]);
+  assert.deepEqual(s.items.map((i) => [i.number, i.session]), [[1, 'abc'], [5, null], [2, 'old'], [3, null], [4, null]]);
 });
 
 test("the pieces the app's Merge button merged, waiting on finish.mjs --after-merge, are read from GitHub; none without a board", () => {

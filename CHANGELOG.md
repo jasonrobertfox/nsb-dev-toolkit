@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.1
+
+The app's Merge button shows for every work session's pull request (#83). The app tracks the branch a session started on, and `start-work.mjs --here` renames it, so the app never linked the pull request and Jason was sent to GitHub. The hand-over now binds the pull request to its session and offers the app's merge first. A click on a pull request waiting on his merge, in the panel, opens the session holding it, and the Architect names that session, never a GitHub link.
+
 ## 0.11.0
 
 The lighter workflow, for every project (#48). Jason starts work by saying what he wants, a work session carries it to a pull request, he merges with the app's Merge button, and a release happens only on his "release". There is no Integrator and no release role.

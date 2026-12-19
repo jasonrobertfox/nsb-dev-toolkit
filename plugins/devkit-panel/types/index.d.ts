@@ -12,6 +12,8 @@ export type Item = {
   pullRequest: { number: number; url: string; draft: boolean; checks: string | null } | null
   /** On a piece's lead issue while it is built: its commits past develop, the last one's time and subject, its plan ticked of total. */
   work: Work | null
+  /** The session holding it on the board, by id: a click on a pull request waiting on his merge opens it, where its Merge button is. */
+  session: string | null
 }
 
 export type Work = { commits: number; at: string | null; subject: string | null; plan: { done: number; total: number } | null }

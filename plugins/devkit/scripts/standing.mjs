@@ -39,7 +39,7 @@ import { ISSUE_LIMIT, statusesOf } from './roadmap.mjs';
  *   problems: string[],
  * }} Standing
  * @typedef {{ number: number, title: string, status: string, url: string, pullRequest: number | null,
- *   draft: boolean | null, checks: string | null, work: Work | null }} Item
+ *   draft: boolean | null, checks: string | null, work: Work | null, session: string | null }} Item
  *   an open issue at the roadmap's status: waiting on you, building, stale, merged or not started; its
  *   pull request's draft and checks where one waits on him; `work` on a piece's lead issue while it is built
  * @typedef {{ commits: number, at: string | null, subject: string | null, plan: { done: number, total: number } | null }} Work
@@ -264,7 +264,11 @@ export function standing(projectDir, exec, now = new Date(), { dataDir, settings
   let allIssues = false;
   try {
     items = statusesOf(settings.repo, entries, exec)
-      .map(({ number, title, url, status, pullRequest, draft, checks }) => ({ number, title, status, url, pullRequest, draft, checks, work: null }))
+      .map(({ number, title, url, status, pullRequest, draft, checks }) => ({
+        number, title, status, url, pullRequest, draft, checks, work: null,
+        // The session holding it on the board, the later claim's, where its Merge button is: none once merged or not started.
+        session: status === MERGED || status === NOT_STARTED ? null : entries.findLast((e) => e.issues.includes(number))?.sessionId ?? null,
+      }))
       .sort((a, b) => LISTED.indexOf(a.status) - LISTED.indexOf(b.status) || a.number - b.number);
     // gh stops at the limit without saying so; at exactly the limit, more may exist.
     if (items.length >= ISSUE_LIMIT) {
