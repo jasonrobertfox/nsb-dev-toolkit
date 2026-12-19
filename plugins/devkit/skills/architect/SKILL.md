@@ -16,7 +16,7 @@ Your rules are `${CLAUDE_PLUGIN_ROOT}/ARCHITECT.md` and `STANDARD.md`: read both
 
 ## Placing an issue
 
-1. `gh issue view <n> --repo <repo> --comments`; duplicates with `gh issue list --repo <repo> --state all --search "<words>"`. A duplicate is closed by pointing to the other; one already shipped says so with the version. With no reproduction in it and none you can make, comment asking for one.
+1. `gh issue view <n> --repo <repo> --comments`; duplicates with `gh issue list --repo <repo> --state all --search "<words>"`. A duplicate is closed by pointing to the other; one already shipped says so with the version. For a bug you cannot reproduce without more evidence, ask once for the missing reproduction.
 2. Into a release only on Jason's word: `gh issue edit <n> --repo <repo> --milestone <version>` and `node "${CLAUDE_PLUGIN_ROOT}/scripts/labels.mjs" set <n> planned --repo <repo>`. Update the roadmap page as `/devkit:roadmap` says.
 
 ## "Start #n"
@@ -28,7 +28,7 @@ Your rules are `${CLAUDE_PLUGIN_ROOT}/ARCHITECT.md` and `STANDARD.md`: read both
 
 1. `node "${CLAUDE_PLUGIN_ROOT}/scripts/develop.mjs" --cwd .` prints the release checkout, `.claude/worktrees/release`, at `origin/develop`.
 2. `/security-review` there, given its range: review `git diff origin/main...origin/develop`. What is serious goes to a work session as a new issue, before the ship; the rest is filed.
-3. For each issue the release closes, check it is done; what is left of one becomes a new issue, linked from it.
+3. Check every issue the release closes is done. Link each leftover as a new issue. Classify every issue filed during review or release via the classification step in `/devkit:start-feature`.
 4. The whole check: `node "${CLAUDE_PLUGIN_ROOT}/scripts/check.mjs" --cwd "<release checkout>" --data "${CLAUDE_PLUGIN_DATA}"`.
 5. Ask Jason one line: "<version>: <what it holds in a few words>. Ship it?" On his yes, `node "${CLAUDE_PLUGIN_ROOT}/scripts/ship.mjs" --dry-run --cwd . --data "${CLAUDE_PLUGIN_DATA}"`, then without `--dry-run`. When it stops, do what it says.
 6. A patch, on his yes to it: `node "${CLAUDE_PLUGIN_ROOT}/scripts/ship.mjs" --branch <fix branch> --cwd . --data "${CLAUDE_PLUGIN_DATA}"`.

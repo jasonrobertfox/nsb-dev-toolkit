@@ -424,3 +424,22 @@ test('the Architect never builds in its own session, catches up on merges at its
   assert.match(adopt, /refresh\.mjs" --pr \[--drop-rules\]/);
   assert.doesNotMatch(adopt, /duplicate rules he said to drop go as any change does/);
 });
+
+test('both tracked sections send filing, pickup and follow-ups through the same classification step', () => {
+  for (const file of [SECTION, 'templates/agents-md-section.md']) {
+    const section = read(file);
+    assert.match(section, /follow-ups[^\n]*type:[^\n]*area:[^\n]*start-feature/i, file);
+  }
+  const start = read('skills/start-feature/SKILL.md');
+  assert.match(start, /labels\.mjs" classify <n> "<type>" "<area>" --repo <repo>/);
+  assert.match(start, /branch[^\n]*feat[^\n]*fix[^\n]*chore/i);
+  assert.match(start, /scope changes/i);
+  for (const skill of ['hand-over', 'improve-toolkit', 'refresh']) {
+    assert.match(read(`skills/${skill}/SKILL.md`), /classif[^\n]*\/devkit:start-feature/i, skill);
+  }
+});
+
+test('search for the existing follow-up before hand-over can file it', () => {
+  const steps = read('skills/hand-over/SKILL.md').split('hand-over.mjs" --test')[0];
+  assert.match(steps, /search[^\n]*#<n>/i);
+});

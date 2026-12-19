@@ -7,6 +7,7 @@ These rules hold for every agent: Codex, or Claude without its plugin. They are 
 - Your id is your session's; for Codex, `codex-` and its thread id (`CODEX_THREAD_ID`), with `--agent codex` where a script asks.
 - Where a step uses a tool you lack (setting the session's title, starting a session, a question card, a slash command), do the nearest you have, or give Jason what the step would have sent.
 - Only a request to change something starts work, with `/devkit:start-feature`: its issue first, then `feat/<issue>-<few-words>`, `fix/…` or `chore/…` in its own worktree, cut from `origin/develop`. Never edit the main checkout.
+- On filing, pickup or scope changes, including follow-ups, set one `type:` and one `area:` via the classification step in `/devkit:start-feature`. Reuse project areas. Preserve status and unrelated labels.
 - A commit message is one plain sentence saying what changed, ending with its own line `Reports: #n`. Never GitHub's closing words ("fixes #n", "closes #n").
 - No code before Jason has said yes to what it will be (a throwaway prototype on his yes is never kept); then build test-first and run only the tests for what you touched. The whole check, `{{check}}`, runs once, at the release, through the toolkit's `check.mjs`.
 - A Codex session ends as `/devkit:hand-over` says: `hand-over.mjs` pushes its branch and opens its pull request, every fix after it goes through `hand-over.mjs` again, and on Jason's "merge it" `finish.mjs` merges it.

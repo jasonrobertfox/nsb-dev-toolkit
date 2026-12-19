@@ -20,6 +20,7 @@ import { escapeHtml, fillTemplate, lineOf, outFile, readJson, svgOf, words } fro
 import { projectSettings } from './lib/project.mjs';
 import { run } from './lib/run.mjs';
 import { readWork } from './lib/work.mjs';
+import { classificationOf } from './labels.mjs';
 import { reportedIssues } from './release-notes.mjs';
 
 const FOLDER = 'roadmaps';
@@ -36,7 +37,14 @@ function statusCli(argv) {
   if (!data || data.startsWith('--')) throw new Error(`--data is required. ${USAGE}`);
   const list = issueStatuses(at('--cwd') ?? process.cwd(), data);
   if (argv.includes('--json')) console.log(JSON.stringify(list, null, 2));
-  else for (const i of list) console.log(`#${i.number}  ${i.status}${i.pullRequest ? ` (pull request #${i.pullRequest})` : ''}  ${i.title}`);
+  else for (const issue of list) console.log(statusLine(issue));
+}
+
+/** Keep gaps next to their issue and independent of its workflow status. */
+export function statusLine(issue) {
+  const { number, status, pullRequest, type, area, classificationProblems, title } = issue;
+  const details = [type && `type:${type}`, area && `area:${area}`, ...classificationProblems].filter(Boolean);
+  return `#${number}  ${status}${pullRequest ? ` (pull request #${pullRequest})` : ''}  ${details.join(' · ')}  ${title}`;
 }
 
 /** The file that holds a repo's roadmap address: `<dataDir>/roadmaps/<owner>__<name>.json`. */
@@ -82,6 +90,7 @@ export function issueStatuses(projectDir, dataDir, exec = run) {
  * @param {{ issues: number[] }[]} board
  * @param {import('./lib/run.mjs').Exec} [exec]
  * @returns {{ number: number, title: string, url: string, status: string, chip: string, pullRequest: number | null,
+ *   type: string | null, area: string | null, classificationProblems: string[],
  *   draft: boolean | null, checks: 'passing' | 'failing' | 'pending' | null }[]}
  */
 export function statusesOf(repo, board, exec = run) {
@@ -104,7 +113,7 @@ export function statusesOf(repo, board, exec = run) {
     else if (has.has('building')) status = 'stale';
     const pr = status === 'waiting on you' ? prOf(number) : null;
     return {
-      number, title, url, status, chip: CHIPS[status], pullRequest: pr?.number ?? null,
+      ...classificationOf(labels ?? []), number, title, url, status, chip: CHIPS[status], pullRequest: pr?.number ?? null,
       draft: pr === null ? null : Boolean(pr.isDraft), checks: pr === null ? null : checksOf(pr.statusCheckRollup),
     };
   });
@@ -231,26 +240,35 @@ function numbers(list) {
 }
 
 /**
- * The open items in their groups, in the order the items file gives its
- * groups; merged items and groups with no open item are left out. The one
- * place the roadmap is grouped: grouping by `area:` labels (#51) changes it here.
- * @param {{ issue: number, group: string }[]} items
+ * Labels place the work. The items file can supply order and descriptions
+ * for known areas. New or unclassified work must still get a heading.
+ * @param {{ issue: number }[]} items
  * @param {{ id: string, name: string, about?: string }[]} groups
- * @param {Map<number, { status: string }>} statuses each open issue's, by number
+ * @param {Map<number, { status: string, area: string | null }>} statuses
  * @returns {{ id: string, name: string, about: string, items: object[] }[]}
  */
 export function groupItems(items, groups, statuses) {
-  const open = items.filter((i) => statuses.get(i.issue)?.status !== 'merged');
-  return groups
-    .map((g) => ({ id: g.id, name: g.name, about: g.about ?? '', items: open.filter((i) => i.group === g.id) }))
-    .filter((g) => g.items.length);
+  const byArea = new Map();
+  for (const group of groups) {
+    const key = group.name.trim().toLowerCase();
+    if (!byArea.has(key)) byArea.set(key, { ...group, about: group.about ?? '', items: [] });
+  }
+  for (const item of items) {
+    const { status, area } = statuses.get(item.issue);
+    if (status === 'merged') continue;
+    const key = area?.toLowerCase() ?? null;
+    if (!byArea.has(key)) byArea.set(key, { id: `area-${item.issue}`, about: '', items: [] });
+    const group = byArea.get(key);
+    if (!group.items.length) group.name = area ?? 'Unclassified';
+    group.items.push(item);
+  }
+  return [...byArea.values()].filter((group) => group.items.length);
 }
 
 /** Every way an items file does not fit the open issues, one line each. */
 function itemFaults(input, byNumber) {
   const faults = [];
   const items = Array.isArray(input.items) ? input.items : [];
-  const groupIds = (input.groups ?? []).map((g) => g.id);
   const seen = new Map();
   const drawn = new Map();
   for (const item of items) {
@@ -259,14 +277,18 @@ function itemFaults(input, byNumber) {
       faults.push(`an item's issue is not a number: ${JSON.stringify(n)}`);
       continue;
     }
-    if (!byNumber.has(n)) faults.push(`#${n} is not an open issue`);
+    const lead = byNumber.get(n);
     if (item.with !== undefined && !(Array.isArray(item.with) && item.with.every(Number.isInteger))) {
       faults.push(`#${n}'s with must be a list of issue numbers`);
       continue;
     }
     if (item.tags !== undefined && !(Array.isArray(item.tags) && item.tags.every((t) => typeof t === 'string'))) faults.push(`#${n}'s tags must be a list of words`);
-    if (!groupIds.includes(item.group)) faults.push(`#${n}'s group "${item.group}" is not one of ${groupIds.join(', ') || 'the groups (none given)'}`);
     for (const m of [n, ...(item.with ?? [])]) {
+      const linked = byNumber.get(m);
+      if (!linked) faults.push(`#${m} is not an open issue`);
+      else if (lead && (lead.area !== linked.area || lead.type !== linked.type || lead.status !== linked.status)) {
+        faults.push(`#${m} differs from #${n} in area, type or status: give it its own item`);
+      }
       if (seen.has(m)) faults.push(`#${m} is on the page twice: on #${seen.get(m)}'s item and on #${n}'s`);
       else seen.set(m, n);
     }
@@ -289,26 +311,40 @@ function itemHtml(item, s, issueUrl) {
   const tick = merged ? '' : `<input type="checkbox" class="tick" data-issue="${n}" aria-label="Tick #${n}">`;
   const also = (item.with ?? []).map((m) => `<a href="${escapeHtml(issueUrl(m))}">#${m}</a>`);
   const ref = `<span class="ref"><a href="${escapeHtml(s.url || issueUrl(n))}">issue</a>${also.length ? `, with ${also.join(', ')}` : ''}</span>`;
-  const tags = (item.tags ?? []).map((t) => ` <span class="tag${TAG_CLASSES[t] ? ` ${TAG_CLASSES[t]}` : ''}">${escapeHtml(t)}</span>`).join('');
+  const classified = [s.type ?? 'Missing type'];
+  if (merged) classified.push(s.area ?? 'Unclassified');
+  const tags = [...new Set([...classified, ...(item.tags ?? [])])].map((t) => ` <span class="tag${TAG_CLASSES[t] ? ` ${TAG_CLASSES[t]}` : ''}">${escapeHtml(t)}</span>`).join('');
   return `<li>${tick}<span class="num">#${n}</span>
 <div class="pic">${svgOf(item.drawing, '0 0 120 80', `#${n}`).svg}</div>
 <div class="body"><span class="t">${words(item.title ?? s.title)}</span> <span class="st ${s.chip}">${escapeHtml(chipWords(s))}</span> ${ref}${tags}
 ${item.about ? `<p>${words(item.about)}</p>` : ''}${item.question ? `\n<p class="q">First question: ${words(item.question)}</p>` : ''}</div></li>`;
 }
 
-/** The status tiles, counting the chips on the page: live, building (with the stale), waiting on Jason, not started. */
-function tilesHtml(input, leads) {
-  const of = (status) => leads.filter((s) => s.status === status).map((s) => s.number);
+/** Count open issues, including those sharing a row. Merged work has its own section. */
+function typeSummary(statuses) {
+  const counts = new Map();
+  for (const { type, status } of statuses) {
+    if (status === 'merged') continue;
+    const key = type ?? 'Missing type';
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  const parts = [...counts].map(([name, count]) => `${escapeHtml(name)} (${count})`);
+  return parts.length ? `<p class="soft">By type · ${parts.join(' · ')}</p>` : '';
+}
+
+/** The status tiles include every issue, even when several share one chip. */
+function tilesHtml(input, statuses) {
+  const of = (status) => statuses.filter((s) => s.status === status).map((s) => s.number);
   const building = of('building');
   const stale = of('stale');
-  const waiting = leads.filter((s) => s.status === 'waiting on you');
+  const waiting = statuses.filter((s) => s.status === 'waiting on you');
   const notStarted = of('not started');
   const live = input.live
     ? `<div><b>${escapeHtml(input.live.version)}</b><span>${words(input.live.note ?? 'live')}</span></div>`
     : '<div><b>No release yet</b><span>nothing is live</span></div>';
-  const prs = waiting.filter((s) => s.pullRequest).map((s) => `#${s.pullRequest}`);
+  const prs = [...new Set(waiting.filter((s) => s.pullRequest).map((s) => `#${s.pullRequest}`))];
   const waitingWords = waiting.length
-    ? `${numbers(waiting.map((s) => s.number))}${prs.length ? `, ${prs.length > 1 ? 'their pull requests' : 'its pull request'} ${prs.join(', ')} open` : ''}`
+    ? `${numbers(waiting.map((s) => s.number))}${prs.length ? `, ${prs.length > 1 ? 'their pull requests' : waiting.length > 1 ? 'pull request' : 'its pull request'} ${prs.join(', ')} open` : ''}`
     : 'none';
   const buildingWords = [building.length ? numbers(building) : '', stale.length ? `with ${stale.length} stale: ${numbers(stale)}` : '']
     .filter(Boolean).join(', ') || 'none';
@@ -340,7 +376,7 @@ function cardHtml(release) {
  * merged group and the send bar. Throws every way the items do not fit the
  * open issues, or the page leaves the form, one per line.
  * @param {object} input the items file: project, byline, live, release, groups, items, proposal, byHand
- * @param {{ number: number, title: string, url: string, status: string, chip: string, pullRequest: number | null }[]} statuses
+ * @param {ReturnType<typeof statusesOf>} statuses
  * @param {{ repo: string, template?: string }} opts
  * @returns {string} the page's HTML
  */
@@ -350,7 +386,6 @@ export function buildRoadmap(input, statuses, { repo, template = readFileSync(TE
   if (faults.length) throw new Error(faults.join('\n'));
   const issueUrl = (n) => byNumber.get(n)?.url ?? `https://github.com/${repo}/issues/${n}`;
   const items = input.items ?? [];
-  const leads = items.map((i) => byNumber.get(i.issue));
   const groups = groupItems(items, input.groups ?? [], byNumber);
   const merged = items.filter((i) => byNumber.get(i.issue).status === 'merged');
   const list = (its) => `<ol class="n">\n${its.map((i) => itemHtml(i, byNumber.get(i.issue), issueUrl)).join('\n\n')}\n</ol>`;
@@ -369,11 +404,12 @@ export function buildRoadmap(input, statuses, { repo, template = readFileSync(TE
     `<h1>Outstanding work${live ? ` after ${escapeHtml(live)}` : ''}</h1>`,
     lineOf(template, '<p>Everything left'),
     '',
-    `<div class="status">\n${tilesHtml(input, leads)}\n</div>`,
+    `<div class="status">\n${tilesHtml(input, statuses)}\n</div>`,
     '',
     `<nav>\n${[...groups.map((g) => `<a href="#${escapeHtml(g.id)}">${escapeHtml(g.name)}</a>`), '<a href="#next">Next release</a>',
       ...(merged.length ? ['<a href="#done">Merged</a>'] : [])].join('\n')}\n</nav>`,
     '',
+    typeSummary(statuses),
     cardHtml(input.release),
     ...groups.flatMap((g) => ['', `<h2 id="${escapeHtml(g.id)}">${escapeHtml(g.name)}</h2>`, ...(g.about ? [`<p class="soft">${words(g.about)}</p>`] : []), list(g.items)]),
     '',

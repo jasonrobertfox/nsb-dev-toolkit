@@ -1,12 +1,12 @@
 # The devkit standard
 
-Every one of Jason's projects works this way. This page is for every session; `BUILDER.md` is a work session's, `ARCHITECT.md` the Architect's. A project's rules reach every agent through the toolkit's sections in its `CLAUDE.md` and `AGENTS.md`. Each rule is written once, here or there; a skill holds steps, not rules. Read as a file, `${CLAUDE_PLUGIN_ROOT}` is this folder and `${CLAUDE_PLUGIN_DATA}` the `--data` folder your skill names.
+All sessions use this standard. Work sessions also read `BUILDER.md`. The Architect reads `ARCHITECT.md`. Each rule appears once, with shared sections in `CLAUDE.md` and `AGENTS.md`. Skills give steps. In files, `${CLAUDE_PLUGIN_ROOT}` means this folder and `${CLAUDE_PLUGIN_DATA}` the skill's `--data` folder.
 
 ## Sessions
 
 - Two kinds: work sessions, each making one change Jason asked for, and the Architect, one standing session he starts when he wants it. There is no release role.
-- Every session starts with a line naming the Architect, the open release, the work in flight and its own id, and saying when the project is on the old toolkit rules (then Jason says "refresh"); it knows where it stands before it changes anything.
-- Work starts only on Jason's word, with no milestone first, and only a request to change something starts it: a question, a look around or talk about an idea gets an answer and nothing else (no issue, no branch, no claim). An idea goes to the roadmap page or its issue only when he says to keep it. Talk about an idea writes no doc: brainstorming's design and plan are written only in a work session, on its branch. Each session talks to him in its own chat; sessions do not report to each other.
+- Before changes, read the start line for the Architect, open release, work in flight, session id and any old toolkit rules (Jason says "refresh").
+- Work needs Jason's word but no prior milestone. Only a request to change something starts it. Questions, exploration and discussion get answers only, no issue, branch, claim or document. Record ideas on the roadmap or issue only when Jason says to keep them. Write brainstorming's design and plan only on a work session's branch. Each session talks to Jason in its own chat, never reporting to another.
 - Where Superpowers and these pages differ, these pages win.
 - Use Claude Code's own tools first: app sessions and worktrees, the pull-request tools, `/code-review`, `/security-review`, the archive after a merge. The toolkit keeps only what they lack: the push guard, the board, the merge's checks, the release and the ship.
 - A session never offers what it cannot do: a merge, a ship, a tool it lacks.
@@ -18,7 +18,7 @@ Every one of Jason's projects works this way. This page is for every session; `B
 
 ## Working with Jason
 
-- How to talk to Jason and ask him is his own instructions' to say; how a card, a mockup or a page of decisions is made is `/devkit:ask`. What the project, the design or a sensible default settles is not asked, and never a process question (titles, models, settings, closing sessions): a session makes those calls and says so in a line.
+- Follow Jason's own instructions on communication and `/devkit:ask` for cards, mockups and decision pages. Skip questions settled by the project, design or sensible defaults. Ask about product decisions, never a process question (titles, models, settings, closing sessions). Decide those and say so in a line.
 - Pictures, not documents: screens as mockups or the running app, behaviour as a drawn flow, a plan as a drawn sequence. A written design is the record; Jason is never asked to read it.
 - Fix forward: no shim, no compatibility path, no workaround kept for expediency. Where the right fix is bigger than asked, show its size first.
 - A lesson, once: a class of mistake found in a review or by Jason becomes one rule with a sign that can be checked, in the project's `CLAUDE.md` when it is the project's, a toolkit issue when it is everyone's. Most findings are one-offs and add nothing.
@@ -34,12 +34,12 @@ Every one of Jason's projects works this way. This page is for every session; `B
 
 ## Issues, pull requests and labels
 
-- Every change has a GitHub issue. Jason never files one by hand, and a done one is never closed by hand: the ship closes the issues its commits name. A duplicate is closed pointing to the other.
+- Every change needs a GitHub issue. Jason never files one manually. Only shipping closes completed issues, from commit references. Close duplicates pointing to the original.
 - One issue lands whole through one pull request; a pull request may carry several issues it fully solves; an issue too big for one is split into issues first. Every commit a branch brings reports only its own issues.
 - Leftovers and side fixes become new issues, linked from the old one, with no milestone: never a reopen, never a sub-issue. A defect in a piece's own work holds the piece.
 - A commit message is one plain sentence saying what changed, its first line at most 100 characters, ending with its own line `Reports: #n`. Never GitHub's closing words ("fixes #n", "closes #n"): they close the issue before the fix is live. The git `commit-msg` hook refuses one that is not. Stage files by their paths, never everything at once.
-- An open issue carries at most one status label: `planned` (in a release), `building`, `to-look` (waiting on Jason) or `finished` (on `develop`, shipping next). The backlog has none. The scripts set them; `scripts/labels.mjs` by hand.
-- Where a piece stands is read from evidence, never from memory: its label, the board, its pull request and git.
+- Scripts set at most one status per issue. For manual changes use `scripts/labels.mjs`. Use `planned` (in a release), `building`, `to-look` (waiting on Jason), `finished` (on `develop`, shipping next) or none (backlog). Every issue also has one `type:` and one `area:`. Work type is independent of status, branch kind (`feat`, `fix`, `chore`), priority and milestone. Jason never picks labels.
+- Establish progress from the status label, board, pull request and git, never memory.
 - A milestone is a release, its description the release's running notes: release planning only, never priority. The backlog's order is the roadmap page's suggestion.
 
 ## Merging and shipping
