@@ -24,7 +24,8 @@ case "$stage" in
     ;;
   (staging) node scripts/preview.ts ;;
   *) ;;
-esac`), ['npx netlify-cli deploy --prod', 'node scripts/preview.ts']);
+esac
+if [ -n "$X" ]; then case "$X" in e2e|lint) npm run deploy ;; esac; fi`), ['npx netlify-cli deploy --prod', 'node scripts/preview.ts', 'npm run deploy']);
 });
 
 test('command substitutions are read for what they run, and assignments alone run nothing', () => {

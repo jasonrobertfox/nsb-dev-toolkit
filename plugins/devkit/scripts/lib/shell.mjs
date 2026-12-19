@@ -66,8 +66,9 @@ export function shellCommands(text) {
     if (redirect) redirect = false;
     else words.push(word);
     word = null;
-    // `case WORD in` ends there: what follows is a pattern.
-    if (words[0] === 'case' && words.length === 3 && words[2] === 'in') {
+    // `case WORD in` ends there, after any keywords: what follows is a pattern.
+    const at = words.findIndex((w) => !KEYWORDS.has(w));
+    if (words[at] === 'case' && words.length === at + 3 && words[at + 2] === 'in') {
       words = [];
       pattern = true;
     }

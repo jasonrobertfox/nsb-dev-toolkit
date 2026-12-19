@@ -281,6 +281,23 @@ test('deploy steps cannot hide checks in inline mappings, shards or package scri
   assert.doesNotMatch(f.found, /private|analyse/);
 });
 
+test('checks run by other tools are named too, by command and subcommand only', () => {
+  const repo = tempRepo();
+  write(repo.dir, '.github/workflows/deploy.yml', deploy(undefined, `      - run: go test ./...
+      - run: cargo test --release
+      - run: make lint
+      - run: uv run pytest -q
+      - run: npx prettier --check .
+      - run: npm audit --omit=dev
+      - run: bun ci
+      - run: node -e "require('./x').test({ key: 'sk_live_secret' })"`));
+  const f = byId(auditReadOnly(repo), 'deploy-workflow');
+  for (const name of ['go test', 'cargo test', 'make lint', 'uv pytest', 'npx prettier --check', 'npm audit']) {
+    assert.ok(f.found.includes(name), f.found);
+  }
+  assert.doesNotMatch(f.found, /sk_live|require|bun ci|clean install/);
+});
+
 test('shell words in multi-line run blocks are not deploy work; only the checks are named', () => {
   const repo = tempRepo();
   write(repo.dir, 'package.json', { scripts: { test: 'vitest run', build: 'vite build', migrate: 'node db/migrate.ts' } });

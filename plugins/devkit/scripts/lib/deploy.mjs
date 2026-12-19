@@ -45,19 +45,29 @@ function branchFinding(refs, branches) {
 const unquote = (s) => s.trim().replace(/^(['"])(.*)\1$/, '$2');
 const BUILD = /^build(?:[:_-](?:prod(?:uction)?|release))?$/i;
 const DEPLOY = /(?:^|[\W_])(?:deploy(?:ment)?|publish|ship)(?:$|[\W_])/i;
-const CHECK = /\b(tests?|testing|type-?check|\w*lint|tsc|vitest|jest|mocha|pytest|playwright|cypress|e2e|ci|check|validate|coverage|shards?)\b/i;
-const INSTALL = /^(?:npm (?:ci|clean-install)|(?:pnpm|yarn|bun|pip3?|bundle|composer) install|uv sync)\b/;
+const CHECK = /\b(tests?|testing|type-?check|\w*lint|tsc|vitest|jest|mocha|pytest|playwright|cypress|e2e|ci|check|validate|coverage|audit|rspec|phpunit|shards?)\b/i;
+const INSTALL = /^(?:(?:npm|bun) (?:ci|clean-install)|(?:pnpm|yarn|bun|pip3?|bundle|composer) install|uv sync)\b/;
 const SETUP = /\b(checkout|setup|cache|login|auth|configure-credentials)\b/i;
 const MIGRATE = /\b(migrate|migrations?)\b/i;
 
-const RUNNERS = new Set(['node', 'npx', 'bunx', 'sh', 'bash', 'python', 'python3']);
+/** Commands named by what they run, or by their subcommand: `npx vitest`, `go test`. */
+const RUNNERS = new Set(['node', 'npx', 'bunx', 'sh', 'bash', 'python', 'python3', 'uv', 'poetry', 'pipenv', 'bundle']);
+const TOOLS = new Set(['go', 'cargo', 'make', 'just', 'task', 'mvn', './mvnw', 'gradle', './gradlew', 'dotnet', 'deno',
+  'swift', 'mix', 'rake', 'composer', 'flutter', 'dart', 'turbo', 'nx', 'astro', 'biome', 'php']);
+const PLAIN = /^(?!.*:\/\/)[\w@][\w@./:-]*$/;
 
-// Keep only command names for the report. Arguments can hold secrets.
+// Keep only command names for the report: a plain word naming the tool, script
+// or subcommand, never an option's value or quoted code. Arguments can hold secrets.
 function command(words) {
   const text = words.join(' ');
   const script = /^(npm|pnpm|yarn|bun)\s+(?:(?:--prefix|--dir|-C)\s+(\S+)\s+)?(run(?:-script)?\s+)?([\w:.-]+)/.exec(text);
-  const target = RUNNERS.has(words[0]) && words.slice(1).find((w) => !w.startsWith('-'));
-  const name = script?.[0] ?? (target ? words[0] + ' ' + target : words[0]);
+  let name = script?.[0] ?? words[0];
+  if (!script && (RUNNERS.has(words[0]) || TOOLS.has(words[0]))) {
+    let at = 1;
+    while (at < words.length && (words[at].startsWith('-') || /^(?:run|exec|artisan)$/.test(words[at]))) at++;
+    if (PLAIN.test(words[at] ?? '') && !/^-\w*[ce]$/.test(words[at - 1] ?? '')) name += ' ' + words[at];
+  }
+  if (words.includes('--check')) name += ' --check';
   const task = script && (script[1] !== 'npm' || script[3] || script[4] === 'test') ? script[4] : null;
   const build = task ? BUILD.test(task) : words.includes('build');
   return { name, task, folder: script?.[2], build, install: INSTALL.test(text), deploy: DEPLOY.test(text), migrate: MIGRATE.test(text) };
