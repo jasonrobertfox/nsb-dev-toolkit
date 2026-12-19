@@ -104,7 +104,7 @@ test('a pull request named by its number is the one merged, and the body reports
 
 for (const [name, pr, why] of [
   ['there is none', null, /no open pull request for feat\/12-bills.*hand-over\.mjs/s],
-  ['it is merged already', { state: 'MERGED' }, /pull request #7 is merged, not open/],
+  ['it is merged already', { state: 'MERGED' }, /pull request #7 is merged already: its after-steps run with finish\.mjs --after-merge/],
   ['it is closed', { state: 'CLOSED' }, /pull request #7 is closed, not open/],
   ['it is a draft', { isDraft: true }, /pull request #7 is a draft.*gh pr ready 7/s],
   ['its base is not develop', { baseRefName: 'main' }, /pull request #7 goes into main, not develop/],

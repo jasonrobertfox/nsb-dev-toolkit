@@ -293,6 +293,9 @@ export function finish(projectDir, dataDir, { pr, exec = run, runShell = shellRu
     throw new Error(`there is no open pull request for ${pr === undefined ? branch : `#${pr}`}: open it with hand-over.mjs (${err.message.split('\n')[0]})`);
   }
   const n = view.number;
+  if (view.state === 'MERGED') {
+    throw new Error(`pull request #${n} is merged already: its after-steps run with finish.mjs --after-merge from the main checkout, which the side panel runs by itself`);
+  }
   if (view.state !== 'OPEN') throw new Error(`pull request #${n} is ${String(view.state).toLowerCase()}, not open: nothing to merge`);
   if (view.isDraft) throw new Error(`pull request #${n} is a draft: mark it ready (gh pr ready ${n}) once Jason has looked, then run finish.mjs again`);
   if (view.baseRefName !== names.develop) {
