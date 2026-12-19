@@ -12,7 +12,6 @@ import { worktreesOf } from './lib/lanes.mjs';
 import { isMain } from './lib/main.mjs';
 import { run } from './lib/run.mjs';
 import { readSettings, SETTINGS_FILE, SettingsError, settingsFrom } from './lib/settings.mjs';
-import { RETIRED_LABELS } from './labels.mjs';
 import { readArchitect } from './lib/role.mjs';
 import { readWork, shortTime } from './lib/work.mjs';
 import { homeAsTilde, problemLine, standing } from './standing.mjs';
@@ -37,23 +36,12 @@ import { homeAsTilde, problemLine, standing } from './standing.mjs';
 const CONFIG = join(dirname(fileURLToPath(import.meta.url)), '..', 'config.json');
 const TITLE_WIDTH = 48;
 
-/** How each status reads to a person. */
-const STATUS_WORDS = {
-  planned: 'planned',
-  building: 'building',
-  'to-look': 'waiting on you',
-  finished: 'finished',
-};
-/** A status as the toolkit names it now: an old label as the status it became. */
-const statusOf = (status) => (Object.hasOwn(RETIRED_LABELS, status) ? RETIRED_LABELS[status] : status);
-const statusWords = (status) => {
-  const now = statusOf(status);
-  return Object.hasOwn(STATUS_WORDS, now) ? STATUS_WORDS[now] : now;
-};
-/** A project's items still out: waiting on his look or being built. */
-const outOf = (p) => (p.items ?? []).filter((i) => statusOf(i.status) !== 'finished');
+/** The statuses of the pieces still out, as the roadmap's statusesOf gives them; finished and not started are not out. */
+const OUT = ['waiting on you', 'building', 'stale'];
+/** A project's items still out: waiting on his look, being built, or stale. */
+const outOf = (p) => (p.items ?? []).filter((i) => OUT.includes(i.status));
 /** A project's finished items. */
-const finishedOf = (p) => (p.items ?? []).filter((i) => statusOf(i.status) === 'finished');
+const finishedOf = (p) => (p.items ?? []).filter((i) => i.status === 'finished');
 
 /** The projects folder named in the toolkit's config.json. */
 export function defaultRoot() {
@@ -246,6 +234,7 @@ export function buildersOf(data, project) {
 }
 
 export function dashboard({ root, data }, exec, now = new Date()) {
+  if (!data) throw new Error("the dashboard needs the toolkit's data folder, where the board is: each status reads it");
   const { folders, also, found } = findProjects(root, exec);
   const projects = folders.map((folder) => {
     const elsewhere = found.get(folder);
@@ -298,8 +287,9 @@ const liveText = (p) => (p.live ? `live ${p.live.version} (${p.live.date})` : 'n
 function progressOf(p) {
   if (p.progress) return p.progress;
   const items = p.items ?? [];
-  const count = (status) => items.filter((i) => statusOf(i.status) === status).length;
-  return { total: items.length, building: count('building'), waiting: count('to-look'), finished: count('finished') };
+  const count = (status) => items.filter((i) => i.status === status).length;
+  const progress = { building: count('building'), waiting: count('waiting on you'), stale: count('stale'), finished: count('finished') };
+  return { ...progress, total: progress.building + progress.waiting + progress.stale + progress.finished };
 }
 
 /**
@@ -331,7 +321,7 @@ export function renderText(d) {
   const headers = new Map(read.map((p) => {
     const { building, waiting, finished } = progressOf(p);
     return [p, [p.project, `next ${p.next}`, finished ? `◆ ${finished} finished` : '',
-      building ? `${building} building` : '', waiting ? `${waiting} ${statusWords('to-look')}` : '', liveText(p)]];
+      building ? `${building} building` : '', waiting ? `${waiting} waiting on you` : '', liveText(p)]];
   }));
   const COUNTED = [0, 1, 2, 3, 4];
   const widths = COUNTED.map((col) => widest([...headers.values()].map((h) => h[col])));
@@ -348,7 +338,7 @@ export function renderText(d) {
         .join('  '));
       // The finished pieces are counted in the header, not listed.
       for (const i of outOf(p)) {
-        lines.push(`  ${`#${i.number}`.padEnd(numW)} ${cut(i.title).padEnd(tw)}  ${statusWords(i.status)}`);
+        lines.push(`  ${`#${i.number}`.padEnd(numW)} ${cut(i.title).padEnd(tw)}  ${i.status}`);
       }
       for (const job of p.jobs ?? []) {
         const log = job.log ? `, log ${homeAsTilde(job.log)}` : '';
@@ -417,8 +407,10 @@ const DARK = {
 };
 const tokens = (palette) => Object.entries(palette).map(([name, value]) => `--${name}: ${value};`).join(' ');
 
-/** Each status's class, the token it colours with, and its words. */
-const STATUS_TOKENS = { finished: 'finished', 'to-look': 'look', building: 'building', planned: 'building' };
+/** Each status's class, and the token it colours with: stale in the building grey. */
+const STATUS_TOKENS = { finished: 'finished', 'to-look': 'look', building: 'building', stale: 'building' };
+/** Each status's class: waiting on you is the to-look one. */
+const STATUS_CLASS = { finished: 'finished', 'waiting on you': 'to-look', building: 'building', stale: 'stale' };
 
 const STYLE = `
 :root { color-scheme: light; ${tokens(LIGHT)}
@@ -493,7 +485,7 @@ function needsYouSection(d) {
 }
 
 const MAX_SEGMENTS = 24;
-const statusClass = (status) => (Object.hasOwn(STATUS_TOKENS, statusOf(status)) ? statusOf(status) : 'building');
+const statusClass = (status) => (Object.hasOwn(STATUS_CLASS, status) ? STATUS_CLASS[status] : 'building');
 
 /**
  * The release's bar and its caption, the caption also being the bar's label.
@@ -512,7 +504,7 @@ function progressBlock(p) {
     const ready = (p.needsYou ?? []).some((n) => n.number === null);
     return `<div class="progress"><p class="caption${ready ? ' ready' : ''}">${esc(ready ? `${done}: ready to ship on your yes` : done)}</p></div>`;
   }
-  const caption = [building && `${building} building`, waiting && `${waiting} ${statusWords('to-look')}`, done]
+  const caption = [building && `${building} building`, waiting && `${waiting} waiting on you`, done]
     .filter(Boolean).join(' · ');
   let segs;
   if (out.length <= MAX_SEGMENTS) {
@@ -555,7 +547,7 @@ function projectSection(p, year) {
       // The pieces still out, then the finished ones under them.
       parts.push(`<ul class="rows">\n${[...outOf(p), ...finishedOf(p)].map((i) => `<li class="row"><span class="num">${issueRef(i.number, i.url)}</span>`
         + `<span class="title">${esc(i.title)}</span>`
-        + `<span class="chip st-${statusClass(i.status)}">${esc(statusWords(i.status))}</span></li>`).join('\n')}\n</ul>`);
+        + `<span class="chip st-${statusClass(i.status)}">${esc(i.status)}</span></li>`).join('\n')}\n</ul>`);
     }
     if (p.jobs?.length) parts.push(jobsList(p));
   }

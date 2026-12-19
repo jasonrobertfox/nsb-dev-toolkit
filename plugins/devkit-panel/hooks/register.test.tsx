@@ -25,13 +25,14 @@ const READING = {
       folder: 'C:\\Software Development\\nsb-portal',
       next: 'v0.48.0',
       live: { version: 'v0.47.0', date: '2026-12-09' },
+      // Every open issue at the roadmap's status, as the dashboard's reading gives them.
       items: [
-        { number: 147, title: 'Waiting sheets', status: 'finished', url: 'https://github.com/o/portal/issues/147' },
-        { number: 143, title: 'Work in hand', status: 'to-look', url: 'https://evil.example/143' },
-        { number: 151, title: 'Crew calendar', status: 'building', url: 'https://github.com/o/portal/issues/151' },
+        { number: 143, title: 'Work in hand', status: 'waiting on you', url: 'https://evil.example/143', pullRequest: null },
+        { number: 151, title: 'Crew calendar', status: 'building', url: 'https://github.com/o/portal/issues/151', pullRequest: null },
+        { number: 147, title: 'Waiting sheets', status: 'finished', url: 'https://github.com/o/portal/issues/147', pullRequest: null },
+        { number: 150, title: 'Crew rota', status: 'not started', url: 'https://github.com/o/portal/issues/150', pullRequest: null },
       ],
-      progress: { total: 3, building: 1, waiting: 1, finished: 1 },
-      later: 3,
+      progress: { total: 2, building: 1, waiting: 1, stale: 0, finished: 1 },
       problems: [],
     },
     {
@@ -39,10 +40,8 @@ const READING = {
       folder: 'C:/Software Development/timber-frame',
       next: 'v0.53.0',
       live: null,
-      // An old label: handed-over reads as building.
-      items: [{ number: 12, title: 'App rename', status: 'handed-over', url: 'https://github.com/o/timber/issues/12' }],
-      progress: { total: 1, building: 0, waiting: 0, finished: 1 },
-      later: 0,
+      items: [{ number: 12, title: 'App rename', status: 'building', url: 'https://github.com/o/timber/issues/12', pullRequest: null }],
+      progress: { total: 1, building: 1, waiting: 0, stale: 0, finished: 0 },
       problems: ['could not read GitHub issues'],
     },
   ],
@@ -87,40 +86,44 @@ test('the panel shows each next release, its progress and what needs you', async
     expect(await ui.find({ type: 'Text', text: '1 building · 1 waiting on you' })).toBeDefined()
     // Timber's one piece is still out, so its release is not called ready, whatever the reading says.
     expect(await ui.find({ type: 'Text', text: /ready to ship|back/ })).toBeUndefined()
-    // One piece finished: the line under the name counts it, between the next release and what is live.
+    // One issue merged: the line under the name counts it, between the next release and what is live.
     expect(await ui.find({ type: 'Text', text: 'v0.48.0 next ·' })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: '1 finished' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: '1 merged' })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: '· live v0.47.0' })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: /Later: 3 not started/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /Later:/ })).toBeUndefined()
     expect(await ui.find({ type: 'Text', text: /Problem: could not read GitHub issues/ })).toBeDefined()
     // An issue's number is plain words in its card: the card is the click, and no link is drawn.
     expect(await ui.find({ type: 'Text', text: /^#143$/ })).toBeDefined()
     expect(await ui.find({ type: 'Link' })).toBeUndefined()
-    // A status is an icon, not a word: only the item waiting on his look has the dot.
-    expect(await ui.find({ type: 'Text', text: /^(waiting on you|in release|handed over|building|finished)$/ })).toBeUndefined()
+    // A stage is an icon, not a word: only the item waiting on his look has the dot.
+    expect(await ui.find({ type: 'Text', text: /^(waiting on you|in release|handed over|building|finished|merged|not started)$/ })).toBeUndefined()
     expect(await ui.findAll({ type: 'Text', text: '●' })).toHaveLength(1)
     expect((await ui.find({ type: 'Text', text: '◔' }))?.props.dimColor).toBe(true)
+    expect((await ui.find({ type: 'Text', text: '○' }))?.props.dimColor).toBe(true)
     // No section at the top, and with no session waiting no session row.
     expect(await ui.find({ type: 'Text', text: /Needs you|Nothing is waiting/ })).toBeUndefined()
     expect(await ui.find({ type: 'Text', text: 'Other sessions' })).toBeUndefined()
-    // Each card is one Button, labelled with its number, title and status.
+    // One line for each open issue, each one Button, labelled with its number, title and stage, in the order of the stages.
     const labels = (await ui.findAll({ type: 'Button' })).map(b => String(b.props.label ?? ''))
-    // A finished piece has no card: #147 is not drawn.
     expect(labels.filter(label => label.startsWith('#'))).toEqual([
       '#143 Work in hand, waiting on you',
       '#151 Crew calendar, building',
+      '#147 Waiting sheets, merged',
+      '#150 Crew rota, not started',
       '#12 App rename, building',
     ])
-    expect(await ui.find({ type: 'Text', text: /Waiting sheets|^#147$/ })).toBeUndefined()
+    // A merged or not started issue is one dim line.
+    expect((await ui.find({ type: 'Text', text: 'Waiting sheets' }))?.props.dimColor).toBe(true)
+    expect((await ui.find({ type: 'Text', text: 'Crew rota' }))?.props.dimColor).toBe(true)
 
-    // Each piece still out is a card (a border, but not in a terminal), outlined, never filled.
+    // Each issue still out is a card (a border, but not in a terminal), outlined, never filled.
     const boxes = await ui.findAll({ type: 'Box' })
     const cards = boxes.filter(b => b.props.borderStyle === 'round')
     expect(cards).toHaveLength(surface === 'terminal' ? 0 : 3)
     expect(boxes.filter(b => b.props.backgroundColor !== undefined)).toHaveLength(0)
-    // No card has a ◆ or a ✓: the one ◆ is the finished count on the line under the name.
+    // No ✓; one ◆ for the merged count on the line under the name, and one for the merged issue's line.
     expect(await ui.find({ type: 'Text', text: '✓' })).toBeUndefined()
-    expect(await ui.findAll({ type: 'Text', text: '◆' })).toHaveLength(1)
+    expect(await ui.findAll({ type: 'Text', text: '◆' })).toHaveLength(2)
     // Nothing wraps: the header, the live line, the caption and each title stay on one line, cut at the edge.
     for (const line of ['NSB portal', /^v0\.48\.0 next/, '1 building · 1 waiting on you', /^Problem:/,
       'Work in hand', 'Crew calendar', 'App rename']) {
@@ -146,7 +149,7 @@ test('a project in progress leads with its name, big, then its next release and 
       expect(heading?.props.weight).toBe('semibold')
       expect(heading?.props.wrap).toBe('truncate-end')
     }
-    for (const line of ['v0.48.0 next ·', '1 finished', '· live v0.47.0', 'v0.53.0 next · nothing shipped yet']) {
+    for (const line of ['v0.48.0 next ·', '1 merged', '· live v0.47.0', 'v0.53.0 next · nothing shipped yet']) {
       const under = await ui.find({ type: 'Text', text: line })
       expect(under?.props.dimColor).toBe(true)
       expect(under?.props.size).toBe('footnote')
@@ -174,14 +177,14 @@ const finishedTimber = (ready: boolean) => ({
     {
       ...READING.projects[1],
       repo: 'o/timber',
-      items: [{ number: 12, title: 'App rename', status: 'finished', url: 'https://github.com/o/timber/issues/12' }],
+      items: [{ number: 12, title: 'App rename', status: 'finished', url: 'https://github.com/o/timber/issues/12', pullRequest: null }],
       problems: [],
     },
   ],
   needsYou: ready ? READING.needsYou : READING.needsYou.slice(0, 1),
 })
 
-test('with some finished the line reads next, the finished count in green, then what is live; none finished is as today', async ($, on) => {
+test('with some merged the line reads next, the merged count in green, then what is live; none merged is as today', async ($, on) => {
   const { time } = sessions(on, READ_AT + 5_000)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
@@ -191,54 +194,55 @@ test('with some finished the line reads next, the finished count in green, then 
     expect(diamond?.props.color).toBe('#2f9566')
     const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
     const at = texts.indexOf('v0.48.0 next ·')
-    expect(texts.slice(at, at + 4)).toEqual(['v0.48.0 next ·', '◆', '1 finished', '· live v0.47.0'])
-    for (const text of ['v0.48.0 next ·', '1 finished', '· live v0.47.0']) {
+    expect(texts.slice(at, at + 4)).toEqual(['v0.48.0 next ·', '◆', '1 merged', '· live v0.47.0'])
+    for (const text of ['v0.48.0 next ·', '1 merged', '· live v0.47.0']) {
       const found = await ui.find({ type: 'Text', text })
       expect(found?.props.dimColor).toBe(true)
       expect(found?.props.size).toBe('footnote')
       expect(found?.props.wrap).toBe('truncate-end')
     }
-    // Timber has none finished: its line is as it was, date and all.
+    // Timber has none merged: its line is as it was, date and all. The other ◆ is #147's line.
     expect(await ui.find({ type: 'Text', text: 'v0.53.0 next · nothing shipped yet' })).toBeDefined()
-    expect(await ui.findAll({ type: 'Text', text: '◆' })).toHaveLength(1)
+    expect(await ui.findAll({ type: 'Text', text: '◆' })).toHaveLength(2)
     await ui.unmount()
   }
 })
 
-test("the finished count opens the project's finished issues on GitHub; with no repo it is words only", async ($, on) => {
+test("the merged count opens the project's finished issues on GitHub; with no repo it is words only", async ($, on) => {
   mock.env(on, { OS: 'Windows_NT' })
   const reading = finishedTimber(true)
   const noRepo = { ...reading, projects: [{ ...reading.projects[0], repo: undefined }, reading.projects[1]] }
-  const { time, opened } = sessions(on, READ_AT + 5_000, { 'standing-7': { at: READING.at, standing: noRepo } })
+  const { time, opened } = sessions(on, READ_AT + 5_000, { 'standing-8': { at: READING.at, standing: noRepo } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  const counts = (await ui.findAll({ type: 'Button' })).filter(b => /finished/.test(String(b.props.label)))
-  expect(counts.map(b => String(b.props.label))).toEqual(['1 finished in Timber Frame Analyzer, on GitHub'])
-  await ui.press({ key: 'finished-1' })
+  const counts = (await ui.findAll({ type: 'Button' })).filter(b => /merged in/.test(String(b.props.label)))
+  expect(counts.map(b => String(b.props.label))).toEqual(['1 merged in Timber Frame Analyzer, on GitHub'])
+  await ui.press({ key: 'merged-1' })
   expect(opened).toEqual([['explorer.exe', 'https://github.com/o/timber/issues?q=is%3Aissue+is%3Aopen+label%3Afinished']])
   // NSB portal's reading names no repo: its count is there, but nothing to press.
-  expect(await ui.find({ type: 'Text', text: '1 finished' })).toBeDefined()
+  expect(await ui.findAll({ type: 'Text', text: '1 merged' })).toHaveLength(2)
   await ui.unmount()
 })
 
-test('nothing out and some finished, ready: the line says ready to ship on your yes, with no bar and no cards', async ($, on) => {
+test('nothing out and some merged, ready: the line says ready to ship on your yes, with no bar and no cards', async ($, on) => {
   const reading = finishedTimber(true)
-  const { time } = sessions(on, READ_AT + 5_000, { 'standing-7': { at: READING.at, standing: reading } })
+  const { time } = sessions(on, READ_AT + 5_000, { 'standing-8': { at: READING.at, standing: reading } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
     const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
     const at = texts.indexOf('v0.53.0 ·')
-    expect(texts.slice(at, at + 4)).toEqual(['v0.53.0 ·', '◆', '1 finished', '· ready to ship on your yes'])
+    expect(texts.slice(at, at + 4)).toEqual(['v0.53.0 ·', '◆', '1 merged', '· ready to ship on your yes'])
     const ready = await ui.find({ type: 'Text', text: '· ready to ship on your yes' })
     expect(ready?.props.color).toBe('success')
     expect(ready?.props.weight).toBe('semibold')
-    // In progress, not quiet: a heading, and no bar, caption or card.
+    // In progress, not quiet: a heading, and no bar, caption or card; the merged issue is its one dim line.
     expect(await ui.find({ type: 'Text', text: 'Timber Frame Analyzer' })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: 'Nothing in progress' })).toBeUndefined()
-    expect(await ui.find({ type: 'Text', text: /App rename/ })).toBeUndefined()
+    expect((await ui.find({ type: 'Text', text: 'App rename' }))?.props.dimColor).toBe(true)
+    expect(await ui.find({ type: 'Text', text: /^1 building$/ })).toBeUndefined()
     if (surface === 'desktop') {
       expect((await ui.findAll({ type: 'Svg' })).map(svg => String(svg.props.alt)).filter(a => a.startsWith('Timber'))).toEqual([])
     }
@@ -246,15 +250,15 @@ test('nothing out and some finished, ready: the line says ready to ship on your 
   }
 })
 
-test('finished but not called ready (some issues unread): the line keeps next and what is live, and stays in progress', async ($, on) => {
+test('merged but not called ready (some issues unread): the line keeps next and what is live, and stays in progress', async ($, on) => {
   const reading = finishedTimber(false)
-  const { time } = sessions(on, READ_AT + 5_000, { 'standing-7': { at: READING.at, standing: reading } })
+  const { time } = sessions(on, READ_AT + 5_000, { 'standing-8': { at: READING.at, standing: reading } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
   const at = texts.indexOf('v0.53.0 next ·')
-  expect(texts.slice(at, at + 4)).toEqual(['v0.53.0 next ·', '◆', '1 finished', '· nothing shipped yet'])
+  expect(texts.slice(at, at + 4)).toEqual(['v0.53.0 next ·', '◆', '1 merged', '· nothing shipped yet'])
   expect(await ui.find({ type: 'Text', text: /ready to ship/ })).toBeUndefined()
   expect(await ui.find({ type: 'Text', text: 'Nothing in progress' })).toBeUndefined()
   await ui.unmount()
@@ -269,7 +273,7 @@ function engine(on: On, now: number) {
   on('session.surfaces', () => ({ value: ['desktop'] }))
   on('turn.complete', (_, e) => ({ text: e.answer }))
   const time = mock.clock(on, { now })
-  mock.store(on, { 'standing-7': { at: READING.at, standing: READING } })
+  mock.store(on, { 'standing-8': { at: READING.at, standing: READING } })
   on('fs.stat', () => ({ value: { kind: 'file', size: 1, mtimeMs: 0, isLink: false } }))
   on('process.run', () => {
     seen.runs += 1
@@ -335,7 +339,7 @@ function sessions(
 ) {
   const opened: string[][] = []
   const store = new Map<string, { value: unknown; version: number }>()
-  for (const [key, value] of Object.entries({ 'standing-7': { at: READING.at, standing: READING }, ...entries })) {
+  for (const [key, value] of Object.entries({ 'standing-8': { at: READING.at, standing: READING }, ...entries })) {
     store.set(key, { value, version: 1 })
   }
   const version = (key: string) => store.get(key)?.version ?? 0
@@ -552,7 +556,7 @@ test('each waiting session is drawn in its project, or under Other sessions; a s
   expect((await widget.find({ type: 'Text' }))?.text).toBe('11 waiting on you')
   // Each project's line counts what is out and what is finished.
   const lines = (await widget.findAll({ type: 'Text' })).map(t => t.text)
-  expect(lines).toContain('v0.48.0 1 building · 1 on you · ◆ 1 finished')
+  expect(lines).toContain('v0.48.0 1 building · 1 on you · ◆ 1 merged')
   expect(lines).toContain('v0.53.0 1 building')
   await widget.unmount()
 })
@@ -576,54 +580,70 @@ test('a project with a session waiting on him is drawn above the others', async 
 
 const HOST = 'local_6aed6d0a-caa9-43bf-b870-abb4dcd94569'
 
-test('a card with no saved session opens its issue on GitHub; a saved link that is not a session is never opened', async ($, on) => {
+test('a line opens its pull request where it has one, else its issue on GitHub; an address not GitHub\'s is never opened', async ($, on) => {
   const now = READ_AT + 5_000
   mock.env(on, { OS: 'Windows_NT' })
   const { time, opened } = sessions(on, now, {
-    'issue:c:/software development/nsb-portal#151': { link: 'https://evil.example/151', seenAt: now - 1_000 },
+    // A saved link under an issue is no longer read: a line opens GitHub only.
+    'issue:c:/software development/nsb-portal#151': { link: `claude://claude.ai/epitaxy/${HOST}`, seenAt: now - 1_000 },
   })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
 
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  await ui.press({ key: 'card-0-151' })
-  // An address that is not GitHub's is never opened: the card of #143 does nothing.
-  await ui.press({ key: 'card-0-143' })
-  expect(opened).toEqual([['explorer.exe', 'https://github.com/o/portal/issues/151']])
-  await ui.unmount()
-})
-
-test("a session in an issue's worktree saves its link, and that issue's card opens the session", async ($, on) => {
-  const now = READ_AT + 5_000
-  mock.env(on, { OS: 'Darwin', CLAUDE_CODE_HOST_SESSION_ID: HOST })
-  const { time, opened, kept } = sessions(on, now, {}, 'C:\\Software Development\\NSB-Portal\\.claude\\worktrees\\feat-151-crew-calendar')
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  await time.advance(200)
-
-  expect(kept('issue:c:/software development/nsb-portal#151')?.link).toBe(`claude://claude.ai/epitaxy/${HOST}`)
-  expect(kept('issue:c:/software development/nsb-portal#151')?.title).toBeNull()
-  // Once the session has a title, the next check saves it with the link, for a bubble's name.
-  await $.classic.UserPromptSubmit({ prompt: 'go on', session_title: '#151 crew calendar' })
-  await time.advance(30_000)
-  expect(kept('issue:c:/software development/nsb-portal#151')?.title).toBe('#151 crew calendar')
-  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  await ui.press({ key: 'card-0-151' })
-  await ui.press({ key: 'card-1-12' })
+  await ui.press({ key: 'line-0-151' })
+  await ui.press({ key: 'line-0-147' })
+  // An address that is not GitHub's is never opened: the line of #143 does nothing.
+  await ui.press({ key: 'line-0-143' })
   expect(opened).toEqual([
-    ['open', `claude://claude.ai/epitaxy/${HOST}`],
-    ['open', 'https://github.com/o/timber/issues/12'],
+    ['explorer.exe', 'https://github.com/o/portal/issues/151'],
+    ['explorer.exe', 'https://github.com/o/portal/issues/147'],
   ])
   await ui.unmount()
 })
 
-test("a session that moves into an issue's worktree after it starts saves its link at the next check", async ($, on) => {
-  const now = READ_AT + 5_000
-  mock.env(on, { CLAUDE_CODE_HOST_SESSION_ID: HOST })
-  const portal = 'C:/Software Development/nsb-portal'
-  const { time, kept } = sessions(on, now, {}, portal, `${portal}/.claude/worktrees/fix-147-waiting-sheets`)
+/** READING with #143's pull request waiting on his "merge it". */
+const withPullRequest = {
+  ...READING,
+  projects: READING.projects.map((p, at) =>
+    at === 0 ? { ...p, items: p.items.map(i => (i.number === 143 ? { ...i, pullRequest: 61 } : i)) } : p,
+  ),
+}
+
+test('an issue waiting on his "merge it" names its pull request under its line, and its line opens the pull request', async ($, on) => {
+  mock.env(on, { OS: 'Windows_NT' })
+  const { time, opened } = sessions(on, READ_AT + 5_000, { 'standing-8': { at: READING.at, standing: withPullRequest } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
-  expect(kept('issue:c:/software development/nsb-portal#147')?.link).toBe(`claude://claude.ai/epitaxy/${HOST}`)
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    const card = (await ui.findAll({ type: 'Button' })).find(b => String(b.props.label).startsWith('#143 '))
+    expect(String(card?.props.label)).toBe('#143 Work in hand, waiting on you, pull request #61')
+    expect(card?.text).toMatch(/●.*#143.*Work in hand.*pull request #61 · waits on "merge it"/s)
+    expect((await ui.find({ type: 'Text', text: /^pull request #61/ }))?.props.dimColor).toBe(true)
+    await ui.unmount()
+  }
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'line-0-143' })
+  expect(opened).toEqual([['explorer.exe', 'https://github.com/o/portal/pull/61']])
+  await ui.unmount()
+})
+
+test('a pull request is named only for an issue waiting on him, and only where the repo is known', async ($, on) => {
+  const odd = {
+    ...READING,
+    projects: [
+      { ...READING.projects[0], items: READING.projects[0].items.map(i => ({ ...i, pullRequest: 62 })) },
+      { ...READING.projects[1], items: [{ ...READING.projects[1].items[0], status: 'waiting on you', pullRequest: 63 }] },
+    ],
+  }
+  const { time } = sessions(on, READ_AT + 5_000, { 'standing-8': { at: READING.at, standing: odd } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  // Only #143 waits on him in a project with a repo; Timber names none.
+  expect((await ui.findAll({ type: 'Text', text: /^pull request #/ })).map(t => t.text)).toEqual(['pull request #62 · waits on "merge it"'])
+  await ui.unmount()
 })
 
 test('in a narrow panel a long title is cut with … to fit, and a wide one shows it whole', async ($, on) => {
@@ -641,47 +661,44 @@ test('in a narrow panel a long title is cut with … to fit, and a wide one show
   await wide.unmount()
 })
 
-test('a session outside an issue worktree, or with no desktop id, saves no link', async ($, on) => {
+test('a session with no desktop id saves no link', async ($, on) => {
   const now = READ_AT + 5_000
   mock.env(on, { CLAUDE_CODE_HOST_SESSION_ID: 'not-a-desktop-id' })
   const { time, kept } = sessions(on, now, {}, 'C:/Software Development/nsb-portal/.claude/worktrees/feat-151-crew-calendar')
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
-  expect(kept('issue:c:/software development/nsb-portal#151')).toBeUndefined()
+  expect(kept(`session:${SELF}`)).toBeUndefined()
 })
 
 const CARPENTRY = 'C:/Software Development/carpentry'
 const gh = (n: number) => `https://github.com/o/carpentry/issues/${n}`
-const piece = (number: number, title: string, status: string) => ({ number, title, status, url: gh(number) })
+const piece = (number: number, title: string, status: string) => ({ number, title, status, url: gh(number), pullRequest: null })
 
-/** A reading with one project whose board has builders, some on several issues. */
+/** A reading with one project whose board has builders, some on several issues, at every stage. */
 const BATCHED = {
   ...READING,
   projects: [
     {
       project: 'Japanese carpentry',
+      repo: 'o/carpentry',
       folder: CARPENTRY,
       next: 'v0.9.0',
       live: { version: 'v0.8.0', date: '2026-12-08' },
       items: [
         piece(20, 'Feedback link', 'finished'),
         piece(9, 'Worker thread', 'building'),
-        piece(15, 'Joinery cards', 'building'),
+        piece(15, 'Joinery cards', 'waiting on you'),
         piece(16, 'Old greys', 'building'),
         piece(8, 'Thumbnail cache', 'building'),
-        piece(10, 'Joint figures', 'building'),
         piece(12, 'Architecture overhaul plan', 'building'),
-        piece(13, 'Daimochi of two depths', 'building'),
-        piece(30, 'Alone in its batch', 'building'),
+        piece(13, 'Daimochi of two depths', 'stale'),
+        piece(31, 'Someday', 'not started'),
       ],
-      progress: { total: 9, building: 5, waiting: 0, finished: 4 },
-      later: 0,
+      progress: { total: 6, building: 4, waiting: 1, stale: 1, finished: 1 },
       problems: [],
       builders: [
-        { branch: 'fix/15-joinery-cards', title: 'JC Builder #15 · joinery cards', sessionId: 'b15', issues: [15, 16], state: 'handed-over' },
-        { branch: 'feat/12-architecture', title: 'JC Builder #12 · architecture overhaul plan', sessionId: 'b12', issues: [12, 9, 8, 10], state: 'building' },
-        // Its other issue is not open: its card has one issue line.
-        { branch: 'feat/30-alone', title: 'JC Builder #30 · alone', sessionId: 'b30', issues: [30, 99], state: 'building' },
+        { branch: 'fix/15-joinery-cards', title: 'JC Builder #15 · joinery cards', sessionId: 'b15', issues: [15, 16], state: 'building' },
+        { branch: 'feat/12-architecture', title: 'JC Builder #12 · architecture overhaul plan', sessionId: 'b12', issues: [12, 9, 8], state: 'building' },
       ],
     },
   ],
@@ -690,94 +707,61 @@ const BATCHED = {
 
 /** The engine with BATCHED kept in the store. */
 const batched = (on: On, now: number, entries: Record<string, unknown> = {}, root?: string) =>
-  sessions(on, now, { 'standing-7': { at: BATCHED.at, standing: BATCHED }, ...entries }, root)
+  sessions(on, now, { 'standing-8': { at: BATCHED.at, standing: BATCHED }, ...entries }, root)
 
-test("a piece with a builder leads with the builder's title in semibold, then a dim line for each of its issues; one with none keeps its one-line card", async ($, on) => {
+test('every open issue is its own line, a builder\'s several too, in the order of the stages, each its icon', async ($, on) => {
   const { time } = batched(on, READ_AT + 5_000)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
 
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
-    // One button for each card, in the list's order: a builder's where its least far along issue would be.
-    const labels = (await ui.findAll({ type: 'Button' })).map(b => String(b.props.label ?? '')).filter(l => /^(#|Builder)/.test(l))
+    const labels = (await ui.findAll({ type: 'Button' })).map(b => String(b.props.label ?? '')).filter(l => l.startsWith('#'))
     expect(labels).toEqual([
-      'Builder #12 · architecture overhaul plan, #12 Architecture overhaul plan, #9 Worker thread, #8 Thumbnail cache, #10 Joint figures, building',
-      'Builder #15 · joinery cards, #15 Joinery cards, #16 Old greys, building',
-      '#13 Daimochi of two depths, building',
-      'Builder #30 · alone, #30 Alone in its batch, building',
+      '#15 Joinery cards, waiting on you',
+      '#9 Worker thread, building',
+      '#16 Old greys, building',
+      '#8 Thumbnail cache, building',
+      '#12 Architecture overhaul plan, building',
+      '#13 Daimochi of two depths, stale',
+      '#20 Feedback link, merged',
+      '#31 Someday, not started',
     ])
-    // The header: the builder's title without the acronym, semibold, on one line; no count of issues.
-    const header = await ui.find({ type: 'Text', text: 'Builder #12 · architecture overhaul plan' })
-    expect(header?.props.wrap).toBe('truncate-end')
-    expect(header?.props.weight).toBe('semibold')
-    expect(await ui.find({ type: 'Text', text: /· \d+ issues/ })).toBeUndefined()
-    // Then a dim line for each issue, the lead first.
-    const card = (await ui.findAll({ type: 'Button' })).find(b => String(b.props.label).startsWith('Builder #12 '))
-    expect(card?.text).toMatch(/◔.*Builder #12 · architecture overhaul plan.*#12.*Architecture overhaul plan.*#9.*Worker thread.*#8.*#10/s)
-    const title = await ui.find({ type: 'Text', text: 'Worker thread' })
-    expect(title?.props.wrap).toBe('truncate-end')
-    expect(title?.props.dimColor).toBe(true)
-    // One status icon for each card, at its header.
-    expect(await ui.findAll({ type: 'Text', text: '◔' })).toHaveLength(4)
-    // A card each: four, with a border beside the chat; none in a terminal. #20 is finished: no card.
+    // No builder's title leads a card: the builders are only how a waiting session finds its issue.
+    expect(await ui.find({ type: 'Text', text: /Builder/ })).toBeUndefined()
+    for (const [glyph, n] of [['●', 1], ['◔', 4], ['◌', 1], ['○', 1]] as const) {
+      expect(await ui.findAll({ type: 'Text', text: glyph })).toHaveLength(n)
+    }
+    // The ◆ of the merged count and of #20's line, both in the bar's green.
+    expect((await ui.findAll({ type: 'Text', text: '◆' })).map(t => t.props.color)).toEqual(['#2f9566', '#2f9566'])
+    // A card for each still out: six, with a border beside the chat; none in a terminal.
     const boxes = await ui.findAll({ type: 'Box' })
-    expect(boxes.filter(b => b.props.borderStyle === 'round')).toHaveLength(surface === 'terminal' ? 0 : 4)
-    expect(await ui.find({ type: 'Text', text: 'Feedback link' })).toBeUndefined()
+    expect(boxes.filter(b => b.props.borderStyle === 'round')).toHaveLength(surface === 'terminal' ? 0 : 6)
+    expect(await ui.find({ type: 'Text', text: '4 building · 1 waiting on you · 1 stale' })).toBeDefined()
+    if (surface === 'terminal') expect((await ui.find({ type: 'Text', text: /^[▣□·]+$/ }))?.text).toBe('▣□□□□·')
     await ui.unmount()
   }
 })
 
-/** BATCHED with the joinery session's issues moved on: both finished, or only #15. */
-const moved = (finished: number[]) => ({
-  ...BATCHED,
-  projects: BATCHED.projects.map(p => ({
-    ...p,
-    items: p.items.map(i => (finished.includes(i.number) ? { ...i, status: 'finished' } : i)),
-  })),
-})
-
-test("a builder with one issue still out leads that issue's card", async ($, on) => {
-  const half = moved([15])
-  const { time } = sessions(on, READ_AT + 5_000, { 'standing-7': { at: half.at, standing: half } })
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  await time.advance(200)
-  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  const labels = (await ui.findAll({ type: 'Button' })).map(b => String(b.props.label ?? '')).filter(l => /^(#|Builder)/.test(l))
-  expect(labels).toContain('Builder #15 · joinery cards, #16 Old greys, building')
-  expect(labels.some(l => /Joinery cards/.test(l))).toBe(false)
-  await ui.unmount()
-})
-
-test("a builder whose issues are all finished draws no card for it", async ($, on) => {
-  const both = moved([15, 16])
-  const { time } = sessions(on, READ_AT + 5_000, { 'standing-7': { at: both.at, standing: both } })
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  await time.advance(200)
-  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  const labels = (await ui.findAll({ type: 'Button' })).map(b => String(b.props.label ?? '')).filter(l => /^(#|Builder)/.test(l))
-  expect(labels.some(l => /joinery|Old greys|#15|#16/.test(l))).toBe(false)
-  await ui.unmount()
-})
-
-test("a reading's status is taken as the dashboard gives it: in-release is no longer finished, and draws as building", async ($, on) => {
+test('a status the roadmap does not name reads as not started', async ($, on) => {
   const old = {
     ...BATCHED,
     projects: BATCHED.projects.map(p => ({
       ...p,
-      items: p.items.map(i => (i.number === 20 ? { ...i, status: 'in-release' } : i)),
+      items: p.items.map(i => (i.number === 20 ? { ...i, status: 'in-release' } : i.number === 9 ? { ...i, status: 'to-look' } : i)),
     })),
   }
-  const { time } = sessions(on, READ_AT + 5_000, { 'standing-7': { at: old.at, standing: old } })
+  const { time } = sessions(on, READ_AT + 5_000, { 'standing-8': { at: old.at, standing: old } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   const labels = (await ui.findAll({ type: 'Button' })).map(b => String(b.props.label ?? '')).filter(l => l.startsWith('#'))
-  expect(labels).toContain('#20 Feedback link, building')
+  expect(labels).toContain('#20 Feedback link, not started')
+  expect(labels).toContain('#9 Worker thread, not started')
   await ui.unmount()
 })
 
-test('a reading with no Architect, builders or jobs draws its cards and no role row', async ($, on) => {
+test('a reading with no Architect, builders or jobs draws its lines and no role row', async ($, on) => {
   const { time } = sessions(on, READ_AT + 5_000)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
@@ -788,39 +772,12 @@ test('a reading with no Architect, builders or jobs draws its cards and no role 
   await ui.unmount()
 })
 
-test("a builder's card opens the builder's session by its id, else a link saved under its issues, else its lead issue on GitHub", async ($, on) => {
-  const now = READ_AT + 5_000
-  const other = 'local_11111111-2222-3333-4444-555555555555'
-  mock.env(on, { OS: 'Windows_NT' })
-  const { time, opened } = batched(on, now, {
-    // The joinery builder saved its link under its second issue only.
-    [`issue:${CARPENTRY.toLowerCase()}#16`]: { link: `claude://claude.ai/epitaxy/${HOST}`, title: null, seenAt: now - 1_000 },
-    // The architecture builder saved its link under its own id.
-    'session:b12': { link: `claude://claude.ai/epitaxy/${other}`, title: null, seenAt: now - 1_000 },
-  })
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  await time.advance(200)
-
-  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  await ui.press({ key: 'card-0-15' })
-  await ui.press({ key: 'card-0-12' })
-  await ui.press({ key: 'card-0-30' })
-  // An issue with no builder is as it was.
-  await ui.press({ key: 'card-0-13' })
-  expect(opened).toEqual([
-    ['explorer.exe', `claude://claude.ai/epitaxy/${HOST}`],
-    ['explorer.exe', `claude://claude.ai/epitaxy/${other}`],
-    ['explorer.exe', gh(30)],
-    ['explorer.exe', gh(13)],
-  ])
-  await ui.unmount()
-})
-
-test("a builder's session waiting on him: the ● at its card's header, its question under the issue lines; its issues count as on you", async ($, on) => {
+test("a builder's session waiting on him: the ● at its lead issue's line, its question under it; only that issue counts as on you", async ($, on) => {
   const now = READ_AT + 5_000
   const { time } = batched(on, now, {
     'waiting:batch': {
-      cwd: `${CARPENTRY}/.claude/worktrees/feat-12-architecture-overhaul-plan`,
+      id: 'b12',
+      cwd: 'C:/elsewhere/odd',
       title: 'JC Builder #12 · architecture overhaul plan',
       waitingFor: 'answer',
       ask: 'Split the worker out first?',
@@ -832,47 +789,15 @@ test("a builder's session waiting on him: the ● at its card's header, its ques
 
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
-    expect(await ui.findAll({ type: 'Text', text: '●' })).toHaveLength(1)
-    const card = (await ui.findAll({ type: 'Button' })).find(b => String(b.props.label).startsWith('Builder #12 '))
-    expect(card?.text).toMatch(/●.*Builder #12 · architecture overhaul plan.*#12.*#9.*#8.*#10.*Split the worker out first\?/s)
-    expect(String(card?.props.label)).toMatch(/, waiting on you$/)
+    expect(await ui.findAll({ type: 'Text', text: '●' })).toHaveLength(2)
+    const card = (await ui.findAll({ type: 'Button' })).find(b => String(b.props.label).startsWith('#12 '))
+    expect(card?.text).toMatch(/●.*#12.*Architecture overhaul plan.*Split the worker out first\?/s)
+    expect(String(card?.props.label)).toBe('#12 Architecture overhaul plan, waiting on you')
     expect((await ui.find({ type: 'Text', text: 'Split the worker out first?' }))?.props.wrap).toBe('truncate-end')
-    // Its four issues read as waiting on him in the caption and the bar.
-    expect(await ui.find({ type: 'Text', text: '4 building · 4 waiting on you' })).toBeDefined()
-    if (surface === 'terminal') expect((await ui.find({ type: 'Text', text: /^[▣□]+$/ }))?.text).toBe('▣□□▣▣▣□□')
-    expect(await ui.findAll({ type: 'Text', text: '◔' })).toHaveLength(3)
+    expect(await ui.find({ type: 'Text', text: '3 building · 2 waiting on you · 1 stale' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: 'Other sessions' })).toBeUndefined()
     await ui.unmount()
   }
-})
-
-test('issues whose saved session links are the same are one card, led by the title saved with the link', async ($, on) => {
-  const now = READ_AT + 5_000
-  const portal = 'c:/software development/nsb-portal'
-  const link = { link: `claude://claude.ai/epitaxy/${HOST}`, title: 'Crew calendar and work in hand', seenAt: now - 1_000 }
-  const { time } = sessions(on, now, { [`issue:${portal}#151`]: link, [`issue:${portal}#143`]: link })
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  await time.advance(200)
-
-  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  const labels = (await ui.findAll({ type: 'Button' })).map(b => String(b.props.label ?? '')).filter(l => /^#|^Crew/.test(l))
-  expect(labels).toEqual([
-    'Crew calendar and work in hand, #143 Work in hand, #151 Crew calendar, building',
-    '#12 App rename, building',
-  ])
-  expect(await ui.find({ type: 'Text', text: 'Crew calendar and work in hand' })).toBeDefined()
-  await ui.unmount()
-})
-
-test("in a narrow panel a builder's title is cut with …", async ($, on) => {
-  const { time } = batched(on, READ_AT + 5_000)
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  await time.advance(200)
-
-  const ui = await $.ui.mount({ ...PANE, surface: 'desktop', props: { ...PANE.props, bodyColumns: 24 } })
-  // 24 columns less the border and padding 4, the icon 2, and 2 spare.
-  expect(await ui.find({ type: 'Text', text: 'Builder #12 · a…' })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: 'Builder #12 · architecture overhaul plan' })).toBeUndefined()
-  await ui.unmount()
 })
 
 test("the dashboard reads the board from the devkit plugin's data folder", async ($, on) => {
@@ -897,7 +822,7 @@ test("the dashboard reads the board from the devkit plugin's data folder", async
 
   expect(argv[0]?.slice(2)).toEqual(['--data', 'C:\\Users\\Me/.claude/plugins/data/devkit-nsb', '--json'])
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect(await ui.find({ type: 'Text', text: 'Builder #12 · architecture overhaul plan' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'Architecture overhaul plan' })).toBeDefined()
   await ui.unmount()
 })
 
@@ -922,16 +847,15 @@ const LANED = {
       next: 'v0.7.0',
       live: { version: 'v0.6.0', date: '2026-12-10' },
       items: [
-        { number: 17, title: 'Keep effort named in settings', status: 'finished', url: tk(17) },
-        { number: 20, title: 'Looked at', status: 'to-look', url: tk(20) },
-        { number: 15, title: 'Progress lanes in the panel', status: 'building', url: tk(15) },
-        { number: 14, title: "Refresh keeps a project's own lines", status: 'building', url: tk(14) },
-        { number: 16, title: 'Audit names lines it would drop', status: 'building', url: tk(16) },
-        { number: 18, title: 'Plain plan', status: 'building', url: tk(18) },
-        { number: 19, title: 'Mixed plan', status: 'building', url: tk(19) },
+        { number: 17, title: 'Keep effort named in settings', status: 'finished', url: tk(17), pullRequest: null },
+        { number: 20, title: 'Looked at', status: 'waiting on you', url: tk(20), pullRequest: null },
+        { number: 15, title: 'Progress lanes in the panel', status: 'building', url: tk(15), pullRequest: null },
+        { number: 14, title: "Refresh keeps a project's own lines", status: 'building', url: tk(14), pullRequest: null },
+        { number: 16, title: 'Audit names lines it would drop', status: 'building', url: tk(16), pullRequest: null },
+        { number: 18, title: 'Plain plan', status: 'building', url: tk(18), pullRequest: null },
+        { number: 19, title: 'Mixed plan', status: 'building', url: tk(19), pullRequest: null },
       ],
-      progress: { total: 7, building: 5, waiting: 1, finished: 1 },
-      later: 0,
+      progress: { total: 6, building: 5, waiting: 1, stale: 0, finished: 1 },
       problems: [],
       builders: [{ branch: 'fix/14-refresh', title: 'Refresh fixes', sessionId: 's14', issues: [14, 16], state: 'building' }],
       plans: [
@@ -953,7 +877,7 @@ const LANED = {
 
 /** The engine with `reading` kept in the store, seen a few seconds after it was read. */
 const laned = (on: On, reading: unknown = LANED, entries: Record<string, unknown> = {}) =>
-  sessions(on, READ_AT + 5_000, { 'standing-7': { at: READING.at, standing: reading }, ...entries })
+  sessions(on, READ_AT + 5_000, { 'standing-8': { at: READING.at, standing: reading }, ...entries })
 
 /** Every Text's words inside a Button whose label starts with `start`. */
 async function cardTexts(ui: Awaited<ReturnType<any>>, start: string) {
@@ -996,16 +920,17 @@ test('a lane picture is one segment per task in its colour: done green, started 
   await ui.unmount()
 })
 
-test("a builder's card shows its lanes once, under its issue lines", async ($, on) => {
+test("a plan of several issues shows its lanes once, under the line of its first", async ($, on) => {
   const { time } = laned(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
 
-  expect(await cardTexts(ui, 'Refresh fixes')).toMatch(/Refresh fixes.*#14.*#16.*Refresh script.*✓.*Audit and adopt.*0\/2/s)
+  expect(await cardTexts(ui, '#14 ')).toMatch(/#14.*Refresh script.*✓.*Audit and adopt.*0\/2/s)
+  expect(await cardTexts(ui, '#16 ')).not.toMatch(/Refresh script/)
   expect(await ui.findAll({ type: 'Text', text: 'Refresh script' })).toHaveLength(1)
   const labels = (await ui.findAll({ type: 'Button' })).map(b => String(b.props.label ?? ''))
-  expect(labels).toContain("Refresh fixes, #14 Refresh keeps a project's own lines, #16 Audit names lines it would drop, building, Refresh script 3 of 3, Audit and adopt 0 of 2")
+  expect(labels).toContain("#14 Refresh keeps a project's own lines, building, Refresh script 3 of 3, Audit and adopt 0 of 2")
   await ui.unmount()
 })
 
@@ -1025,7 +950,7 @@ test('one unnamed lane is drawn with no name; beside named lanes it is called Ot
   await ui.unmount()
 })
 
-test('a finished piece has no card, so no lanes; one waiting on him, or one a session asks about, keeps them', async ($, on) => {
+test('a merged issue is one line with no lanes; one waiting on him, or one a session asks about, keeps them', async ($, on) => {
   const { time } = laned(on, LANED, {
     'waiting:x': {
       cwd: `${TOOLKIT_FOLDER}/.claude/worktrees/feat-15-progress-lanes`,
@@ -1040,7 +965,7 @@ test('a finished piece has no card, so no lanes; one waiting on him, or one a se
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
 
   expect(await ui.find({ type: 'Text', text: 'Handed lane' })).toBeUndefined()
-  expect(await cardTexts(ui, '#17 ')).toBe('')
+  expect(await cardTexts(ui, '#17 ')).toMatch(/^◆ #17 Keep effort named in settings$/)
   expect(await ui.find({ type: 'Text', text: 'Look lane' })).toBeDefined()
   expect(await cardTexts(ui, '#15 ')).toMatch(/Is the bar right\?.*Dashboard script/s)
   await ui.unmount()
@@ -1155,8 +1080,7 @@ const quiet = (project: string, folder: string, live: { version: string; date: s
   next: null,
   live,
   items: [],
-  progress: { total: 0, building: 0, waiting: 0, finished: 0 },
-  later: 2,
+  progress: { total: 0, building: 0, waiting: 0, stale: 0, finished: 0 },
   problems,
 })
 
@@ -1176,7 +1100,7 @@ test('projects in progress are divided by a rule; the quiet ones are gathered at
   const now = READ_AT + 5_000
   const at = (cwd: string) => ({ cwd, title: null, waitingFor: 'input needed', seenAt: now - 1_000 })
   const { time } = sessions(on, now, {
-    'standing-7': { at: MIXED.at, standing: MIXED },
+    'standing-8': { at: MIXED.at, standing: MIXED },
     'waiting:w': at('C:/Software Development/wabi-sabi-web'),
     'waiting:x': at('D:/elsewhere/sideline'),
   })
@@ -1201,7 +1125,9 @@ test('projects in progress are divided by a rule; the quiet ones are gathered at
       expect(found?.props.size).toBe('footnote')
     }
     expect(texts.filter(t => t === 'Nothing in progress')).toHaveLength(1)
-    expect(await ui.find({ type: 'Text', text: /Later:/ })).toBeDefined()
+    // NSB portal's issue not started is its own dim line; there is no count of them.
+    expect(await ui.find({ type: 'Text', text: 'Crew rota' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /Later:/ })).toBeUndefined()
     // A rule above NSB portal and above the quiet group, none above the first project.
     if (surface === 'terminal') {
       const rules = (await ui.findAll({ type: 'Text' })).filter(t => /^─+$/.test(t.text))
@@ -1218,7 +1144,7 @@ test('projects in progress are divided by a rule; the quiet ones are gathered at
 
 test('with every project quiet there is no rule above the quiet group', async ($, on) => {
   const allQuiet = { ...MIXED, projects: MIXED.projects.slice(1) }
-  const { time } = sessions(on, READ_AT + 5_000, { 'standing-7': { at: MIXED.at, standing: allQuiet } })
+  const { time } = sessions(on, READ_AT + 5_000, { 'standing-8': { at: MIXED.at, standing: allQuiet } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
 
@@ -1249,7 +1175,7 @@ const ARCHITECT = { sessionId: 'a1', title: 'NP Architect · RC v0.48.0', since:
 function portalWith(more: Record<string, unknown>) {
   const reading = { ...READING, projects: READING.projects.map((p, at) => (at === 0 ? { ...p, ...more } : p)) }
 
-  return { 'standing-7': { at: reading.at, standing: reading } }
+  return { 'standing-8': { at: reading.at, standing: reading } }
 }
 
 test("a project shows its Architect's row under the release line, its acronym taken off", async ($, on) => {
@@ -1293,13 +1219,19 @@ test("a role's row opens its session when its link is saved, and is words only w
   await ui.unmount()
 })
 
-test('a session saves its link under its own id as well as under its issue, and under its id alone outside an issue worktree', async ($, on) => {
+test("a session saves its link under its own id only, never under its worktree's issue", async ($, on) => {
   const now = READ_AT + 5_000
   mock.env(on, { CLAUDE_CODE_HOST_SESSION_ID: HOST })
-  const { time, kept } = sessions(on, now, {}, 'C:/Software Development/nsb-portal')
+  const { time, kept } = sessions(on, now, {}, 'C:/Software Development/nsb-portal/.claude/worktrees/feat-151-crew-calendar')
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
   expect(kept(`session:${SELF}`)?.link).toBe(`claude://claude.ai/epitaxy/${HOST}`)
+  expect(kept(`session:${SELF}`)?.title).toBeNull()
+  expect(kept('issue:c:/software development/nsb-portal#151')).toBeUndefined()
+  // Once the session has a title, the next check saves it with the link.
+  await $.classic.UserPromptSubmit({ prompt: 'go on', session_title: 'NP Architect · RC v0.48.0' })
+  await time.advance(30_000)
+  expect(kept(`session:${SELF}`)?.title).toBe('NP Architect · RC v0.48.0')
 })
 
 test("a role's session waiting on him puts the ● and its question under its row", async ($, on) => {
@@ -1324,7 +1256,7 @@ const job = (log: string | null, more: Record<string, unknown> = {}) => ({
   branch: 'feat/151-crew', issues: [151], agent: 'codex', task: 'Write the drill test', since: '2026-12-09T14:02:00.000Z', log, ref: null, ...more,
 })
 
-test("a running job is a line under its builder's card: ▸ the agent, the task, its start and log", async ($, on) => {
+test("a running job is a line under its builder's lead issue: ▸ the agent, the task, its start and log", async ($, on) => {
   const { time } = sessions(on, READ_AT + 5_000, portalWith({ builders: [CREW], jobs: [job('C:/logs/codex-1.log')] }))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
@@ -1332,10 +1264,11 @@ test("a running job is a line under its builder's card: ▸ the agent, the task,
     const ui = await $.ui.mount({ ...PANE, surface })
     const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
     const agent = texts.indexOf('▸ codex')
-    expect(agent).toBeGreaterThan(texts.indexOf('Builder #151 · crew calendar'))
+    expect(agent).toBeGreaterThan(texts.indexOf('Crew calendar'))
+    expect(agent).toBeLessThan(texts.indexOf('Waiting sheets'))
     expect(texts[agent + 1]).toMatch(/^Write the drill test · \d\d:\d\d · log$/)
     // Under the card, not in it: the card's own words do not hold it.
-    const card = (await ui.findAll({ type: 'Button' })).find(b => String(b.props.label).startsWith('Builder #151 '))
+    const card = (await ui.findAll({ type: 'Button' })).find(b => String(b.props.label).startsWith('#151 '))
     expect(card?.text).not.toMatch(/codex/)
     await ui.unmount()
   }
@@ -1375,7 +1308,7 @@ test('a job with no log, a relative one or one with a quote shows no "log" and i
   await ui.unmount()
 })
 
-test('a job whose branch and issue are on no card is not drawn', async ($, on) => {
+test('a job whose branch and issue are on no line still out is not drawn', async ($, on) => {
   const { time } = sessions(on, READ_AT + 5_000, portalWith({ builders: [CREW], jobs: [job('C:/logs/x.log', { branch: 'feat/999-gone', issues: [999] })] }))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
@@ -1384,7 +1317,7 @@ test('a job whose branch and issue are on no card is not drawn', async ($, on) =
   await ui.unmount()
 })
 
-test("a waiting session whose id is a builder's marks that builder's card, wherever its folder is", async ($, on) => {
+test("a waiting session whose id is a builder's marks its lead issue's line, wherever its folder is", async ($, on) => {
   const now = READ_AT + 5_000
   const { time } = sessions(on, now, {
     ...portalWith({ builders: [CREW] }),
@@ -1393,8 +1326,8 @@ test("a waiting session whose id is a builder's marks that builder's card, where
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  const card = (await ui.findAll({ type: 'Button' })).find(b => String(b.props.label).startsWith('Builder #151 '))
-  expect(card?.text).toMatch(/●.*Builder #151 · crew calendar.*#151.*Keep the old view\?/s)
+  const card = (await ui.findAll({ type: 'Button' })).find(b => String(b.props.label).startsWith('#151 '))
+  expect(card?.text).toMatch(/●.*#151.*Crew calendar.*Keep the old view\?/s)
   expect(await ui.find({ type: 'Text', text: 'Other sessions' })).toBeUndefined()
   await ui.unmount()
 })
@@ -1406,7 +1339,7 @@ test('a release called ready whose next version is a patch does not say ready to
     projects: [ready.projects[0], { ...ready.projects[1], next: 'v0.53.1' }],
     needsYou: ready.needsYou.map(n => (n.project === 'Timber Frame Analyzer' && n.number === null ? { ...n, title: 'v0.53.1' } : n)),
   }
-  const { time } = sessions(on, READ_AT + 5_000, { 'standing-7': { at: READING.at, standing: patch } })
+  const { time } = sessions(on, READ_AT + 5_000, { 'standing-8': { at: READING.at, standing: patch } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
@@ -1497,7 +1430,7 @@ test('no outside text reaches the panel with a control character in it', async (
 })
 
 test('an error message from a failed reading is drawn without its escape sequences', async ($, on) => {
-  const { time, given } = sessions(on, READ_AT + 5_000, { 'standing-7': undefined })
+  const { time, given } = sessions(on, READ_AT + 5_000, { 'standing-8': undefined })
   given.failure = `node:internal\n${dirty('Error: boom')}\n`
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)

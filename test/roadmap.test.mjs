@@ -52,17 +52,18 @@ test('set refuses what is not an address', () => {
 
 // Each open issue's status: `roadmap.mjs status` and `issueStatuses`.
 
-const { checkPage, issueStatuses } = await import('../plugins/devkit/scripts/roadmap.mjs');
+const { ISSUE_LIMIT, checkPage, issueStatuses, statusesOf } = await import('../plugins/devkit/scripts/roadmap.mjs');
 const { claim } = await import('../plugins/devkit/scripts/lib/work.mjs');
 const { fakeExec } = await import('./helpers.mjs');
 
+const url = (n) => `https://github.com/o/n/issues/${n}`;
 const ISSUES = [
-  { number: 48, title: 'The lighter workflow', labels: [] },
-  { number: 49, title: 'Ticks on the roadmap', labels: [{ name: 'to-look' }] },
-  { number: 50, title: 'Deploy steps', labels: [{ name: 'finished' }] },
-  { number: 51, title: 'An old start', labels: [{ name: 'building' }] },
-  { number: 52, title: 'Not begun', labels: [{ name: 'bug' }] },
-  { number: 53, title: 'Waiting, no pull request', labels: [{ name: 'to-look' }] },
+  { number: 48, title: 'The lighter workflow', labels: [], url: url(48) },
+  { number: 49, title: 'Ticks on the roadmap', labels: [{ name: 'to-look' }], url: url(49) },
+  { number: 50, title: 'Deploy steps', labels: [{ name: 'finished' }], url: url(50) },
+  { number: 51, title: 'An old start', labels: [{ name: 'building' }], url: url(51) },
+  { number: 52, title: 'Not begun', labels: [{ name: 'bug' }], url: url(52) },
+  { number: 53, title: 'Waiting, no pull request', labels: [{ name: 'to-look' }], url: url(53) },
 ];
 const PRS = [{ number: 61, headRefName: 'feat/49-ticks', body: 'Reports: #49' }];
 
@@ -70,17 +71,27 @@ test('each open issue\'s status comes from the board, its labels and the open pu
   const p = project();
   claim(p.data, 'o/n', { branch: 'feat/48-lighter', sessionId: 's', title: '#48', issues: [48], paths: [] });
   const exec = fakeExec({
-    'gh issue list --repo o/n --state open --limit 500 --json number,title,labels': JSON.stringify(ISSUES),
+    'gh issue list --repo o/n --state open --limit 500 --json number,title,labels,url': JSON.stringify(ISSUES),
     'gh pr list --repo o/n --state open --json number,headRefName,body': JSON.stringify(PRS),
   });
   assert.deepEqual(issueStatuses(p.dir, p.data, exec), [
-    { number: 48, title: 'The lighter workflow', status: 'building', chip: 'st-building', pullRequest: null },
-    { number: 49, title: 'Ticks on the roadmap', status: 'waiting on you', chip: 'st-waiting', pullRequest: 61 },
-    { number: 50, title: 'Deploy steps', status: 'finished', chip: 'st-finished', pullRequest: null },
-    { number: 51, title: 'An old start', status: 'stale', chip: 'st-stale', pullRequest: null },
-    { number: 52, title: 'Not begun', status: 'not started', chip: 'st-not-started', pullRequest: null },
-    { number: 53, title: 'Waiting, no pull request', status: 'waiting on you', chip: 'st-waiting', pullRequest: null },
+    { number: 48, title: 'The lighter workflow', url: url(48), status: 'building', chip: 'st-building', pullRequest: null },
+    { number: 49, title: 'Ticks on the roadmap', url: url(49), status: 'waiting on you', chip: 'st-waiting', pullRequest: 61 },
+    { number: 50, title: 'Deploy steps', url: url(50), status: 'finished', chip: 'st-finished', pullRequest: null },
+    { number: 51, title: 'An old start', url: url(51), status: 'stale', chip: 'st-stale', pullRequest: null },
+    { number: 52, title: 'Not begun', url: url(52), status: 'not started', chip: 'st-not-started', pullRequest: null },
+    { number: 53, title: 'Waiting, no pull request', url: url(53), status: 'waiting on you', chip: 'st-waiting', pullRequest: null },
   ]);
+});
+
+test('statusesOf reads a repo against the board it is given, the one status logic the dashboard and the panel read too', () => {
+  const exec = fakeExec({ 'gh issue list': JSON.stringify(ISSUES), 'gh pr list': JSON.stringify(PRS) });
+  const board = [{ branch: 'feat/48-lighter', issues: [48] }];
+  assert.deepEqual(statusesOf('o/n', board, exec).map((i) => [i.number, i.status, i.pullRequest]), [
+    [48, 'building', null], [49, 'waiting on you', 61], [50, 'finished', null], [51, 'stale', null], [52, 'not started', null], [53, 'waiting on you', null],
+  ]);
+  assert.equal(ISSUE_LIMIT, 500);
+  assert.ok(exec.calls[0].includes(`--limit ${ISSUE_LIMIT}`));
 });
 
 test('a finished label wins over a board entry, and a to-look label over a building one', () => {

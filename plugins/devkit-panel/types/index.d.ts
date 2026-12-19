@@ -1,7 +1,18 @@
-export type Item = { number: number; title: string; status: string; url: string | null }
+/**
+ * An open issue at the roadmap's status: `waiting on you`, `building`, `stale`,
+ * `finished` (drawn as merged) or `not started`. Its pull request, where one
+ * waits on his "merge it", with its address on GitHub.
+ */
+export type Item = {
+  number: number
+  title: string
+  status: string
+  url: string | null
+  pullRequest: { number: number; url: string } | null
+}
 
-/** The pieces still out (total), each building or waiting on his look, and how many are finished. */
-export type Progress = { total: number; building: number; waiting: number; finished: number }
+/** The pieces still out (total): building, waiting on his look or stale; and how many are merged, as `finished`. */
+export type Progress = { total: number; building: number; waiting: number; stale: number; finished: number }
 
 /** Where one task of a plan stands: its tests passed, it is begun, or not yet. */
 export type TaskState = 'done' | 'started' | 'todo'
@@ -15,8 +26,8 @@ export type Plan = { issues: number[]; lanes: Lane[] }
 /** The project's Architect, as its record names it. */
 export type Holder = { sessionId: string; title: string }
 
-/** A session on the toolkit's board building a piece: its branch, its title, its id when known, and its issues, lead first. */
-export type Builder = { branch: string; title: string; sessionId: string | null; issues: number[] }
+/** A session on the toolkit's board building a piece: its branch, its id when known, and its issues still out, lead first. */
+export type Builder = { branch: string; sessionId: string | null; issues: number[] }
 
 /** Work a builder handed to another agent, such as Codex, still running. Its log is an absolute path, or null. */
 export type Job = { branch: string; issues: number[]; agent: string; task: string; since: string; log: string | null }
@@ -27,12 +38,11 @@ export type Project = {
   folder: string | null
   next: string | null
   live: { version: string; date: string } | null
-  /** Its pieces still out: building, or waiting on his look. A finished piece is only counted. */
+  /** Every open issue, one line each, in the order of their statuses. */
   items: Item[]
   progress: Progress
-  /** Its open issues labelled finished on GitHub; null when the reading names no repo. */
+  /** Its open issues labelled finished (merged, shipping next) on GitHub; null when the reading names no repo. */
   finishedAt: string | null
-  later: number
   problems: string[]
   /** The plans of its pieces being built, each drawn as a bar for each lane under its card. */
   plans: Plan[]
@@ -60,7 +70,7 @@ export type Standing = { at: string; projects: Project[]; needsYou: Need[] }
  */
 export type Waiting = { id: string; folder: string; title: string | null; waitingFor: string; ask: string | null }
 
-/** A session's link in the app, saved for an issue it works on, with the session's title when it had one. */
+/** A session's link in the app, saved under its own id, with the session's title when it had one. */
 export type SavedLink = { link: string; title: string | null }
 
 export type View = {
@@ -68,7 +78,7 @@ export type View = {
   isReading: boolean
   problem: string | null
   waiting: Waiting[]
-  /** Each issue's saved session link in the app, by `<project folder>#<number>`. */
+  /** Each session's saved link in the app, by `session:<id>`. */
   links: Record<string, SavedLink>
 }
 

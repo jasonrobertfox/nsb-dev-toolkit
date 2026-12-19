@@ -1,18 +1,20 @@
 #!/usr/bin/env node
-// Where one project stands: what is live, the next release, each open piece
-// of work by its status label, and what is waiting on Jason. It only reads:
-// the project's settings, its local version tags, through gh its open issues
-// and, given the toolkit's data folder, its board of work in flight.
-// Usage: node standing.mjs --cwd <dir> [--data <dir>] [--json]
+// Where one project stands: what is live, the next release, each open issue
+// at its status, and what is waiting on Jason. Each status is the roadmap's
+// (roadmap.mjs's statusesOf, from the board, the labels and the open pull
+// requests): there is no second reading of them. It only reads: the
+// project's settings, its local version tags, through gh its open issues and
+// pull requests, and the board of work in flight in the toolkit's data folder.
+// Usage: node standing.mjs --cwd <dir> --data <dir> [--json]
 
 import { homedir } from 'node:os';
-import { RETIRED_LABELS, STATUS_LABELS } from './labels.mjs';
 import { readLanes, worktreesOf } from './lib/lanes.mjs';
 import { isMain } from './lib/main.mjs';
 import { run } from './lib/run.mjs';
 import { readSettings } from './lib/settings.mjs';
 import { readWork, runningJobs } from './lib/work.mjs';
 import { nextVersion } from './next-version.mjs';
+import { ISSUE_LIMIT, statusesOf } from './roadmap.mjs';
 
 /** @typedef {import('./lib/run.mjs').Exec} Exec */
 /**
@@ -20,8 +22,8 @@ import { nextVersion } from './next-version.mjs';
  *   project: string, folder: string, repo: string,
  *   live: { version: string, date: string } | null,
  *   next: string,
- *   items: { number: number, title: string, status: string, url: string }[],
- *   progress: { total: number, building: number, waiting: number, finished: number },
+ *   items: Item[],
+ *   progress: { total: number, building: number, waiting: number, stale: number, finished: number },
  *   later: number,
  *   needsYou: { number: number | null, title: string, why: string, url: string | null }[],
  *   batches: Batch[],
@@ -31,6 +33,8 @@ import { nextVersion } from './next-version.mjs';
  *   readAt: string,
  *   problems: string[],
  * }} Standing
+ * @typedef {{ number: number, title: string, status: string, url: string, pullRequest: number | null }} Item
+ *   an open issue at the roadmap's status: waiting on you, building, stale, finished or not started
  * @typedef {{ branch: string, title: string, state: string, issues: number[] }} Batch
  * @typedef {{ branch: string, issues: number[], lanes: import('./lib/lanes.mjs').Lane[] }} Plan
  * @typedef {{ branch: string, issues: number[], agent: string, task: string, since: string, log: string | null,
@@ -38,12 +42,14 @@ import { nextVersion } from './next-version.mjs';
  */
 
 const VERSION_TAG = /^v?(\d+)\.(\d+)\.(\d+)$/;
-const [PLANNED, BUILDING, TO_LOOK, FINISHED] = STATUS_LABELS;
+
+/** The roadmap's statuses, in the order the items are listed: waiting on you first, not started last. */
+export const LISTED = Object.freeze(['waiting on you', 'building', 'stale', 'finished', 'not started']);
+const [WAITING, BUILDING, STALE, FINISHED, NOT_STARTED] = LISTED;
 
 export const WAITING_ON_LOOK = 'waiting on you';
 export const READY_TO_SHIP = 'everything is finished: ready to ship on your yes';
 
-const ISSUE_LIMIT = 200;
 const DETAIL_WIDTH = 120;
 
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -85,13 +91,6 @@ function highestVersion(tags) {
     .filter(({ m }) => m)
     .sort((a, b) => b.m[1] - a.m[1] || b.m[2] - a.m[2] || b.m[3] - a.m[3])[0]?.tag ?? null;
 }
-
-/** A label as a status: an old one as the status it became, any other label as itself. */
-const statusOf = (label) => (Object.hasOwn(RETIRED_LABELS, label) ? RETIRED_LABELS[label] : label);
-/** How far along a status is: its place in STATUS_LABELS. */
-const rank = (status) => STATUS_LABELS.indexOf(status);
-/** The order items are listed in: waiting on his look, then building, then finished. */
-const LISTED = [TO_LOOK, BUILDING, FINISHED];
 
 /**
  * The sessions on the board that work on more than one of the project's
@@ -160,12 +159,13 @@ export function jobsOf(entries) {
  * @param {string} projectDir
  * @param {Exec} exec  every git and gh call goes through it
  * @param {Date} [now]
- * @param {{ dataDir?: string, settings?: import('./lib/settings.mjs').Settings }} [opts]  dataDir: the toolkit's data folder,
- *   which holds the board; none, no batches. settings: the project's, read elsewhere; none, read from projectDir
+ * @param {{ dataDir: string, settings?: import('./lib/settings.mjs').Settings }} opts  dataDir: the toolkit's data folder,
+ *   which holds the board. settings: the project's, read elsewhere; none, read from projectDir
  * @returns {Standing}
  * @throws {import('./lib/settings.mjs').SettingsError} when the settings are missing or invalid
  */
 export function standing(projectDir, exec, now = new Date(), { dataDir, settings: given } = {}) {
+  if (!dataDir) throw new Error('standing needs the toolkit\'s data folder, where the board is: each status reads it');
   const settings = given ?? readSettings(projectDir);
   const problems = [];
 
@@ -194,70 +194,49 @@ export function standing(projectDir, exec, now = new Date(), { dataDir, settings
     // no order to give: the project sorts with the ones never worked on
   }
 
-  let items = [];
-  let later = 0;
-  let allIssues = false;
+  // The board first: a status reads it. One that cannot be read is a problem, and reads as empty.
+  let entries = [];
   try {
-    const issues = JSON.parse(exec('gh', [
-      'issue', 'list', '--repo', settings.repo, '--state', 'open', '--limit', String(ISSUE_LIMIT),
-      '--json', 'number,title,labels,url',
-    ], { cwd: projectDir }));
-    for (const { number, title, labels, url } of issues) {
-      // An old label counts as the status it became; an issue carrying two
-      // status labels counts at the one furthest along.
-      const status = (labels ?? []).map((l) => statusOf(l.name)).filter((name) => rank(name) !== -1)
-        .sort((a, b) => rank(b) - rank(a))[0];
-      // Planned work is not started: it counts as later, with the unlabelled.
-      if (status === undefined || status === PLANNED) later += 1;
-      else items.push({ number, title, status, url });
-    }
-    // gh stops at the limit without saying so; at exactly the limit, more may exist.
-    if (issues.length >= ISSUE_LIMIT) {
-      problems.push(`showing the ${ISSUE_LIMIT} newest open issues; older ones are not counted`);
-    } else allIssues = true;
-    items.sort((a, b) => LISTED.indexOf(a.status) - LISTED.indexOf(b.status) || a.number - b.number);
+    entries = readWork(dataDir, settings.repo);
   } catch (err) {
-    items = [];
-    later = 0;
-    problems.push(problemLine('could not read GitHub issues', err));
+    problems.push(problemLine('could not read the board of work in flight', err));
   }
 
+  let items = [];
+  let allIssues = false;
+  try {
+    items = statusesOf(settings.repo, entries, exec)
+      .map(({ number, title, url, status, pullRequest }) => ({ number, title, status, url, pullRequest }))
+      .sort((a, b) => LISTED.indexOf(a.status) - LISTED.indexOf(b.status) || a.number - b.number);
+    // gh stops at the limit without saying so; at exactly the limit, more may exist.
+    if (items.length >= ISSUE_LIMIT) {
+      problems.push(`showing the ${ISSUE_LIMIT} newest open issues; older ones are not counted`);
+    } else allIssues = true;
+  } catch (err) {
+    items = [];
+    problems.push(problemLine('could not read GitHub', err));
+  }
+  const count = (status) => items.filter((item) => item.status === status).length;
+
   const needsYou = items
-    .filter((item) => item.status === TO_LOOK)
+    .filter((item) => item.status === WAITING)
     .map(({ number, title, url }) => ({ number, title, why: WAITING_ON_LOOK, url }));
-  const progress = {
-    total: items.length,
-    building: items.filter((item) => item.status === BUILDING).length,
-    waiting: items.filter((item) => item.status === TO_LOOK).length,
-    finished: items.filter((item) => item.status === FINISHED).length,
-  };
-  // Jason's call: once something is finished and nothing is still being built
-  // or waiting on his look, the release is his to say yes to.
+  const progress = { building: count(BUILDING), waiting: count(WAITING), stale: count(STALE), finished: count(FINISHED) };
+  progress.total = progress.building + progress.waiting + progress.stale + progress.finished;
+  // Jason's call: once something is finished and nothing is still being built,
+  // stale or waiting on his look, the release is his to say yes to.
   // Never a guess: not when some issues went unread, nor when the next version is unknown.
   const known = allIssues && next !== 'unknown';
-  if (known && progress.finished > 0 && progress.building === 0 && progress.waiting === 0) {
+  if (known && progress.finished > 0 && progress.total === progress.finished) {
     needsYou.push({ number: null, title: next, why: READY_TO_SHIP, url: null });
   }
 
   // The sessions working on several of its items, so a reader can show each
-  // as one, and how far along each piece being built is, by its plan's lanes.
-  let batches = [];
-  let plans = [];
-  let jobs = [];
-  if (dataDir) {
-    let entries = null;
-    try {
-      entries = readWork(dataDir, settings.repo);
-    } catch (err) {
-      problems.push(problemLine('could not read the board of work in flight', err));
-    }
-    if (entries !== null) {
-      // A finished issue is no session's work any more: only those still out make a batch.
-      batches = batchesOf(entries, items.filter((item) => item.status !== FINISHED));
-      plans = plansOf(entries, projectDir, exec);
-      jobs = jobsOf(entries);
-    }
-  }
+  // as one, how far along each piece being built is by its plan's lanes, and its jobs.
+  // A finished or not started issue is no session's work: only those still out make a batch.
+  const batches = batchesOf(entries, items.filter((item) => item.status !== FINISHED && item.status !== NOT_STARTED));
+  const plans = plansOf(entries, projectDir, exec);
+  const jobs = jobsOf(entries);
 
   return {
     project: settings.project,
@@ -268,7 +247,7 @@ export function standing(projectDir, exec, now = new Date(), { dataDir, settings
     next,
     items,
     progress,
-    later,
+    later: count(NOT_STARTED),
     needsYou,
     batches,
     plans,
@@ -289,7 +268,7 @@ export async function main(argv, opts = {}) {
   if (!projectDir || projectDir.startsWith('--')) throw new Error('--cwd needs a folder');
   const dataAt = argv.indexOf('--data');
   const dataDir = dataAt === -1 ? undefined : argv[dataAt + 1];
-  if (dataAt !== -1 && (!dataDir || dataDir.startsWith('--'))) throw new Error('--data needs a folder');
+  if (!dataDir || dataDir.startsWith('--')) throw new Error('--data needs a folder: the toolkit\'s data folder, where the board is');
   const out = opts.out ?? ((text) => console.log(text));
   const s = standing(projectDir, opts.exec ?? run, new Date(), { dataDir });
   if (argv.includes('--json')) {

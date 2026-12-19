@@ -48,37 +48,53 @@ export const CHIPS = Object.freeze({
   building: 'st-building', 'waiting on you': 'st-waiting', finished: 'st-finished', stale: 'st-stale', 'not started': 'st-not-started',
 });
 
+/** The most open issues read at once; gh stops there without saying so. */
+export const ISSUE_LIMIT = 500;
+
 /**
- * Each open issue's status, from the board, its labels and the open pull
- * requests: `finished` (labelled finished: on develop, shipping next),
- * `building` (on the board), `waiting on you` (labelled to-look, with its
- * pull request's number where one reports it or is its branch), `stale`
- * (labelled building with no board entry), `not started` (anything else).
+ * Each open issue's status, read for the project at `projectDir` against its
+ * board in `dataDir`. See `statusesOf`.
  * @param {string} projectDir
  * @param {string} dataDir
  * @param {import('./lib/run.mjs').Exec} [exec]
- * @returns {{ number: number, title: string, status: string, chip: string, pullRequest: number | null }[]}
  */
 export function issueStatuses(projectDir, dataDir, exec = run) {
   const { repo } = projectSettings(topOf(projectDir, exec), exec).settings;
-  const onBoard = new Set(readWork(dataDir, repo).flatMap((e) => e.issues));
+  return statusesOf(repo, readWork(dataDir, repo), exec);
+}
+
+/**
+ * Each open issue of `repo` and its status, from `board` (the board's
+ * entries), its labels and the open pull requests: `finished` (labelled
+ * finished: on develop, shipping next), `waiting on you` (labelled to-look,
+ * with its pull request's number where one reports it or is its branch),
+ * `building` (on the board), `stale` (labelled building with no board entry),
+ * `not started` (anything else). The one status logic: the roadmap page, the
+ * dashboard and the side panel all read it.
+ * @param {string} repo
+ * @param {{ issues: number[] }[]} board
+ * @param {import('./lib/run.mjs').Exec} [exec]
+ * @returns {{ number: number, title: string, url: string, status: string, chip: string, pullRequest: number | null }[]}
+ */
+export function statusesOf(repo, board, exec = run) {
+  const onBoard = new Set(board.flatMap((e) => e.issues));
   let issues;
   let prs;
   try {
-    issues = JSON.parse(exec('gh', ['issue', 'list', '--repo', repo, '--state', 'open', '--limit', '500', '--json', 'number,title,labels']) || '[]');
+    issues = JSON.parse(exec('gh', ['issue', 'list', '--repo', repo, '--state', 'open', '--limit', String(ISSUE_LIMIT), '--json', 'number,title,labels,url']) || '[]');
     prs = JSON.parse(exec('gh', ['pr', 'list', '--repo', repo, '--state', 'open', '--json', 'number,headRefName,body']) || '[]');
   } catch (err) {
     throw new Error(`could not read the open issues and pull requests of ${repo}: ${err.message.split('\n')[0]}`);
   }
   const prOf = (n) => prs.find((pr) => new RegExp(`^[a-z]+/${n}-`).test(pr.headRefName ?? '') || reportedIssues(pr.body ?? '').includes(n))?.number ?? null;
-  return issues.map(({ number, title, labels }) => {
+  return issues.map(({ number, title, labels, url }) => {
     const has = new Set((labels ?? []).map((l) => l.name));
     let status = 'not started';
     if (has.has('finished')) status = 'finished';
     else if (has.has('to-look')) status = 'waiting on you';
     else if (onBoard.has(number)) status = 'building';
     else if (has.has('building')) status = 'stale';
-    return { number, title, status, chip: CHIPS[status], pullRequest: status === 'waiting on you' ? prOf(number) : null };
+    return { number, title, url, status, chip: CHIPS[status], pullRequest: status === 'waiting on you' ? prOf(number) : null };
   });
 }
 

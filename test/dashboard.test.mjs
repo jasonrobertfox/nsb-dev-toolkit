@@ -53,7 +53,7 @@ const issue = (repo, number, labels, title = `Issue ${number}`) => ({
 
 /** git runs for real; gh answers from the table. */
 function execWith(table) {
-  const gh = fakeExec(table);
+  const gh = fakeExec({ 'gh pr list': '[]', ...table });
   return (cmd, args, opts) => (cmd === 'git' ? run(cmd, args, opts) : gh(cmd, args, opts));
 }
 
@@ -70,7 +70,7 @@ function projectsFolder() {
 }
 
 const portalIssues = [
-  issue('o/portal', 147, ['in-release'], 'Waiting sheets'),
+  issue('o/portal', 147, ['finished'], 'Waiting sheets'),
   issue('o/portal', 143, ['to-look'], 'Work in hand'),
   issue('o/portal', 150, []),
 ];
@@ -96,7 +96,7 @@ test('dashboard: a repo found in two folders carries a problem line naming the o
   project(root, 'z clone', { project: 'Portal', repo: 'o/portal' });
   write(root, 'a worktree/.git', 'gitdir: elsewhere');
   write(root, 'a worktree/.claude/dev-toolkit.json', { project: 'Portal', repo: 'o/portal', commands: { check: 'npm test' } });
-  const d = dashboard({ root }, execWith({ 'gh issue list --repo o/portal': '[]' }));
+  const d = dashboard({ root, data: tempDir('devkit data ') }, execWith({ 'gh issue list --repo o/portal': '[]' }));
   assert.equal(d.projects.length, 1);
   assert.ok(d.projects[0].problems.includes(`also found in ${join(root, 'a worktree')}`), d.projects[0].problems.join('; '));
 });
@@ -121,7 +121,7 @@ test('dashboard: a project whose folder is on a branch without the settings is f
   git('worktree', 'add', '-q', '.claude/worktrees/main', 'main');
 
   assert.deepEqual(projectsUnder(root), [dir]);
-  const d = dashboard({ root }, execWith({ 'gh issue list --repo o/wabi': JSON.stringify([issue('o/wabi', 61, ['building'], 'School site match')]) }));
+  const d = dashboard({ root, data: tempDir('devkit data ') }, execWith({ 'gh issue list --repo o/wabi': JSON.stringify([issue('o/wabi', 61, ['building'], 'School site match')]) }));
   assert.equal(d.projects.length, 1);
   const [wabi] = d.projects;
   assert.equal(wabi.project, 'Wabi Sabi web');
@@ -134,7 +134,7 @@ test('dashboard: a clone on main and a folder of the same repo on a feature bran
   const root = tempDir();
   offMain(root, 'a feature folder', { project: 'Portal', repo: 'o/portal' }).git('worktree', 'add', '-q', '.claude/worktrees/main', 'main');
   const clone = project(root, 'z clone', { project: 'Portal', repo: 'o/portal' });
-  const d = dashboard({ root }, execWith({ 'gh issue list --repo o/portal': '[]' }));
+  const d = dashboard({ root, data: tempDir('devkit data ') }, execWith({ 'gh issue list --repo o/portal': '[]' }));
   assert.deepEqual(d.projects.map((p) => p.folder), [clone]);
   assert.ok(d.projects[0].problems.includes(`also found in ${join(root, 'a feature folder')}`), d.projects[0].problems.join('; '));
 });
@@ -143,7 +143,7 @@ test('dashboard: with no worktree holding the settings, they are read from the m
   const root = tempDir();
   const { dir } = offMain(root, 'wabi sabi', { project: 'Wabi Sabi web', repo: 'o/wabi' });
   assert.deepEqual(projectsUnder(root), [dir]);
-  const d = dashboard({ root }, execWith({ 'gh issue list --repo o/wabi': '[]' }));
+  const d = dashboard({ root, data: tempDir('devkit data ') }, execWith({ 'gh issue list --repo o/wabi': '[]' }));
   assert.deepEqual(d.projects.map((p) => [p.project, p.folder]), [['Wabi Sabi web', dir]]);
   assert.ok(d.projects[0].problems.includes('its folder is on feat/school-site, not main'), d.projects[0].problems.join('; '));
 });
@@ -166,7 +166,7 @@ test('dashboard: the main branch is the one origin/HEAD names', () => {
   git('branch', '-q', '-D', 'trunk');
   git('rm', '-q', '.claude/dev-toolkit.json');
   git('commit', '-q', '-m', 'A branch without the settings');
-  const d = dashboard({ root }, execWith({ 'gh issue list --repo o/trunk': '[]' }));
+  const d = dashboard({ root, data: tempDir('devkit data ') }, execWith({ 'gh issue list --repo o/trunk': '[]' }));
   assert.deepEqual(d.projects.map((p) => p.project), ['Trunk']);
   assert.ok(d.projects[0].problems.includes('its folder is on feat/x, not trunk'), d.projects[0].problems.join('; '));
 });
@@ -183,7 +183,7 @@ test('dashboard: a git folder with no settings on its main branch, and a plain f
   mkdirSync(join(around, 'inner'));
   assert.deepEqual(projectsUnder(root), []);
   assert.deepEqual(projectsUnder(around), []);
-  assert.deepEqual(dashboard({ root }, execWith({})).projects, []);
+  assert.deepEqual(dashboard({ root, data: tempDir('devkit data ') }, execWith({})).projects, []);
 });
 
 test('dashboard: settings on the main branch that are not JSON list the folder with its settings problem', () => {
@@ -193,7 +193,7 @@ test('dashboard: settings on the main branch that are not JSON list the folder w
   write(dir, '.claude/dev-toolkit.json', '{ not json');
   git('commit', '-q', '-am', 'Broken settings');
   git('checkout', '-q', 'feat/school-site');
-  const d = dashboard({ root }, execWith({}));
+  const d = dashboard({ root, data: tempDir('devkit data ') }, execWith({}));
   assert.equal(d.projects.length, 1);
   assert.equal(d.projects[0].folder, dir);
   assert.match(d.projects[0].problems[0], /dev-toolkit\.json is invalid/);
@@ -205,7 +205,7 @@ test('dashboard: every project, the broken one with its problem, and what needs 
     'gh issue list --repo o/portal': JSON.stringify(portalIssues),
     'gh issue list --repo o/timber': JSON.stringify(timberIssues),
   });
-  const d = dashboard({ root }, exec);
+  const d = dashboard({ root, data: tempDir('devkit data ') }, exec);
   assert.ok(!Number.isNaN(Date.parse(d.at)));
   assert.equal(d.root, root);
   assert.deepEqual(d.projects.map((p) => p.project), ['NSB portal', 'Timber Frame Analyzer', 'broken'], 'a project that cannot be read comes last');
@@ -236,7 +236,7 @@ test('dashboard: with the data folder, each project carries the batches on its b
     'Timber Frame Analyzer': [],
     broken: undefined,
   });
-  assert.deepEqual(batches(dashboard({ root }, exec))['NSB portal'], []);
+  assert.deepEqual(batches(dashboard({ root, data: tempDir('devkit data ') }, exec))['NSB portal'], []);
   // The CLI reads the board from its --data folder.
   const printed = [];
   await main(['--data', data, '--root', root, '--json'], { exec, out: (t) => printed.push(t) });
@@ -335,7 +335,7 @@ test('dashboard: with no data folder there is no Architect and no builder; the p
     'gh issue list --repo o/portal': JSON.stringify(portalIssues),
     'gh issue list --repo o/timber': JSON.stringify(timberIssues),
   });
-  const d = dashboard({ root }, exec);
+  const d = dashboard({ root, data: tempDir('devkit data ') }, exec);
   for (const p of d.projects) {
     assert.equal(p.architect, null);
     assert.deepEqual(p.builders, []);
@@ -366,7 +366,7 @@ test('dashboard: the active projects first, waiting on him, then the newest comm
     'gh issue list --repo o/charlie': JSON.stringify([issue('o/charlie', 4, ['to-look'])]),
     'gh issue list --repo o/delta': '[]',
   });
-  const d = dashboard({ root }, exec);
+  const d = dashboard({ root, data: tempDir('devkit data ') }, exec);
   assert.deepEqual(d.projects.map((p) => p.project), ['Charlie', 'Bravo', 'Alpha', 'Delta']);
   assert.match(d.projects[1].lastWork, /^2026-12-01T12:00:00/);
   assert.equal(byActivity({ project: 'x', items: [], lastWork: null }, { project: 'y', items: [], lastWork: null }), 0, 'alike keeps their order');
@@ -379,20 +379,20 @@ test('a failing gh for one project leaves the other intact', () => {
     'gh issue list --repo o/portal': JSON.stringify(portalIssues),
     'gh issue list --repo o/timber': new Error('gh issue list failed: Could not resolve to a Repository'),
   });
-  const d = dashboard({ root }, exec);
+  const d = dashboard({ root, data: tempDir('devkit data ') }, exec);
   const portal = d.projects.find((p) => p.project === 'NSB portal');
   const timber = d.projects.find((p) => p.project === 'Timber Frame Analyzer');
-  assert.equal(portal.items.length, 2);
+  assert.deepEqual(portal.items.map((i) => i.status), ['waiting on you', 'finished', 'not started']);
   assert.deepEqual(portal.problems, []);
   assert.deepEqual(timber.items, []);
   assert.equal(timber.problems.length, 1);
-  assert.match(timber.problems[0], /^could not read GitHub issues: /);
+  assert.match(timber.problems[0], /^could not read GitHub: could not read the open issues and pull requests of o\/timber: /);
   assert.deepEqual(timber.live, { version: 'v0.52.0', date: timber.live.date });
 });
 
 test('no projects: an empty list, and the text says how one starts', () => {
   const root = tempDir();
-  const d = dashboard({ root }, execWith({}));
+  const d = dashboard({ root, data: tempDir('devkit data ') }, execWith({}));
   assert.deepEqual(d.projects, []);
   assert.deepEqual(d.needsYou, []);
   const text = renderText(d);
@@ -408,7 +408,7 @@ const portalStanding = {
   project: 'NSB portal', repo: 'o/portal',
   live: { version: 'v0.46.0', date: '2026-12-08' }, next: 'v0.47.0',
   items: [
-    { number: 143, title: 'Work in hand', status: 'to-look', url: gh('portal', 143) },
+    { number: 143, title: 'Work in hand', status: 'waiting on you', url: gh('portal', 143) },
     { number: 146, title: 'Log time from chat', status: 'building', url: gh('portal', 146) },
     { number: 147, title: 'Waiting sheets', status: 'finished', url: gh('portal', 147) },
   ],
@@ -514,14 +514,15 @@ test('renderText: no word of the old labels, no bar', () => {
   for (const old of ['back', 'in release', 'handed over', '■', '□']) assert.ok(!text.includes(old), old);
 });
 
-test('renderText: an old label in the items reads as its new status', () => {
+test("renderText: a stale piece is listed as stale, and one not started is counted, not listed", () => {
   const items = [
-    { number: 1, title: 'Old in release', status: 'in-release', url: gh('portal', 1) },
-    { number: 2, title: 'Old handed over', status: 'handed-over', url: gh('portal', 2) },
+    { number: 1, title: 'Done', status: 'finished', url: gh('portal', 1) },
+    { number: 2, title: 'Left', status: 'stale', url: gh('portal', 2) },
+    { number: 3, title: 'Later', status: 'not started', url: gh('portal', 3) },
   ];
   const lines = renderText({ ...sample, needsYou: [], projects: [{ ...portalStanding, items, progress: undefined }] }).split('\n');
-  assert.match(lines[2], /next v0\.47\.0  ◆ 1 finished  1 building  live/);
-  assert.deepEqual(lines.filter((l) => l.startsWith('  #')), ['  #2 Old handed over  building']);
+  assert.match(lines[2], /next v0\.47\.0  ◆ 1 finished  live/);
+  assert.deepEqual(lines.filter((l) => l.startsWith('  #')), ['  #2 Left  stale']);
 });
 
 test('renderText: nothing waiting, nothing in flight, nothing shipped, problems, long titles', () => {
@@ -709,10 +710,11 @@ test('the page: no word or colour of the old labels', () => {
     assert.ok(!page.includes(old), old);
   }
   assert.doesNotMatch(page, /\d+ of \d+ back|All \d+ back/);
-  const oldItems = [{ number: 1, title: 'Old', status: 'in-release', url: gh('portal', 1) }, { number: 2, title: 'Older', status: 'handed-over', url: gh('portal', 2) }];
-  const block = sectionOf(renderHtml({ ...sample, needsYou: [], projects: [{ ...portalStanding, items: oldItems, progress: undefined }] }), 'NSB portal');
+  const staleItems = [{ number: 1, title: 'Old', status: 'stale', url: gh('portal', 1) }, { number: 2, title: 'Older', status: 'finished', url: gh('portal', 2) }];
+  const block = sectionOf(renderHtml({ ...sample, needsYou: [], projects: [{ ...portalStanding, items: staleItems, progress: undefined }] }), 'NSB portal');
   const chips = [...block.matchAll(/<span class="chip st-([a-z-]+)">([^<]*)<\/span>/g)].map((m) => [m[1], m[2]]);
-  assert.deepEqual(chips, [['building', 'building'], ['finished', 'finished']], 'an old label reads as its new status');
+  assert.deepEqual(chips, [['stale', 'stale'], ['finished', 'finished']], 'a stale piece has its own chip, in the building grey');
+  assert.match(styleOf(renderHtml(sample)), /\.st-stale \{ --st: var\(--st-building\); \}/);
 });
 
 test('the page: everything finished has no bar and says it is ready to ship on his yes', () => {
@@ -733,7 +735,7 @@ test('the page: nothing in progress is an empty track and says so', () => {
 });
 
 test('the page: beyond 24 pieces still out the bar is one proportional block per status', () => {
-  const items = pieces([['to-look', 5], ['building', 20], ['finished', 10]]);
+  const items = pieces([['waiting on you', 5], ['building', 20], ['finished', 10]]);
   const page = renderHtml({ ...sample, needsYou: [], projects: [{ ...portalStanding, items, progress: { total: 35, building: 20, waiting: 5, finished: 10 } }] });
   const bar = /<div class="bar" role="img" aria-label="([^"]*)">([\s\S]*?)<\/div>/.exec(sectionOf(page, 'NSB portal'));
   assert.equal(bar[1], '20 building · 5 waiting on you · ◆ 10 finished');
@@ -752,7 +754,7 @@ test('the page: text from a project or GitHub is escaped', () => {
       project: `${evil} project`,
       next: `v1<b>`,
       live: { version: '<v>', date: '2026-12-08' },
-      items: [{ number: 1, title: evil, status: 'to-look', url: 'https://github.com/o/portal/issues/1?a="b"&c' }],
+      items: [{ number: 1, title: evil, status: 'waiting on you', url: 'https://github.com/o/portal/issues/1?a="b"&c' }],
       progress: { total: 1, building: 0, waiting: 1, finished: 0 },
       problems: [`problem ${evil}`],
     }, { project: `<i>broken</i>`, folder: 'x', problems: [evil] }],
