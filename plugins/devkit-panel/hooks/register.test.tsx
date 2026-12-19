@@ -719,10 +719,10 @@ test('every open issue is its own line, a builder\'s several too, in the order o
     const labels = (await ui.findAll({ type: 'Button' })).map(b => String(b.props.label ?? '')).filter(l => l.startsWith('#'))
     expect(labels).toEqual([
       '#15 Joinery cards, waiting on you',
-      '#9 Worker thread, building',
-      '#16 Old greys, building',
       '#8 Thumbnail cache, building',
+      '#9 Worker thread, building',
       '#12 Architecture overhaul plan, building',
+      '#16 Old greys, building',
       '#13 Daimochi of two depths, stale',
       '#20 Feedback link, merged',
       '#31 Someday, not started',
@@ -1438,5 +1438,34 @@ test('an error message from a failed reading is drawn without its escape sequenc
   expect(await ui.find({ type: 'Text', text: 'The projects could not be read.' })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: 'Error: boom' })).toBeDefined()
   expect((await drawn(ui)).filter(words => CONTROL.test(words))).toEqual([])
+  await ui.unmount()
+})
+
+test('the lines sort: waiting on you first, looks then pull requests ready for "merge it", then building, then merged; oldest first within each', async ($, on) => {
+  const mixed = {
+    ...BATCHED,
+    projects: [
+      {
+        ...BATCHED.projects[0],
+        items: [
+          { ...piece(40, 'Newer look', 'waiting on you') },
+          { ...piece(33, 'Older pull request', 'waiting on you'), pullRequest: 70 },
+          { ...piece(35, 'Old look', 'waiting on you') },
+          { ...piece(22, 'Oldest pull request', 'waiting on you'), pullRequest: 71 },
+          piece(50, 'Newer building', 'building'),
+          piece(11, 'Older building', 'building'),
+          piece(60, 'Newer merged', 'finished'),
+          piece(19, 'Older merged', 'finished'),
+        ],
+        builders: [],
+      },
+    ],
+  }
+  const { time } = sessions(on, READ_AT + 5_000, { 'standing-8': { at: mixed.at, standing: mixed } }, `${CARPENTRY}/.claude/worktrees/x`)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const order = (await ui.findAll({ type: 'Button' })).map(b => String(b.props.label ?? '')).filter(l => l.startsWith('#')).map(l => /^#(\d+)/.exec(l)?.[1])
+  expect(order).toEqual(['35', '40', '22', '33', '11', '50', '19', '60'])
   await ui.unmount()
 })

@@ -10,8 +10,8 @@ Under that line:
 
 - **The Architect's row:** `◇ Architect · RC v0.48.0`, its title without the project's acronym. With no Architect recorded there is no row.
 - **The bar:** one segment for each issue still out, amber for waiting on you, then its caption: `2 building · 1 waiting on you · 1 stale`.
-- **One line for each open issue**, its stage as an icon, its number and title, in this order:
-  - ● waiting on you: a look, or a pull request waiting on your "merge it", named under the line (`pull request #61 · waits on "merge it"`);
+- **One line for each open issue**, its stage as an icon, its number and title, in this order, the oldest first within each:
+  - ● waiting on you: your looks first, then the pull requests waiting on your "merge it", each named under its line (`pull request #61 · waits on "merge it"`);
   - ◔ building: on the board;
   - ◌ stale: labelled building with no one on the board;
   - ◆ merged: on develop, shipping next;

@@ -939,14 +939,17 @@ export const register: Register = on => {
     }
 
     /**
-     * A project's lines: every open issue, in the order of their stages; one a
-     * session asks him about reads as waiting on him.
+     * A project's lines: every open issue, in the order of their stages, the
+     * oldest (lowest number) first within each; among those waiting on him, his
+     * looks before the pull requests ready for his "merge it". One a session
+     * asks him about reads as waiting on him.
      */
     const linesOf = (p: Project) =>
       p.items
-        .map((item, at) => ({ item: askedIn(p).has(item.number) ? { ...item, status: 'waiting on you' } : item, at }))
-        .sort((a, b) => stageOf(a.item.status) - stageOf(b.item.status) || a.at - b.at)
-        .map(one => one.item)
+        .map(item => (askedIn(p).has(item.number) ? { ...item, status: 'waiting on you' } : item))
+        .sort((a, b) =>
+          stageOf(a.status) - stageOf(b.status) || Number(a.pullRequest !== null) - Number(b.pullRequest !== null) || a.number - b.number,
+        )
     /** A project's issues still out, as drawn: building, waiting on him or stale. */
     const outIn = (p: Project) => linesOf(p).filter(isOut)
     const needs = standing.needsYou
