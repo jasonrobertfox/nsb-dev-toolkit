@@ -576,3 +576,11 @@ test('the values lead the standard as one flat list, and both sections carry the
     assert.ok(at < section.indexOf('- Only a request to change'), `${file}: the values come before the rules`);
   }
 });
+
+test("a drawing's button only fills Jason's message box: the drawing says so, and his own words are asked for in the chat (#109)", () => {
+  // 2026-12-20: he pressed "Send list" on a drawn list, typed something else, and believed the list was sent.
+  const text = read('skills/ask/SKILL.md');
+  assert.match(text, /`show_widget`[^\n]*only puts its text in his message box/);
+  assert.match(text, /say so under the buttons[^\n]*after a press[^\n]*press send/);
+  assert.match(text, /^- Never ask for his own words in a drawing[^\n]*Ask for words in the chat\.$/m);
+});
