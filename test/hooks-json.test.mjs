@@ -46,8 +46,15 @@ test('the judge reads the hook input and judges only the last reply', () => {
 });
 
 test('the judge is written as a stop condition that holds for its own correction', () => {
-  assert.match(judge.hook.prompt, /^The reply may stop when either:/);
+  assert.match(judge.hook.prompt, /^The reply may stop when:/);
   assert.match(judge.hook.prompt, /\nA\. stop_hook_active in the hook input is true/);
+});
+
+test('the judge never costs the next-step box: a reply offering "Merge it" stops, and a correction calls wrap_up again (#90)', () => {
+  const { prompt } = judge.hook;
+  // A Stop hook has no matcher and sees no tool calls: the reply's own words say a hand-over's box is there.
+  assert.match(prompt, /\nB\. last_assistant_message offers "Merge it"; or\nC\. last_assistant_message clearly shows none of these 7 signs/);
+  assert.match(prompt, /then "Call wrap_up again, last\."/);
 });
 
 test('the judge lists exactly the 7 signs of #55, numbered in order, each with its fix', () => {
@@ -62,7 +69,7 @@ test('the judge lists exactly the 7 signs of #55, numbered in order, each with i
 test('the judge is quiet: ordinary and doubtful replies pass, a fail is one fixed reason', () => {
   const { prompt } = judge.hook;
   assert.match(prompt, /When in doubt, it may stop\./);
-  assert.match(prompt, /the reason is the first sign's name and fix, word for word \("Visual in words → Draw it\."\), nothing else\./);
+  assert.match(prompt, /the reason is the first sign's name and fix, word for word \("Visual in words → Draw it\."\), then "Call wrap_up again, last\.", nothing else\./);
   assert.doesNotMatch(prompt, /"ok"/, 'the answer format is Claude Code\'s own');
 });
 
