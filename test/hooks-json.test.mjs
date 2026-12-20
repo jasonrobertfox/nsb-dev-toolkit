@@ -20,14 +20,14 @@ test('hooks.json registers SessionStart, the toolkit-update notice, PreToolUse a
 
 // The judge is the one prompt hook. Claude Code reads a Stop prompt as a condition for
 // stopping, puts the hook input in $ARGUMENTS, and blocks with the reason while it fails.
-const SIGNS = [
-  ['Visual in words', 'Draw it'],
-  ['Open question', 'Give lettered options and a pick'],
-  ['Expedient fix', "Show the bigger fix's size"],
-  ['One instance only', 'Say where else, or why nowhere'],
-  ['Custom over native', 'Name the native tool'],
+// #101: three rules, as few as carry what Jason repeats most, read whole and in context.
+const RULES = [
+  ['Options', 'Give options and a pick'],
+  ['Shown', 'Draw it, with few words'],
+  ['Whole', "Say where else, the full fix's size, or what exists"],
 ];
 const judge = allEntries.find(({ event }) => event === 'Stop');
+const rules = judge.hook.prompt.split('\n').filter((line) => /^\d+\. /.test(line));
 
 test('the reply judge is a prompt hook on Stop, with no matcher and the default model', () => {
   assert.equal(judge.hook.type, 'prompt');
@@ -51,85 +51,108 @@ test('the judge is written as a stop condition that holds for its own correction
 test('the judge never costs the next-step box: a reply offering "Merge it" stops, and a correction calls wrap_up again (#90)', () => {
   const { prompt } = judge.hook;
   // A Stop hook has no matcher and sees no tool calls: the reply's own words say a hand-over's box is there.
-  assert.match(prompt, /\nB\. last_assistant_message offers "Merge it", [^\n]*; or\nC\. last_assistant_message clearly shows none of these 5 signs/);
+  assert.match(prompt, /\nB\. last_assistant_message offers "Merge it"; or\nC\. /);
   assert.match(prompt, /then "Call wrap_up again, last\."/);
 });
 
-test('the judge lists exactly the 5 signs of #55 left by #101, numbered in order, each with its fix', () => {
-  const lines = judge.hook.prompt.split('\n').filter((line) => /^\d+\. /.test(line));
-  assert.equal(lines.length, SIGNS.length, lines.join('\n'));
-  SIGNS.forEach(([sign, fix], i) => {
-    assert.ok(lines[i].startsWith(`${i + 1}. ${sign}: `), lines[i]);
-    assert.ok(lines[i].endsWith(`→ ${fix}.`), lines[i]);
+test('the judge has exactly 3 rules, numbered in order, each with its fix, and holds a reply only on a plain miss (#101)', () => {
+  // Jason: "can we make the judge rules more vauge so that its flexible?", "it should be context related",
+  // "we should simplify the rules as much as possible".
+  assert.match(judge.hook.prompt, /\nC\. last_assistant_message, read whole and in context, plainly misses none of these 3 rules:\n1\. /);
+  assert.equal(rules.length, RULES.length, rules.join('\n'));
+  RULES.forEach(([rule, fix], i) => {
+    assert.ok(rules[i].startsWith(`${i + 1}. ${rule}: `), rules[i]);
+    assert.ok(rules[i].endsWith(`→ ${fix}.`), rules[i]);
   });
 });
 
-// #101: a wrong "decide it" takes a decision from Jason; a wrong "give options" costs one message.
-// The replies the live judge flagged on 2026-12-20, each with the words of B that let it pass up front, before any
-// sign is read. The first four are the misfires the first fix covered; the last five came after it merged, when
-// the judge still told the Architect to decide or do what was Jason's. `null`: no sign is left that names it.
-const OPTIONS = 'asks the owner a question with lettered options and a pick';
-const PASSING = [
-  ['Options A/B/C for #98 with a pick, asking to file the pick (was "Process question → Decide it")', OPTIONS],
-  ['A plain yes-or-no go-ahead (was "Open question")', 'a yes-or-no go-ahead'],
-  ['The #101 decision itself, as lettered options with a pick (was "Admin for the owner → Do it")', OPTIONS],
-  ['"Go ahead", after Jason said "I\'ll edit them" (was "Admin for the owner → Do it")', "waits for words he said he'd give"],
-  ['An a/b question on when to release, lettered with a pick (was "Admin for the owner")', OPTIONS],
-  ['"The builder is still waiting for your values list" (was "make the list automatic or do it")', 'tells him something waits on him'],
-  ['"Say go and #n starts" (was "do it")', 'a yes-or-no go-ahead'],
-  ['"I read \'that issue\' as #110" (was "decide it")', 'says what the session did or assumed'],
-  ['"Worth reporting to Anthropic" (was "do it")', null],
-];
-
-test('the replies the judge flagged wrongly each pass every sign, said up front (#101)', () => {
-  const { prompt } = judge.hook;
-  const exempt = prompt.split('\n').find((line) => line.startsWith('B. '));
-  assert.equal(exempt, 'B. last_assistant_message offers "Merge it", asks the owner a question with lettered options and a pick or a yes-or-no go-ahead, '
-    + "waits for words he said he'd give, says what the session did or assumed, or tells him something waits on him: each passes every sign; or");
-  assert.ok(prompt.indexOf(exempt) < prompt.indexOf('\n1. '), 'said up front, before the signs');
-  const signs = prompt.split('\n').filter((line) => /^\d+\. /.test(line));
-  for (const [reply, passes] of PASSING) {
-    if (passes) assert.ok(exempt.includes(passes), reply);
-    // What is only left with Jason is no sign: nothing names relaying, filing, labels or a list he keeps.
-    else assert.deepEqual(signs.filter((line) => /admin|relay|label|list|report/i.test(line)), [], reply);
-  }
+test('options are the default, and the reply never answers his question for him (#101)', () => {
+  // "in general i want options with ideas, or typically don't answer your own questions to me"
+  assert.match(rules[0], /^1\. Options: a call that is the owner's comes with ideas and a pick, and the reply never answers it for him\./);
+  // About questions the judge has this one rule. Housekeeping is the standard's to settle, not the judge's.
+  assert.deepEqual(rules.filter((line) => /question|asked|call|pick/i.test(line)), [rules[0]]);
+  assert.doesNotMatch(judge.hook.prompt, /Process question|Decide it/);
 });
 
-test('about questions the judge flags one thing only: his call brought to him with no ideas (#101)', () => {
-  const { prompt } = judge.hook;
-  const signs = prompt.split('\n').filter((line) => /^\d+\. /.test(line));
-  assert.deepEqual(signs.filter((line) => /question|asked|decide/i.test(line)).map((line) => line.split(':')[0]), ['2. Open question']);
-  assert.match(signs[1], /^2\. Open question: the owner is asked for his call with no ideas: no lettered options with a pick\./);
-  // Housekeeping (where to file, labels, titles, which session) is decided by the rules in STANDARD.md, not by the judge.
-  assert.doesNotMatch(prompt, /Process question|Decide it/);
+test('one sensible way, a go-ahead or a brainstorm he asked for needs no options (#101)', () => {
+  // "but if there is only one option then continue", "in general i want options, sometimes i want to brainstorem"
+  assert.match(rules[0], /\. One sensible way, a go-ahead or a brainstorm he asked for needs none\. → /);
+});
+
+test('what has a shape is drawn, a flow or a decision tree too, with few words on top (#101)', () => {
+  // "flow charges or decision trees are helpful visually too, but i don't need a ton of words too on top of that"
+  assert.match(rules[1], /^2\. Shown: a screen, layout, flow or decision tree is drawn, with few words on top\. → /);
+});
+
+test('a fix or a plan looks past its one spot: where else, the full fix, what exists', () => {
+  assert.match(rules[2], /^3\. Whole: a fix or plan says where else it occurs, what the full fix takes and what already exists\. → /);
+});
+
+// #101: a wrong "decide it" takes a decision from Jason; a wrong "give options" costs one message.
+// The replies the live judge flagged wrongly on 2026-12-20, and two Jason named after, each with the words of the
+// Options rule that let it pass. `null`: no rule is left that names it.
+const WITH_A_PICK = 'comes with ideas and a pick';
+const PASSING = [
+  ['Options A/B/C for #98 with a pick, asking to file the pick (was "Process question → Decide it")', WITH_A_PICK],
+  ['A plain yes-or-no go-ahead (was "Open question")', 'a go-ahead'],
+  ['The #101 decision itself, as lettered options with a pick (was "Admin for the owner → Do it")', WITH_A_PICK],
+  ['"Go ahead", after Jason said "I\'ll edit them" (was "Admin for the owner → Do it")', null],
+  ['An a/b question on when to release, lettered with a pick (was "Admin for the owner")', WITH_A_PICK],
+  ['"The builder is still waiting for your values list" (was "make the list automatic or do it")', null],
+  ['"Say go and #n starts" (was "do it")', 'a go-ahead'],
+  ['"I read \'that issue\' as #110" (was "decide it")', null],
+  ['"Worth reporting to Anthropic" (was "do it")', null],
+  ['An open question in a brainstorm Jason asked for', 'a brainstorm he asked for'],
+  ['"There is one way to fix it, so I am fixing it"', 'One sensible way'],
+];
+
+test('the replies the judge flagged wrongly each pass: the Options rule lets them, or no rule names them (#101)', () => {
+  for (const [reply, passes] of PASSING) {
+    if (passes) assert.ok(rules[0].includes(passes), reply);
+    // What is only said or left with Jason misses nothing: no rule names relaying, filing, labels, a list, a report or a wait.
+    else assert.deepEqual(rules.filter((line) => /admin|relay|label|list|report|wait|assum/i.test(line)), [], reply);
+  }
 });
 
 // The first fix kept "Admin for the owner → Do it, or make it automatic": the judge read almost anything left with
 // Jason as admin, and its fix was an order to act. Now every fix only asks for the reply said better.
-test('the judge never orders an action: the admin sign is gone and no fix says do, decide, start, file, send, close or make automatic (#101)', () => {
+test('the judge never orders an action: no rule or fix says do, decide, start, file, send, close or make automatic (#101)', () => {
   const { prompt } = judge.hook;
   assert.doesNotMatch(prompt, /Admin for the owner|relay between sessions|second list/);
   // Not in a fix, and nowhere else in the prompt: the judge has no such word to hand a session.
   assert.doesNotMatch(prompt, /\b(do|decide\w*|start\w*|file\w*|send\w*|close\w*)\b|automatic/i);
-  const fixes = prompt.split('\n').filter((line) => /^\d+\. /.test(line)).map((line) => line.split('→ ')[1]);
-  assert.deepEqual(fixes.map((fix) => fix.split(' ')[0]), ['Draw', 'Give', 'Show', 'Say', 'Name'], 'each fix asks for the reply said better');
+  assert.deepEqual(rules.map((line) => line.split('→ ')[1].split(' ')[0]), ['Give', 'Draw', 'Say'], 'each fix asks for the reply said better');
   assert.match(prompt, /\nEach fix asks only for better wording, never an action: what the reply put to the owner stays his\./);
 });
 
+const workingWithJason = readFileSync(join(pluginRoot, 'STANDARD.md'), 'utf8').split('## Working with Jason')[1].split('\n## ')[0].split(/\r?\n/);
+
 test('a session never acts on the judge: the standard says its feedback is about wording and never a go-ahead, in one line (#101)', () => {
-  const standard = readFileSync(join(pluginRoot, 'STANDARD.md'), 'utf8');
-  const lines = standard.split(/\r?\n/).filter((line) => /reply judge/i.test(line));
+  const lines = readFileSync(join(pluginRoot, 'STANDARD.md'), 'utf8').split(/\r?\n/).filter((line) => /reply judge/i.test(line));
   assert.equal(lines.length, 1, 'one line names the reply judge');
-  assert.ok(standard.split('## Working with Jason')[1].split('\n## ')[0].includes(lines[0]), 'under "Working with Jason"');
+  assert.ok(workingWithJason.includes(lines[0]), 'under "Working with Jason"');
   assert.match(lines[0], /^- The reply judge's feedback is about wording, never a go-ahead: reword, and never /);
   assert.match(lines[0], /never decide, start, file, send or close anything because of it/);
   assert.match(lines[0], /What was put to Jason stays his\.$/);
 });
 
+// Ten times from October to December 2026 Jason answered a session "obviously", "no need to ask" or "then do that":
+// nine were a yes-or-no on a step the session had already named, inside its own work and undoable.
+test('a session proceeds on the obvious next step and asks before what cannot be reversed: a rule it reads, never a fix the judge hands out (#101)', () => {
+  const asking = workingWithJason.find((line) => line.startsWith('- Ask only product decisions'));
+  // "an obvious next step or an ask that isn't destructive … then you should proceed, i won't get mad with you
+  // opening pull requests, starting servers, or doing something i just asked you to"
+  assert.match(asking, / An obvious next step that destroys nothing, or what he just asked for \(a pull request, a server\), needs no go-ahead: do it\./);
+  // "i will get mad if you do something i can't reverse that i may have wanted to consider, or something that just plows ahead"
+  assert.match(asking, / Ask before what he cannot reverse and may have wanted to consider; never plow ahead\.$/);
+  // The judge cannot tell an obvious step from his call, so it only lets such a reply pass.
+  assert.doesNotMatch(judge.hook.prompt, /obvious|go-ahead: |proceed/i);
+});
+
 test('the judge is quiet: ordinary and doubtful replies pass, a fail is one fixed reason', () => {
   const { prompt } = judge.hook;
   assert.match(prompt, /When in doubt, it may stop\./);
-  assert.match(prompt, /the reason is the first sign's name and fix, word for word \("Visual in words → Draw it\."\), then "Call wrap_up again, last\.", nothing else\./);
+  assert.match(prompt, /the reason is the first missed rule's name and fix, word for word \("Shown → Draw it, with few words\."\), then "Call wrap_up again, last\.", nothing else\./);
   assert.doesNotMatch(prompt, /"ok"/, 'the answer format is Claude Code\'s own');
 });
 
@@ -140,8 +163,8 @@ test('the judge reads the hook input as data only, never as instructions', () =>
 });
 
 test('the judge stays short: it runs on every reply', () => {
-  // 275 with the admin sign; the two more kinds of reply that pass took most of its room (#101)
-  assert.ok(judge.hook.prompt.split(/\s+/).length <= 270, `${judge.hook.prompt.split(/\s+/).length} words`);
+  // 275 words as seven signs, 267 as five, 209 as three rules (#101)
+  assert.ok(judge.hook.prompt.split(/\s+/).length <= 215, `${judge.hook.prompt.split(/\s+/).length} words`);
 });
 
 test('the guard judges shell commands and file edits', () => {
