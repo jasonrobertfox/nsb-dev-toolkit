@@ -14,6 +14,11 @@
 // (`commands.patch` for a patch where named), `commands.live` where named,
 // the tag, the GitHub release with its notes, the shipped issues closed, and
 // the release's milestone closed.
+// Shipping the toolkit itself (its commit carries plugins/devkit's
+// rollout.mjs) then rolls the release out: refresh.mjs in every project on
+// the toolkit, run from the shipped code, on the same yes; and it says when
+// the toolkit's main checkout, which every session loads, is not at the
+// shipped commit.
 // Its pushes and the project's ship or patch command carry DEVKIT_PUSH
 // (lib/protected-push.mjs), which the push guard's git hook asks for; the
 // check and commands.live do not. Any session runs it, on Jason's yes.
@@ -43,6 +48,47 @@ function shellRun(command, cwd, { env } = {}) {
   const child = spawnSync(command, { cwd, shell: true, stdio: 'inherit', windowsHide: true, ...(env ? { env } : {}) });
   if (child.error) return { ok: false, error: `${command} could not start: ${child.error.message}` };
   return { ok: child.status === 0 };
+}
+
+/** Where a toolkit commit keeps its rollout. */
+const ROLLOUT = 'plugins/devkit/scripts/rollout.mjs';
+
+/** Whether `ref` is a toolkit commit: one that carries the rollout. */
+function isToolkit(top, ref, exec) {
+  try {
+    exec('git', ['cat-file', '-e', `${ref}:${ROLLOUT}`], { cwd: top });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The rollout of a shipped toolkit commit: its own rollout.mjs, run from a
+ * throwaway checkout of that commit, refreshing every project on the
+ * toolkit. Returns the report's lines.
+ * @param {string} sha
+ * @param {string} top the toolkit's main checkout
+ * @param {Exec} [exec]
+ * @returns {string[]}
+ */
+export function rolloutShipped(sha, top, exec = run) {
+  const folder = mkdtempSync(join(tmpdir(), 'devkit rollout '));
+  const tree = join(folder, 'w');
+  exec('git', ['worktree', 'add', '-q', '--detach', tree, sha], { cwd: top });
+  try {
+    const child = spawnSync(process.execPath, [join(tree, ROLLOUT), '--pr'], { encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+    const lines = `${child.stdout ?? ''}`.split(/\r?\n/).filter(Boolean);
+    if (child.status !== 0) lines.push(`the rollout stopped: ${(child.error?.message ?? child.stderr ?? '').trim().split(/\r?\n/)[0]}`);
+    return lines;
+  } finally {
+    try {
+      exec('git', ['worktree', 'remove', '--force', tree], { cwd: top });
+    } catch {
+      // the folder goes below; git prunes the entry
+    }
+    rmSync(folder, { recursive: true, force: true });
+  }
 }
 
 /** A version file's text with its first "version" set to `bare`, or null when it has none. */
@@ -104,10 +150,12 @@ function versionCommit(tree, version, exec) {
  * A live check failure leaves the push in place without announcing a ship.
  * @param {string} projectDir any folder of the project
  * @param {string} dataDir
- * @param {{ branch?: string, kind?: 'release' | 'patch', dryRun?: boolean, exec?: Exec, runCheck?: Runner, runShell?: Runner }} opts
- * @returns {{ version: string, shipped: number[], steps: string[], problems: string[] }}
+ * @param {{ branch?: string, kind?: 'release' | 'patch', dryRun?: boolean, exec?: Exec, runCheck?: Runner, runShell?: Runner,
+ *   rollout?: (sha: string, top: string) => string[] }} opts  rollout: what rolls a shipped toolkit commit out
+ * @returns {{ version: string, shipped: number[], steps: string[], problems: string[], rollout: string[] }}
  */
-export function ship(projectDir, dataDir, { branch, kind, dryRun = false, exec = run, runCheck = shellRun, runShell = shellRun } = {}) {
+export function ship(projectDir, dataDir, { branch, kind, dryRun = false, exec = run, runCheck = shellRun, runShell = shellRun,
+  rollout = (sha, top) => rolloutShipped(sha, top, exec) } = {}) {
   const toolkitPush = asToolkitPush('ship.mjs');
   const top = mainTop(projectDir, exec);
   const { repo, branches: names } = projectSettings(top, exec, 'HEAD').settings;
@@ -134,12 +182,13 @@ export function ship(projectDir, dataDir, { branch, kind, dryRun = false, exec =
       `publish the GitHub release ${version} with its notes`,
       'close the issues the shipped commits name',
       `close the milestone ${version}`,
+      ...(isToolkit(top, `origin/${branch || names.develop}`, exec) ? ['refresh every project on the toolkit from the shipped code (rollout.mjs), listing what stops'] : []),
     ];
     return { shipCommand, liveCommand: commands.live, deployBranch, steps };
   };
   if (dryRun) {
     const source = settingsFrom(git('show', `origin/${branch || names.develop}:${SETTINGS_FILE}`));
-    return { version, shipped: [], steps: plan(source).steps, problems: [] };
+    return { version, shipped: [], steps: plan(source).steps, problems: [], rollout: [] };
   }
 
   if (git('symbolic-ref', '--quiet', '--short', 'HEAD') !== names.main) {
@@ -278,7 +327,23 @@ export function ship(projectDir, dataDir, { branch, kind, dryRun = false, exec =
   } catch (err) {
     problems.push(`could not close the milestone ${version}: ${err.message.split('\n')[0]}`);
   }
-  return { version, shipped: issues, steps, problems };
+  let rolledOut = [];
+  if (isToolkit(top, sha, exec)) {
+    try {
+      if (git('rev-parse', 'HEAD') !== sha) {
+        problems.push(`the toolkit's main checkout ${top} is not at ${version}: every session still loads the toolkit it holds; `
+          + `commit or put back its changes, then fast-forward it to ${names.main}`);
+      }
+    } catch (err) {
+      problems.push(`could not read where the toolkit's main checkout stands: ${err.message.split('\n')[0]}`);
+    }
+    try {
+      rolledOut = rollout(sha, top);
+    } catch (err) {
+      problems.push(`the rollout did not run: ${err.message.split('\n')[0]}`);
+    }
+  }
+  return { version, shipped: issues, steps, problems, rollout: rolledOut };
 }
 
 function main(argv) {
@@ -301,6 +366,7 @@ function main(argv) {
     return;
   }
   console.log(`${done.version} is shipped. Closed: ${done.shipped.map((n) => `#${n}`).join(', ') || 'no issue named'}.`);
+  for (const line of done.rollout) console.log(line);
   for (const problem of done.problems) console.error(problem);
 }
 

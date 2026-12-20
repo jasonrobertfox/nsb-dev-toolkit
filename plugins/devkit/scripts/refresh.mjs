@@ -24,10 +24,11 @@
 // --drop-rules the tracked lines go in the same pull request, and an
 // untracked file (CLAUDE.local.md, a memory note) is never changed.
 // The dry run lists the audit's deploy findings for a separate project issue.
-// Usage: node refresh.mjs --pr --cwd <dir> [--drop] [--drop-rules]
-//        node refresh.mjs --dry-run --cwd <dir> [--drop] [--drop-rules]
+// Usage: node refresh.mjs --pr --cwd <dir> [--drop] [--drop-rules] [--json]
+//        node refresh.mjs --dry-run --cwd <dir> [--drop] [--drop-rules] [--json]
 //        node refresh.mjs --pr|--dry-run --cwd <dir> --project "<name>" --repo <owner/name> --acronym <ACR> --check "<command>"
-// Prints what it did or would do; named lines or a refusal exit 1.
+// Prints what it did or would do, with --json as one object (rollout.mjs reads
+// it); named lines or a refusal exit 1.
 
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -430,7 +431,7 @@ function printPlan(steps, stops, out) {
   });
 }
 
-const USAGE = 'Usage: refresh.mjs --pr|--dry-run --cwd <dir> [--drop] [--drop-rules] [--project "<name>" --repo <owner/name> --acronym <ACR> --check "<command>"]';
+const USAGE = 'Usage: refresh.mjs --pr|--dry-run --cwd <dir> [--drop] [--drop-rules] [--json] [--project "<name>" --repo <owner/name> --acronym <ACR> --check "<command>"]';
 /** The values that bring a project onto the toolkit. */
 const VALUES = ['--project', '--repo', '--acronym', '--check'];
 
@@ -444,7 +445,7 @@ export function main(argv, { exec = run, out = console.log, err = console.error 
   const flags = {};
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
-    if (['--pr', '--dry-run', '--drop', '--drop-rules'].includes(arg)) flags[arg.slice(2)] = true;
+    if (['--pr', '--dry-run', '--drop', '--drop-rules', '--json'].includes(arg)) flags[arg.slice(2)] = true;
     else if (['--cwd', ...VALUES].includes(arg)) {
       const v = argv[i + 1];
       if (v === undefined || v.startsWith('--')) throw new Error(`${arg} needs a value. ${USAGE}`);
@@ -458,6 +459,11 @@ export function main(argv, { exec = run, out = console.log, err = console.error 
   const adopt = given.length ? { project: flags.project, repo: flags.repo, acronym: flags.acronym, check: flags.check } : null;
   const done = refresh(flags.cwd ?? process.cwd(), { apply: flags.pr, drop: flags.drop, dropRules: flags['drop-rules'], adopt, exec });
   const stops = flags.drop ? [] : done.extra;
+  if (flags.json) {
+    const applied = Boolean(flags.pr) && !stops.length;
+    out(JSON.stringify({ version: toolkitVersion(), ...done, stopped: stops.length > 0, applied }));
+    return stops.length ? 1 : 0;
+  }
   const rules = () => {
     if (!done.rules.length) return;
     out('The rules check names these lines:');

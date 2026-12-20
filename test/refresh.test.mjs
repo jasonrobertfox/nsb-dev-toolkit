@@ -211,6 +211,24 @@ test('a section holding a project\'s own line stops it with nothing changed, nam
   assert.equal(atOrigin(p, mergedSha(exec.calls), 'CLAUDE.md'), `# Portal\n\n${filledSection(fill).trimEnd()}`);
 });
 
+test('with --json the command line prints what it did or would do as one object, for the rollout to read', () => {
+  const own = filledSection(fill).replace('<!-- devkit:end -->', `${OWN}\n<!-- devkit:end -->`);
+  const p = portal({ ...CURRENT, 'CLAUDE.md': `# Portal\n\n${own}` });
+  const stopped = cli(['--pr', '--json', '--cwd', p.dir]);
+  assert.equal(stopped.status, 1);
+  const said = JSON.parse(stopped.stdout);
+  assert.equal(said.version, VERSION);
+  assert.equal(said.stopped, true);
+  assert.equal(said.applied, false);
+  assert.deepEqual(said.extra.map((e) => e.text), [OWN]);
+  assert.equal(said.pullRequest, null);
+  const done = JSON.parse(cli(['--pr', '--json', '--drop', '--cwd', p.dir]).stdout);
+  assert.equal(done.stopped, false);
+  assert.equal(done.applied, true);
+  assert.deepEqual(done.pullRequest, { number: 61, url: 'https://github.com/o/n/pull/61' });
+  assert.ok(done.steps.length > 0);
+});
+
 test('the dry run lists the whole plan even where it would stop, with the stop under its own step', () => {
   const own = filledAgentsSection(fill).replace('<!-- devkit:end -->', `${OWN}\n<!-- devkit:end -->`);
   const p = portal({ ...CURRENT, '.claude/dev-toolkit.json': OLD_SETTINGS, 'AGENTS.md': own }, { hook: false });
