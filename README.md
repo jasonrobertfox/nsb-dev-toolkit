@@ -60,7 +60,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       scripts/lib/lanes.mjs             how far along a piece being built is, by its plan's lanes
       scripts/lib/main.mjs              whether a module is run as a command
       scripts/lib/names.mjs             the naming rules the scripts share
-      scripts/lib/own-issue.mjs         the own-issue check: each commit a branch brings reports only the issues it answers
+      scripts/lib/own-issue.mjs         the own-issue check: each commit a branch brings, until pushed, keeps the form and reports only its issues
       scripts/lib/page.mjs              what the page builders share: words as text, drawings checked and wrapped, a template filled
       scripts/lib/ports.mjs             the book of dev server ports, under a lock
       scripts/lib/project.mjs           a project's settings wherever a script runs: origin's develop's copy while main's name no develop

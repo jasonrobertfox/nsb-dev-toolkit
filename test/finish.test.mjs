@@ -77,18 +77,17 @@ test('refuses a branch that is not what the pull request holds: a commit not pus
   assert.equal([...exec.calls, ...stale.calls].some((c) => c.startsWith('gh pr merge')), false);
 });
 
-test('the own-issue check runs on what the pull request brings: a commit reporting another issue is refused, naming it', () => {
+test('what the pull request brings is pushed, so done: finish checks no commit message, and finishes only the branch\'s issues (#89)', () => {
   const p = project();
-  const w = piece(p, 'feat/12-bills', { issues: [12] });
+  const w = handed(p, 'feat/12-bills', { issues: [12] });
   writeFileSync(join(w.tree, 'menu.txt'), 'menu\n');
   w.git('add', '-A');
-  w.git('commit', '-q', '-m', 'The menu fix.\n\nReports: #30');
-  w.git('push', '-q', '-u', 'origin', 'feat/12-bills');
+  w.git('commit', '-q', '--no-verify', '-m', `${'An old first line written before the limit came in, '.repeat(3).trim()}.\n\nReports: #30`);
+  w.git('push', '-q', 'origin', 'feat/12-bills');
   const exec = github(p, 'feat/12-bills');
-  assert.throws(() => finish(w.tree, p.data, { exec }),
-    (err) => /^nothing was merged/.test(err.message) && err.message.includes('"The menu fix."')
-      && /reports #30, which this branch does not answer \(it answers #12\): move that work to its own branch/.test(err.message));
-  assert.equal(exec.calls.some((c) => c.startsWith('gh pr merge')), false);
+  const done = finish(w.tree, p.data, { exec });
+  assert.deepEqual(done.finished, [12]);
+  assert.ok(exec.calls.some((c) => c.startsWith('gh pr merge')));
 });
 
 test('a merge commit bringing develop into the branch is skipped by the check, and the branch merges', () => {

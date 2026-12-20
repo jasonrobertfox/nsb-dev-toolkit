@@ -5,6 +5,8 @@
 // branch answers: its board entry's, else the number in its name.
 // A merge commit (more than one parent), such as the base merged into a
 // branch already pushed, is skipped: it is never the branch's own work.
+// What is pushed is done (#89): a pushed commit can only change by force,
+// which the standard forbids, so only commits not yet pushed are checked.
 
 import { closingWords, messageFaults } from '../../hooks/commit-msg.mjs';
 import { reportedIssues } from '../release-notes.mjs';
@@ -35,15 +37,18 @@ const named = (issues) => (issues.length ? issues.map((n) => `#${n}`).join(', ')
  * @param {string} range  such as `origin/develop..HEAD`
  * @param {number[]} answers  the issues the branch answers
  * @param {string} nothing  what was not done, such as `nothing was pushed`
+ * @param {{ pushed?: string | null }} [opts]  `pushed`: the branch's commit on origin; what it reaches is done, never checked
  * @returns {{ sha: string, subject: string, body: string }[]}
  */
-export function checkOwnIssues(git, range, answers, nothing) {
-  const log = git('log', '--no-merges', '--reverse', '--format=%h%x1f%s%x1f%B%x1e', range);
-  const commits = log.split('\x1e').map((c) => c.trim()).filter(Boolean).map((c) => {
-    const [sha, subject, body] = c.split('\x1f');
-    return { sha, subject, body: body ?? '' };
+export function checkOwnIssues(git, range, answers, nothing, { pushed = null } = {}) {
+  const log = git('log', '--no-merges', '--reverse', '--format=%H%x1f%h%x1f%s%x1f%B%x1e', range);
+  const listed = log.split('\x1e').map((c) => c.trim()).filter(Boolean).map((c) => {
+    const [full, sha, subject, body] = c.split('\x1f');
+    return { full, sha, subject, body: body ?? '' };
   });
-  const bad = commits.flatMap((c) => {
+  const fresh = pushed ? new Set(git('rev-list', range, '--not', pushed).split(/\r?\n/).filter(Boolean)) : null;
+  const commits = listed.map(({ sha, subject, body }) => ({ sha, subject, body }));
+  const bad = listed.filter((c) => !fresh || fresh.has(c.full)).flatMap((c) => {
     const why = messageFaults(c.body);
     const reported = reportedIssues(c.body);
     if (why.length) why.push('fix its message (git commit --amend for the last, a rebase for older ones)');
