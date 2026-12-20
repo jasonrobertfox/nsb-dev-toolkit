@@ -62,7 +62,7 @@ import { SettingsError, readSettings } from '../scripts/lib/settings.mjs';
 // - A bash heredoc body (<<EOF, <<'EOF', <<"EOF", <<-EOF up to the closing
 //   word) is data and is dropped, unless the heredoc feeds a shell
 //   (`bash <<EOF`): then the body is read as commands. `<<<` is a here-string,
-//   not a heredoc.
+//   not a heredoc: it stays a word, a redirection whose next word is data.
 // - A command substitution, $(...) or bash's `...`, is read as a command in
 //   its own right, also inside `${...}`. In the outer command it is one opaque
 //   word; a push whose refspec holds one, or a `$` variable, counts as every
@@ -382,7 +382,9 @@ function readCommand(text, shell, nested = false) {
       } else if (!bash && ch === '@' && (next === "'" || next === '"') && /^[ \t]*\r?\n/.test(text.slice(i + 2))) {
         i = hereString(i);
       } else if (bash && text.startsWith('<<<', i)) {
+        // Kept as a word, a redirection: the word after it is fed to the command, never one of its arguments.
         endWord();
+        words.push('<<<');
         i += 2;
       } else if (bash && ch === '<' && next === '<') {
         i = startHeredoc(i);
@@ -713,10 +715,13 @@ function runsShip(command) {
 
 /**
  * Whether a script's arguments carry `--dry-run` as a word of its own, as
- * ship.mjs reads it. A redirection's file of that name is no argument.
+ * ship.mjs reads it. A redirection's file of that name is no argument, and
+ * a run with a `<` among its words (input fed to it, a bash here-string, a
+ * PowerShell `<# #>` comment) is not read as a dry run at all.
  * @param {string[]} args  the words after the script
  */
 function dryRun(args) {
+  if (args.some((arg) => arg.includes('<'))) return false;
   for (let i = 0; i < args.length; i++) {
     if (REDIRECTION.test(args[i])) {
       if (REDIRECTION_ALONE.test(args[i])) i++;

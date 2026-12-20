@@ -307,7 +307,7 @@ test('no rule file quotes Jason with a date', () => {
 test('the architect page: Jason starts it, it places issues, starts sessions on "start #n" and runs the release on "release"', () => {
   const text = read('ARCHITECT.md');
   for (const word of [/Jason starts it himself/, /never needed to do work/, /duplicates/, /severity/i, /reproduc/, /backlog/, /"start #n"/,
-    /worktree on[^\n]*`develop`[^\n]*detaches it at once/, /Jason's "release", "ship it" or the like, and only that/,/\/security-review/, /`\/devkit:roadmap`/, /`\/devkit:refresh`/]) {
+    /worktree on[^\n]*`develop`[^\n]*detaches it at once/, /Jason's "release", "ship it" or the like, and only that/, /\/security-review/, /`\/devkit:roadmap`/, /`\/devkit:refresh`/]) {
     assert.match(text, word);
   }
   const skill = read('skills/architect/SKILL.md');
@@ -556,10 +556,10 @@ test('the Architect files nothing by itself either: a release\'s findings go on 
   assert.match(skill, /gh issue list --repo <repo> --state open --search "left out of its pull request in:body"[^\n]*startswith\("A follow-up from #"\)/);
   assert.match(skill, /keep or close[^\n]*`\/devkit:ask`/);
   assert.match(skill, /gh issue close <n> --repo <repo> --reason "not planned"/);
-  assert.match(skill, /is live[^\n]*list from steps 2 and 3[^\n]*file only what he keeps/);
+  assert.match(skill, /is shipped[^\n]*list from steps 2 and 3[^\n]*file only what he keeps/);
 });
 
-test('Jason\'s "release" or "ship it" is the one yes for the whole release: he is asked nothing more on the way (#116)', () => {
+test('Jason\'s "release" or "ship it" is the one yes for the whole release: the Architect asks him nothing more on the way (#116)', () => {
   // Jason, 2026-12-20, twice: "when i say 'ship it' or whatever, that is my explicit yes, that means i don't want to be asked or bothered again at every step of the way".
   const page = read('ARCHITECT.md').split('## The release')[1];
   assert.match(page, /Jason's "release", "ship it" or the like, and only that, is his one yes for the whole release/);
@@ -571,7 +571,7 @@ test('Jason\'s "release" or "ship it" is the one yes for the whole release: he i
   assert.doesNotMatch(skill, /Ship it\?|Ask Jason one line|In the ship line|so his one yes covers both/);
   const release = skill.split('## The release')[1].split('\n## ')[0];
   assert.match(release, /^5\. Ship, with no question: `node[^\n]*ship\.mjs" --dry-run[^\n]*then without `--dry-run`/m);
-  assert.match(release, /^6\. Report in one line: "<version> is live: <what it holds in a few words>\."[^\n]*each for him to file or let go/m);
+  assert.match(release, /^6\. Report in one line: "<version> is shipped: <what it holds in a few words>\."[^\n]*each for him to file or let go/m);
   assert.match(release, /^2\. [^\n]*on the list in step 6\.$/m);
   assert.match(release, /^3\. [^\n]*on the list in step 6\.$/m);
   // The toolkit's own ship: what it newly flags and what its rollout did are in the report after it, never a question before it.

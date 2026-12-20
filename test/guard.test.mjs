@@ -995,6 +995,12 @@ test('a dry run of ship.mjs changes nothing, so it is not put to Jason; the real
     'node scripts/ship.mjs --dry-run --data x && node scripts/ship.mjs --data x', 'node scripts/roadmap.mjs --dry-run; node scripts/ship.mjs --data x']) {
     assert.deepEqual(decide({ command, settings: withDevelop, currentBranch: 'feat/1-x' }), { allow: true, ask: SHIP_ASK }, command);
   }
+  // Its output may be piped on; what is fed to it, or commented out in PowerShell, is not read as a dry run.
+  assert.deepEqual(decide({ command: 'node scripts/ship.mjs --dry-run --data x 2>&1 | tail -5', settings: withDevelop, currentBranch: 'feat/1-x' }), { allow: true });
+  for (const [shell, command] of [['bash', 'node scripts/ship.mjs --data x <<< --dry-run'], ['bash', 'node scripts/ship.mjs --data x | grep -v -- --dry-run'],
+    ['powershell', 'node scripts/ship.mjs --data x <# --dry-run #>'], ['powershell', 'node scripts/ship.mjs --data x; Write-Output --dry-run']]) {
+    assert.deepEqual(decide({ command, settings: withDevelop, currentBranch: 'feat/1-x', shell }), { allow: true, ask: SHIP_ASK }, command);
+  }
   // a refusal still wins
   assert.equal(decide({ command: 'node scripts/ship.mjs --dry-run && git push origin main', settings, currentBranch: 'feat/1-x' }).allow, false);
 });
