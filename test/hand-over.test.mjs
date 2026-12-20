@@ -167,6 +167,10 @@ test('a rerun with the pull request open notes what is newly dropped once, besid
   const bare = gh({ open: [{ number: 5, url: 'https://github.com/o/n/pull/5', body: 'Reports: #12\n\n## Follow-ups\n\n- #20\n' }] });
   handOver(w.tree, p.data, { tests: ['none'], dropped: ['A name'], exec: bare, runTest: tests() });
   assert.deepEqual(bare.bodies, ['Reports: #12\n\n## Follow-ups\n\n- #20\n\n## Dropped\n\n- A name\n']);
+  // What Jason keeps after all leaves the dropped list.
+  const kept = gh({ open: [{ number: 5, url: 'https://github.com/o/n/pull/5', body: `${body}- A comment's wording\n` }] });
+  handOver(w.tree, p.data, { tests: ['none'], followUps: ['A name'], exec: kept, runTest: tests() });
+  assert.deepEqual(kept.bodies, ['Reports: #12\n\n## Follow-ups\n\n- #21 A name\n\n## Dropped\n\n- A comment\'s wording\n']);
   const same = gh({ open: [{ number: 5, url: 'https://github.com/o/n/pull/5', body }] });
   handOver(w.tree, p.data, { tests: ['none'], dropped: ['A name'], exec: same, runTest: tests() });
   assert.equal(same.calls.some((c) => c.startsWith('gh pr edit')), false, same.calls.join('\n'));

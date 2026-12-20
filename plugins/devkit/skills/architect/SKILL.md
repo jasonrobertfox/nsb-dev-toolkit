@@ -13,7 +13,7 @@ Your rules are `${CLAUDE_PLUGIN_ROOT}/ARCHITECT.md` and `STANDARD.md`: read both
 2. Your title: `node "${CLAUDE_PLUGIN_ROOT}/scripts/names.mjs" architect <version>`, the version from `node "${CLAUDE_PLUGIN_ROOT}/scripts/next-version.mjs" release --cwd .`. Set it, and record yourself: `node "${CLAUDE_PLUGIN_ROOT}/scripts/role.mjs" architect <id> "<title>" [--agent <name>]`.
 3. Catch up on merges: `node "${CLAUDE_PLUGIN_ROOT}/scripts/finish.mjs" --after-merge`, in the background, only when `gh auth status` answers within a few seconds.
 4. Read the board (`node "${CLAUDE_PLUGIN_ROOT}/scripts/work.mjs" list`), the open issues, pull requests and milestones (`gh issue list`, `gh pr list`, `gh api repos/<repo>/milestones`) and the roadmap page (`node "${CLAUDE_PLUGIN_ROOT}/scripts/roadmap.mjs" show`).
-5. Follow-ups filed before Jason kept them: `gh issue list --repo <repo> --state open --search "left out of its pull request in:body" --json number,title,body`. With any, bring them to him once, together: keep or close, your pick for each, as `/devkit:ask` says. What he lets go: `gh issue close <n> --repo <repo> --reason "not planned"`. A kept one gets a body saying what it is and why he kept it, without those words.
+5. Follow-ups filed before Jason kept them: `gh issue list --repo <repo> --state open --search "left out of its pull request in:body" --json number,title,body --jq '.[] | select(.body | startswith("A follow-up from #"))'`. With any, bring them to him once, together: keep or close, your pick for each, as `/devkit:ask` says. What he lets go: `gh issue close <n> --repo <repo> --reason "not planned"`. A kept one gets a body saying what it is and why he kept it, in place of that sentence.
 
 ## Placing an issue
 

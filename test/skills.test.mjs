@@ -481,12 +481,17 @@ const TELLS = /(^|[,;:]\s+|\b(?:and|then|or)\s+)(?:then\s+)?(says?|tells?|inform
 const LETS = /\b(fails?|failed|cannot|can't|could not|collides?|conflicts?|not clean|stops?|stopped|refuses?|with none|told|raises?)\b/i;
 /** The sentences of `text` that tell a session to report, with nothing that lets it. */
 const reports = (text) => text.split(/\r?\n/).flatMap((line) => line.replace(/^\s*(?:[-*]|\d+\.)\s+/, '').split(/(?<=[.!?])\s+/))
-  .filter((sentence) => TELLS.test(sentence.trim()) && !LETS.test(sentence));
+  .map((sentence) => sentence.trim()).filter((sentence) => {
+    const tells = TELLS.exec(sentence);
+    // What lets it comes before the telling: a word after it is no condition.
+    return tells && !LETS.test(sentence.slice(0, tells.index));
+  });
 
 test('no page, skill or section a work session reads tells it to report a process step (#98)', () => {
   // The sign catches the lines that were there, and lets a failure, a collision and Jason's own asking through.
   for (const was of ['Say its number in one line before any work.', 'Set the title, and tell Jason in one line what it says is under way, if anything.',
-    'It merges and runs the after-steps. Tell him in one line.', 'Decide those and say so in a line.', 'Name the branch, then say in one line what else touches the same paths.']) {
+    'It merges and runs the after-steps. Tell him in one line.', 'Decide those and say so in a line.', 'Name the branch, then say in one line what else touches the same paths.',
+    'Say the branch name in one line, and it never stops there.']) {
     assert.equal(reports(was).length, 1, was);
   }
   for (const fine of ['If getting current is not clean, stop and tell Jason.', 'Told "release", say in one line that a release runs from the Architect\'s session.',
@@ -543,9 +548,10 @@ test('the Architect files nothing by itself either: a release\'s findings go on 
   assert.match(page, /filed only on Jason's word/);
   assert.match(page, /What is broken is fixed by a work session before the ship/);
   assert.match(page, /short list[^\n]*file or let go/);
-  assert.match(page, /"left out of its pull request"[^\n]*once[^\n]*keep or close/);
+  assert.match(page, /"A follow-up from"[^\n]*once[^\n]*keep or close/);
   const skill = read('skills/architect/SKILL.md');
-  assert.match(skill, /gh issue list --repo <repo> --state open --search "left out of its pull request in:body"/);
+  // Only an issue that starts with the old sentence: one that quotes it, as #102 does, is no follow-up.
+  assert.match(skill, /gh issue list --repo <repo> --state open --search "left out of its pull request in:body"[^\n]*startswith\("A follow-up from #"\)/);
   assert.match(skill, /keep or close[^\n]*`\/devkit:ask`/);
   assert.match(skill, /gh issue close <n> --repo <repo> --reason "not planned"/);
   assert.match(skill, /Ship it\?"[^\n]*list[^\n]*file only what he keeps/);

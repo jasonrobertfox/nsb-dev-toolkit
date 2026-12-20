@@ -149,7 +149,7 @@ function fileFollowUp(repo, text, lead, pr, exec, problems) {
   const words = String(text).trim();
   if (/^#\d+$/.test(words)) return words;
   try {
-    const url = exec('gh', ['issue', 'create', '--repo', repo, '--title', words, '--body', `Kept by Jason from #${lead}: ${pr.url}`]);
+    const url = exec('gh', ['issue', 'create', '--repo', repo, '--title', words, '--body', `Kept by Jason from #${lead}${pr.url ? `: ${pr.url}` : '.'}`]);
     const n = /\/issues\/(\d+)\s*$/.exec(url.trim())?.[1];
     if (!n) throw new Error(`gh issue create gave no issue number: ${url.trim()}`);
     return `#${n} ${words}`;
@@ -167,8 +167,11 @@ function fileFollowUp(repo, text, lead, pr, exec, problems) {
  */
 function listInPullRequest(repo, pr, followUps, dropped, lead, exec, problems) {
   const listed = listedUnder(pr.body, FOLLOW_UPS);
-  const noted = listedUnder(pr.body, DROPPED);
-  const fresh = dropped.filter((d) => !noted.includes(d));
+  const was = listedUnder(pr.body, DROPPED);
+  // What Jason keeps after all is a follow-up, no longer dropped.
+  const kept = new Set(followUps.map((f) => String(f).trim()));
+  const noted = was.filter((d) => !kept.has(d));
+  const fresh = dropped.filter((d) => !noted.includes(d) && !kept.has(d));
   let changed = false;
   for (const text of followUps) {
     const words = String(text).trim();
@@ -182,9 +185,9 @@ function listInPullRequest(repo, pr, followUps, dropped, lead, exec, problems) {
     } else listed.push(item);
     changed = true;
   }
-  if (!changed && !fresh.length) return;
+  if (!changed && !fresh.length && noted.length === was.length) return;
   let body = changed ? withListUnder(pr.body, FOLLOW_UPS, listed) : pr.body;
-  if (fresh.length) body = withListUnder(body, DROPPED, [...noted, ...fresh]);
+  if (fresh.length || noted.length !== was.length) body = withListUnder(body, DROPPED, [...noted, ...fresh]);
   try {
     withBodyFile(body, (file) => exec('gh', ['pr', 'edit', String(pr.number ?? pr.url), '--repo', repo, '--body-file', file]));
   } catch (err) {
