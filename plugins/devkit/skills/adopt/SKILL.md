@@ -31,6 +31,14 @@ If Jason asks for a new project, or this folder is not a git repo yet: run `node
 8. Refresh the page as `/devkit:dashboard` says, so the project appears on it, and tell Jason in one line that the project is on the toolkit; the Architect is his to start when he wants it.
 9. A release under way is not interrupted: label and place its open issues, and put off anything that touches shipping until it is out.
 
+## What a project has
+
+- `.claude/dev-toolkit.json` names `commands.check` and optionally `commands.ship`, `commands.patch`, `commands.live` and `commands.rollback`. Windows runs them under `cmd.exe`. Without a ship command, ask Jason how the project ships.
+- `commands.check` covers every deploy check, including typecheck, lint, tests and the full production build with all its checks.
+- Optional `commands.related` tests changed files at hand-over unless `--test` is given. Each surviving path becomes one argument at `{files}`. No files means no run.
+- Optional settings include `acronym` (default initials), `builders` (warn past 3 by default), `liveFolder` following `develop` and `livePreview` restarted after merges that need it, never by one changing it.
+- Only a push to `main` triggers the deploy workflow (`templates/deploy.yml`). On a fresh Linux machine, install dependencies cleanly, build from committed files, migrate if needed and deploy. No extra checks or test shards. Retire `production` where the host can deploy from `main`.
+
 ## Plugins and Remote Control
 
 - Name the plugins the audit found that steer against the standard; turning one off is Jason's.

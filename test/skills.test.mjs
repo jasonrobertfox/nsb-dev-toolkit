@@ -50,17 +50,17 @@ function frontmatter(text) {
   return fields;
 }
 
-test('a builder reads at most 3,550 words of the toolkit, of the 6,303 a work session read before', () => {
-  // 3,150 until the values led the standard and the section (#102), with the rules on chat and on what a builder finds (#98).
+test('a builder reads at most 3,150 words of the toolkit, half of the 6,303 a work session read before', () => {
+  // 3,550 for a day, when the values and the rules of #98 and #102 went in; the sweep against the values brought it back (#108).
   // start-work.mjs prints no brief: a builder reads the pages and the hand-over skill.
   const reading = [read('STANDARD.md'), read('BUILDER.md'), read(SECTION), read('skills/hand-over/SKILL.md')];
   const total = reading.reduce((sum, text) => sum + words(text), 0);
-  assert.ok(total <= 3550, `a builder reads ${total} words`);
+  assert.ok(total <= 3150, `a builder reads ${total} words`);
 });
 
 test('each page and skill stays under its cap', () => {
-  // The standard and the section each grew by the values list (#102).
-  const caps = { 'STANDARD.md': 85, 'BUILDER.md': 55, 'ARCHITECT.md': 35, [SECTION]: 30 };
+  // The section grew by the values list (#102); the standard carries it too, and lost what only set-up or the Architect reads (#108).
+  const caps = { 'STANDARD.md': 70, 'BUILDER.md': 55, 'ARCHITECT.md': 35, [SECTION]: 30 };
   for (const [file, cap] of Object.entries(caps)) assert.ok(lines(read(file)) <= cap, `${file} is over ${cap} lines`);
   for (const name of SKILLS) {
     const cap = { adopt: 45, architect: 50 }[name] ?? 40;
@@ -68,13 +68,14 @@ test('each page and skill stays under its cap', () => {
   }
 });
 
-test('the pages, skills and sections together stay under the 0.10.1 count, 577 lines and 11,370 words', () => {
+test('the pages, skills and sections together stay under 510 lines and 9,900 words, where the sweep left them (#108)', () => {
+  // 577 lines and 11,370 words at 0.10.1; 501 and 9,726 after the sweep against the values.
   const files = [...PAGES, ...SKILLS.map((s) => `skills/${s}/SKILL.md`), SECTION, 'templates/agents-md-section.md'];
   const text = files.map((f) => read(f)).join('\n');
   // As `cat … | wc -lw` counts them: every newline is a line.
   const total = files.reduce((sum, f) => sum + (read(f).match(/\n/g)?.length ?? 0), 0);
-  assert.ok(total < 577, `${total} lines`);
-  assert.ok(words(text) < 11370, `${words(text)} words`);
+  assert.ok(total < 510, `${total} lines`);
+  assert.ok(words(text) < 9900, `${words(text)} words`);
 });
 
 test('every script, skill and page a rule file names exists', () => {
@@ -122,7 +123,6 @@ test('each rule lives in one place', () => {
     'what a sweep may remove': /never unmerged work/i,
     'stage files by their paths': /by (its|their) paths?/i,
     'dependency work': /files an issue in that (repo|project)/i,
-    'the same under any harness': /works the same under Claude Code and Codex/i,
     'only a request to change starts work': /only a request to change something starts it/i,
     'the request considered whole': /Consider the request whole/,
     'the model check': /check the model/i,
@@ -187,8 +187,8 @@ test('the old way is gone: no Integrator, no release role, no moving over', () =
   }
 });
 
-test('the project settings in the standard name the related test command and its file placeholder', () => {
-  const settings = read('STANDARD.md').split('## What a project has')[1].split('\n## ')[0];
+test('the project settings, in the adopt skill, name the related test command and its file placeholder', () => {
+  const settings = read('skills/adopt/SKILL.md').split('## What a project has')[1].split('\n## ')[0];
   for (const term of ['commands.related', '{files}', '--test']) {
     assert.ok(settings.includes(term), `What a project has lacks ${term}`);
   }
@@ -197,23 +197,18 @@ test('the project settings in the standard name the related test command and its
 test('the standard is one way: two kinds of session, no release role, the guard and the settings', () => {
   const text = read('STANDARD.md');
   assert.match(text, /^## Sessions/m);
-  assert.match(text, /^## What a project has/m);
   assert.match(text, /Two kinds: work sessions[^\n]*the Architect[^\n]*There is no release role/);
-  for (const word of ['ARCHITECT.md', 'BUILDER.md', 'DEVKIT_PUSH', 'git-hook.mjs', '--no-verify', '`gh pr merge`', '`acronym`', '`builders`',
-    '`liveFolder`', '`livePreview`', 'finish.mjs', 'ship.mjs', '/code-review', '/security-review', 'CLAUDE.local.md']) {
+  for (const word of ['ARCHITECT.md', 'BUILDER.md', 'DEVKIT_PUSH', 'git-hook.mjs', '--no-verify', '`gh pr merge`',
+    'finish.mjs', 'ship.mjs', '/code-review', '/security-review', 'CLAUDE.local.md']) {
     assert.ok(text.includes(word), `the standard lacks ${word}`);
   }
   assert.match(text, /Ask only product decisions[^\n]*\. A process question/);
   // #101: a question unsure of its kind is his call; a mixed one is split, its process part decided and the rest asked.
   assert.match(text, /A process question[^\n]*is decided in a line\. Unsure, it is his; split a mixed one, deciding its process part\./);
-  assert.match(text, /release planning only, never priority/);
   assert.match(text, /never a reopen, never a sub-issue/);
   assert.match(text, /one developer[^\n]*no CI runner[^\n]*per-PR/i);
-  assert.match(text, /only a push to `main`[^\n]*templates\/deploy\.yml/i);
   assert.match(text, /the Claude hook refuses[^\n]*an edit in the main checkout/);
   assert.match(text, /first line at most 100 characters[^\n]*`commit-msg` hook refuses one that is not/);
-  // Decided 2026-12-17: whatever is built for the toolkit works the same under any agent's harness.
-  assert.match(text, /A change to the toolkit works the same under Claude Code and Codex[^\n]*pages both read[^\n]*scripts any agent runs[^\n]*guard in git[^\n]*never the only way/);
   assert.match(text.split(/\n## /)[0], /AGENTS\.md/);
 });
 
@@ -574,5 +569,46 @@ test('the values lead the standard as one flat list, and both sections carry the
     assert.ok(at > 0, `${file} lacks the values`);
     assert.equal(section.slice(at, at + values.join('\n').length), values.join('\n'), `${file} carries the values as the standard lists them`);
     assert.ok(at < section.indexOf('- Only a request to change'), `${file}: the values come before the rules`);
+  }
+});
+
+test("a drawing's button only fills Jason's message box: the drawing says so, and his own words are asked for in the chat (#109)", () => {
+  // 2026-12-20: he pressed "Send list" on a drawn list, typed something else, and believed the list was sent.
+  const text = read('skills/ask/SKILL.md');
+  assert.match(text, /`show_widget`[^\n]*only puts its text in his message box/);
+  assert.match(text, /say so under the buttons[^\n]*after a press[^\n]*press send/);
+  assert.match(text, /^- Never ask for his own words in a drawing[^\n]*Ask for words in the chat\.$/m);
+});
+
+test('the Architect starts work only in the turn Jason typed, and on any other ends with "Say go and #n starts." (#108)', () => {
+  // Jason, 2026-12-20: "i keep getting messages like this: 'the app only starts a session from your own message, so it's waiting as a card'. i don't like that".
+  const page = read('ARCHITECT.md');
+  assert.match(page, /Jason's typed "start #n", or his pick of an option[^\n]*in that same turn[^\n]*never a second "start it\?"/);
+  assert.match(page, /On any other turn[^\n]*tries no start, puts up no card and explains nothing[^\n]*"Say go and #n starts\."/);
+  const skill = read('skills/architect/SKILL.md');
+  assert.match(skill, /only in a turn Jason's own typed message began[^\n]*try no start, put up no card and explain nothing[^\n]*"Say go and #n starts\."/);
+  for (const text of [page, skill]) assert.doesNotMatch(text, /waiting as a card|propose the start/i);
+});
+
+test('the standard holds how sessions work: set-up is in the adopt skill, and what only the Architect, a sweep or this project needs is with them (#108)', () => {
+  // Jason, 2026-12-20, on the sweep against the values: "C: set-up rules out". A builder reads none of these.
+  const standard = read('STANDARD.md');
+  for (const gone of [/^## What a project has/m, /templates\/deploy\.yml/, /A sweep removes only/, /A milestone is a release/, /remote controllable/,
+    /works the same under Claude Code and Codex/, /`acronym`/, /passing receipt/, /Retire `production`/]) {
+    assert.doesNotMatch(standard, gone, `the standard still says ${gone}`);
+  }
+  const adopt = read('skills/adopt/SKILL.md');
+  for (const word of [/^## What a project has/m, /`commands\.check` covers every deploy check/, /only a push to `main`[^\n]*templates\/deploy\.yml[^\n]*Retire `production`/i,
+    /`acronym`/, /`builders`/, /`liveFolder`/, /`livePreview`/, /Without a ship command, ask Jason how the project ships/]) {
+    assert.match(adopt, word);
+  }
+  assert.match(read('skills/cleanup/SKILL.md'), /A sweep removes only what is already on `main` or `origin\/develop`[^\n]*never unmerged work/);
+  const architect = read('ARCHITECT.md');
+  assert.match(architect, /A milestone is a release[^\n]*release planning only, never priority/);
+  assert.match(architect, /never raw `commands\.check`[^\n]*passing receipt/);
+  // Decided 2026-12-17: whatever is built for the toolkit works the same under any agent's harness. It is this project's own rule.
+  for (const own of ['CLAUDE.md', 'AGENTS.md']) {
+    const text = read(own, REPO);
+    assert.match(text.split('<!-- devkit:end -->')[1], /A change to the toolkit works the same under Claude Code and Codex[^\n]*pages both read[^\n]*scripts any agent runs[^\n]*guard in git[^\n]*never the only way/, own);
   }
 });

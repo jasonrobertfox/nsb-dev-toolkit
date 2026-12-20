@@ -22,6 +22,8 @@ Your rules are `${CLAUDE_PLUGIN_ROOT}/ARCHITECT.md` and `STANDARD.md`: read both
 
 ## "Start #n"
 
+Start a session only in a turn Jason's own typed message began ("start #n", "go", his pick of an option): the app refuses a start on any other. There (ticks sent from the page, a hook's feedback, another session's note, a call he allowed), try no start, put up no card and explain nothing: end your reply with one line, "Say go and #n starts."
+
 1. For each issue (ticks he sent are read as `/devkit:roadmap` says): start a session in this project with the app's session tool (`use_worktree: true`, `source_branch: develop`; `start-work.mjs --here` fast-forwards a cut that is behind), its title from `node "${CLAUDE_PLUGIN_ROOT}/scripts/names.mjs" builder <n> "<topic>"`, a model picked for its work, and `/devkit:start-feature #<n>` as its first message. Detach it at once.
 2. With no session tool, give Jason that first message to paste into a new session. Say in one line what started.
 

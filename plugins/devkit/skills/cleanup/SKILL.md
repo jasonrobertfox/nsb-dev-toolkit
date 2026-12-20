@@ -5,7 +5,7 @@ description: 'Use when Jason says "clean up", "sweep", "stale worktrees", "old b
 
 # Clean up
 
-What a sweep may remove is in `STANDARD.md`; the script keeps to it and tells no other session anything. After a ship, the Architect runs steps 3 and 4 with no question (`/devkit:architect`). A sweep Jason asks for by itself goes step by step:
+A sweep removes only what is already on `main` or `origin/develop`: never `develop` or its checkouts, never unmerged work, never a worktree with uncommitted changes, ignored files that are not rebuilt, or an open session's. The script keeps to it and tells no other session anything. After a ship, the Architect runs steps 3 and 4 with no question (`/devkit:architect`). A sweep Jason asks for by itself goes step by step:
 
 1. Find the folders open sessions are using: with a tool that lists this app's sessions if you have one, else ask Jason which sessions are open. Each folder is a `--keep`. If you cannot tell which sessions are open, do not apply: show the dry run and stop.
 2. Dry run, which changes nothing:
