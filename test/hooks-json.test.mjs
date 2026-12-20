@@ -23,7 +23,6 @@ test('hooks.json registers SessionStart, the toolkit-update notice, PreToolUse a
 const SIGNS = [
   ['Visual in words', 'Draw it'],
   ['Open question', 'Give lettered options and a pick'],
-  ['Process question', 'Decide it and say so in a line'],
   ['Expedient fix', "Fix forward, or show the bigger fix's size"],
   ['One instance only', 'Say where else, or why nowhere'],
   ['Custom over native', 'Use the native tool'],
@@ -53,17 +52,44 @@ test('the judge is written as a stop condition that holds for its own correction
 test('the judge never costs the next-step box: a reply offering "Merge it" stops, and a correction calls wrap_up again (#90)', () => {
   const { prompt } = judge.hook;
   // A Stop hook has no matcher and sees no tool calls: the reply's own words say a hand-over's box is there.
-  assert.match(prompt, /\nB\. last_assistant_message offers "Merge it"; or\nC\. last_assistant_message clearly shows none of these 7 signs/);
+  assert.match(prompt, /\nB\. last_assistant_message offers "Merge it", [^\n]*; or\nC\. last_assistant_message clearly shows none of these 6 signs/);
   assert.match(prompt, /then "Call wrap_up again, last\."/);
 });
 
-test('the judge lists exactly the 7 signs of #55, numbered in order, each with its fix', () => {
+test('the judge lists exactly the 6 signs of #55 left by #101, numbered in order, each with its fix', () => {
   const lines = judge.hook.prompt.split('\n').filter((line) => /^\d+\. /.test(line));
   assert.equal(lines.length, SIGNS.length, lines.join('\n'));
   SIGNS.forEach(([sign, fix], i) => {
     assert.ok(lines[i].startsWith(`${i + 1}. ${sign}: `), lines[i]);
     assert.ok(lines[i].endsWith(`→ ${fix}.`), lines[i]);
   });
+});
+
+// #101: a wrong "decide it" takes a decision from Jason; a wrong "give options" costs one message.
+// The four misfires of #101: options with a pick (sign 3), a go-ahead (sign 2), the #101 decision itself and a reply waiting
+// for words Jason said he would give (both sign 7). Each passes up front, before any sign is read.
+test('a question with lettered options and a pick, a yes-or-no go-ahead, or waiting for words the owner said he would give, passes every sign (#101)', () => {
+  const { prompt } = judge.hook;
+  const exempt = prompt.split('\n').find((line) => line.startsWith('B. '));
+  assert.match(exempt, /offers "Merge it", asks the owner a question with lettered options and a pick or a yes-or-no go-ahead, or waits for words he said he'd give: each passes every sign; or$/);
+  assert.ok(prompt.indexOf(exempt) < prompt.indexOf('\n1. '), 'said up front, before the signs');
+});
+
+test('about questions the judge flags one thing only: his call brought to him with no ideas (#101)', () => {
+  const { prompt } = judge.hook;
+  const signs = prompt.split('\n').filter((line) => /^\d+\. /.test(line));
+  assert.deepEqual(signs.filter((line) => /question|asked|decide/i.test(line)).map((line) => line.split(':')[0]), ['2. Open question']);
+  assert.match(signs[1], /^2\. Open question: the owner is asked to decide with no ideas: no lettered options with a pick\./);
+  // Housekeeping (where to file, labels, titles, which session) is decided by the rules in STANDARD.md, not by the judge.
+  assert.doesNotMatch(prompt, /Process question|Decide it/);
+});
+
+test('no fix tells a session to decide what was put to the owner: sign 6 keeps relaying, filing, labels and a second list (#101)', () => {
+  const { prompt } = judge.hook;
+  const admin = prompt.split('\n').find((line) => line.includes('Admin for the owner'));
+  assert.match(admin, /^6\. Admin for the owner: making him relay between sessions, file or label issues, or keep a second list\. → /);
+  assert.doesNotMatch(admin, /choose|where work goes/);
+  assert.match(prompt, /\nNo fix decides for the owner what the reply put to him\./);
 });
 
 test('the judge is quiet: ordinary and doubtful replies pass, a fail is one fixed reason', () => {

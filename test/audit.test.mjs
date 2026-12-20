@@ -681,7 +681,7 @@ test('no check is of the toolkit\'s version', () => {
 
 test('a rules file naming a retired thing, or restating a section rule, is found, with how refresh takes it out', () => {
   const { repo, exec } = goodProject();
-  write(repo.dir, 'CLAUDE.md', `# N\n\nThe Integrator ships.\n\n${section()}`);
+  developAhead(repo, { 'CLAUDE.md': `# N\n\nThe Integrator ships.\n\n${section()}` });
   const found = byId(auditReadOnly(repo, { exec }), 'rules-files');
   assert.equal(found.ok, false);
   assert.equal(found.found, '1 line: CLAUDE.md:3 names the Integrator, which the toolkit retired');
@@ -839,6 +839,30 @@ test('a project refreshed onto develop, its main still on the older settings, is
     assert.equal(byId(findings, id).ok, true, `${id}: ${byId(findings, id).found}`);
   }
   assert.equal(byId(findings, 'settings').found, "the settings file reads cleanly; origin/develop's copy is the one in use until main has it");
+});
+
+test("a project refreshed on develop, its main checkout on main with the old sections, rules and settings, is audited as develop has them, as refresh reads it (#95)", () => {
+  const { repo, exec } = goodProject();
+  // main names develop already, so its settings are the ones in use; only the refresh's files wait on develop.
+  write(repo.dir, '.claude/dev-toolkit.json', { ...settings, level: 'managed' });
+  write(repo.dir, 'CLAUDE.md', '# N\n\nThe Integrator ships.\n\n<!-- devkit:start -->\n## How Portal is worked on\n\n- An older rule.\n<!-- devkit:end -->\n');
+  write(repo.dir, 'AGENTS.md', '# Agents\n');
+  repo.git('commit', '-q', '-am', 'As main stands: the older toolkit');
+  repo.git('update-ref', 'refs/remotes/origin/develop', 'HEAD');
+  const before = auditReadOnly(repo, { exec });
+  assert.deepEqual(['settings', 'claude-md', 'rules-files'].map((id) => byId(before, id).found), [
+    'the settings hold keys the toolkit dropped: level',
+    "AGENTS.md without the toolkit's section",
+    '1 line: CLAUDE.md:3 names the Integrator, which the toolkit retired',
+  ]);
+
+  developAhead(repo, { '.claude/dev-toolkit.json': settings, 'CLAUDE.md': `# N\n\n${section()}`, 'AGENTS.md': filledAgentsSection(settings) });
+  const after = auditReadOnly(repo, { exec });
+  assert.deepEqual(['settings', 'claude-md', 'rules-files'].map((id) => [byId(after, id).ok, byId(after, id).found]), [
+    [true, 'the settings file reads cleanly'],
+    [true, "the toolkit's sections are there and current, in CLAUDE.md and AGENTS.md"],
+    [true, 'none'],
+  ]);
 });
 
 // AGENTS.md carries the section for any other agent

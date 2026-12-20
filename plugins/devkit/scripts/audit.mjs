@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { RETIRED_LABELS, STATUS_LABELS } from './labels.mjs';
 import { DEPLOY_STANDARDS, deployFindings } from './lib/deploy.mjs';
 import { isMain } from './lib/main.mjs';
-import { projectFile, projectSettings } from './lib/project.mjs';
+import { projectFile, projectSettings, refreshBase } from './lib/project.mjs';
 import { run } from './lib/run.mjs';
 import { filledAgentsSection, filledSection, sectionOf } from './lib/section.mjs';
 import { DROPPED_SETTINGS, SETTINGS_FILE, SettingsError } from './lib/settings.mjs';
@@ -210,9 +210,10 @@ const CHECKS = [
         // A key the toolkit dropped is read past by every script, and named here until refresh's pull request takes it out.
         let raw = {};
         try {
-          raw = JSON.parse(projectFile(ctx.projectDir, ref, SETTINGS_FILE) ?? '{}');
+          // Read where refresh reads it: a key a refresh on develop took out is gone, though main still has it.
+          raw = JSON.parse(projectFile(ctx.projectDir, ctx.refreshBase(), SETTINGS_FILE) ?? '{}');
         } catch {
-          // it read cleanly above, so this does not happen
+          // develop's copy may not parse, though the copy in use did: read as holding no dropped key
         }
         const dropped = DROPPED_SETTINGS.filter((key) => key in raw);
         if (dropped.length) return notOk(`the settings hold keys the toolkit dropped: ${dropped.join(', ')}`, 'run refresh.mjs --pr, which takes them out');
@@ -309,8 +310,8 @@ const CHECKS = [
     id: 'claude-md',
     standard: "CLAUDE.md and AGENTS.md hold the toolkit's sections",
     check(ctx) {
-      // Read where the settings were: a section filled for a project with develop differs from the one main still holds.
-      const text = projectFile(ctx.projectDir, ctx.settings().ref, 'CLAUDE.md');
+      // Read where refresh reads them, origin's develop: a main checkout on main still holds the sections before its refresh.
+      const text = projectFile(ctx.projectDir, ctx.refreshBase(), 'CLAUDE.md');
       if (text === null) return notOk('no CLAUDE.md', "write CLAUDE.md with the toolkit's section");
       const have = sectionOf(text);
       if (have === null) return notOk("CLAUDE.md without the toolkit's section", "add the toolkit's section to CLAUDE.md");
@@ -319,7 +320,7 @@ const CHECKS = [
       const settings = ctx.needSettings();
       if (typeof settings === 'string') return ok("the toolkit's section is there; with no settings to fill it, it could not be compared");
       const fix = 'run refresh.mjs --pr, which writes both sections';
-      const agents = projectFile(ctx.projectDir, ctx.settings().ref, 'AGENTS.md');
+      const agents = projectFile(ctx.projectDir, ctx.refreshBase(), 'AGENTS.md');
       if (agents === null) return notOk("no AGENTS.md: other agents read the toolkit's rules there", fix);
       const theirs = sectionOf(agents);
       if (theirs === null) return notOk("AGENTS.md without the toolkit's section", fix);
@@ -333,7 +334,7 @@ const CHECKS = [
     id: 'rules-files',
     standard: 'no rules file names a retired thing or restates a section rule',
     check(ctx) {
-      const { findings } = rulesCheck(ctx.projectDir, { home: dirname(ctx.userSettingsPath) });
+      const { findings } = rulesCheck(ctx.projectDir, { home: dirname(ctx.userSettingsPath), ref: ctx.refreshBase() });
       if (!findings.length) return ok('none');
       const shown = findings.slice(0, 3).map((f) => `${f.file}:${f.line} ${f.why}`).join('; ');
       return notOk(`${findings.length} line${findings.length === 1 ? '' : 's'}: ${shown}${findings.length > 3 ? '; …' : ''}`,
@@ -473,6 +474,8 @@ export function audit(projectDir, { exec, userSettingsPath, desktopDataDir = nul
         throw err;
       }
     }),
+    /** Where refresh reads the project's sections, settings and rules files, as its own checks must: origin's develop where there is one. */
+    refreshBase: once(() => refreshBase(projectDir, ctx.settings().ref)),
     /** The settings, or why a check that needs them cannot use them. */
     needSettings() {
       const { settings, error } = ctx.settings();

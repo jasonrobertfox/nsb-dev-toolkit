@@ -286,7 +286,7 @@ export function byActivity(a, b) {
 /** A job's piece as `#n`, its lead issue, or its branch when it has none. */
 const jobIssue = (job) => (job.issues?.length ? `#${job.issues[0]}` : job.branch);
 
-/** A title cut to 48 characters, ending in … when cut. */
+/** A title, an issue's or a session's, cut to 48 characters, ending in … when cut. */
 const cut = (title) => (title.length > TITLE_WIDTH ? `${title.slice(0, TITLE_WIDTH - 1)}…` : title);
 const widest = (texts) => Math.max(0, ...texts.map((t) => t.length));
 const isRead = (p) => Array.isArray(p.items);
@@ -317,7 +317,9 @@ export function renderText(d) {
     const refs = d.needsYou.map((n) => (n.number === null ? cut(n.title) : `#${n.number} ${cut(n.title)}`));
     const pw = widest(d.needsYou.map((n) => n.project));
     const rw = widest(refs);
-    blocks.push(['NEEDS YOU', ...d.needsYou.map((n, i) => `  ${n.project.padEnd(pw)}  ${refs[i].padEnd(rw)}  ${whyAndWhere(n)}`)].join('\n'));
+    // A session's title is cut as an issue's is, so a long one keeps the row on one line; the page wraps it whole.
+    const where = (n) => whyAndWhere({ ...n, session: n.session && cut(n.session) });
+    blocks.push(['NEEDS YOU', ...d.needsYou.map((n, i) => `  ${n.project.padEnd(pw)}  ${refs[i].padEnd(rw)}  ${where(n)}`)].join('\n'));
   }
 
   const read = d.projects.filter(isRead);

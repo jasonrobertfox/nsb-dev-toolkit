@@ -21,7 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { hookStatus } from '../scripts/git-hook.mjs';
 import { localChanges } from '../scripts/refresh.mjs';
 import { isMain } from '../scripts/lib/main.mjs';
-import { DEVELOP_REF, projectFile, projectSettings } from '../scripts/lib/project.mjs';
+import { DEVELOP_REF, projectFile, projectSettings, refreshBase } from '../scripts/lib/project.mjs';
 import { sectionOf } from '../scripts/lib/section.mjs';
 import { startRecord } from '../scripts/lib/sessions.mjs';
 import { readArchitect } from '../scripts/lib/role.mjs';
@@ -240,11 +240,7 @@ function isOld(project) {
 
 /** Whether this checkout's toolkit sections differ from origin's develop's; false where there is no develop to compare. */
 function lagsDevelop(project) {
-  try {
-    run('git', ['rev-parse', '-q', '--verify', `${DEVELOP_REF}^{commit}`], { cwd: project });
-  } catch {
-    return false;
-  }
+  if (refreshBase(project, null) !== DEVELOP_REF) return false;
   return ['CLAUDE.md', 'AGENTS.md'].some((file) => {
     const there = projectFile(project, DEVELOP_REF, file);
     const here = projectFile(project, null, file);
