@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { closingWords, handOver, noteLines, pullRequestBody, relatedCommand, relatedShell } from '../plugins/devkit/scripts/hand-over.mjs';
+import { closingWords, handOver, nextLines, noteLines, pullRequestBody, relatedCommand, relatedShell } from '../plugins/devkit/scripts/hand-over.mjs';
 import { endJob, readWork, startJob } from '../plugins/devkit/scripts/lib/work.mjs';
 import { run } from '../plugins/devkit/scripts/lib/run.mjs';
 import { claimPiece, commitOn, ghFake, piece, project } from './helpers.mjs';
@@ -76,7 +76,7 @@ test('hands over: rebases on origin/develop, runs the tests once, pushes, opens 
   assert.match(noteLines(done)[0], /^Pull request: https:\/\/github\.com\/o\/n\/pull\/7$/);
 });
 
-test('the pull request\'s title and body: --title, one Reports line per issue, the walkthrough and the follow-ups, each new one filed as a plain issue', () => {
+test('the pull request\'s title and body: --title, one Reports line per issue, the walkthrough and the follow-ups Jason kept, each new one filed as a plain issue', () => {
   const p = project();
   const w = piece(p, 'feat/12-bills', { issues: [12, 13], message: 'The bills list.\n\nReports: #12, #13' });
   const exec = gh();
@@ -91,9 +91,9 @@ test('the pull request\'s title and body: --title, one Reports line per issue, t
     'Reports: #12\nReports: #13\n\nWalkthrough: https://claude.ai/code/artifact/abc\n\n## Follow-ups\n\nNone.\n',
     'Reports: #12\nReports: #13\n\nWalkthrough: https://claude.ai/code/artifact/abc\n\n## Follow-ups\n\n- #20\n- #21 The empty list needs a picture\n',
   ]);
-  // A follow-up in words is filed as a plain issue, with no milestone and no label, linked back; #20 is only linked.
+  // A follow-up in words is filed as a plain issue, with no milestone and no label, linked back to the pull request Jason kept it from (#102); #20 is only linked.
   const filed = exec.calls.filter((c) => c.startsWith('gh issue create'));
-  assert.deepEqual(filed, ['gh issue create --repo o/n --title The empty list needs a picture --body A follow-up from #12, left out of its pull request.']);
+  assert.deepEqual(filed, ['gh issue create --repo o/n --title The empty list needs a picture --body Kept by Jason from #12: https://github.com/o/n/pull/7']);
   assert.ok(exec.calls.indexOf(filed[0]) > exec.calls.findIndex((c) => c.startsWith('gh pr create')), 'filed once the pull request is open');
   assert.ok(exec.calls.some((c) => c.startsWith('gh pr edit 7 --repo o/n --body-file ')), exec.calls.join('\n'));
   assert.equal(pullRequestBody({ issues: [12], followUps: [] }), 'Reports: #12\n\n## Follow-ups\n\nNone.\n');
@@ -106,7 +106,7 @@ test("the pull request's title and the follow-ups' link are the lead issue's: th
   const exec = gh();
   handOver(w.tree, p.data, { tests: ['none'], followUps: ['The empty list needs a picture'], exec, runTest: tests() });
   assert.ok(exec.calls.some((c) => c.startsWith('gh issue view 48 --repo o/n')), exec.calls.join('\n'));
-  assert.ok(exec.calls.some((c) => c.startsWith('gh issue create') && c.endsWith('A follow-up from #48, left out of its pull request.')), exec.calls.join('\n'));
+  assert.ok(exec.calls.some((c) => c.startsWith('gh issue create') && c.endsWith('Kept by Jason from #48: https://github.com/o/n/pull/7')), exec.calls.join('\n'));
 });
 
 test('a pull request already open is kept, its body not rewritten', () => {
@@ -141,6 +141,51 @@ test('a rerun with the pull request open files no follow-up it already lists, an
   const same = gh({ open: [{ number: 5, url: 'https://github.com/o/n/pull/5', body }] });
   handOver(w.tree, p.data, { tests: ['none'], followUps: ['The empty list needs a picture'], exec: same, runTest: tests() });
   assert.equal(same.calls.some((c) => c.startsWith('gh issue create') || c.startsWith('gh pr edit')), false, same.calls.join('\n'));
+});
+
+test('what was dropped as a matter of taste is noted in the pull request and files nothing (#102)', () => {
+  const p = project();
+  const w = piece(p, 'feat/12-bills', { issues: [12] });
+  const exec = gh();
+  handOver(w.tree, p.data, { tests: ['none'], dropped: ['`rows` could be named `bills`'], exec, runTest: tests() });
+  assert.deepEqual(exec.bodies, ['Reports: #12\n\n## Follow-ups\n\nNone.\n\n## Dropped\n\n- `rows` could be named `bills`\n']);
+  assert.equal(exec.calls.some((c) => c.startsWith('gh issue create') || c.startsWith('gh pr edit')), false, exec.calls.join('\n'));
+  assert.equal(pullRequestBody({ issues: [12], dropped: ['A name'] }), 'Reports: #12\n\n## Follow-ups\n\nNone.\n\n## Dropped\n\n- A name\n');
+  assert.equal(pullRequestBody({ issues: [12] }), 'Reports: #12\n\n## Follow-ups\n\nNone.\n', 'no heading with nothing dropped');
+});
+
+test('a rerun with the pull request open notes what is newly dropped once, beside the follow-ups Jason kept since', () => {
+  const p = project();
+  const w = piece(p, 'feat/12-bills', { issues: [12] });
+  const body = 'Reports: #12\n\n## Follow-ups\n\nNone.\n\n## Dropped\n\n- A name\n';
+  const again = gh({ open: [{ number: 5, url: 'https://github.com/o/n/pull/5', body }] });
+  handOver(w.tree, p.data, { tests: ['none'], followUps: ['The empty list needs a picture'], dropped: ['A name', 'A comment\'s wording'], exec: again, runTest: tests() });
+  assert.deepEqual(again.bodies, ['Reports: #12\n\n## Follow-ups\n\n- #21 The empty list needs a picture\n\n## Dropped\n\n- A name\n- A comment\'s wording\n']);
+  assert.deepEqual(again.calls.filter((c) => c.startsWith('gh issue create')),
+    ['gh issue create --repo o/n --title The empty list needs a picture --body Kept by Jason from #12: https://github.com/o/n/pull/5']);
+  // A body with no Dropped heading gets one at its end; one that lists it all is left as it is.
+  const bare = gh({ open: [{ number: 5, url: 'https://github.com/o/n/pull/5', body: 'Reports: #12\n\n## Follow-ups\n\n- #20\n' }] });
+  handOver(w.tree, p.data, { tests: ['none'], dropped: ['A name'], exec: bare, runTest: tests() });
+  assert.deepEqual(bare.bodies, ['Reports: #12\n\n## Follow-ups\n\n- #20\n\n## Dropped\n\n- A name\n']);
+  // What Jason keeps after all leaves the dropped list.
+  const kept = gh({ open: [{ number: 5, url: 'https://github.com/o/n/pull/5', body: `${body}- A comment's wording\n` }] });
+  handOver(w.tree, p.data, { tests: ['none'], followUps: ['A name'], exec: kept, runTest: tests() });
+  assert.deepEqual(kept.bodies, ['Reports: #12\n\n## Follow-ups\n\n- #21 A name\n\n## Dropped\n\n- A comment\'s wording\n']);
+  const same = gh({ open: [{ number: 5, url: 'https://github.com/o/n/pull/5', body }] });
+  handOver(w.tree, p.data, { tests: ['none'], dropped: ['A name'], exec: same, runTest: tests() });
+  assert.equal(same.calls.some((c) => c.startsWith('gh pr edit')), false, same.calls.join('\n'));
+});
+
+test('the command line takes --dropped, and what it prints next is the one message a piece ends in, its facts kept out of chat (#98)', () => {
+  const p = project();
+  const w = piece(p, 'feat/12-bills', { issues: [12] });
+  const cli = spawnSync(process.execPath, [SCRIPT, '--test', 'none', '--dropped', 'A name', '--dry-run', '--cwd', w.tree, '--data', p.data], { encoding: 'utf8' });
+  assert.equal(cli.status, 0, cli.stderr);
+  const next = nextLines().join(' ');
+  for (const word of [/the result running/, /short list[^.]*file it or let it go/, /"Merge it" button/, /never a question in words/, /record, not for chat/, /finish\.mjs/]) {
+    assert.match(next, word);
+  }
+  assert.doesNotMatch(next, /tell (Jason|him)|in one line/i);
 });
 
 test('the hand-back names every job on the branch, ended or running, and the note lists them', () => {

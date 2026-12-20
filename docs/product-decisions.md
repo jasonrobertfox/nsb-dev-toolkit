@@ -23,3 +23,15 @@ A question put to Jason is his call (2 to 4 ideas and a pick, then wait), a go-a
 ## The side panel follows the thread's project (#104)
 
 The panel belongs to the project the thread is in: the toolkit project whose GitHub repository is the thread's own, else the one whose folder holds it. Only that project is drawn in full. A thread in no toolkit project, such as an app thread in its scratch folder, does not open the panel by itself; `/standing` still opens it there. Jason picked "follow the app project the thread is in", 2026-12-20, after the panel opened in every thread and showed projects that were not the thread's. Staying closed in a thread of no project is the Architect's default from that complaint, not his words.
+
+## Chat carries the work, not a session's own steps (#98)
+
+A work session's chat carries the drawn design, the result running, Jason's decisions and "Merge it". Its own steps (issue, branch, claim, review, pull request, merge, git) show in its title, the board and the roadmap page, and are spoken of only when one fails or collides. The rule is about a session reporting its steps, never about the topic: when Jason raises process the session talks process with him, and in the toolkit's own project process is the work. #21 said this in words alone and the lines grew back, so a test fails any page, skill or section a builder reads that tells it to speak to Jason without naming a failure, a collision or his own asking. Decided with Jason, 2026-12-20, option A.
+
+## A builder fixes what is broken and files only what Jason keeps (#102)
+
+Of 40 pull requests merged from 2026-12-17, 21 follow-ups were filed without asking and 15 stayed open. What a builder finds is now one of three: broken in what the piece touches or ships, it is fixed in the piece; a matter of taste that changes nothing in how it works, it is dropped and noted in the pull request (`hand-over.mjs --dropped`); worth a talk (an edge case, an idea, a bigger problem elsewhere), it is put to Jason once, at the end, as a short list he answers "file it" or "let it go". No session files an issue by itself: `--follow-up` files only what he kept, what he leaves unanswered at his merge is let go, and the same holds for `/code-review` findings and the Architect's release. The follow-ups already open get one keep-or-close from him, brought once by each project's Architect. A piece ends in one message: the result running, that short list, and "Merge it". Decided with Jason, 2026-12-20.
+
+## The values every rule serves (#102)
+
+One flat list, never grouped, at the top of `STANDARD.md` and in the section every project's `CLAUDE.md` and `AGENTS.md` carries, so every session reads it. A rule that serves none of them goes. Jason's final list, 2026-12-20, in his words: fail fast is better than over-optimizing; be thorough, do the right thing, not the easy thing; keep things simple; product first, avoid metawork; leave less than you found: a piece shrinks the pile; fix the pattern: everywhere it occurs, once; finish or say no: nothing parked half done.

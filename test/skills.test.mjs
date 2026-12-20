@@ -50,15 +50,17 @@ function frontmatter(text) {
   return fields;
 }
 
-test('a builder reads at most 3,150 words of the toolkit, half of the 6,303 a work session read before', () => {
+test('a builder reads at most 3,550 words of the toolkit, of the 6,303 a work session read before', () => {
+  // 3,150 until the values led the standard and the section (#102), with the rules on chat and on what a builder finds (#98).
   // start-work.mjs prints no brief: a builder reads the pages and the hand-over skill.
   const reading = [read('STANDARD.md'), read('BUILDER.md'), read(SECTION), read('skills/hand-over/SKILL.md')];
   const total = reading.reduce((sum, text) => sum + words(text), 0);
-  assert.ok(total <= 3150, `a builder reads ${total} words`);
+  assert.ok(total <= 3550, `a builder reads ${total} words`);
 });
 
 test('each page and skill stays under its cap', () => {
-  const caps = { 'STANDARD.md': 70, 'BUILDER.md': 55, 'ARCHITECT.md': 35, [SECTION]: 20 };
+  // The standard and the section each grew by the values list (#102).
+  const caps = { 'STANDARD.md': 85, 'BUILDER.md': 55, 'ARCHITECT.md': 35, [SECTION]: 30 };
   for (const [file, cap] of Object.entries(caps)) assert.ok(lines(read(file)) <= cap, `${file} is over ${cap} lines`);
   for (const name of SKILLS) {
     const cap = { adopt: 45, architect: 50 }[name] ?? 40;
@@ -114,7 +116,9 @@ test('each rule lives in one place', () => {
     'the local check covers the production build and its checks': /commands\.check[^\n]*production build[^\n]*checks/i,
     'finish what you find (D16)': /not a fence/i,
     'a builder starts its own dev servers (D26)': /starts? (its|your) own dev servers?/i,
-    'a leftover filed as a follow-up without asking': /filed as a follow-up[^\n]*without asking/i,
+    'nothing found is filed by yourself (#102)': /none is filed by yourself/i,
+    'only what Jason keeps is filed (#102)': /only what he keeps is filed/i,
+    'a session never reports its own steps (#98)': /never reports its own steps/i,
     'what a sweep may remove': /never unmerged work/i,
     'stage files by their paths': /by (its|their) paths?/i,
     'dependency work': /files an issue in that (repo|project)/i,
@@ -215,7 +219,7 @@ test('the standard is one way: two kinds of session, no release role, the guard 
 
 test('a work session starts from the issue, in a worktree, and never needs the Architect', () => {
   const page = read('BUILDER.md');
-  assert.match(page, /open and closed issues[^\n]*Jason's words[^\n]*number in one line before any work/);
+  assert.match(page, /open and closed issues[^\n]*Jason's words\./);
   assert.match(page, /main checkout[^\n]*worktree on `develop` before your first edit/);
   assert.match(page, /never needed[^\n]*never send Jason to it/);
   const skill = read('skills/start-feature/SKILL.md');
@@ -231,8 +235,10 @@ test('a work session starts from the issue, in a worktree, and never needs the A
 test('the hand-over reviews the branch, opens the pull request, and Jason merges with the Merge it button or his "merge it"', () => {
   const text = read('skills/hand-over/SKILL.md');
   assert.match(text, /--follow-up "<words>\|#<n>"/);
-  assert.match(text, /files each follow-up in words as a plain issue/);
-  for (const word of [/each thing you found and did not finish is a `--follow-up`/, /`\/code-review <your branch>`/, /hand-over\.mjs" --test/, /Review only/,
+  // #102: taste is dropped and noted; only what Jason kept is filed.
+  assert.match(text, /--dropped "<words>"/);
+  assert.match(text, /`--follow-up` is only for what Jason kept[^\n]*files words as a plain issue/);
+  for (const word of [/`\/code-review <your branch>`/, /hand-over\.mjs" --test/, /Review only/,
     /Decision needed/, /auto-archive/, /"merge it"/, /finish\.mjs" --cwd/, /Codex/, /never a plain push/,
     // The app tracks the branch's first name, so a renamed branch's pull request is bound for the app to watch it (#83).
     /bind the printed pull request where the app's pull-request status names none/,
@@ -450,8 +456,7 @@ test('both tracked sections send filing, pickup and follow-ups through the same 
 });
 
 test('search for the existing follow-up before hand-over can file it', () => {
-  const steps = read('skills/hand-over/SKILL.md').split('hand-over.mjs" --test')[0];
-  assert.match(steps, /search[^\n]*#<n>/i);
+  assert.match(read('skills/hand-over/SKILL.md'), /`--follow-up`[^\n]*search[^\n]*#<n>/i);
 });
 
 test('nothing names the app\'s Merge button: it needs GitHub auto-merge, which no project has, so the merge is finish.mjs (#90)', () => {
@@ -464,4 +469,110 @@ test('nothing names the app\'s Merge button: it needs GitHub auto-merge, which n
   };
   for (const root of roots) if (existsSync(root)) walk(root);
   assert.deepEqual(found, []);
+});
+
+// #98: a work session keeps its own steps out of chat. #21 tried it with words alone and the lines grew
+// back, so the sign is checked: no sentence a builder reads tells it to speak to Jason, unless the
+// sentence itself names a failure, a collision or Jason's own asking.
+
+/** What a work session reads as its rules while it builds a feature. */
+const BUILDER_READS = ['STANDARD.md', 'BUILDER.md', 'skills/start-feature/SKILL.md', 'skills/hand-over/SKILL.md', SECTION, 'templates/agents-md-section.md'];
+/** A telling: the verb as an order (at a sentence's start, or after a comma, a colon, "and", "then" or "or"). To "say no" is to decline, not to report. */
+const TELLS = /(^|[,;:]\s+|\b(?:and|then|or)\s+)(?:then\s+)?(says?(?! no\b)|tells?|informs?|announces?|mentions?)\b/i;
+/** What lets a session speak of a step: it failed or collides, or Jason raised it himself. */
+const LETS = /\b(fails?|failed|cannot|can't|could not|collides?|conflicts?|not clean|stops?|stopped|refuses?|with none|told|raises?)\b/i;
+/** The sentences of `text` that tell a session to report, with nothing that lets it. */
+const reports = (text) => text.split(/\r?\n/).flatMap((line) => line.replace(/^\s*(?:[-*]|\d+\.)\s+/, '').split(/(?<=[.!?])\s+/))
+  .map((sentence) => sentence.trim()).filter((sentence) => {
+    const tells = TELLS.exec(sentence);
+    // What lets it comes before the telling: a word after it is no condition.
+    return tells && !LETS.test(sentence.slice(0, tells.index));
+  });
+
+test('no page, skill or section a work session reads tells it to report a process step (#98)', () => {
+  // The sign catches the lines that were there, and lets a failure, a collision and Jason's own asking through.
+  for (const was of ['Say its number in one line before any work.', 'Set the title, and tell Jason in one line what it says is under way, if anything.',
+    'It merges and runs the after-steps. Tell him in one line.', 'Decide those and say so in a line.', 'Name the branch, then say in one line what else touches the same paths.',
+    'Say the branch name in one line, and it never stops there.']) {
+    assert.equal(reports(was).length, 1, was);
+  }
+  for (const fine of ['If getting current is not clean, stop and tell Jason.', 'Told "release", say in one line that a release runs from the Architect\'s session.',
+    'Work under way on the same paths collides: tell Jason.', 'Do what it says and run it again.', 'Commits as `STANDARD.md` says.',
+    'Finish or say no: nothing parked half done']) {
+    assert.deepEqual(reports(fine), [], fine);
+  }
+  for (const file of BUILDER_READS) assert.deepEqual(reports(read(file)), [], `${file} tells a builder to report a step`);
+});
+
+test('chat carries the work: a session never reports its own steps, and talks process when Jason raises it (#98)', () => {
+  const standard = read('STANDARD.md').split('## Working with Jason')[1].split('\n## ')[0];
+  assert.match(standard, /never reports its own steps \(issue, branch, claim, review, pull request, merge, git\)/);
+  assert.match(standard, /its title, the board and the roadmap page/);
+  assert.match(standard, /only when it fails or collides/);
+  assert.match(standard, /When Jason raises process, it talks process with him/);
+  assert.match(standard, /In the toolkit's own project, process is the work/);
+  for (const file of [SECTION, 'templates/agents-md-section.md']) {
+    assert.match(read(file), /Never report your own steps[^\n]*unless one fails or collides, or Jason raises process/, file);
+  }
+  const start = read('skills/start-feature/SKILL.md');
+  assert.match(start, /touches the same paths[^\n]*collides: tell Jason/);
+  assert.doesNotMatch(start, /in one line/);
+  const handOver = read('skills/hand-over/SKILL.md');
+  assert.match(handOver, /one message, with nothing about your own steps/);
+  assert.doesNotMatch(handOver, /in one line/);
+  // The Architect speaks only when something waits on Jason or would collide: its catch-up on merges is silent too.
+  assert.doesNotMatch(read('skills/architect/SKILL.md'), /say in one line what it did/);
+});
+
+test('what a builder finds is fixed, dropped or put to Jason once, and no session files an issue by itself (#102)', () => {
+  const page = read('BUILDER.md');
+  assert.match(page, /Broken, in what the piece touches or ships[^\n]*fix it here[^\n]*not done until it works/);
+  assert.match(page, /matter of taste[^\n]*drop it, noted in the pull request[^\n]*--dropped/);
+  assert.match(page, /changes how something works for someone is broken, not taste/);
+  assert.match(page, /Worth a talk[^\n]*edge case[^\n]*idea[^\n]*bigger problem elsewhere[^\n]*never added to this piece/);
+  assert.match(page, /one message[^\n]*result running[^\n]*short list[^\n]*file it or let it go[^\n]*"Merge it"/);
+  const standard = read('STANDARD.md');
+  assert.match(standard, /only what he keeps is filed[^\n]*never a reopen, never a sub-issue/);
+  assert.match(standard, /backlog holds only what he will pick back up/);
+  for (const file of RULE_FILES) {
+    assert.doesNotMatch(read(file), /without asking|File each new part|becomes a (new|follow-up) issue|Leftovers and side fixes|file others via|the rest is filed|Link each leftover/i, file);
+  }
+  const skill = read('skills/hand-over/SKILL.md');
+  assert.match(skill, /fix what is broken[^\n]*taste is a `--dropped`/);
+  assert.match(skill, /short numbered list[^\n]*"file it" or "let it go"/);
+  assert.match(skill, /What he keeps[^\n]*`--follow-up`[^\n]*leaves unanswered[^\n]*let go/);
+  for (const file of [SECTION, 'templates/agents-md-section.md']) {
+    assert.match(read(file), /Fix what is broken in what your piece touches or ships[^\n]*file only what he keeps/, file);
+  }
+});
+
+test('the Architect files nothing by itself either: a release\'s findings go on one list, and old follow-ups get one keep-or-close (#102)', () => {
+  const page = read('ARCHITECT.md');
+  assert.match(page, /filed only on Jason's word/);
+  assert.match(page, /What is broken is fixed by a work session before the ship/);
+  assert.match(page, /short list[^\n]*file or let go/);
+  assert.match(page, /"A follow-up from"[^\n]*once[^\n]*keep or close/);
+  const skill = read('skills/architect/SKILL.md');
+  // Only an issue that starts with the old sentence: one that quotes it, as #102 does, is no follow-up.
+  assert.match(skill, /gh issue list --repo <repo> --state open --search "left out of its pull request in:body"[^\n]*startswith\("A follow-up from #"\)/);
+  assert.match(skill, /keep or close[^\n]*`\/devkit:ask`/);
+  assert.match(skill, /gh issue close <n> --repo <repo> --reason "not planned"/);
+  assert.match(skill, /Ship it\?"[^\n]*list[^\n]*file only what he keeps/);
+});
+
+test('the values lead the standard as one flat list, and both sections carry the same list (#102)', () => {
+  const first = read('STANDARD.md').replace(/\r\n/g, '\n').split(/\n## /)[1];
+  assert.match(first, /^Values\n/, 'the first section of the standard');
+  assert.match(first, /one that serves none goes/);
+  const values = first.split('\n').filter((l) => l.startsWith('- '));
+  assert.ok(values.length >= 3 && values.length <= 9, `${values.length} values`);
+  // Flat: one level, no groups, no headings inside, no labels in bold.
+  assert.doesNotMatch(first, /^[ \t]+[-*] |^#{3,} |\*\*/m);
+  for (const file of [SECTION, 'templates/agents-md-section.md']) {
+    const section = read(file).replace(/\r\n/g, '\n');
+    const at = section.indexOf(values[0]);
+    assert.ok(at > 0, `${file} lacks the values`);
+    assert.equal(section.slice(at, at + values.join('\n').length), values.join('\n'), `${file} carries the values as the standard lists them`);
+    assert.ok(at < section.indexOf('- Only a request to change'), `${file}: the values come before the rules`);
+  }
 });

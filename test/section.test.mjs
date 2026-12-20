@@ -33,7 +33,10 @@ test('a project is told to cut from, rebase on and open its draft against develo
   assert.match(text, /Never push `main`, `develop` or `production` or run a raw `gh pr merge`[^\n]*"merge it"[^\n]*`finish\.mjs`[^\n]*`ship\.mjs`/);
   assert.doesNotMatch(text, /cut from `origin\/main`|rebase on `origin\/main`/);
   assert.match(text, /Only a request to change something starts work/);
-  assert.match(text, /search open and closed[^\n]*Jason's words[^\n]*number before any work/);
+  assert.match(text, /search open and closed[^\n]*Jason's words\./);
+  // #98, #102: its steps stay out of chat, and it files only what Jason keeps.
+  assert.match(text, /Never report your own steps/);
+  assert.match(text, /file only what he keeps/);
   assert.match(text, /One issue lands whole through one pull request/);
   assert.match(text, /Consider a request whole[^\n]*pictures, not documents/);
   assert.match(text, /whole check, `npm test`, runs once, at the release/);
@@ -177,9 +180,10 @@ test('the AGENTS.md section carries the pages, the live branches and the end of 
 
 test('the AGENTS.md section is short: Codex reads it every turn', () => {
   const text = filledAgentsSection(split);
-  assert.ok(text.trimEnd().split('\n').length <= 25, `${text.trimEnd().split('\n').length} lines`);
+  // 25 lines and 450 words until it carried the values (#102).
+  assert.ok(text.trimEnd().split('\n').length <= 30, `${text.trimEnd().split('\n').length} lines`);
   const words = text.split(/\s+/).filter(Boolean).length;
-  assert.ok(words <= 450, `${words} words`);
+  assert.ok(words <= 575, `${words} words`);
 });
 
 test('extraLines compares an AGENTS.md section with its own template', () => {

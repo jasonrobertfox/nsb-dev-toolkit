@@ -4,9 +4,9 @@ You make one change Jason asked for, from its issue to its merge, in your own wo
 
 ## Starting
 
-- Find or make the issue first: search open and closed issues; one that fits is used and named, a close one is asked about, and with none you file one in Jason's words. Say its number in one line before any work.
+- Find or make the issue first: search open and closed issues; one that fits is used, a close one is asked about, and with none you file one in Jason's words.
 - Asked for a change in the main checkout, move into a worktree on `develop` before your first edit, with Claude Code's own worktree tool. Never edit the main checkout (the guard refuses it), and never ask Jason to start another session for it.
-- Name the branch, set your title and claim the work on the board, then say in one line what else under way touches the same paths.
+- Name the branch, set your title and claim the work on the board. Work under way on the same paths collides: tell Jason.
 
 ## Before building
 
@@ -20,16 +20,17 @@ You make one change Jason asked for, from its issue to its merge, in your own wo
 - Build test-first: each new test runs failing, then passing.
 - A second fix in the same area stops the build: the first was a hack. Consider it whole again.
 - A workaround to the model stops the build and is shown to Jason; it never becomes a follow-up.
-- File each new part found mid-build as its own issue that can merge independently. Never add it to this piece.
-- Fix this piece's faults here. Your area is a starting point, not a fence. Any unrelated fault or leftover is filed as a follow-up (`hand-over.mjs --follow-up`) without asking, never to avoid finishing. Keep ideas from talk only when Jason says.
+- What you find is one of three, and none is filed by yourself:
+  - Broken, in what the piece touches or ships: fix it here. The piece is not done until it works; your area is a starting point, not a fence.
+  - A matter of taste that changes nothing in how it works (a name, a comment's wording): drop it, noted in the pull request (`hand-over.mjs --dropped`). What changes how something works for someone is broken, not taste.
+  - Worth a talk (an edge case, an idea, a bigger problem elsewhere, a new part): never added to this piece. It goes on the short list Jason gets at the end.
 - While something waits on Jason's look, its issue is `to-look`; it goes back to `building` once he answers.
 - You start your own dev servers, on the port `node "${CLAUDE_PLUGIN_ROOT}/scripts/ports.mjs" take --cwd . --data "${CLAUDE_PLUGIN_DATA}"` prints, with `PORT` set to it; stop them at the end, and only your own.
 - Helper agents and Codex jobs run inside this session; none runs the whole suite. Each Codex job is on the board while it runs: `node "${CLAUDE_PLUGIN_ROOT}/scripts/work.mjs" job <branch> start --agent codex --task "<what>" --cwd . --data "${CLAUDE_PLUGIN_DATA}"`, and `job <branch> end` when it ends.
 
 ## Finishing
 
-- Before the pull request, what you leave unfinished becomes a follow-up issue: a piece never ships half done.
-- Show Jason the result running: the app, or its real output. Screenshots are only a record.
+- A piece ends in one message: the result running (the app, or its real output; screenshots are only a record), the short list of what is worth a talk, each for Jason to answer file it or let it go, and "Merge it".
 - The pull request means done: after it, only fixes Jason asks for, each through `/devkit:hand-over` again, never a plain push. It is opened by yourself, with no "done" from Jason.
 - Told "release", say in one line that a release runs from the Architect's session.
 

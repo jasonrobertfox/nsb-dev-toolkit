@@ -7,17 +7,19 @@
 // tests once, or with no --test the project's commands.related on the files
 // the branch changed; push the branch; open its pull request against the project's
 // develop (main for a patch, as a draft: ship.mjs --branch ships it), or keep the one already open; mark it
-// handed over on the board; once the pull request is open, file each
-// follow-up said in words as a plain issue (no milestone, no label) unless it
-// lists it already, and list it there by number,
+// handed over on the board; note in the pull request what the builder dropped
+// as a matter of taste; once the pull request is open, file each follow-up
+// Jason kept, said in words, as a plain issue (no milestone, no label) unless
+// it lists it already, and list it there by number,
 // set its issues to `to-look` (it waits on Jason's
 // look and his merge: the "Merge it" button or his "merge it", and finish.mjs), and print the pull
 // request and the facts. It stops, having pushed nothing, at the first thing
 // that is not right before the push. A project with no develop is refused:
 // refresh.mjs --pr makes it.
 // Usage: node hand-over.mjs [--test "<command>" …] [--base <branch>] [--title "<title>"]
-//        [--walkthrough <url>] [--follow-up "<text or #n>" …] [--dry-run] --cwd <worktree> --data <dir>
-//        (--test none for a change no test covers; no --test runs commands.related)
+//        [--walkthrough <url>] [--dropped "<text>" …] [--follow-up "<text or #n>" …] [--dry-run] --cwd <worktree> --data <dir>
+//        (--test none for a change no test covers; no --test runs commands.related;
+//        --follow-up only for what Jason kept: a builder files nothing by itself)
 
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -50,37 +52,41 @@ export function uncommittedWork(git) {
   return git('status', '--porcelain').split(/\r?\n/).filter((line) => line && !SCRATCH.test(line));
 }
 
+/** The headings of a pull request body's two lists: the follow-ups Jason kept, and what the builder dropped as taste. */
+const FOLLOW_UPS = '## Follow-ups';
+const DROPPED = '## Dropped';
+
 /**
  * A pull request's body: one `Reports: #n` line per issue, for a patch the
- * line saying how it ships, the walkthrough link when there is one, and the
- * follow-ups, one line each ("None." when there are none).
- * @param {{ issues: number[], walkthrough?: string | null, followUps?: string[], patch?: boolean }} input
+ * line saying how it ships, the walkthrough link when there is one, the
+ * follow-ups Jason kept, one line each ("None." when there are none), and
+ * what the builder dropped as a matter of taste, when there is any.
+ * @param {{ issues: number[], walkthrough?: string | null, followUps?: string[], dropped?: string[], patch?: boolean }} input
  * @returns {string}
  */
-export function pullRequestBody({ issues, walkthrough, followUps = [], patch = false }) {
+export function pullRequestBody({ issues, walkthrough, followUps = [], dropped = [], patch = false }) {
   return [
     ...issues.map((n) => `Reports: #${n}`),
     '',
     ...(patch ? ["Ships with ship.mjs --branch on Jason's yes.", ''] : []),
     ...(walkthrough ? [`Walkthrough: ${walkthrough}`, ''] : []),
-    '## Follow-ups',
+    FOLLOW_UPS,
     '',
     ...(followUps.length ? followUps.map((f) => `- ${f}`) : ['None.']),
     '',
+    ...(dropped.length ? [DROPPED, '', ...dropped.map((d) => `- ${d}`), ''] : []),
   ].join('\n');
 }
 
-/** The follow-ups section's heading in a pull request's body. */
-const FOLLOW_UPS = /^## Follow-ups\s*$/;
-
 /**
- * The follow-ups a pull request's body lists, one per `- ` line under its `## Follow-ups` heading.
+ * What a pull request's body lists under `heading`, one per `- ` line.
  * @param {string | null | undefined} body
+ * @param {string} heading
  * @returns {string[]}
  */
-export function listedFollowUps(body) {
+function listedUnder(body, heading) {
   const lines = String(body ?? '').replace(/\r\n/g, '\n').split('\n');
-  const at = lines.findIndex((line) => FOLLOW_UPS.test(line));
+  const at = lines.findIndex((line) => line.trimEnd() === heading);
   if (at < 0) return [];
   const listed = [];
   for (const line of lines.slice(at + 1)) {
@@ -92,15 +98,16 @@ export function listedFollowUps(body) {
 }
 
 /**
- * The body with its follow-ups section listing `followUps`, the rest kept as it is.
+ * The body with the section under `heading` listing `items`, the rest kept as it is.
  * @param {string} body
- * @param {string[]} followUps
+ * @param {string} heading
+ * @param {string[]} items
  * @returns {string}
  */
-export function withFollowUps(body, followUps) {
+function withListUnder(body, heading, items) {
   const lines = String(body ?? '').replace(/\r\n/g, '\n').replace(/\n+$/, '').split('\n');
-  const section = ['## Follow-ups', '', ...(followUps.length ? followUps.map((f) => `- ${f}`) : ['None.'])];
-  const at = lines.findIndex((line) => FOLLOW_UPS.test(line));
+  const section = [heading, '', ...(items.length ? items.map((f) => `- ${f}`) : ['None.'])];
+  const at = lines.findIndex((line) => line.trimEnd() === heading);
   if (at < 0) return [...lines, '', ...section, ''].join('\n');
   const next = lines.findIndex((line, i) => i > at && /^#{1,2} /.test(line));
   const rest = next < 0 ? [] : ['', ...lines.slice(next)];
@@ -132,16 +139,17 @@ function pullRequest({ repo, base, branch, title, body, draft, exec }) {
 }
 
 /**
- * A follow-up as its pull request lists it: `#n` alone links an issue that
- * exists; words are filed as a plain issue in the project (no milestone, no
- * label: Jason places it), linked back to `lead`, and listed as `#n <words>`.
+ * A follow-up Jason kept, as its pull request lists it: `#n` alone links an
+ * issue that exists; words are filed as a plain issue in the project (no
+ * milestone, no label: Jason places it), linked back to `lead` and the pull
+ * request he kept it from, and listed as `#n <words>`.
  * An issue that cannot be filed is a problem, and the words are listed as they are.
  */
-function fileFollowUp(repo, text, lead, exec, problems) {
+function fileFollowUp(repo, text, lead, pr, exec, problems) {
   const words = String(text).trim();
   if (/^#\d+$/.test(words)) return words;
   try {
-    const url = exec('gh', ['issue', 'create', '--repo', repo, '--title', words, '--body', `A follow-up from #${lead}, left out of its pull request.`]);
+    const url = exec('gh', ['issue', 'create', '--repo', repo, '--title', words, '--body', `Kept by Jason from #${lead}${pr.url ? `: ${pr.url}` : '.'}`]);
     const n = /\/issues\/(\d+)\s*$/.exec(url.trim())?.[1];
     if (!n) throw new Error(`gh issue create gave no issue number: ${url.trim()}`);
     return `#${n} ${words}`;
@@ -152,18 +160,24 @@ function fileFollowUp(repo, text, lead, exec, problems) {
 }
 
 /**
- * List the follow-ups in the open pull request `pr`, filing each in words
- * that it does not already list as filed (`#n <words>`), so a rerun files
- * none twice; its body is rewritten only when something is new.
+ * List in the open pull request `pr` the follow-ups Jason kept, filing each
+ * in words that it does not already list as filed (`#n <words>`), so a rerun
+ * files none twice, and what was dropped that it does not list yet; its body
+ * is rewritten only when something is new.
  */
-function listFollowUps(repo, pr, followUps, lead, exec, problems) {
-  const listed = listedFollowUps(pr.body);
+function listInPullRequest(repo, pr, followUps, dropped, lead, exec, problems) {
+  const listed = listedUnder(pr.body, FOLLOW_UPS);
+  const was = listedUnder(pr.body, DROPPED);
+  // What Jason keeps after all is a follow-up, no longer dropped.
+  const kept = new Set(followUps.map((f) => String(f).trim()));
+  const noted = was.filter((d) => !kept.has(d));
+  const fresh = dropped.filter((d) => !noted.includes(d) && !kept.has(d));
   let changed = false;
   for (const text of followUps) {
     const words = String(text).trim();
     if (!words) continue;
     if (/^#\d+$/.test(words) ? listed.includes(words) : listed.some((item) => item.replace(/^#\d+ /, '') === words && item !== words)) continue;
-    const item = fileFollowUp(repo, words, lead, exec, problems);
+    const item = fileFollowUp(repo, words, lead, pr, exec, problems);
     const unfiled = listed.indexOf(words);
     if (unfiled >= 0) {
       if (item === words) continue;
@@ -171,11 +185,13 @@ function listFollowUps(repo, pr, followUps, lead, exec, problems) {
     } else listed.push(item);
     changed = true;
   }
-  if (!changed) return;
+  if (!changed && !fresh.length && noted.length === was.length) return;
+  let body = changed ? withListUnder(pr.body, FOLLOW_UPS, listed) : pr.body;
+  if (fresh.length || noted.length !== was.length) body = withListUnder(body, DROPPED, [...noted, ...fresh]);
   try {
-    withBodyFile(withFollowUps(pr.body, listed), (file) => exec('gh', ['pr', 'edit', String(pr.number ?? pr.url), '--repo', repo, '--body-file', file]));
+    withBodyFile(body, (file) => exec('gh', ['pr', 'edit', String(pr.number ?? pr.url), '--repo', repo, '--body-file', file]));
   } catch (err) {
-    problems.push(`could not list the follow-ups in ${pr.url} (${err.message.split('\n')[0]}): add them by hand: ${listed.join('; ')}`);
+    problems.push(`could not list the follow-ups and what was dropped in ${pr.url} (${err.message.split('\n')[0]}): add them by hand: ${[...listed, ...fresh].join('; ')}`);
   }
 }
 
@@ -240,11 +256,12 @@ function shellTest(command, cwd, related) {
  * after it, only when its pull request cannot be opened.
  * @param {string} projectDir the piece's worktree
  * @param {string} dataDir
- * @param {{ tests: string[], base?: string, title?: string, walkthrough?: string, followUps?: string[], dryRun?: boolean, exec?: Exec,
+ * @param {{ tests: string[], base?: string, title?: string, walkthrough?: string, followUps?: string[], dropped?: string[], dryRun?: boolean, exec?: Exec,
  *   runTest?: (command: string, cwd: string, related?: ReturnType<typeof relatedShell>) => { ok: boolean } }} opts
  *   `tests` are the commands for the tests of what the session touched, each run once; `['none']` runs none;
  *   none given runs the project's `commands.related` on the files the branch changed.
- *   `title` is the pull request's, the lead issue's title when not given.
+ *   `title` is the pull request's, the lead issue's title when not given. `followUps` are only what Jason kept;
+ *   `dropped` what the builder dropped as a matter of taste, noted in the pull request and never filed.
  * @returns {{ branch: string, base: string, patch: boolean, kind: string, issues: number[], merged: boolean,
  *   commits: { sha: string, subject: string }[], design: string[], plan: string[], tests: string[],
  *   pullRequest: { number: number | null, url: string, opened: boolean } | null,
@@ -253,7 +270,7 @@ function shellTest(command, cwd, related) {
  *   `jobs` are every job the board has for the branch, ended or running: work handed to another agent, such as Codex.
  */
 export function handOver(projectDir, dataDir, {
-  tests = [], base, title, walkthrough, followUps = [], dryRun = false, exec = run, runTest = shellTest,
+  tests = [], base, title, walkthrough, followUps = [], dropped = [], dryRun = false, exec = run, runTest = shellTest,
 }) {
   const git = (...args) => exec('git', args, { cwd: projectDir });
   const top = git('rev-parse', '--show-toplevel');
@@ -353,18 +370,19 @@ export function handOver(projectDir, dataDir, {
   const issues = [...new Set([...answers, ...commits.flatMap((c) => reportedIssues(c.body))])].sort((a, b) => a - b);
   // The lead issue: the board entry's first, else the branch name's number; the pull request is titled after it.
   const lead = answers[0] ?? issues[0];
+  const taste = [...new Set(dropped.map((d) => String(d).trim()).filter(Boolean))];
   let pr;
   try {
     const named = title ?? exec('gh', ['issue', 'view', String(lead), '--repo', repo, '--json', 'title', '--jq', '.title']);
     // A patch's is a draft: finish.mjs refuses it, and ship.mjs --branch ships it.
     pr = pullRequest({
-      repo, base: patch ? branches.main : baseName(branches), branch, title: named, body: pullRequestBody({ issues, walkthrough, patch }), draft: patch, exec,
+      repo, base: patch ? branches.main : baseName(branches), branch, title: named, body: pullRequestBody({ issues, walkthrough, dropped: taste, patch }), draft: patch, exec,
     });
   } catch (err) {
     throw new Error(`${branch} is pushed, but its pull request could not be opened (${err.message.split('\n')[0]}): run this again`);
   }
   // Filed only once the pull request is open, so a rerun after a failed open files nothing twice.
-  listFollowUps(repo, pr, followUps, lead, exec, facts.problems);
+  listInPullRequest(repo, pr, followUps, taste, lead, exec, facts.problems);
   const { body: _body, ...opened } = pr;
   try {
     setState(dataDir, repo, branch, 'handed-over');
@@ -419,16 +437,30 @@ export function noteLines(done) {
   return lines;
 }
 
+/**
+ * What the session does next, printed above the facts: the one message a
+ * piece ends in. The facts are the record, never chat (#98).
+ * @returns {string[]}
+ */
+export function nextLines() {
+  return [
+    'End this turn in one message: the result running, the short list of what is worth a talk, each for Jason to answer file it or let it go, '
+      + 'and a "Merge it" button (in the app, a wrap_up reply button), never a question in words.',
+    'On his "merge it" this session runs finish.mjs. A fix after it is handed over again. The facts below are the record, not for chat:',
+  ];
+}
+
 function parse(argv) {
-  const flags = { test: [], followUp: [] };
+  const flags = { test: [], followUp: [], dropped: [] };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--dry-run') flags.dryRun = true;
-    else if (['--test', '--base', '--title', '--walkthrough', '--follow-up', '--cwd', '--data'].includes(arg)) {
+    else if (['--test', '--base', '--title', '--walkthrough', '--follow-up', '--dropped', '--cwd', '--data'].includes(arg)) {
       const v = argv[i + 1];
       if (v === undefined || v.startsWith('--')) throw new Error(`${arg} needs a value`);
       if (arg === '--test') flags.test.push(v);
       else if (arg === '--follow-up') flags.followUp.push(v);
+      else if (arg === '--dropped') flags.dropped.push(v);
       else flags[arg.slice(2)] = v;
       i += 1;
     } else throw new Error(`"${arg}" is not an option`);
@@ -440,7 +472,8 @@ function parse(argv) {
 function main(argv) {
   const flags = parse(argv);
   const done = handOver(flags.cwd ?? process.cwd(), flags.data, {
-    tests: flags.test, base: flags.base, title: flags.title, walkthrough: flags.walkthrough, followUps: flags.followUp, dryRun: flags.dryRun,
+    tests: flags.test, base: flags.base, title: flags.title, walkthrough: flags.walkthrough, followUps: flags.followUp, dropped: flags.dropped,
+    dryRun: flags.dryRun,
   });
   if (flags.dryRun) {
     console.log(`Would bring ${done.branch} up to origin/${done.base}${done.patch ? ' (a patch)' : ''} (a rebase while it has never been pushed, else a merge), `
@@ -449,8 +482,7 @@ function main(argv) {
   }
   const pr = done.pullRequest;
   console.log(`${done.branch} is handed over: its pull request is ${pr.url}${pr.opened ? '' : ' (already open)'}.`);
-  console.log('It waits on Jason\'s look and his "merge it": end this turn with a "Merge it" button (in the app, a wrap_up reply button), '
-    + 'never a question in words; on his "merge it" this session runs finish.mjs. A fix after it is handed over again. The facts:');
+  for (const line of nextLines()) console.log(line);
   for (const line of noteLines(done)) console.log(`  ${line}`);
   for (const problem of done.problems) console.error(problem);
 }
