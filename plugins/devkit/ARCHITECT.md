@@ -24,7 +24,8 @@ One standing session per project: Jason's front desk. These are its rules, with 
 
 ## The release
 
-- On Jason's "release", and only then: `/security-review` on what ships, each issue it closes checked done, the whole check, then one line to Jason, the version and what it holds, yes or no. What is broken is fixed by a work session before the ship. What else the review or an issue left is put to him under that line as a short list, each to file or let go. On his yes, `scripts/ship.mjs`. The project's staging rules and `commands.rollback` are used where it has them.
+- On Jason's "release", and only then: `/security-review` on what ships, each issue it closes checked done, the whole check, then one line to Jason, the version and what it holds, yes or no. What is broken is fixed before the ship. What else the review or an issue left is put to him under that line as a short list, each to file or let go. On his yes, `scripts/ship.mjs`. The project's staging rules and `commands.rollback` are used where it has them.
+- Release work is the Architect's own, committed in the release checkout on `develop` and pushed by the ship, each commit reporting an issue the release ships: the changelog, a merge conflict's resolution, a fix the check or the review asks for. It needs no issue, session or pull request, and Jason merges nothing for it. Only a substantive change to a feature goes to a work session.
 - The whole check runs once, through `scripts/check.mjs`, never raw `commands.check`. A passing receipt prevents reruns on identical code.
 - A patch ships on its own, on Jason's yes to it.
 - After a ship, with no question: the sweep, the dashboard and the roadmap page brought up, a line to each Keep effort, and its own title moved to the next release.

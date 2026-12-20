@@ -545,7 +545,10 @@ test('what a builder finds is fixed, dropped or put to Jason once, and no sessio
 test('the Architect files nothing by itself either: a release\'s findings go on one list, and old follow-ups get one keep-or-close (#102)', () => {
   const page = read('ARCHITECT.md');
   assert.match(page, /filed only on Jason's word/);
-  assert.match(page, /What is broken is fixed by a work session before the ship/);
+  assert.match(page, /What is broken is fixed before the ship/);
+  // Jason, 2026-12-20: release work happens on develop in the Architect's session, with nothing extra for him to merge.
+  assert.match(page, /Release work is the Architect's own, committed in the release checkout on `develop`[^\n]*Jason merges nothing for it[^\n]*substantive change to a feature goes to a work session/);
+  assert.match(read('skills/architect/SKILL.md'), /`CHANGELOG\.md` and commit it in the release checkout/);
   assert.match(page, /short list[^\n]*file or let go/);
   assert.match(page, /"A follow-up from"[^\n]*once[^\n]*keep or close/);
   const skill = read('skills/architect/SKILL.md');
