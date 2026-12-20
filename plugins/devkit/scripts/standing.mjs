@@ -351,8 +351,9 @@ export async function main(argv, opts = {}) {
     return;
   }
   // The text form is the dashboard's, for this one project.
-  const { renderText, gatherNeedsYou } = await import('./dashboard.mjs');
-  const projects = [s];
+  const { renderText, gatherNeedsYou, buildersOf } = await import('./dashboard.mjs');
+  // Its board's sessions, so a look waiting on him names the one holding its Merge button.
+  const projects = [{ ...s, builders: buildersOf(dataDir, s) }];
   out(renderText({ root: projectDir, at: s.readAt, projects, needsYou: gatherNeedsYou(projects) }));
 }
 
