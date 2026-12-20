@@ -213,7 +213,7 @@ const CHECKS = [
           // Read where refresh reads it: a key a refresh on develop took out is gone, though main still has it.
           raw = JSON.parse(projectFile(ctx.projectDir, ctx.refreshBase(), SETTINGS_FILE) ?? '{}');
         } catch {
-          // it read cleanly above, so this does not happen
+          // develop's copy may not parse, though the copy in use did: read as holding no dropped key
         }
         const dropped = DROPPED_SETTINGS.filter((key) => key in raw);
         if (dropped.length) return notOk(`the settings hold keys the toolkit dropped: ${dropped.join(', ')}`, 'run refresh.mjs --pr, which takes them out');
