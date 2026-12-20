@@ -32,9 +32,12 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const REFRESH = join(HERE, 'refresh.mjs');
 const CONFIG = join(HERE, '..', 'config.json');
 
-/** Run a node script, its output captured. */
+/** How long one project's refresh may take before it counts as failed. */
+const PER_PROJECT_MS = 10 * 60 * 1000;
+
+/** Run a node script, its output captured; one that runs past PER_PROJECT_MS is stopped. */
 function nodeRun(script, args) {
-  const child = spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+  const child = spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024, timeout: PER_PROJECT_MS });
   return { status: child.status, stdout: child.stdout ?? '', stderr: child.error ? child.error.message : (child.stderr ?? '') };
 }
 

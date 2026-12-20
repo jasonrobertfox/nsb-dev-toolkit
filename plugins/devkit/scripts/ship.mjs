@@ -77,7 +77,8 @@ export function rolloutShipped(sha, top, exec = run) {
   const tree = join(folder, 'w');
   exec('git', ['worktree', 'add', '-q', '--detach', tree, sha], { cwd: top });
   try {
-    const child = spawnSync(process.execPath, [join(tree, ROLLOUT), '--pr'], { encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+    // Each project's refresh has its own limit in rollout.mjs; this bounds the whole.
+    const child = spawnSync(process.execPath, [join(tree, ROLLOUT), '--pr'], { encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024, timeout: 60 * 60 * 1000 });
     const lines = `${child.stdout ?? ''}`.split(/\r?\n/).filter(Boolean);
     if (child.status !== 0) lines.push(`the rollout stopped: ${(child.error?.message ?? child.stderr ?? '').trim().split(/\r?\n/)[0]}`);
     return lines;
