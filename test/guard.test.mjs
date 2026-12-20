@@ -954,8 +954,6 @@ test('a project refreshed onto develop, no copy on disk naming it: no work sessi
   assert.equal(hook(p.data, bash(p.tree, 'git push -u origin feat/2-old')).status, 0, 'its own branch still goes');
 });
 
-const SHIP_ASK = 'In Portal ship.mjs ships only on Jason\'s yes: Claude Code asks him to allow this run.';
-
 test('any session runs finish.mjs and hand-over.mjs, and printing a command is not stopped', () => {
   for (const command of [
     'node "C:/Users/Jason Fox/.claude/plugins/devkit/scripts/finish.mjs" 12 --cwd . --data x',
@@ -967,56 +965,27 @@ test('any session runs finish.mjs and hand-over.mjs, and printing a command is n
   }
 });
 
-test('ship.mjs, run with node by any path, is put to Jason: the app asks him to allow it', () => {
-  for (const command of ['node scripts/ship.mjs --cwd . --data x', 'node.exe ./ship.mjs --data x',
+test('ship.mjs is not asked about: Jason\'s "ship it" is the yes, and nothing checks with him again (#116)', () => {
+  // Jason, 2026-12-20: "if i tell you to ship it explicitly, it goes, not more checking".
+  for (const command of ['node scripts/ship.mjs --cwd . --data x', 'node.exe ./ship.mjs --dry-run',
     'node "C:/Users/Jason Fox/.claude/plugins/devkit/scripts/ship.mjs" --branch fix/9-x --cwd . --data y',
     'cd x && node --no-warnings "C:\\devkit\\scripts\\SHIP.MJS" --data y', 'winpty node scripts/ship.mjs --data x']) {
-    assert.deepEqual(decide({ command, settings: withDevelop, currentBranch: 'feat/1-x' }), { allow: true, ask: SHIP_ASK }, command);
-  }
-  assert.deepEqual(decide({ command: '& node "C:/devkit/scripts/ship.mjs" --data x', settings, currentBranch: 'feat/1-x', shell: 'powershell' }),
-    { allow: true, ask: SHIP_ASK });
-  // a refusal wins, and a project not on the toolkit is not asked
-  assert.equal(decide({ command: 'node scripts/ship.mjs && git push origin main', settings, currentBranch: 'feat/1-x' }).allow, false);
-  assert.deepEqual(decide({ command: 'node scripts/ship.mjs', settings: null, currentBranch: 'feat/1-x' }), { allow: true });
-});
-
-test('a dry run of ship.mjs changes nothing, so it is not put to Jason; the real run still is (#116)', () => {
-  // Jason, 2026-12-20: his "ship it" is the yes, and he is not asked again at every step of the release.
-  for (const command of ['node.exe ./ship.mjs --dry-run', 'node scripts/ship.mjs --dry-run --cwd . --data x',
-    'node "C:/Users/Jason Fox/.claude/plugins/devkit/scripts/ship.mjs" --version v1.2.0 --dry-run --cwd . --data y',
-    'cd x && node --no-warnings "C:\\devkit\\scripts\\SHIP.MJS" --branch fix/9-x --data y --dry-run', 'node scripts/ship.mjs "--dry-run" --data x']) {
     assert.deepEqual(decide({ command, settings: withDevelop, currentBranch: 'feat/1-x' }), { allow: true }, command);
   }
-  assert.deepEqual(decide({ command: '& node "C:/devkit/scripts/ship.mjs" --dry-run --data x', settings, currentBranch: 'feat/1-x', shell: 'powershell' }),
+  assert.deepEqual(decide({ command: '& node "C:/devkit/scripts/ship.mjs" --data x', settings, currentBranch: 'feat/1-x', shell: 'powershell' }),
     { allow: true });
-  // Only the flag itself, given to ship.mjs: a file of that name, a comment, another spelling or another command's flag is no dry run.
-  for (const command of ['node scripts/ship.mjs --data x > --dry-run', 'node scripts/ship.mjs --data x 2>--dry-run',
-    'node scripts/ship.mjs --data x # --dry-run', 'node scripts/ship.mjs --data x --dry-run=1', 'node scripts/ship.mjs --data x --DRY-RUN',
-    'node scripts/ship.mjs --dry-run --data x && node scripts/ship.mjs --data x', 'node scripts/roadmap.mjs --dry-run; node scripts/ship.mjs --data x']) {
-    assert.deepEqual(decide({ command, settings: withDevelop, currentBranch: 'feat/1-x' }), { allow: true, ask: SHIP_ASK }, command);
-  }
-  // Its output may be piped on; what is fed to it, or commented out in PowerShell, is not read as a dry run.
-  assert.deepEqual(decide({ command: 'node scripts/ship.mjs --dry-run --data x 2>&1 | tail -5', settings: withDevelop, currentBranch: 'feat/1-x' }), { allow: true });
-  for (const [shell, command] of [['bash', 'node scripts/ship.mjs --data x <<< --dry-run'], ['bash', 'node scripts/ship.mjs --data x | grep -v -- --dry-run'],
-    ['powershell', 'node scripts/ship.mjs --data x <# --dry-run #>'], ['powershell', 'node scripts/ship.mjs --data x; Write-Output --dry-run']]) {
-    assert.deepEqual(decide({ command, settings: withDevelop, currentBranch: 'feat/1-x', shell }), { allow: true, ask: SHIP_ASK }, command);
-  }
-  // a refusal still wins
-  assert.equal(decide({ command: 'node scripts/ship.mjs --dry-run && git push origin main', settings, currentBranch: 'feat/1-x' }).allow, false);
+  // a push by hand beside it is still refused
+  assert.equal(decide({ command: 'node scripts/ship.mjs && git push origin main', settings, currentBranch: 'feat/1-x' }).allow, false);
 });
 
-test('the hook puts ship.mjs to Jason through Claude Code\'s own permission ask', () => {
+test('the hook lets ship.mjs run with no permission ask: only the toolkit-update notice is ever printed (#116)', () => {
   const { dir, data } = managedProject();
-  const result = hook(data, bash(dir, 'node "C:/devkit/scripts/ship.mjs" --cwd . --data x'));
-  assert.equal(result.status, 0, result.stderr);
-  const out = JSON.parse(result.stdout);
-  assert.equal(out.hookSpecificOutput.hookEventName, 'PreToolUse');
-  assert.equal(out.hookSpecificOutput.permissionDecision, 'ask');
-  assert.match(out.hookSpecificOutput.permissionDecisionReason, /ship\.mjs ships only on Jason's yes/);
-  assert.equal(hook(data, bash(dir, 'git status')).stdout, '');
-  const dry = hook(data, bash(dir, 'node "C:/devkit/scripts/ship.mjs" --dry-run --cwd . --data x'));
-  assert.equal(dry.status, 0, dry.stderr);
-  assert.equal(dry.stdout, '', 'a dry run is not asked about (#116)');
+  for (const command of ['node "C:/devkit/scripts/ship.mjs" --cwd . --data x', 'node "C:/devkit/scripts/ship.mjs" --dry-run --cwd . --data x', 'git status']) {
+    const result = hook(data, bash(dir, command));
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout, '', command);
+  }
+  assert.doesNotMatch(readFileSync(GUARD, 'utf8'), /permissionDecision/, 'the guard answers no ask');
 });
 
 test('a project refreshed on develop, its main checkout\'s copy naming no develop: the hook guards develop from the main checkout', () => {

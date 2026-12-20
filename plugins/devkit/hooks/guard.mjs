@@ -7,10 +7,8 @@
 // The toolkit's own finish.mjs (which merges a pull request) and ship.mjs
 // (which pushes main) are not stopped here: their pushes carry DEVKIT_PUSH,
 // which the git pre-push hook (pre-push.mjs) asks for, and any agent meets
-// that hook as well. A run of ship.mjs is put to Jason instead: the hook
-// answers "ask", and Claude Code asks him to allow it (under Codex, that it
-// waits for his yes stays a rule). Its `--dry-run` changes nothing and is
-// not asked about. That finish.mjs runs on his word is a rule. No
+// that hook as well. That ship.mjs and finish.mjs run on his word is a rule:
+// his "ship it" is the yes, and this hook asks nothing more about it. No
 // session edits a file in the project's main checkout: work happens in a
 // worktree on develop; an edit there, or outside the repo, goes through.
 // Usage (as a hook, the hook's JSON on stdin): node guard.mjs
@@ -62,7 +60,7 @@ import { SettingsError, readSettings } from '../scripts/lib/settings.mjs';
 // - A bash heredoc body (<<EOF, <<'EOF', <<"EOF", <<-EOF up to the closing
 //   word) is data and is dropped, unless the heredoc feeds a shell
 //   (`bash <<EOF`): then the body is read as commands. `<<<` is a here-string,
-//   not a heredoc: it stays a word, a redirection whose next word is data.
+//   not a heredoc.
 // - A command substitution, $(...) or bash's `...`, is read as a command in
 //   its own right, also inside `${...}`. In the outer command it is one opaque
 //   word; a push whose refspec holds one, or a `$` variable, counts as every
@@ -118,9 +116,6 @@ import { SettingsError, readSettings } from '../scripts/lib/settings.mjs';
 // - The guarded commands are `guard.commands` and the settings' ship, patch
 //   and rollback commands, when set; `npm.cmd`, `npx.cmd`, `pnpm.cmd` and
 //   `yarn.cmd` match as npm, npx, pnpm and yarn.
-// - ship.mjs run with node by any path, in a project on the toolkit, comes
-//   back as an ask, judged by the folder it runs in, after every refusal.
-//   One given `--dry-run` as a word of its own is no ship and is not asked.
 // - A push target is live when it is a live branch's name or ends in
 //   `/<name>`: git reads `heads/main` and `refs/heads/main` as main.
 // - A push with `--no-verify` (or a prefix git takes for it) or with
@@ -382,9 +377,7 @@ function readCommand(text, shell, nested = false) {
       } else if (!bash && ch === '@' && (next === "'" || next === '"') && /^[ \t]*\r?\n/.test(text.slice(i + 2))) {
         i = hereString(i);
       } else if (bash && text.startsWith('<<<', i)) {
-        // Kept as a word, a redirection: the word after it is fed to the command, never one of its arguments.
         endWord();
-        words.push('<<<');
         i += 2;
       } else if (bash && ch === '<' && next === '<') {
         i = startHeredoc(i);
@@ -691,45 +684,6 @@ function setsDevkitPush(words) {
   return SETS_VARIABLE.has(programName(words[start])) && words.slice(start + 1).some((word) => DEVKIT_PUSH_NAMED.test(word));
 }
 
-/** node options that take the next word as their value. */
-const NODE_OPTIONS_WITH_VALUE = new Set(['-r', '--require', '--import', '--loader', '--experimental-loader', '-C', '--conditions',
-  '--env-file', '--input-type', '--title', '--inspect-port', '--stack-size']);
-/** node options after which it runs no script file. */
-const NODE_RUNS_NO_FILE = /^(-e|--eval|-p|--print|--test|-c|--check)$/;
-
-/**
- * Whether a command runs the toolkit's ship.mjs with node, by any path, to
- * ship: a run with `--dry-run` changes nothing and is not one.
- * @param {string[]} command  words starting at the program
- */
-function runsShip(command) {
-  if (!command.length || programName(command[0]) !== 'node') return false;
-  for (let i = 1; i < command.length; i++) {
-    const word = command[i];
-    if (NODE_RUNS_NO_FILE.test(word)) return false;
-    if (!word.startsWith('-')) return programName(word) === 'ship.mjs' && !dryRun(command.slice(i + 1));
-    if (NODE_OPTIONS_WITH_VALUE.has(word)) i++;
-  }
-  return false;
-}
-
-/**
- * Whether a script's arguments carry `--dry-run` as a word of its own, as
- * ship.mjs reads it. A redirection's file of that name is no argument, and
- * a run with a `<` among its words (input fed to it, a bash here-string, a
- * PowerShell `<# #>` comment) is not read as a dry run at all.
- * @param {string[]} args  the words after the script
- */
-function dryRun(args) {
-  if (args.some((arg) => arg.includes('<'))) return false;
-  for (let i = 0; i < args.length; i++) {
-    if (REDIRECTION.test(args[i])) {
-      if (REDIRECTION_ALONE.test(args[i])) i++;
-    } else if (args[i] === '--dry-run') return true;
-  }
-  return false;
-}
-
 /** .NET's way to set a variable from PowerShell, which the reader cuts at its parentheses: read from the text. */
 const SETS_DEVKIT_PUSH_TEXT = /SetEnvironmentVariable\s*\(\s*['"]?DEVKIT_PUSH\b/i;
 
@@ -1029,7 +983,7 @@ const eitherOf = (names) => (names.length < 2 ? names.join('') : `${names.slice(
  * The reason a command is stopped in a place, for a push, a pull request
  * merge (`merge`) or one of the project's guarded commands (`command`).
  * @param {Place} place
- * @param {'push' | 'merge' | 'command' | 'hook' | 'ship'} [what]
+ * @param {'push' | 'merge' | 'command' | 'hook'} [what]
  */
 function refusal(place, what = 'push') {
   const { settings } = place;
@@ -1039,7 +993,6 @@ function refusal(place, what = 'push') {
       + 'its checks run in hand-over.mjs before the pull request opens, and in finish.mjs.';
   }
   if (what === 'command') return `In ${project} the project's guarded commands run inside ship.mjs, on Jason's yes, never by hand.`;
-  if (what === 'ship') return `In ${project} ship.mjs ships only on Jason's yes: Claude Code asks him to allow this run.`;
   if (what === 'hook') {
     return `In ${project} no session skips the git hook or sets DEVKIT_PUSH: the hook is the one guard that stops any agent. `
       + 'Push your own branch with hand-over.mjs; only the toolkit\'s scripts push.';
@@ -1099,10 +1052,7 @@ function runsGuarded(settings, action, structured) {
  * @param {{ command: string, settings: Settings | null,
  *   currentBranch: string, shell?: Shell, problem?: string, cwd?: string, here?: Place,
  *   lookup?: (folder: string) => Place | null }} input
- * A command that may run but ships with ship.mjs in a project on the toolkit
- * comes back with `ask`: the hook puts it to Jason through Claude Code's own
- * permission ask, so a release goes out only when he allows it.
- * @returns {{ allow: boolean, reason?: string, ask?: string }}
+ * @returns {{ allow: boolean, reason?: string }}
  */
 export function decide({ command, settings, currentBranch, shell = 'bash', problem, cwd, here: given, lookup }) {
   /** @type {Place} */
@@ -1133,7 +1083,6 @@ export function decide({ command, settings, currentBranch, shell = 'bash', probl
   if (unreadablePush(read, command)) found.unshift({ kind: 'push', place: here, targets: 'all' });
   if (SETS_DEVKIT_PUSH_TEXT.test(command)) found.unshift({ kind: 'sets', place: here });
   const structured = found.filter((action) => action.kind === 'run' && !action.net);
-  let ask;
   for (const action of found) {
     if ((action.kind === 'sets' || action.skipsHook) && guardedHere(action.place)) {
       return { allow: false, reason: refusal(action.place, 'hook') };
@@ -1145,10 +1094,9 @@ export function decide({ command, settings, currentBranch, shell = 'bash', probl
     } else if (guardedHere(action.place)) {
       if (mergesPullRequest(action.words)) return { allow: false, reason: refusal(action.place, 'merge') };
       if (runsGuarded(action.place.settings, action, structured)) return { allow: false, reason: refusal(action.place, 'command') };
-      if (!ask && runsShip(action.words)) ask = refusal(action.place, 'ship');
     }
   }
-  return ask ? { allow: true, ask } : { allow: true };
+  return { allow: true };
 }
 
 /**
@@ -1310,17 +1258,11 @@ function noticeOrNone(input) {
   }
 }
 
-/** Let the call go on, with the notice as context where there is one, and Claude Code's ask where given. */
-function goOn(input, ask) {
+/** Let the call go on, with the notice as context where there is one. */
+function goOn(input) {
   const note = noticeOrNone(input);
-  if (!note && !ask) return;
-  process.stdout.write(JSON.stringify({
-    hookSpecificOutput: {
-      hookEventName: 'PreToolUse',
-      ...(ask ? { permissionDecision: 'ask', permissionDecisionReason: ask } : {}),
-      ...(note ? { additionalContext: note } : {}),
-    },
-  }));
+  if (!note) return;
+  process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: note } }));
 }
 
 async function main() {
@@ -1358,7 +1300,7 @@ async function main() {
   if (!verdict.allow) {
     process.stderr.write(`${verdict.reason}\n`);
     process.exitCode = 2;
-  } else goOn(input, verdict.ask);
+  } else goOn(input);
 }
 
 if (isMain(import.meta.url)) {

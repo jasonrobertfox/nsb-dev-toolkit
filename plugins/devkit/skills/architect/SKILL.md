@@ -35,7 +35,7 @@ Start a session only in a turn Jason's own typed message began ("start #n", "go"
 4. The whole check: `node "${CLAUDE_PLUGIN_ROOT}/scripts/check.mjs" --cwd "<release checkout>" --data "${CLAUDE_PLUGIN_DATA}"`.
 5. Ship, with no question: `node "${CLAUDE_PLUGIN_ROOT}/scripts/ship.mjs" --dry-run --cwd . --data "${CLAUDE_PLUGIN_DATA}"`, then without `--dry-run`; a version he names goes to both as `--version <it>`. When it stops, do what it says.
 6. Report in one line: "<version> is shipped: <what it holds in a few words>.", with the list from steps 2 and 3 under it, each for him to file or let go: file only what he keeps, linked from the old issue and classified as `/devkit:start-feature` says.
-7. A patch, on his yes to it: `node "${CLAUDE_PLUGIN_ROOT}/scripts/ship.mjs" --branch <fix branch> --cwd . --data "${CLAUDE_PLUGIN_DATA}"`.
+7. A patch, on his yes to it, or at its hand-over where he gave the yes ahead: `node "${CLAUDE_PLUGIN_ROOT}/scripts/ship.mjs" --branch <fix branch> --cwd . --data "${CLAUDE_PLUGIN_DATA}"`.
 8. Where the project ships through a GitHub workflow, open `https://github.com/<repo>/actions` for him.
 
 ## After a ship

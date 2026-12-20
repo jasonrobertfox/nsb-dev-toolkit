@@ -50,13 +50,14 @@ function frontmatter(text) {
   return fields;
 }
 
-test('a builder reads at most 3,200 words of the toolkit, about half of the 6,303 a work session read before', () => {
+test('a builder reads at most 3,220 words of the toolkit, about half of the 6,303 a work session read before', () => {
   // 3,550 for a day, when the values and the rules of #98 and #102 went in; the sweep against the values brought it back to 3,150 (#108).
   // Fifty more for two rules Jason asked for: a session never acts on the reply judge, and it proceeds on the obvious next step (#101).
+  // Twenty more for one he asked for after it: a go-ahead given ahead is his yes for when the work is done (#116).
   // start-work.mjs prints no brief: a builder reads the pages and the hand-over skill.
   const reading = [read('STANDARD.md'), read('BUILDER.md'), read(SECTION), read('skills/hand-over/SKILL.md')];
   const total = reading.reduce((sum, text) => sum + words(text), 0);
-  assert.ok(total <= 3200, `a builder reads ${total} words`);
+  assert.ok(total <= 3220, `a builder reads ${total} words`);
 });
 
 test('each page and skill stays under its cap', () => {
@@ -69,14 +70,14 @@ test('each page and skill stays under its cap', () => {
   }
 });
 
-test('the pages, skills and sections together stay under 510 lines and 9,900 words, where the sweep left them (#108)', () => {
-  // 577 lines and 11,370 words at 0.10.1; 501 and 9,726 after the sweep against the values.
+test('the pages, skills and sections together stay under 510 lines and 9,940 words, near where the sweep left them (#108)', () => {
+  // 577 lines and 11,370 words at 0.10.1; 501 and 9,726 after the sweep against the values; forty words more for the go-ahead given ahead (#116).
   const files = [...PAGES, ...SKILLS.map((s) => `skills/${s}/SKILL.md`), SECTION, 'templates/agents-md-section.md'];
   const text = files.map((f) => read(f)).join('\n');
   // As `cat … | wc -lw` counts them: every newline is a line.
   const total = files.reduce((sum, f) => sum + (read(f).match(/\n/g)?.length ?? 0), 0);
   assert.ok(total < 510, `${total} lines`);
-  assert.ok(words(text) < 9900, `${words(text)} words`);
+  assert.ok(words(text) < 9940, `${words(text)} words`);
 });
 
 test('every script, skill and page a rule file names exists', () => {
@@ -578,9 +579,14 @@ test('Jason\'s "release" or "ship it" is the one yes for the whole release: the 
   const toolkit = skill.split('## Shipping the toolkit')[1];
   assert.match(toolkit, /After the ship, show Jason its rollout report: what merged, what the release newly flags/);
   assert.doesNotMatch(toolkit, /rollout\.mjs" --dry-run/);
-  // The guard's ask is on the real ship alone, and a patch and a refresh each take one yes.
-  assert.match(read('STANDARD.md'), /has Claude Code ask Jason before each `ship\.mjs` without `--dry-run`/);
-  assert.match(page, /A patch ships on its own, on Jason's yes to it\./);
+  // The guard asks nothing about a ship: his word was the yes. A patch and a refresh each take one yes.
+  assert.doesNotMatch(read('STANDARD.md'), /ask Jason before each `ship\.mjs`/);
+  assert.match(read('STANDARD.md'), /an edit in the main checkout; the git `pre-push` hook/);
+  assert.match(page, /A patch ships on its own, on Jason's yes to it; one given ahead ships it the moment it is handed over\./);
+  // A go-ahead given ahead holds, for every session: "ship it when it is done" and "merge it when you are done" are not asked again.
+  assert.match(read('STANDARD.md'), /needs no go-ahead: do it\. One given ahead \("merge it when you are done"\) is his yes for when the work is done\./);
+  assert.match(release, /^7\. A patch, on his yes to it, or at its hand-over where he gave the yes ahead: /m);
+  assert.match(read('skills/hand-over/SKILL.md'), /a reply button labelled "Merge it" \(a patch: none; its ship is the Architect's; a yes given ahead: none, step 6 at once\)/);
   assert.match(read('skills/refresh/SKILL.md'), /ask Jason once about all proposed changes[^\n]*What he answered on the Architect's rollout list is not asked again\./);
 });
 

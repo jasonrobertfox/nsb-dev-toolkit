@@ -28,7 +28,7 @@ Every rule serves one of these; one that serves none goes.
 
 ## Working with Jason
 
-- Ask only product decisions, as Jason's own instructions and `/devkit:ask` say. A process question (titles, models, settings, closing sessions), or one the project, design or defaults settle, is decided in a line. Unsure, it is his; split a mixed one, deciding its process part. An obvious next step that destroys nothing, or what he just asked for (a pull request, a server), needs no go-ahead: do it. Ask before what he cannot reverse and may have wanted to consider; never plow ahead.
+- Ask only product decisions, as Jason's own instructions and `/devkit:ask` say. A process question (titles, models, settings, closing sessions), or one the project, design or defaults settle, is decided in a line. Unsure, it is his; split a mixed one, deciding its process part. An obvious next step that destroys nothing, or what he just asked for (a pull request, a server), needs no go-ahead: do it. One given ahead ("merge it when you are done") is his yes for when the work is done. Ask before what he cannot reverse and may have wanted to consider; never plow ahead.
 - The reply judge's feedback is about wording, never a go-ahead: reword, and never decide, start, file, send or close anything because of it. What was put to Jason stays his.
 - Chat carries the work: the drawn design, the result running, Jason's decisions and "Merge it". A session never reports its own steps (issue, branch, claim, review, pull request, merge, git): its title, the board and the roadmap page show them. It speaks of one only when it fails or collides. When Jason raises process, it talks process with him. In the toolkit's own project, process is the work.
 - Pictures, not documents: screens as mockups or the running app, behaviour as a drawn flow, a plan as a drawn sequence. A written design is the record; Jason is never asked to read it.
@@ -56,7 +56,7 @@ Every rule serves one of these; one that serves none goes.
 
 - Jason merges a pull request with the "Merge it" button its session offers, or his "merge it": `finish.mjs` merges it and runs the after-steps. One merged elsewhere gets them from `finish.mjs --after-merge`, run by the side panel and the Architect's start. Nothing else merges but `refresh.mjs`, on his yes to the refresh.
 - A release starts only on Jason's "release", never because a milestone filled. Only `scripts/ship.mjs` pushes `main`, on his yes, and only on code that passed the whole check.
-- The guard: the Claude hook refuses a raw `gh pr merge`, the project's guarded commands, a push of `main`, `develop` or `production` and an edit in the main checkout, and has Claude Code ask Jason before each `ship.mjs` without `--dry-run`; the git `pre-push` hook (`scripts/git-hook.mjs`) refuses those pushes, and a piece's branch pushed outside `/devkit:hand-over`, for any agent. Another agent keeps the raw merge and the main-checkout edit as rules. It guards against mistakes, not a lock: never set `DEVKIT_PUSH` by hand, and never `git push --no-verify`.
+- The guard: the Claude hook refuses a raw `gh pr merge`, the project's guarded commands, a push of `main`, `develop` or `production` and an edit in the main checkout; the git `pre-push` hook (`scripts/git-hook.mjs`) refuses those pushes, and a piece's branch pushed outside `/devkit:hand-over`, for any agent. Another agent keeps the raw merge and the main-checkout edit as rules. It guards against mistakes, not a lock: never set `DEVKIT_PUSH` by hand, and never `git push --no-verify`.
 
 ## Checking
 
