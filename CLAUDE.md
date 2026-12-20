@@ -27,3 +27,7 @@ These rules hold in every session, including a cloud session that has no plugins
 
 A local session has the full toolkit as `/devkit:` skills; use them there.
 <!-- devkit:end -->
+
+## This project
+
+- A change to the toolkit works the same under Claude Code and Codex: rules live in pages both read, steps in scripts any agent runs, the guard in git. A part only one harness has only adds to what a script already does, and is never the only way.

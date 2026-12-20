@@ -35,3 +35,15 @@ Of 40 pull requests merged from 2026-12-17, 21 follow-ups were filed without ask
 ## The values every rule serves (#102)
 
 One flat list, never grouped, at the top of `STANDARD.md` and in the section every project's `CLAUDE.md` and `AGENTS.md` carries, so every session reads it. A rule that serves none of them goes. Jason's final list, 2026-12-20, in his words: fail fast is better than over-optimizing; be thorough, do the right thing, not the easy thing; keep things simple; product first, avoid metawork; leave less than you found: a piece shrinks the pile; fix the pattern: everywhere it occurs, once; finish or say no: nothing parked half done.
+
+## The standard holds how sessions work; set-up and Architect-only rules live with their readers (#108)
+
+A builder's reading had grown to 3,526 words. No rule failed all seven values; the weight was the same rule said twice, descriptions of what a script or hook already does, and rules only the Architect, a sweep, project set-up or the toolkit's own project needs. Jason picked the deepest of three sweeps, 2026-12-20: "C: set-up rules out". What a project has (settings, deploy, the check's cover) is in the adopt skill, what a sweep may remove in the cleanup skill, the milestone and whole-check rules on the Architect's page, and the same-under-any-harness rule in this repository's own `CLAUDE.md` and `AGENTS.md`. A builder reads 3,124 words, under the 3,150 cap again.
+
+## A session starts work only in the turn Jason typed (#108)
+
+Jason, 2026-12-20: "i keep getting messages like this: 'the app only starts a session from your own message, so it's waiting as a card'. i don't like that". The app starts a session only on a turn his own message began, so the Architect starts one in that turn, at once, with no second "start it?". On any other turn it tries no start, puts up no card and explains nothing: its reply ends "Say go and #n starts."
+
+## A drawing's button only fills his message box, and says so (#109)
+
+A button in an inline drawing puts its text in Jason's message box and sends nothing. On 2026-12-20 he pressed "Send list" on a drawn list, typed something else, and believed the list was sent. A drawing now says so under its buttons and again after a press, and his own words are asked for in the chat, never in a drawing.

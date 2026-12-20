@@ -1,6 +1,6 @@
 # Making a mockup that looks like the app
 
-How a screen gets onto the design canvas in the app's own look, as the ask skill's Visual size says. Tried first on Keep's notes screen (December 2026), which came out alongside the live screen with nothing hand-styled.
+How a screen gets onto the design canvas in the app's own look, as the ask skill's Visual size says.
 
 ## The project's look, once per project
 
