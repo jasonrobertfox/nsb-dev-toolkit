@@ -47,3 +47,7 @@ Jason, 2026-12-20: "i keep getting messages like this: 'the app only starts a se
 ## A drawing's button only fills his message box, and says so (#109)
 
 A button in an inline drawing puts its text in Jason's message box and sends nothing. On 2026-12-20 he pressed "Send list" on a drawn list, typed something else, and believed the list was sent. A drawing now says so under its buttons and again after a press, and his own words are asked for in the chat, never in a drawing.
+
+## Jason names the version (#106)
+
+A release takes the next minor and a patch the next patch, unless Jason names the version: then `ship.mjs --version` ships exactly that, and closes the milestone of that name. Nothing infers a version from milestones or argues with his number. The only refusals are for a number that is not `vX.Y.Z` and one already tagged on origin, because either would break the tag after `main` is pushed. In his words, 2026-12-20: "i'll tell you when we are shipping a major release, i should just be able to tell you whatever version number i want".

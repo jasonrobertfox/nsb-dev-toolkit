@@ -8,7 +8,7 @@ import { run } from '../plugins/devkit/scripts/lib/run.mjs';
 import { install } from '../plugins/devkit/scripts/git-hook.mjs';
 import { asToolkitPush } from '../plugins/devkit/scripts/lib/protected-push.mjs';
 import { fakeExec, ghFake, piece, project } from './helpers.mjs';
-import { inTree, onMain, originFile, originRef, releaseReady, shell } from './ship-helpers.mjs';
+import { inTree, onMain, originFile, originRef, patchReady, releaseReady, shell } from './ship-helpers.mjs';
 
 test('a release: version commit on develop, main fast-forwarded, both pushed, tagged, released and issues closed', () => {
   const p = releaseReady();
@@ -23,7 +23,7 @@ test('a release: version commit on develop, main fast-forwarded, both pushed, ta
   assert.ok(exec.calls.some((c) => c.startsWith('gh release create v0.2.0 --repo o/n')), exec.calls.join('\n'));
   assert.ok(exec.calls.some((c) => c.startsWith('gh issue close 12 --repo o/n')), exec.calls.join('\n'));
   assert.deepEqual(done.shipped, [1, 12]);
-  assert.ok(exec.calls.includes('gh api repos/o/n/milestones --jq .[] | [.number, .title] | @tsv'), 'its milestone is looked for');
+  assert.ok(exec.calls.includes('gh api repos/o/n/milestones --jq .[] | [.number, .title] | @tsv --paginate'), 'its milestone is looked for, on every page');
   // The version commit keeps the commit message's form: it reports the issues it ships.
   assert.equal(run('git', ['log', '-1', '--format=%B', 'refs/heads/main'], { cwd: p.bare }).trim(), 'The version is 0.2.0.\n\nReports: #1, #12');
 });
@@ -78,6 +78,41 @@ test('--dry-run changes nothing and lists the steps', () => {
   assert.equal(originRef(p, 'refs/heads/main'), main);
   assert.deepEqual(runShell.calls, []);
   assert.match(readFileSync(join(p.tree, 'package.json'), 'utf8'), /"version": "0.1.0"/);
+});
+
+test('a release ships the version Jason names, and closes the milestone of that name', () => {
+  const p = releaseReady();
+  const main = originRef(p, 'refs/heads/main');
+  const dry = ship(p.dir, p.data, { version: 'v1.0.0', dryRun: true, exec: ghFake(), runShell: shell(), runCheck: shell() });
+  assert.equal(dry.version, 'v1.0.0');
+  assert.ok(dry.steps.includes('close the milestone v1.0.0'), dry.steps.join('\n'));
+  assert.equal(originRef(p, 'refs/heads/main'), main, 'the dry run moves nothing');
+
+  const exec = ghFake({ gh: '', 'gh api repos/o/n/milestones --jq': '7\tv1.0.0\n8\tv1.1.0' });
+  const done = ship(p.dir, p.data, { version: '1.0.0', exec, runShell: shell(), runCheck: shell() });
+  assert.equal(done.version, 'v1.0.0', 'a version without its v takes one');
+  assert.equal(originRef(p, 'refs/tags/v1.0.0^{commit}'), originRef(p, 'refs/heads/main'));
+  assert.equal(originRef(p, 'refs/tags/v0.2.0'), null);
+  assert.match(originFile(p, 'refs/heads/main', 'package.json'), /"version": "1.0.0"/);
+  assert.ok(exec.calls.includes('gh api -X PATCH repos/o/n/milestones/7 -f state=closed'), exec.calls.join('\n'));
+  assert.ok(!exec.calls.includes('gh api -X PATCH repos/o/n/milestones/8 -f state=closed'));
+});
+
+test('a patch with a named version needs no earlier tag', () => {
+  const p = patchReady();
+  run('git', ['push', '-q', 'origin', ':refs/tags/v0.1.0'], { cwd: p.dir, ...asToolkitPush('ship.mjs') });
+  const dry = ship(p.dir, p.data, { branch: p.branch, version: 'v0.1.1', dryRun: true, exec: ghFake(), runShell: shell(), runCheck: shell() });
+  assert.equal(dry.version, 'v0.1.1');
+});
+
+test('a named version that is not vX.Y.Z, or is already tagged on origin, stops before anything moves', () => {
+  const p = releaseReady();
+  const main = originRef(p, 'refs/heads/main');
+  assert.throws(() => ship(p.dir, p.data, { version: 'v1.0', exec: ghFake(), runShell: shell(), runCheck: shell() }),
+    /^Error: v1\.0 is not a version: name it as vX\.Y\.Z$/);
+  assert.throws(() => ship(p.dir, p.data, { version: 'v0.1.0', exec: ghFake(), runShell: shell(), runCheck: shell() }),
+    /^Error: v0\.1\.0 is already tagged on origin: name another version$/);
+  assert.equal(originRef(p, 'refs/heads/main'), main);
 });
 
 test('a second run after the tag was made here and never pushed ships the same version', () => {
