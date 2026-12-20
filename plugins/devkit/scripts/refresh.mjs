@@ -41,7 +41,7 @@ import { setStatus } from './labels.mjs';
 import { deployFindings } from './lib/deploy.mjs';
 import { isMain } from './lib/main.mjs';
 import { branchName } from './lib/names.mjs';
-import { DEVELOP_REF, projectFile, projectSettings } from './lib/project.mjs';
+import { projectFile, projectSettings, refreshBase } from './lib/project.mjs';
 import { asToolkitPush } from './lib/protected-push.mjs';
 import { run } from './lib/run.mjs';
 import { SECTION_END, earlierLines, extraLines, sectionFor, sectionOf, sectionSpan } from './lib/section.mjs';
@@ -205,15 +205,8 @@ const ADOPT_FLAGS = '--project, --repo, --acronym and --check';
  * @returns {string[]}
  */
 export function localChanges(dir, { home, exec = run } = {}) {
-  const { ref } = projectSettings(dir, exec);
   // Where origin's develop is here, it is what refresh reads and writes: a main checkout on main lags it.
-  let base = ref;
-  try {
-    exec('git', ['rev-parse', '-q', '--verify', `${DEVELOP_REF}^{commit}`], { cwd: dir });
-    base = DEVELOP_REF;
-  } catch {
-    // no develop on origin yet: the folder's own files
-  }
+  const base = refreshBase(dir, projectSettings(dir, exec).ref, exec);
   const seen = plan((file) => projectFile(dir, base, file, exec), false, null);
   const hook = hookStatus(dir, exec);
   const rules = rulesCheck(dir, { home, ref: base, exec }).findings;

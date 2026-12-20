@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { DEVELOP_REF, projectFile, projectSettings } from '../plugins/devkit/scripts/lib/project.mjs';
+import { DEVELOP_REF, projectFile, projectSettings, refreshBase } from '../plugins/devkit/scripts/lib/project.mjs';
 import { run } from '../plugins/devkit/scripts/lib/run.mjs';
 import { SettingsError } from '../plugins/devkit/scripts/lib/settings.mjs';
 import { developAhead, tempRepo } from './helpers.mjs';
@@ -151,4 +151,23 @@ test('a plain folder with settings naming develop never asks git', () => {
   dirs.push(plain);
   write(plain, FILE, NEW);
   assert.equal(projectSettings(plain, never).ref, null);
+});
+
+// Where refresh reads a project, and the audit with it (#95): origin's develop, where a refresh lands, even once main names develop.
+test("refreshBase is origin's develop wherever the checkout has it, though the folder's own settings name develop", () => {
+  const repo = repoWith({ ...NEW, project: 'Portal, its own file' });
+  assert.equal(refreshBase(repo.dir, null), null, 'no develop on origin: where the settings were read');
+  developAhead(repo, { 'CLAUDE.md': '# On develop\n' });
+  assert.equal(projectSettings(repo.dir).ref, null, 'the settings in use are the folder\'s');
+  assert.equal(refreshBase(repo.dir, null), DEVELOP_REF);
+  assert.equal(refreshBase(repo.dir, 'HEAD'), DEVELOP_REF);
+});
+
+test("refreshBase gives the settings' ref back where git cannot answer, and never asks git in a plain folder", () => {
+  const repo = repoWith();
+  developAhead(repo, { [FILE]: NEW });
+  assert.equal(refreshBase(repo.dir, 'HEAD', never), 'HEAD');
+  const plain = mkdtempSync(join(tmpdir(), 'devkit plain '));
+  dirs.push(plain);
+  assert.equal(refreshBase(plain, null, never), null);
 });

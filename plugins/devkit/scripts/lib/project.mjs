@@ -70,6 +70,26 @@ export function projectSettings(dir, exec = run, ref = null) {
 }
 
 /**
+ * Where refresh reads a project's sections, settings and rules files, and the
+ * audit with it: origin's develop wherever the checkout has it, since a
+ * refresh lands there and reaches main only with the next release; else
+ * `ref`, where the settings were read. Asks git only in a checkout's top folder.
+ * @param {string} dir
+ * @param {string | null} ref
+ * @param {Exec} [exec]
+ * @returns {string | null}
+ */
+export function refreshBase(dir, ref, exec = run) {
+  if (!existsSync(join(dir, '.git'))) return ref;
+  try {
+    exec('git', ['rev-parse', '-q', '--verify', `${DEVELOP_REF}^{commit}`], { cwd: dir });
+    return DEVELOP_REF;
+  } catch {
+    return ref; // no develop on origin yet, or git cannot answer
+  }
+}
+
+/**
  * A file's text from where the settings were read: the folder when `ref` is
  * null, else that ref (as the runner gives it, trimmed). Null when it is not there.
  * @param {string} dir
