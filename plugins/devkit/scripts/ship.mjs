@@ -171,9 +171,8 @@ export function ship(projectDir, dataDir, { branch, kind, version: named, dryRun
   git('fetch', '-q', '--tags', 'origin');
   // From origin's tags: a tag made here whose push failed is this ship's own, so a second run takes the same version.
   const originTags = git('ls-remote', '--tags', '--refs', 'origin').split(/\r?\n/).map((line) => line.split('refs/tags/')[1]).filter(Boolean);
-  let version = nextVersion(originTags, versionKind);
+  const version = named === undefined ? nextVersion(originTags, versionKind) : named.startsWith('v') ? named : `v${named}`;
   if (named !== undefined) {
-    version = named.startsWith('v') ? named : `v${named}`;
     if (!/^v\d+\.\d+\.\d+$/.test(version)) throw new Error(`${named} is not a version: name it as vX.Y.Z`);
     if (originTags.includes(version)) throw new Error(`${version} is already tagged on origin: name another version`);
   }
@@ -329,7 +328,7 @@ export function ship(projectDir, dataDir, { branch, kind, version: named, dryRun
     }
   }
   try {
-    const list = exec('gh', ['api', `repos/${repo}/milestones`, '--jq', '.[] | [.number, .title] | @tsv']);
+    const list = exec('gh', ['api', `repos/${repo}/milestones`, '--jq', '.[] | [.number, .title] | @tsv', '--paginate']);
     const line = list.split(/\r?\n/).find((l) => l.split('\t')[1] === version);
     if (line) exec('gh', ['api', '-X', 'PATCH', `repos/${repo}/milestones/${line.split('\t')[0]}`, '-f', 'state=closed']);
   } catch (err) {
