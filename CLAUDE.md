@@ -9,7 +9,7 @@ These rules hold in every session, including a cloud session that has no plugins
 - On filing, pickup or scope changes, including follow-ups, set one `type:` and one `area:` via the classification step in `/devkit:start-feature`. Reuse project areas. Preserve status and unrelated labels.
 - A commit message is one plain sentence saying what changed, ending with its own line `Reports: #n`. Never GitHub's closing words ("fixes #n", "closes #n").
 - Before the pull request, run only the tests for what you touched and review your own diff; `hand-over.mjs` brings the branch up to `origin/develop`. The whole check, `npm test`, runs once, at the release.
-- Never push `main`, `develop` or `production` or run a raw `gh pr merge`: Jason merges with the app's Merge button, or on his "merge it" the toolkit's `finish.mjs` does, and only its `ship.mjs` pushes `main`. A cloud session opens a draft pull request for it against `develop` and never merges it.
+- Never push `main`, `develop` or `production` or run a raw `gh pr merge`: Jason merges with the "Merge it" button a session offers, or his "merge it": the toolkit's `finish.mjs` merges it, and only its `ship.mjs` pushes `main`. A cloud session opens a draft pull request for it against `develop` and never merges it.
 - How to talk to Jason and ask him is his own instructions' to say, and they win. A session without them asks one question at a time, with two to four lettered options and its pick; a plain go-ahead is one line, yes or no. Draw anything visual, never in ASCII art.
 - Never set `remoteControlAtStartup` to `false` in this project.
 

@@ -27,12 +27,12 @@ A thin rule divides projects in progress. The quiet ones are gathered at the bot
 
 ## After a merge
 
-You merge a pull request with the app's Merge button. When a reading shows a piece's pull request merged, the panel runs the toolkit's `finish.mjs --after-merge` in that project's folder, once per pull request across every session: the issues are labelled `finished`, the piece leaves the board, the live folder moves to develop and its dev preview restarts where the merge needs it, and the branch is deleted on GitHub. A dim line at the bottom says what it did: `NSB portal: Merged: #143, labelled finished and off the board.`
+You merge a pull request with the "Merge it" button its session offers. When a reading shows a piece's pull request merged elsewhere, the panel runs the toolkit's `finish.mjs --after-merge` in that project's folder, once per pull request across every session: the issues are labelled `finished`, the piece leaves the board, the live folder moves to develop and its dev preview restarts where the merge needs it, and the branch is deleted on GitHub. A dim line at the bottom says what it did: `NSB portal: Merged: #143, labelled finished and off the board.`
 
 ## What a click opens
 
 - The Architect's row opens its session in the app. Each session saves its link under its own id.
-- An issue whose pull request waits on your merge opens the session holding it, where its Merge button is, once that session saved its link. Else an issue's line opens its pull request on GitHub where it has one, else the issue.
+- An issue whose pull request waits on your merge opens the session holding it, where its "Merge it" button is, once that session saved its link. Else an issue's line opens its pull request on GitHub where it has one, else the issue.
 - A job's "log" shows the log file selected in its folder (Explorer's `/select,`, or `open -R` on a Mac). It never opens or runs the file, and does nothing for a path that is not absolute.
 
 Nothing else is ever opened: only a session link, a github.com address or a log to show.

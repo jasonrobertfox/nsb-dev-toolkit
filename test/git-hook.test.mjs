@@ -57,7 +57,7 @@ test('installed in a project on the toolkit: a piece branch, main and develop pu
   const toMain = push(p.dir, ['origin', 'main']);
   assert.equal(toMain.ok, false);
   assert.match(toMain.stderr, /this push to main is refused/);
-  assert.match(toMain.stderr, /Merge button, or finish\.mjs/);
+  assert.match(toMain.stderr, /"Merge it" button its session offers, or Jason's "merge it": finish\.mjs merges it/);
   assert.equal(push(p.dir, ['origin', 'develop']).ok, false);
   assert.equal(push(p.dir, ['origin', 'main'], { DEVKIT_ROLE: 'integrator-1' }).ok, false, 'the old variable is no pass');
 

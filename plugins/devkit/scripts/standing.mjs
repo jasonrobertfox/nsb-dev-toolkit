@@ -5,7 +5,7 @@
 // requests): there is no second reading of them. It only reads: the
 // project's settings, its local version tags, through gh its open issues and
 // pull requests, and the board of work in flight in the toolkit's data folder;
-// and the board's pieces whose pull request the app's Merge button merged.
+// and the board's pieces whose pull request was merged outside its session.
 // Usage: node standing.mjs --cwd <dir> --data <dir> [--json]
 
 import { existsSync, readFileSync } from 'node:fs';
@@ -266,7 +266,7 @@ export function standing(projectDir, exec, now = new Date(), { dataDir, settings
     items = statusesOf(settings.repo, entries, exec)
       .map(({ number, title, url, status, pullRequest, draft, checks }) => ({
         number, title, status, url, pullRequest, draft, checks, work: null,
-        // The session holding it on the board, the later claim's, where its Merge button is: none once merged or not started.
+        // The session holding it on the board, the later claim's, where its "Merge it" button is: none once merged or not started.
         session: status === MERGED || status === NOT_STARTED ? null : entries.findLast((e) => e.issues.includes(number))?.sessionId ?? null,
       }))
       .sort((a, b) => LISTED.indexOf(a.status) - LISTED.indexOf(b.status) || a.number - b.number);
@@ -303,7 +303,7 @@ export function standing(projectDir, exec, now = new Date(), { dataDir, settings
     items.find((item) => item.number === lead).work = work;
   }
 
-  // The pieces the app's Merge button merged, whose after-steps finish.mjs --after-merge runs.
+  // The pieces merged outside their session, whose after-steps finish.mjs --after-merge runs.
   let afterMerge = [];
   try {
     const names = { main: settings.branches?.main ?? 'main', develop: settings.branches?.develop ?? null };
@@ -352,7 +352,7 @@ export async function main(argv, opts = {}) {
   }
   // The text form is the dashboard's, for this one project.
   const { renderText, gatherNeedsYou, buildersOf } = await import('./dashboard.mjs');
-  // Its board's sessions, so a look waiting on him names the one holding its Merge button.
+  // Its board's sessions, so a look waiting on him names the one holding its "Merge it" button.
   const projects = [{ ...s, builders: buildersOf(dataDir, s) }];
   out(renderText({ root: projectDir, at: s.readAt, projects, needsYou: gatherNeedsYou(projects) }));
 }

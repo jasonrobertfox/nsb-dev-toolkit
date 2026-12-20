@@ -18,7 +18,7 @@ const settings = {
 };
 /** The reason a push of a live branch is stopped in Portal. */
 const PUSH_REASON = 'In Portal no session pushes main or production by hand. '
-  + 'Jason merges a pull request with the app\'s Merge button, or finish.mjs does on his "merge it"; only ship.mjs pushes main. '
+  + 'Jason merges a pull request with the "Merge it" button its session offers, or his "merge it": finish.mjs merges it; only ship.mjs pushes main. '
   + 'Hand your own branch over with hand-over.mjs instead.';
 
 const stopped = [
@@ -201,10 +201,10 @@ test('the runner rule matches git and push as whole words', () => {
   assert.equal(allowIn('echo main | xargs git push origin'), false);
 });
 
-test('a raw pull request merge is refused: the Merge button, or finish.mjs, merges', () => {
+test('a raw pull request merge is refused: finish.mjs merges, on the Merge it button or his word', () => {
   for (const command of ['gh pr merge 12 --squash', 'cd x && gh pr merge --merge', 'gh.exe pr merge 12', 'gh -R o/n pr merge 12']) {
     assert.equal(allowIn(command), false, command);
-    assert.match(decide({ command, settings, currentBranch: 'x' }).reason, /app's Merge button, or finish\.mjs does/);
+    assert.match(decide({ command, settings, currentBranch: 'x' }).reason, /"Merge it" button its session offers, or his "merge it": finish\.mjs merges it/);
   }
   for (const command of ['gh pr create --title "merge the guard"', 'gh pr view 12']) assert.equal(allowIn(command), true, command);
   for (const command of ['gh pr merge 12 --squash', 'git push origin main']) {
@@ -434,7 +434,7 @@ test('the reasons, exactly', () => {
   assert.equal(push.allow, false);
   assert.equal(push.reason, PUSH_REASON);
   assert.equal(decide({ command: 'gh pr merge 3', settings, currentBranch: 'x' }).reason,
-    'In Portal Jason merges a pull request with the app\'s Merge button, or finish.mjs does on his "merge it", never gh pr merge: '
+    'In Portal Jason merges a pull request with the "Merge it" button its session offers, or his "merge it": finish.mjs merges it, never gh pr merge: '
     + 'its checks run in hand-over.mjs before the pull request opens, and in finish.mjs.');
   assert.equal(decide({ command: 'npm run release', settings, currentBranch: 'x' }).reason,
     'In Portal the project\'s guarded commands run inside ship.mjs, on Jason\'s yes, never by hand.');
@@ -910,7 +910,7 @@ test('no session pushes develop by hand', () => {
   assert.equal(allowIn('git push', 'bash', 'develop', withDevelop), false, 'a bare push from develop');
   assert.equal(decide({ command: 'git push origin develop', settings: withDevelop, currentBranch: 'x' }).reason,
     'In Portal no session pushes main, develop or production by hand. '
-    + 'Jason merges a pull request with the app\'s Merge button, or finish.mjs does on his "merge it"; only ship.mjs pushes main. '
+    + 'Jason merges a pull request with the "Merge it" button its session offers, or his "merge it": finish.mjs merges it; only ship.mjs pushes main. '
   + 'Hand your own branch over with hand-over.mjs instead.');
 });
 

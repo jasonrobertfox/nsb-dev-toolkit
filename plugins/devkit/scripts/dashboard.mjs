@@ -184,7 +184,7 @@ function findProjects(root, exec = run) {
 
 /**
  * Every project's needsYou, each with its project's name, its issue's url (null for none) and the
- * title of the session holding it on the board, where its Merge button is (null for none).
+ * title of the session holding it on the board, where its "Merge it" button is (null for none).
  */
 export function gatherNeedsYou(projects) {
   return projects.flatMap((p) => (p.needsYou ?? []).map((n) => ({
@@ -193,7 +193,7 @@ export function gatherNeedsYou(projects) {
   })));
 }
 
-/** Why it waits, and where: the session holding it, which has its Merge button. */
+/** Why it waits, and where: the session holding it, which has its "Merge it" button. */
 const whyAndWhere = (n) => (n.session ? `${n.why}, in ${n.session}` : n.why);
 
 /**
@@ -487,7 +487,7 @@ function needsYouSection(d) {
   const rows = d.needsYou.map((n) => {
     const what = n.number === null
       ? `Release ${esc(n.title)}`
-      // No GitHub link: he merges in the session holding it, with its Merge button (#85).
+      // No GitHub link: he merges in the session holding it, with its "Merge it" button (#85).
       : `<span class="num">#${esc(n.number)}</span> ${esc(n.title)}`;
     return `<li class="nrow"><span class="what">${what}<span class="where">${esc(n.project)}</span></span><span class="why">${esc(whyAndWhere(n))}</span></li>`;
   });

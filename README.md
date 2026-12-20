@@ -3,7 +3,7 @@
 Never Stop Building's development toolkit: a local Claude Code marketplace `nsb` holding one plugin, `devkit` (Node scripts, hooks and skills), in `plugins/devkit`.
 
 - Every one of Jason's projects works the same way: the same branch, version, label and session names, an issue per change, and the rules in pages: `plugins/devkit/STANDARD.md` for every session, `BUILDER.md` for a work session, `ARCHITECT.md` for the Architect.
-- Two kinds of session, and no release role. Jason starts a work session for each change he asks for; it finds or files the issue, works in its own worktree off `develop`, opens one pull request, and Jason merges it with the app's Merge button; its after-steps run by themselves (`finish.mjs --after-merge`, from the side panel). The Architect is one standing session he starts when he wants the roadmap, a release, "start #n" or a toolkit rollout; work never waits for it.
+- Two kinds of session, and no release role. Jason starts a work session for each change he asks for; it finds or files the issue, works in its own worktree off `develop`, opens one pull request, and Jason merges it with the "Merge it" button the session offers, which runs `finish.mjs`. The Architect is one standing session he starts when he wants the roadmap, a release, "start #n" or a toolkit rollout; work never waits for it.
 - A project ships as it does today, never heavier: a release starts only on Jason's "release", and only `ship.mjs` pushes `main`. A git hook guards the live branches for Claude and Codex alike, and the rules reach Codex through the project's `AGENTS.md`.
 - Testing is local. A work session runs only the tests for what it touched and `/code-review` on its diff. At release, `check.mjs` runs the whole check including the production build once and keeps a receipt. On a push to `main`, the host installs cleanly, builds, runs any migrations and deploys.
 - A board of work in flight (`work.mjs`) shows every session who is working on what, and the roadmap page, numbered by issue, lets Jason tick work and send it.
@@ -33,7 +33,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       scripts/decisions.mjs             builds a page of decisions from a session's decisions file and templates/decisions.html
       scripts/develop.mjs               makes the release checkout, .claude/worktrees/release, at origin's develop
       scripts/git-hook.mjs              puts the push guard's git hook into a clone, says whether it is current, or takes it out
-      scripts/finish.mjs                after a merge: live folder, preview, labels, board, branch; --after-merge for the app's Merge button, else it merges on "merge it"
+      scripts/finish.mjs                after a merge: live folder, preview, labels, board, branch; merges on "merge it"; --after-merge for one merged elsewhere
       scripts/hand-over.mjs             a work session's hand-over: up to develop, commits checked, its tests (or commands.related on the changed files), push, its pull request, follow-ups, labels
       scripts/labels.mjs                manages status labels separately from each issue's work type and project area
       scripts/live.mjs                  waits for the GitHub workflow run for the commit being shipped

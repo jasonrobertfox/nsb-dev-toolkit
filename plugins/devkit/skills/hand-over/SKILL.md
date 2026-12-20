@@ -17,11 +17,11 @@ This is how a piece ends, in place of `superpowers:finishing-a-development-branc
    It brings the branch up to its base, checks each commit reports only its own issues, runs the tests, pushes, opens the pull request into `develop` (`main` for a patch), files each follow-up in words as a plain issue and lists it there by number, and sets the issues to `to-look`. When it stops, do what it says and run it again.
    Classify each follow-up as `/devkit:start-feature` says.
    In the Claude app, bind the printed pull request where the app's pull-request status names none.
-5. Show Jason the result running, each part tried and marked "Review only" or "Decision needed". In the app, end the turn with `wrap_up` whose first action is the app's `merge` action (a patch: none; its ship is the Architect's). Never ask for the merge in words alone: that shows no button. A fix he asks for goes on the same branch, then step 4 again: never a plain push. On "Fix merge conflicts", run `hand-over.mjs` again, then the `merge` action.
-6. Jason merges it with the app's Merge button, here. Its after-steps run by themselves; where auto-archive is on, the app archives this session. Without the app, on his "merge it":
+5. Show Jason the result running, each part tried and marked "Review only" or "Decision needed". In the app, end the turn with `wrap_up` whose first action is a reply button labelled "Merge it" (a patch: none; its ship is the Architect's). Never ask for the merge in words alone: that shows no button. A fix he asks for goes on the same branch, then step 4 again: never a plain push. On "Fix merge conflicts", run `hand-over.mjs` again, then "Merge it" again.
+6. On his "Merge it", the button or his words:
 
        node "${CLAUDE_PLUGIN_ROOT}/scripts/finish.mjs" --cwd . --data "${CLAUDE_PLUGIN_DATA}"
 
-   It runs the same after-steps. Tell him in one line.
+   It merges and runs the after-steps; where auto-archive is on, the app archives this session. Tell him in one line.
 
 A Codex session ends the same way, with "merge it", and tells Jason in its own chat.

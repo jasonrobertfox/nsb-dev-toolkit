@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { currentSettings } from '../plugins/devkit/scripts/refresh.mjs';
@@ -128,7 +128,7 @@ test('each rule lives in one place', () => {
     'a lesson, once': /A lesson, once/,
     'fix forward': /Fix forward/,
     'rules only in tracked files': /rules live only in tracked files/i,
-    'the merge is the app\'s Merge button': /merges a pull request with the app's Merge button/,
+    'the merge is finish.mjs, on the Merge it button': /merges a pull request with the "Merge it" button its session offers/,
     'where Superpowers differs, these pages win': /Superpowers and these pages differ/,
     'never offer what it cannot do': /never offers what it cannot do/i,
     'a release only on "release"': /A release starts only on Jason's "release"/,
@@ -225,18 +225,19 @@ test('a work session starts from the issue, in a worktree, and never needs the A
   assert.doesNotMatch(skill, /`EnterWorktree` with that `path`/);
 });
 
-test('the hand-over reviews the branch, opens the pull request, and Jason merges with the Merge button, or "merge it" without the app', () => {
+test('the hand-over reviews the branch, opens the pull request, and Jason merges with the Merge it button or his "merge it"', () => {
   const text = read('skills/hand-over/SKILL.md');
   assert.match(text, /--follow-up "<words>\|#<n>"/);
   assert.match(text, /files each follow-up in words as a plain issue/);
   for (const word of [/each thing you found and did not finish is a `--follow-up`/, /`\/code-review <your branch>`/, /hand-over\.mjs" --test/, /Review only/,
-    /Decision needed/, /app's Merge button/, /after-steps[^\n]*run by themselves/, /auto-archive/, /"merge it"/, /finish\.mjs" --cwd/, /Codex/, /never a plain push/,
-    // The app tracks the branch's first name, so a renamed branch's pull request is bound for the Merge button to show (#83).
+    /Decision needed/, /auto-archive/, /"merge it"/, /finish\.mjs" --cwd/, /Codex/, /never a plain push/,
+    // The app tracks the branch's first name, so a renamed branch's pull request is bound for the app to watch it (#83).
     /bind the printed pull request where the app's pull-request status names none/,
-    // A question in words shows no button: the turn ends with the app's own merge action (#90).
-    /end the turn with `wrap_up` whose first action is the app's `merge` action/, /Never ask for the merge in words alone/,
+    // The app's own merge needs GitHub auto-merge, which no project has: the box's reply button sends "merge it" (#90).
+    /end the turn with `wrap_up` whose first action is a reply button labelled "Merge it"/, /Never ask for the merge in words alone/,
+    /On his "Merge it", the button or his words/,
     // A pull request another merge left conflicting shows "Fix merge conflicts": hand-over.mjs again, never a plain push (#90).
-    /"Fix merge conflicts"[^\n]*`hand-over\.mjs` again, then the `merge` action/]) {
+    /"Fix merge conflicts"[^\n]*`hand-over\.mjs` again, then "Merge it" again/]) {
     assert.match(text, word);
   }
   assert.ok(text.indexOf('/code-review') < text.indexOf('hand-over.mjs"'), 'the review comes before the pull request');
@@ -448,4 +449,16 @@ test('both tracked sections send filing, pickup and follow-ups through the same 
 test('search for the existing follow-up before hand-over can file it', () => {
   const steps = read('skills/hand-over/SKILL.md').split('hand-over.mjs" --test')[0];
   assert.match(steps, /search[^\n]*#<n>/i);
+});
+
+test('nothing names the app\'s Merge button: it needs GitHub auto-merge, which no project has, so the merge is finish.mjs (#90)', () => {
+  const roots = ['plugins', 'README.md', 'CLAUDE.md', 'AGENTS.md'].map((p) => join(REPO, p));
+  const found = [];
+  const walk = (path) => {
+    if (statSync(path).isDirectory()) { for (const name of readdirSync(path)) if (name !== 'node_modules') walk(join(path, name)); return; }
+    if (!/\.(md|mjs|tsx|ts|json)$/.test(path)) return;
+    if (/\bMerge button\b/.test(readFileSync(path, 'utf8'))) found.push(path);
+  };
+  for (const root of roots) if (existsSync(root)) walk(root);
+  assert.deepEqual(found, []);
 });

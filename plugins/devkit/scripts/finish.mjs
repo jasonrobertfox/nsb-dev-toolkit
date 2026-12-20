@@ -8,17 +8,18 @@
 // issues labelled `finished`, the board entry dropped, the branch deleted on
 // GitHub. The worktree and the local branch are left for the app's archive
 // and /devkit:cleanup.
-// - --after-merge, from the main checkout: Jason merges with the app's Merge
-//   button; this finds every piece on the board whose pull request GitHub
-//   shows merged and runs its after-steps once (the side panel and the
-//   Architect's start run it).
-// - Without it, where there is no app (Codex): the work session merges its
-//   own pull request on his "merge it", from its worktree: the branch's open
+// - Without --after-merge, the merge itself: the work session merges its own
+//   pull request on his "merge it" (the "Merge it" button its hand-over
+//   offers, or his words), from its worktree: the branch's open
 //   pull request (or the one numbered), into develop, not a draft; the branch
 //   exactly what the pull request holds, pushed and with nothing uncommitted;
 //   the own-issue check (lib/own-issue.mjs) on what it brings; then `gh pr
 //   merge --merge --match-head-commit`, and the after-steps. No local merge,
 //   no push of develop, no whole check: that runs at the release.
+// - --after-merge, from the main checkout, for a pull request merged outside
+//   its session (on GitHub, say): finds every piece on the board whose pull
+//   request GitHub shows merged and runs its after-steps once (the side panel
+//   and the Architect's start run it).
 // A patch is refused: it ships from main (ship.mjs --branch). A project with
 // no develop is refused: refresh.mjs --pr makes it.
 // Usage: node finish.mjs [<pull request number>] --cwd <worktree> --data <dir>
@@ -249,7 +250,7 @@ function afterSteps(top, dataDir, { settings, before, branch, issues, changed, e
 
 /**
  * The board's pieces whose pull request into develop GitHub shows merged
- * since the piece was claimed: merged by the app's Merge button, waiting on
+ * since the piece was claimed: merged outside its session, waiting on
  * the after-steps. A patch is left: ship.mjs --branch ships and sweeps it.
  * Throws when GitHub cannot be read.
  * @param {string} repo
@@ -271,7 +272,7 @@ export function mergedPieces(repo, entries, names, exec = run) {
 }
 
 /**
- * The after-steps for every piece the app's Merge button merged, run from
+ * The after-steps for every piece merged outside its session, run from
  * the main checkout: once each, since each step takes the piece off the
  * board, so a second run does nothing.
  * @param {string} projectDir  any folder of the project; its main checkout is used
