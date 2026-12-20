@@ -91,3 +91,20 @@ test('no commits in the range gives none, and no refusal', () => {
   const r = branchRepo();
   assert.deepEqual(checkOwnIssues((...args) => r.git(...args), 'main..HEAD', [12], 'nothing was pushed'), []);
 });
+
+test('what is pushed is done: commits reachable from pushed come back unchecked, and only those after it are checked (#89)', () => {
+  const r = branchRepo();
+  const old = r.commit(`${'An old first line written before the limit came in, '.repeat(3).trim()}.\n\nReports: #30`);
+  const pushed = r.git('rev-parse', 'HEAD');
+  r.commit('The due dates.\n\nReports: #12');
+  const git = (...args) => r.git(...args);
+  const commits = checkOwnIssues(git, 'main..HEAD', [12], 'nothing was pushed', { pushed });
+  assert.deepEqual(commits.map((c) => c.sha), [old, commits[1].sha]);
+
+  const bare = r.commit('The menu.');
+  assert.throws(() => checkOwnIssues(git, 'main..HEAD', [12], 'nothing was pushed', { pushed }), (err) => {
+    assert.ok(err.message.includes(`${bare} "The menu."`), err.message);
+    assert.ok(!err.message.includes(old), err.message);
+    return true;
+  });
+});

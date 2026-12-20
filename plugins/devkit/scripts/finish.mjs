@@ -13,7 +13,7 @@
 //   offers, or his words), from its worktree: the branch's open
 //   pull request (or the one numbered), into develop, not a draft; the branch
 //   exactly what the pull request holds, pushed and with nothing uncommitted;
-//   the own-issue check (lib/own-issue.mjs) on what it brings; then `gh pr
+//   its commits, all pushed, are done and not checked again (#89); then `gh pr
 //   merge --merge --match-head-commit`, and the after-steps. No local merge,
 //   no push of develop, no whole check: that runs at the release.
 // - --after-merge, from the main checkout, for a pull request merged outside
@@ -32,7 +32,7 @@ import { cleanup, planCleanup } from './cleanup.mjs';
 import { uncommittedWork } from './hand-over.mjs';
 import { setStatus } from './labels.mjs';
 import { isMain } from './lib/main.mjs';
-import { answeredIssues, checkOwnIssues } from './lib/own-issue.mjs';
+import { answeredIssues } from './lib/own-issue.mjs';
 import { projectFile, projectSettings } from './lib/project.mjs';
 import { asToolkitPush } from './lib/protected-push.mjs';
 import { run } from './lib/run.mjs';
@@ -377,8 +377,8 @@ export function finish(projectDir, dataDir, { pr, exec = run, runShell = shellRu
       + 'push it, or hand it over again, then run finish.mjs again');
   }
   const answers = answeredIssues(branch, entry);
-  const commits = checkOwnIssues(git, `origin/${names.develop}..origin/${branch}`, answers, 'nothing was merged');
-  const finished = [...new Set([...answers, ...commits.flatMap((c) => reportedIssues(c.body))])].sort((a, b) => a - b);
+  // Every commit the pull request brings is pushed, so done (#89): hand-over checked each before its first push.
+  const finished = [...answers].sort((a, b) => a - b);
   const changed = git('diff', '--name-only', `origin/${names.develop}...origin/${branch}`).split(/\r?\n/).filter(Boolean);
   const before = previewSettings(top, settings.liveFolder);
 

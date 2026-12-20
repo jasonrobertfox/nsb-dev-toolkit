@@ -7,7 +7,7 @@
 // runs no commit-msg hook: the own-issue check catches one left as git wrote
 // it); a fixup! or squash! commit never does. This is the one place the
 // rule is written: the own-issue check (lib/own-issue.mjs), which hand-over.mjs
-// and finish.mjs run on a branch's commits, reads it from here.
+// runs on a branch's commits not yet pushed, reads it from here.
 //
 // It imports nothing from the toolkit: git-hook.mjs copies it into the
 // repo's hooks folder beside the pre-push guard, so it keeps working when the

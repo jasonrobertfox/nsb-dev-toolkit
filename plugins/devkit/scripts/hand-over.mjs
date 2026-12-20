@@ -3,7 +3,7 @@
 // it was cut from (the board's: origin's develop, or origin's main for a
 // patch) by a rebase while it has never been pushed, and
 // once pushed by merging that base in, so nothing ever needs force; run the
-// own-issue check (lib/own-issue.mjs) on its commits; run the session's own
+// own-issue check (lib/own-issue.mjs) on its commits not yet pushed; run the session's own
 // tests once, or with no --test the project's commands.related on the files
 // the branch changed; push the branch; open its pull request against the project's
 // develop (main for a patch, as a draft: ship.mjs --branch ships it), or keep the one already open; mark it
@@ -295,8 +295,10 @@ export function handOver(projectDir, dataDir, {
     throw new Error(`origin has no ${onto} to rebase on: nothing was pushed`);
   }
   let pushed;
+  let onOrigin;
   try {
-    pushed = Boolean(git('ls-remote', '--heads', 'origin', `refs/heads/${branch}`));
+    onOrigin = git('ls-remote', '--heads', 'origin', `refs/heads/${branch}`).split(/\s/)[0] || null;
+    pushed = Boolean(onOrigin);
   } catch (err) {
     throw new Error(`origin can't be reached: nothing was pushed (${err.message.split('\n')[0]})`);
   }
@@ -325,7 +327,8 @@ export function handOver(projectDir, dataDir, {
   facts.merged = pushed;
 
   const range = `origin/${onto}..HEAD`;
-  const commits = checkOwnIssues(git, range, answers, 'nothing was pushed');
+  // What is pushed is done (#89): only the commits origin does not have yet are checked.
+  const commits = checkOwnIssues(git, range, answers, 'nothing was pushed', { pushed: onOrigin });
   if (!commits.length) throw new Error(`the branch has no commits on top of origin/${onto}: nothing to hand over`);
 
   let relatedTest;
