@@ -20,14 +20,15 @@
 // yet is brought on the same way, given its name, repo, acronym and check:
 // the settings file, written from the template, goes in the same pull request.
 // It also says what the rules check (rules.mjs) names in the project's rules
-// files, counting without naming the lines inside a section it replaces; with
+// files, the tracked ones as they stand at origin's develop, counting without naming the lines inside a section it replaces; with
 // --drop-rules the tracked lines go in the same pull request, and an
 // untracked file (CLAUDE.local.md, a memory note) is never changed.
 // The dry run lists the audit's deploy findings for a separate project issue.
-// Usage: node refresh.mjs --pr --cwd <dir> [--drop] [--drop-rules]
-//        node refresh.mjs --dry-run --cwd <dir> [--drop] [--drop-rules]
+// Usage: node refresh.mjs --pr --cwd <dir> [--drop] [--drop-rules] [--json]
+//        node refresh.mjs --dry-run --cwd <dir> [--drop] [--drop-rules] [--json]
 //        node refresh.mjs --pr|--dry-run --cwd <dir> --project "<name>" --repo <owner/name> --acronym <ACR> --check "<command>"
-// Prints what it did or would do; named lines or a refusal exit 1.
+// Prints what it did or would do, with --json as one object (rollout.mjs reads
+// it); named lines or a refusal exit 1.
 
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -40,7 +41,7 @@ import { setStatus } from './labels.mjs';
 import { deployFindings } from './lib/deploy.mjs';
 import { isMain } from './lib/main.mjs';
 import { branchName } from './lib/names.mjs';
-import { projectFile, projectSettings } from './lib/project.mjs';
+import { DEVELOP_REF, projectFile, projectSettings } from './lib/project.mjs';
 import { asToolkitPush } from './lib/protected-push.mjs';
 import { run } from './lib/run.mjs';
 import { SECTION_END, earlierLines, extraLines, sectionFor, sectionOf, sectionSpan } from './lib/section.mjs';
@@ -205,9 +206,17 @@ const ADOPT_FLAGS = '--project, --repo, --acronym and --check';
  */
 export function localChanges(dir, { home, exec = run } = {}) {
   const { ref } = projectSettings(dir, exec);
-  const seen = plan((file) => projectFile(dir, ref, file, exec), false, null);
+  // Where origin's develop is here, it is what refresh reads and writes: a main checkout on main lags it.
+  let base = ref;
+  try {
+    exec('git', ['rev-parse', '-q', '--verify', `${DEVELOP_REF}^{commit}`], { cwd: dir });
+    base = DEVELOP_REF;
+  } catch {
+    // no develop on origin yet: the folder's own files
+  }
+  const seen = plan((file) => projectFile(dir, base, file, exec), false, null);
   const hook = hookStatus(dir, exec);
-  const rules = rulesCheck(dir, { home, exec }).findings;
+  const rules = rulesCheck(dir, { home, ref: base, exec }).findings;
   return [
     ...seen.changes,
     ...(hook.state !== 'installed' && !hook.inWorkTree ? ['the git hooks'] : []),
@@ -267,14 +276,14 @@ export function refresh(projectDir, { apply = false, drop = false, dropRules = f
   }
   let rules = [];
   try {
-    rules = rulesCheck(top, { home, exec }).findings;
+    rules = rulesCheck(top, { home, ref: base, exec }).findings;
   } catch {
     // the rules files cannot be read: nothing named
   }
   // A line inside a section this replaces goes with the section: counted, not named.
   const spans = new Map(seen.replaced.flatMap((file) => {
-    const f = rules.find((r) => r.file === file);
-    return f ? [[file, sectionSpan(readFileSync(f.path, 'utf8'))]] : [];
+    const text = rules.some((r) => r.file === file) ? projectFile(top, base, file, exec) : null;
+    return text === null ? [] : [[file, sectionSpan(text)]];
   }));
   const inReplaced = (f) => {
     const span = spans.get(f.file);
@@ -422,7 +431,7 @@ function printPlan(steps, stops, out) {
   });
 }
 
-const USAGE = 'Usage: refresh.mjs --pr|--dry-run --cwd <dir> [--drop] [--drop-rules] [--project "<name>" --repo <owner/name> --acronym <ACR> --check "<command>"]';
+const USAGE = 'Usage: refresh.mjs --pr|--dry-run --cwd <dir> [--drop] [--drop-rules] [--json] [--project "<name>" --repo <owner/name> --acronym <ACR> --check "<command>"]';
 /** The values that bring a project onto the toolkit. */
 const VALUES = ['--project', '--repo', '--acronym', '--check'];
 
@@ -436,7 +445,7 @@ export function main(argv, { exec = run, out = console.log, err = console.error 
   const flags = {};
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
-    if (['--pr', '--dry-run', '--drop', '--drop-rules'].includes(arg)) flags[arg.slice(2)] = true;
+    if (['--pr', '--dry-run', '--drop', '--drop-rules', '--json'].includes(arg)) flags[arg.slice(2)] = true;
     else if (['--cwd', ...VALUES].includes(arg)) {
       const v = argv[i + 1];
       if (v === undefined || v.startsWith('--')) throw new Error(`${arg} needs a value. ${USAGE}`);
@@ -450,6 +459,11 @@ export function main(argv, { exec = run, out = console.log, err = console.error 
   const adopt = given.length ? { project: flags.project, repo: flags.repo, acronym: flags.acronym, check: flags.check } : null;
   const done = refresh(flags.cwd ?? process.cwd(), { apply: flags.pr, drop: flags.drop, dropRules: flags['drop-rules'], adopt, exec });
   const stops = flags.drop ? [] : done.extra;
+  if (flags.json) {
+    const applied = Boolean(flags.pr) && !stops.length;
+    out(JSON.stringify({ version: toolkitVersion(), ...done, stopped: stops.length > 0, applied }));
+    return stops.length ? 1 : 0;
+  }
   const rules = () => {
     if (!done.rules.length) return;
     out('The rules check names these lines:');

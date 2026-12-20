@@ -13,9 +13,9 @@ const allEntries = Object.entries(config.hooks).flatMap(([event, groups]) =>
   groups.flatMap((group) => group.hooks.map((hook) => ({ event, group, hook }))));
 const entries = allEntries.filter(({ hook }) => hook.type === 'command');
 
-test('hooks.json registers SessionStart, PreToolUse and the Stop reply judge, one hook each', () => {
-  assert.deepEqual(Object.keys(config.hooks).sort(), ['PreToolUse', 'SessionStart', 'Stop']);
-  assert.equal(allEntries.length, 3);
+test('hooks.json registers SessionStart, the toolkit-update notice, PreToolUse and the Stop reply judge, one hook each', () => {
+  assert.deepEqual(Object.keys(config.hooks).sort(), ['PreToolUse', 'SessionStart', 'Stop', 'UserPromptSubmit']);
+  assert.equal(allEntries.length, 4);
 });
 
 // The judge is the one prompt hook. Claude Code reads a Stop prompt as a condition for
@@ -98,10 +98,10 @@ test('every hook is a plain command string with no args key', () => {
   }
 });
 
-test('the session-start line reads the data folder; the guard reads only the project', () => {
+test('the session-start line, the toolkit-update notice and the guard, which carries the notice too, are given the data folder', () => {
   const command = (event) => entries.find((e) => e.event === event).hook.command;
-  assert.ok(command('SessionStart').includes('--data "${CLAUDE_PLUGIN_DATA}"'));
-  assert.ok(!command('PreToolUse').includes('--data'));
+  for (const event of ['SessionStart', 'UserPromptSubmit', 'PreToolUse']) assert.ok(command(event).endsWith('--data "${CLAUDE_PLUGIN_DATA}"'), event);
+  assert.ok(command('UserPromptSubmit').includes('/hooks/toolkit-update.mjs'));
 });
 
 test('the file each command names exists', () => {
@@ -118,6 +118,7 @@ test('each command string runs through the platform shell and exits 0', () => {
     const inputs = {
       SessionStart: { session_id: 's1', cwd: repo.dir, hook_event_name: 'SessionStart', source: 'startup' },
       PreToolUse: { tool_name: 'Bash', tool_input: { command: 'git status' }, session_id: 's1', cwd: repo.dir },
+      UserPromptSubmit: { session_id: 's1', cwd: repo.dir, hook_event_name: 'UserPromptSubmit', prompt: 'hi' },
     };
     for (const { event, hook } of entries) {
       const command = hook.command

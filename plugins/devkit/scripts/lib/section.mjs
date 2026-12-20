@@ -96,8 +96,13 @@ export function sectionFor(which, settings) {
 export const PAST_LINES = unix(readFileSync(join(TEMPLATES, 'past-section-lines.txt'), 'utf8')).split('\n').filter(Boolean);
 
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-/** Each earlier line as a pattern, its blanks matching whatever the project's values were then. */
-const PAST = PAST_LINES.map((l) => new RegExp(`^${l.split(/\{\{\w+\}\}/).map(escape).join('.+')}$`));
+/** A template line as a pattern, its blanks matching whatever the project's values were then. */
+const asPattern = (l) => new RegExp(`^${l.split(/\{\{\w+\}\}/).map(escape).join('.+')}$`);
+/** The lines of the current templates that hold a blank: filled with a value the project has since changed, still toolkit text. */
+const CURRENT_BLANKS = Object.values(TEMPLATE).flatMap((file) => unix(readFileSync(file, 'utf8')).split('\n').map((l) => l.trim()))
+  .filter((l) => /\{\{\w+\}\}/.test(l));
+/** Each earlier line, and each current one with a blank, as a pattern. */
+const PAST = [...PAST_LINES, ...CURRENT_BLANKS].map(asPattern);
 
 /**
  * The lines of `text`'s section that the template, filled for the project,

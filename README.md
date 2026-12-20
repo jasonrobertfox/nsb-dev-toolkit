@@ -20,10 +20,11 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       BUILDER.md                        a work session's rules, from the issue to the merge, and what it changes in superpowers
       ARCHITECT.md                      the Architect's rules: Jason's front desk, the roadmap, starting sessions, the release
       config.json                       the owner, the projects folder and "private", for new projects, and the shared NSB packages a project is checked against
-      hooks/hooks.json                  Claude Code startup, command guard and reply judge
+      hooks/hooks.json                  Claude Code startup, the toolkit-update notice, command guard and reply judge
       hooks/codex.json                  Codex startup and the same command guard
       hooks/session-start.mjs           the line every session starts with: the Architect, the open release, work in flight, session id, and old toolkit rules
-      hooks/guard.mjs                   checks shell commands and blocks edits in the main checkout from Claude Code and Codex
+      hooks/guard.mjs                   checks shell commands and blocks edits in the main checkout from Claude Code and Codex; carries the toolkit-update notice
+      hooks/toolkit-update.mjs          tells a session once, at its next message or command, that the toolkit changed under it: re-read the rules
       hooks/pre-push.mjs                the git hook any agent meets: a push of main, develop or production goes only with DEVKIT_PUSH, which the toolkit's scripts set
       hooks/commit-msg.mjs              the git hook that refuses a commit message out of the one form: one plain sentence, its own Reports: #n
       scripts/audit.mjs                 where a project stands against the standard; only reads
@@ -48,7 +49,8 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       scripts/roadmap.mjs               finds the roadmap, reports status and classification gaps, builds by area and checks the page
       scripts/rules.mjs                 every file a session loads as rules, and each line naming a retired thing or restating a section rule
       scripts/role.mjs                  who the Architect is, for any agent
-      scripts/ship.mjs                  the ship after Jason's yes: a release or a patch into main, checked, tagged, released
+      scripts/rollout.mjs               a toolkit release's rollout: refresh.mjs in every project on the toolkit, from the shipped code, and what stopped
+      scripts/ship.mjs                  the ship after Jason's yes: a release or a patch into main, checked, tagged, released; the toolkit's then rolled out
       scripts/standing.mjs              where one project stands: live, next, work in progress, what waits on Jason
       scripts/start-work.mjs            starts a piece: renames the app's worktree branch, or makes one, claims it, labels it, says what else is under way
       scripts/work.mjs                  the board of work in flight: claim, hand-over, drop, list
@@ -67,6 +69,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       scripts/lib/role.mjs              reading and writing the Architect's record
       scripts/lib/run.mjs               runs a command and returns its output
       scripts/lib/section.mjs           the toolkit's CLAUDE.md and AGENTS.md sections, and the lines a project's lack of them
+      scripts/lib/sessions.mjs          the toolkit version each session started on, one small file per session, for the toolkit-update notice
       scripts/lib/settings.mjs          reads and checks a project's .claude/dev-toolkit.json
       scripts/lib/shell.mjs             reads a shell script for the commands it runs, never running it: for the deploy findings
       scripts/lib/work.mjs              reading and writing the board

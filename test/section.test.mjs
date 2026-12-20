@@ -83,6 +83,18 @@ test('extraLines passes over a line an earlier template wrote, its blanks filled
   assert.deepEqual(earlierLines('# Portal\n\nNo section.\n', settings), []);
 });
 
+test("a line the current template wrote with a project value since changed is toolkit text, not the project's own", () => {
+  const before = { ...settings, commands: { check: 'npm run typecheck && npm test' } };
+  const now = { ...settings, commands: { check: 'npm run typecheck && npm test && npm run build' } };
+  for (const [which, fill] of [['claude', filledSection], ['agents', filledAgentsSection]]) {
+    const text = fill(before);
+    const changed = text.split('\n').filter((l) => l.includes('npm run typecheck && npm test`'));
+    assert.equal(changed.length, 1, which);
+    assert.deepEqual(extraLines(text, now, which), [], which);
+    assert.deepEqual(earlierLines(text, now, which).map((e) => e.text), [changed[0].trim()], which);
+  }
+});
+
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SECTION_TEMPLATES = ['plugins/devkit/templates/claude-md-section.md', 'plugins/devkit/templates/agents-md-section.md'];
 /** A template's lines as the list holds them: trimmed, blank lines and the markers left out. */

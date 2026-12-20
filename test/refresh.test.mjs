@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { hookStatus, install } from '../plugins/devkit/scripts/git-hook.mjs';
-import { currentSettings, main, refresh, toolkitVersion } from '../plugins/devkit/scripts/refresh.mjs';
+import { currentSettings, localChanges, main, refresh, toolkitVersion } from '../plugins/devkit/scripts/refresh.mjs';
 import { run } from '../plugins/devkit/scripts/lib/run.mjs';
 import { PAST_LINES, filledAgentsSection, filledSection } from '../plugins/devkit/scripts/lib/section.mjs';
 import { settingsFrom } from '../plugins/devkit/scripts/lib/settings.mjs';
@@ -211,6 +211,24 @@ test('a section holding a project\'s own line stops it with nothing changed, nam
   assert.equal(atOrigin(p, mergedSha(exec.calls), 'CLAUDE.md'), `# Portal\n\n${filledSection(fill).trimEnd()}`);
 });
 
+test('with --json the command line prints what it did or would do as one object, for the rollout to read', () => {
+  const own = filledSection(fill).replace('<!-- devkit:end -->', `${OWN}\n<!-- devkit:end -->`);
+  const p = portal({ ...CURRENT, 'CLAUDE.md': `# Portal\n\n${own}` });
+  const stopped = cli(['--pr', '--json', '--cwd', p.dir]);
+  assert.equal(stopped.status, 1);
+  const said = JSON.parse(stopped.stdout);
+  assert.equal(said.version, VERSION);
+  assert.equal(said.stopped, true);
+  assert.equal(said.applied, false);
+  assert.deepEqual(said.extra.map((e) => e.text), [OWN]);
+  assert.equal(said.pullRequest, null);
+  const done = JSON.parse(cli(['--pr', '--json', '--drop', '--cwd', p.dir]).stdout);
+  assert.equal(done.stopped, false);
+  assert.equal(done.applied, true);
+  assert.deepEqual(done.pullRequest, { number: 61, url: 'https://github.com/o/n/pull/61' });
+  assert.ok(done.steps.length > 0);
+});
+
 test('the dry run lists the whole plan even where it would stop, with the stop under its own step', () => {
   const own = filledAgentsSection(fill).replace('<!-- devkit:end -->', `${OWN}\n<!-- devkit:end -->`);
   const p = portal({ ...CURRENT, '.claude/dev-toolkit.json': OLD_SETTINGS, 'AGENTS.md': own }, { hook: false });
@@ -304,6 +322,24 @@ test('the rules check is part of what refresh says; with --drop-rules the tracke
   const sha = mergedSha(exec.calls);
   assert.equal(atOrigin(p, sha, 'CLAUDE.md'), `# Portal\n\n${filledSection(fill).trimEnd()}`);
   assert.equal(readFileSync(join(p.dir, 'CLAUDE.local.md'), 'utf8'), 'Ask the release manager.\n', 'an untracked file is never changed');
+});
+
+test("the rules check reads the tracked files at origin's develop, as the refresh writes them, not the main checkout's copies on main (#87)", () => {
+  const p = portal(CURRENT);
+  // The main checkout stays on main, whose copy still names a retired thing; develop is already current.
+  writeFileSync(join(p.dir, 'CLAUDE.md'), '# Portal\n\nThe Integrator ships on Fridays.\n');
+  p.git('add', 'CLAUDE.md');
+  p.git('commit', '-q', '-m', 'Old rules on main.\n\nReports: #1');
+  writeFileSync(join(p.dir, 'CLAUDE.local.md'), 'Ask the release manager.\n');
+  const dry = refresh(p.dir, { exec: gh(), home: p.data });
+  assert.deepEqual(dry.rules.map((f) => [f.file, f.line, f.tracked]), [['CLAUDE.local.md', 1, false]], 'an untracked file is read where it is');
+  assert.deepEqual(dry.steps, []);
+  assert.deepEqual(localChanges(p.dir, { home: p.data }), ['1 line the rules check names']);
+  rmSync(join(p.dir, 'CLAUDE.local.md'));
+  const said = cli(['--dry-run', '--cwd', p.dir]);
+  assert.equal(said.status, 0);
+  assert.equal(said.stdout.trim(), "nothing to change: the project matches the toolkit's current form");
+  assert.deepEqual(localChanges(p.dir, { home: p.data }), []);
 });
 
 test('the git hook is installed where it is missing, as a step of its own', () => {

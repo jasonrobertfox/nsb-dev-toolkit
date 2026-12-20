@@ -14,12 +14,15 @@
 // worktree on develop; an edit there, or outside the repo, goes through.
 // Usage (as a hook, the hook's JSON on stdin): node guard.mjs
 // A deny writes the reason to stderr and exits 2. Any error exits 0: the
-// guard never stops work by breaking.
+// guard never stops work by breaking. A call it lets go on carries, once, the
+// toolkit-update notice (toolkit-update.mjs) where the toolkit changed under
+// the session: the guard runs in every open session, so it reaches them all.
 
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { isMain } from '../scripts/lib/main.mjs';
+import { noticeFor } from './toolkit-update.mjs';
 import { projectSettings } from '../scripts/lib/project.mjs';
 import { run } from '../scripts/lib/run.mjs';
 import { SettingsError, readSettings } from '../scripts/lib/settings.mjs';
@@ -1276,6 +1279,28 @@ async function readStdin() {
   return text;
 }
 
+/** The toolkit-update notice for this session, or '' (toolkit-update.mjs); any error says nothing. */
+function noticeOrNone(input) {
+  try {
+    return noticeFor(input);
+  } catch {
+    return '';
+  }
+}
+
+/** Let the call go on, with the notice as context where there is one, and Claude Code's ask where given. */
+function goOn(input, ask) {
+  const note = noticeOrNone(input);
+  if (!note && !ask) return;
+  process.stdout.write(JSON.stringify({
+    hookSpecificOutput: {
+      hookEventName: 'PreToolUse',
+      ...(ask ? { permissionDecision: 'ask', permissionDecisionReason: ask } : {}),
+      ...(note ? { additionalContext: note } : {}),
+    },
+  }));
+}
+
 async function main() {
   const input = JSON.parse(await readStdin());
   const cwd = typeof input?.cwd === 'string' && input.cwd ? input.cwd : process.cwd();
@@ -1293,12 +1318,15 @@ async function main() {
         return;
       }
     }
+    goOn(input);
     return;
   }
-  if (tool !== 'Bash' && tool !== 'PowerShell') return;
   const shell = tool === 'PowerShell' ? 'powershell' : 'bash';
-  const command = input.tool_input?.command;
-  if (typeof command !== 'string') return;
+  const command = input?.tool_input?.command;
+  if ((tool !== 'Bash' && tool !== 'PowerShell') || typeof command !== 'string') {
+    goOn(input);
+    return;
+  }
 
   const lookup = placeAt;
   const verdict = decide({
@@ -1308,11 +1336,7 @@ async function main() {
   if (!verdict.allow) {
     process.stderr.write(`${verdict.reason}\n`);
     process.exitCode = 2;
-  } else if (verdict.ask) {
-    process.stdout.write(JSON.stringify({
-      hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: verdict.ask },
-    }));
-  }
+  } else goOn(input, verdict.ask);
 }
 
 if (isMain(import.meta.url)) {

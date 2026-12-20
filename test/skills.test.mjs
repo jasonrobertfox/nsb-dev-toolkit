@@ -177,7 +177,8 @@ test('the old way is gone: no Integrator, no release role, no moving over', () =
     for (const word of gone) assert.doesNotMatch(read(file), word, `${file} says ${word}`);
   }
   // Fix forward (#70): nothing retired is kept as a stub that only points elsewhere, and nothing kept only for old sessions.
-  for (const kept of ['skills/integrator', 'skills/release-manager', 'hooks/toolkit-update.mjs', 'scripts/drill.mjs']) {
+  // hooks/toolkit-update.mjs came back on purpose with #91: a running session is told the toolkit changed.
+  for (const kept of ['skills/integrator', 'skills/release-manager', 'scripts/drill.mjs']) {
     assert.ok(!existsSync(join(PLUGIN, kept)), `${kept} is still there`);
   }
 });
