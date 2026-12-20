@@ -587,17 +587,28 @@ function homeOf(folder: string, repo: string | null, projects: readonly Project[
   return projectOf(folder, projects)
 }
 
+// The session's repository, read once for each folder it is in: every draw and
+// every waiting record asks, and git may be slow there. One that has not
+// answered in this long is taken as none, and the folder alone tells.
+const REPO_WAIT_MS = 5_000
+const repos = new Map<string, Promise<string | null>>()
+
 /** This session's folder and its repository's `owner/name` on GitHub (null for none). */
 async function whereSelf($: EngineInterface) {
   const folder = await $.session.root()
-  let repo: string | null = null
-  try {
-    repo = githubRepo((await $.session.repo())?.remote)
-  } catch {
-    // no repository known: the folder alone tells
+  let repo = repos.get(folder)
+  if (repo === undefined) {
+    repo = Promise.race([
+      $.session.repo().then(
+        found => githubRepo(found?.remote),
+        () => null,
+      ),
+      new Promise<null>(resolve => $.clock.after(REPO_WAIT_MS, () => resolve(null))),
+    ])
+    repos.set(folder, repo)
   }
 
-  return { folder, repo }
+  return { folder, repo: await repo }
 }
 
 /** The project this session is in, by its repository then its folder; null for none, or when it cannot tell. */
@@ -864,7 +875,12 @@ async function projectsKnown($: EngineInterface) {
     }
   }
 
-  return (await kept()) ?? (await refresh($).then(kept)) ?? []
+  return (
+    (await kept()) ??
+    (await refresh($).then(kept, () => null)) ??
+    // No reading could be taken: no project is known, and /standing shows why.
+    []
+  )
 }
 
 export const register: Register = on => {

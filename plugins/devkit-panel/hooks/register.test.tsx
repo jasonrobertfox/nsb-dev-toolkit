@@ -364,12 +364,22 @@ function sessions(
   const opens: string[] = []
   // What the engine answers; a test may change it before the session starts:
   // where the session draws, the reading the script prints, its stderr when it fails,
-  // and the origin remote of the repository the session runs in (null: in none).
-  const given: { surfaces: readonly RenderSurface[]; reading: unknown; failure: string | null; remote: string | null } = {
+  // the origin remote of the repository the session runs in (null: in none), whether
+  // the engine never answers which repository it is, and how often it was asked.
+  const given: {
+    surfaces: readonly RenderSurface[]
+    reading: unknown
+    failure: string | null
+    remote: string | null
+    repoHangs: boolean
+    repoAsks: number
+  } = {
     surfaces: ['desktop'],
     reading: READING,
     failure: null,
     remote: null,
+    repoHangs: false,
+    repoAsks: 0,
   }
   on('command.register', () => ({ value: { command: 'standing' } }))
   on('ui.open', (_, e) => (opens.push(e.id), { value: { isPlaced: true } }))
@@ -385,7 +395,12 @@ function sessions(
   on('session.root', () => ({ value: root }))
   on('session.cwd', () => ({ value: cwd }))
   // As the engine answers in a git folder: the main checkout's root and its origin remote.
-  on('session.repo', () => ({ value: given.remote === null ? null : { root, remote: given.remote, internal: false, name: null } }))
+  on('session.repo', () => {
+    given.repoAsks += 1
+    if (given.repoHangs) return new Promise<never>(() => {})
+
+    return { value: given.remote === null ? null : { root, remote: given.remote, internal: false, name: null } }
+  })
   const time = mock.clock(on, { now })
   on('fs.stat', () => ({ value: { kind: 'file', size: 1, mtimeMs: 0, isLink: false } }))
   on('process.run', (_, e) => {
@@ -1462,6 +1477,30 @@ for (const [says, root, remote, home] of [
     await ui.unmount()
   })
 }
+
+test('the repository is asked once for the folder, however often the panel draws or the session records itself', async ($, on) => {
+  const { time, given } = sessions(on, READ_AT + 5_000, {}, CLONE)
+  given.remote = 'https://github.com/o/portal.git'
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+  for (let n = 0; n < 2; n += 1) {
+    const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+    await ui.unmount()
+  }
+  await $.session.state(BEAT)
+  await time.advance(60_000)
+  expect(given.repoAsks).toBe(1)
+})
+
+test('a repository the engine never names is taken as none after 5 seconds, and the folder decides', async ($, on) => {
+  const { time, opens, given } = sessions(on, READ_AT + 5_000)
+  given.repoHangs = true
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+  expect(opens).toHaveLength(0)
+  await time.advance(5_000)
+  expect(opens.filter(id => id === 'standing')).toHaveLength(1)
+})
 
 test("a waiting thread's record names its repository, and a thread in a clone is drawn in its project, not under Other sessions", async ($, on) => {
   const now = READ_AT + 5_000
