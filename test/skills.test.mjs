@@ -50,12 +50,13 @@ function frontmatter(text) {
   return fields;
 }
 
-test('a builder reads at most 3,150 words of the toolkit, half of the 6,303 a work session read before', () => {
-  // 3,550 for a day, when the values and the rules of #98 and #102 went in; the sweep against the values brought it back (#108).
+test('a builder reads at most 3,160 words of the toolkit, half of the 6,303 a work session read before', () => {
+  // 3,550 for a day, when the values and the rules of #98 and #102 went in; the sweep against the values brought it back to 3,150 (#108).
+  // Ten more for the one line that a session never acts on the reply judge (#101).
   // start-work.mjs prints no brief: a builder reads the pages and the hand-over skill.
   const reading = [read('STANDARD.md'), read('BUILDER.md'), read(SECTION), read('skills/hand-over/SKILL.md')];
   const total = reading.reduce((sum, text) => sum + words(text), 0);
-  assert.ok(total <= 3150, `a builder reads ${total} words`);
+  assert.ok(total <= 3160, `a builder reads ${total} words`);
 });
 
 test('each page and skill stays under its cap', () => {

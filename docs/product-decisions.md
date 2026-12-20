@@ -16,9 +16,11 @@ One yes to a toolkit release leaves every project's sections current and every o
 
 A commit's message is held to the form only until it is pushed. A pushed commit could change only by force, which the standard forbids, so hand-over checks only the commits origin does not have yet, and finish, whose commits are all pushed, checks none. The rules are enforced from here on, never on history.
 
-## The reply judge checks ideas, never decides for Jason (#101)
+## The reply judge checks wording, never orders an action (#101)
 
-A question put to Jason is his call (2 to 4 ideas and a pick, then wait), a go-ahead (one line, yes or no) or housekeeping (the session decides it and says so). The reply judge flags one thing about questions: his call brought to him with no ideas. A question with lettered options and a pick, a go-ahead, or a reply waiting for words he said he would give passes every sign, and no sign's fix decides what was put to him. Housekeeping is left to the standard, not the judge. A wrong "decide it" takes a decision from him; a wrong "give options" costs one message. Decided with Jason, 2026-12-20, option A.
+A question put to Jason is his call (2 to 4 ideas and a pick, then wait), a go-ahead (one line, yes or no) or housekeeping (the session decides it and says so). The reply judge flags one thing about questions: his call brought to him with no ideas. Housekeeping is left to the standard, not the judge. A wrong "decide it" takes a decision from him; a wrong "give options" costs one message. Decided with Jason, 2026-12-20, option A.
+
+That first fix kept the sign "Admin for the owner → Do it, or make it automatic", and the judge went on telling the Architect to decide or do what was Jason's: eleven times in one session, about two of them useful. Jason, 2026-12-20: "we need to fix these hooks so that you stop just taking action". So the judge never orders an action. The admin sign is cut. Every fix left only asks for the reply said better: draw it, give lettered options and a pick, show the bigger fix's size, say where else, name the native tool. Five kinds of reply pass every sign: a question with lettered options and a pick, a go-ahead, one waiting for words he said he would give, one that says what the session did or assumed, and one that tells him something waits on him. And a session never acts on the judge: its feedback is about how a reply is worded and is never a go-ahead, so a session answers it by rewording, and what was put to Jason stays his.
 
 ## The side panel follows the thread's project (#104)
 

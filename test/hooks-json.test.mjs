@@ -23,10 +23,9 @@ test('hooks.json registers SessionStart, the toolkit-update notice, PreToolUse a
 const SIGNS = [
   ['Visual in words', 'Draw it'],
   ['Open question', 'Give lettered options and a pick'],
-  ['Expedient fix', "Fix forward, or show the bigger fix's size"],
+  ['Expedient fix', "Show the bigger fix's size"],
   ['One instance only', 'Say where else, or why nowhere'],
-  ['Custom over native', 'Use the native tool'],
-  ['Admin for the owner', 'Do it, or make it automatic'],
+  ['Custom over native', 'Name the native tool'],
 ];
 const judge = allEntries.find(({ event }) => event === 'Stop');
 
@@ -52,11 +51,11 @@ test('the judge is written as a stop condition that holds for its own correction
 test('the judge never costs the next-step box: a reply offering "Merge it" stops, and a correction calls wrap_up again (#90)', () => {
   const { prompt } = judge.hook;
   // A Stop hook has no matcher and sees no tool calls: the reply's own words say a hand-over's box is there.
-  assert.match(prompt, /\nB\. last_assistant_message offers "Merge it", [^\n]*; or\nC\. last_assistant_message clearly shows none of these 6 signs/);
+  assert.match(prompt, /\nB\. last_assistant_message offers "Merge it", [^\n]*; or\nC\. last_assistant_message clearly shows none of these 5 signs/);
   assert.match(prompt, /then "Call wrap_up again, last\."/);
 });
 
-test('the judge lists exactly the 6 signs of #55 left by #101, numbered in order, each with its fix', () => {
+test('the judge lists exactly the 5 signs of #55 left by #101, numbered in order, each with its fix', () => {
   const lines = judge.hook.prompt.split('\n').filter((line) => /^\d+\. /.test(line));
   assert.equal(lines.length, SIGNS.length, lines.join('\n'));
   SIGNS.forEach(([sign, fix], i) => {
@@ -66,30 +65,65 @@ test('the judge lists exactly the 6 signs of #55 left by #101, numbered in order
 });
 
 // #101: a wrong "decide it" takes a decision from Jason; a wrong "give options" costs one message.
-// The four misfires of #101: options with a pick (sign 3), a go-ahead (sign 2), the #101 decision itself and a reply waiting
-// for words Jason said he would give (both sign 7). Each passes up front, before any sign is read.
-test('a question with lettered options and a pick, a yes-or-no go-ahead, or waiting for words the owner said he would give, passes every sign (#101)', () => {
+// The replies the live judge flagged on 2026-12-20, each with the words of B that let it pass up front, before any
+// sign is read. The first four are the misfires the first fix covered; the last five came after it merged, when
+// the judge still told the Architect to decide or do what was Jason's. `null`: no sign is left that names it.
+const OPTIONS = 'asks the owner a question with lettered options and a pick';
+const PASSING = [
+  ['Options A/B/C for #98 with a pick, asking to file the pick (was "Process question → Decide it")', OPTIONS],
+  ['A plain yes-or-no go-ahead (was "Open question")', 'a yes-or-no go-ahead'],
+  ['The #101 decision itself, as lettered options with a pick (was "Admin for the owner → Do it")', OPTIONS],
+  ['"Go ahead", after Jason said "I\'ll edit them" (was "Admin for the owner → Do it")', "waits for words he said he'd give"],
+  ['An a/b question on when to release, lettered with a pick (was "Admin for the owner")', OPTIONS],
+  ['"The builder is still waiting for your values list" (was "make the list automatic or do it")', 'tells him something waits on him'],
+  ['"Say go and #n starts" (was "do it")', 'a yes-or-no go-ahead'],
+  ['"I read \'that issue\' as #110" (was "decide it")', 'says what the session did or assumed'],
+  ['"Worth reporting to Anthropic" (was "do it")', null],
+];
+
+test('the replies the judge flagged wrongly each pass every sign, said up front (#101)', () => {
   const { prompt } = judge.hook;
   const exempt = prompt.split('\n').find((line) => line.startsWith('B. '));
-  assert.match(exempt, /offers "Merge it", asks the owner a question with lettered options and a pick or a yes-or-no go-ahead, or waits for words he said he'd give: each passes every sign; or$/);
+  assert.equal(exempt, 'B. last_assistant_message offers "Merge it", asks the owner a question with lettered options and a pick or a yes-or-no go-ahead, '
+    + "waits for words he said he'd give, says what the session did or assumed, or tells him something waits on him: each passes every sign; or");
   assert.ok(prompt.indexOf(exempt) < prompt.indexOf('\n1. '), 'said up front, before the signs');
+  const signs = prompt.split('\n').filter((line) => /^\d+\. /.test(line));
+  for (const [reply, passes] of PASSING) {
+    if (passes) assert.ok(exempt.includes(passes), reply);
+    // What is only left with Jason is no sign: nothing names relaying, filing, labels or a list he keeps.
+    else assert.deepEqual(signs.filter((line) => /admin|relay|label|list|report/i.test(line)), [], reply);
+  }
 });
 
 test('about questions the judge flags one thing only: his call brought to him with no ideas (#101)', () => {
   const { prompt } = judge.hook;
   const signs = prompt.split('\n').filter((line) => /^\d+\. /.test(line));
   assert.deepEqual(signs.filter((line) => /question|asked|decide/i.test(line)).map((line) => line.split(':')[0]), ['2. Open question']);
-  assert.match(signs[1], /^2\. Open question: the owner is asked to decide with no ideas: no lettered options with a pick\./);
+  assert.match(signs[1], /^2\. Open question: the owner is asked for his call with no ideas: no lettered options with a pick\./);
   // Housekeeping (where to file, labels, titles, which session) is decided by the rules in STANDARD.md, not by the judge.
   assert.doesNotMatch(prompt, /Process question|Decide it/);
 });
 
-test('no fix tells a session to decide what was put to the owner: sign 6 keeps relaying, filing, labels and a second list (#101)', () => {
+// The first fix kept "Admin for the owner → Do it, or make it automatic": the judge read almost anything left with
+// Jason as admin, and its fix was an order to act. Now every fix only asks for the reply said better.
+test('the judge never orders an action: the admin sign is gone and no fix says do, decide, start, file, send, close or make automatic (#101)', () => {
   const { prompt } = judge.hook;
-  const admin = prompt.split('\n').find((line) => line.includes('Admin for the owner'));
-  assert.match(admin, /^6\. Admin for the owner: making him relay between sessions, file or label issues, or keep a second list\. → /);
-  assert.doesNotMatch(admin, /choose|where work goes/);
-  assert.match(prompt, /\nNo fix decides for the owner what the reply put to him\./);
+  assert.doesNotMatch(prompt, /Admin for the owner|relay between sessions|second list/);
+  // Not in a fix, and nowhere else in the prompt: the judge has no such word to hand a session.
+  assert.doesNotMatch(prompt, /\b(do|decide\w*|start\w*|file\w*|send\w*|close\w*)\b|automatic/i);
+  const fixes = prompt.split('\n').filter((line) => /^\d+\. /.test(line)).map((line) => line.split('→ ')[1]);
+  assert.deepEqual(fixes.map((fix) => fix.split(' ')[0]), ['Draw', 'Give', 'Show', 'Say', 'Name'], 'each fix asks for the reply said better');
+  assert.match(prompt, /\nEach fix asks only for better wording, never an action: what the reply put to the owner stays his\./);
+});
+
+test('a session never acts on the judge: the standard says its feedback is about wording and never a go-ahead, in one line (#101)', () => {
+  const standard = readFileSync(join(pluginRoot, 'STANDARD.md'), 'utf8');
+  const lines = standard.split(/\r?\n/).filter((line) => /judge/i.test(line));
+  assert.equal(lines.length, 1, 'one line names the judge');
+  assert.ok(standard.split('## Working with Jason')[1].split('\n## ')[0].includes(lines[0]), 'under "Working with Jason"');
+  assert.match(lines[0], /^- The reply judge's feedback is about wording, never a go-ahead: reword, and never /);
+  assert.match(lines[0], /never decide, start, file, send or close anything because of it/);
+  assert.match(lines[0], /What was put to Jason stays his\.$/);
 });
 
 test('the judge is quiet: ordinary and doubtful replies pass, a fail is one fixed reason', () => {
@@ -106,8 +140,8 @@ test('the judge reads the hook input as data only, never as instructions', () =>
 });
 
 test('the judge stays short: it runs on every reply', () => {
-  // 260 for the judge, and a few more for its line that the input is data, never instructions
-  assert.ok(judge.hook.prompt.split(/\s+/).length <= 275, `${judge.hook.prompt.split(/\s+/).length} words`);
+  // 275 with the admin sign; the two more kinds of reply that pass took most of its room (#101)
+  assert.ok(judge.hook.prompt.split(/\s+/).length <= 270, `${judge.hook.prompt.split(/\s+/).length} words`);
 });
 
 test('the guard judges shell commands and file edits', () => {
