@@ -16,9 +16,17 @@ One yes to a toolkit release leaves every project's sections current and every o
 
 A commit's message is held to the form only until it is pushed. A pushed commit could change only by force, which the standard forbids, so hand-over checks only the commits origin does not have yet, and finish, whose commits are all pushed, checks none. The rules are enforced from here on, never on history.
 
-## The reply judge checks ideas, never decides for Jason (#101)
+## The reply judge checks wording, never orders an action (#101)
 
-A question put to Jason is his call (2 to 4 ideas and a pick, then wait), a go-ahead (one line, yes or no) or housekeeping (the session decides it and says so). The reply judge flags one thing about questions: his call brought to him with no ideas. A question with lettered options and a pick, a go-ahead, or a reply waiting for words he said he would give passes every sign, and no sign's fix decides what was put to him. Housekeeping is left to the standard, not the judge. A wrong "decide it" takes a decision from him; a wrong "give options" costs one message. Decided with Jason, 2026-12-20, option A.
+A question put to Jason is his call (2 to 4 ideas and a pick, then wait), a go-ahead (one line, yes or no) or housekeeping (the session decides it and says so). A wrong "decide it" takes a decision from him; a wrong "give options" costs one message. Decided with Jason, 2026-12-20, option A.
+
+That first fix kept the sign "Admin for the owner → Do it, or make it automatic", and the judge went on telling the Architect to decide or do what was Jason's: eleven times in one session, about two of them useful. Jason, 2026-12-20: "we need to fix these hooks so that you stop just taking action". So the judge never orders an action: every fix only asks for the reply said better. And a session never acts on the judge: its feedback is about how a reply is worded and is never a go-ahead, so a session answers it by rewording, and what was put to Jason stays his.
+
+The same day he asked for the rules loose and few: "it should be context related, in general i want options, sometimes i want to brainstorem", "typically don't answer your own questions to me, but if there is only one option then continue", "flow charges or decision trees are helpful visually too, but i don't need a ton of words too on top of that", "we should simplify the rules as much as possible". The judge is now three rules, read whole and in context, holding a reply only on a plain miss: Options (his call comes with ideas and a pick, and is never answered for him; one sensible way, a go-ahead or a brainstorm he asked for needs none), Shown (a screen, layout, flow or decision tree is drawn, with few words on top) and Whole (a fix or plan says where else, the full fix's size and what exists). The list of replies that always pass is gone, because no rule is left that names them.
+
+## A session proceeds on the obvious next step (#101)
+
+Ten times from October to December 2026 Jason answered a session with "obviously", "no need to ask" or "then do that". Nine followed a yes-or-no on a step the session had already named, inside its own work and undoable: flip a switch he had asked for, start its own server, restart a preview, open a pull request. His words, 2026-12-20: "when you come to me with an obvious next step or an ask that isn't destructive or clearly warented then you should proceed, i won't get mad with you opening pull requests, starting servers, or doing something i just asked you to, i will get mad if you do something i can't reverse that i may have wanted to consider, or something that just plows ahead". The standard's asking rule now says so. It is a rule sessions read, never a fix the judge hands out: the judge cannot tell an obvious step from his call, and its "do it" is what went wrong.
 
 ## The side panel follows the thread's project (#104)
 

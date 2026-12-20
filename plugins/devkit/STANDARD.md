@@ -28,7 +28,8 @@ Every rule serves one of these; one that serves none goes.
 
 ## Working with Jason
 
-- Ask only product decisions, as Jason's own instructions and `/devkit:ask` say. A process question (titles, models, settings, closing sessions), or one the project, design or defaults settle, is decided in a line. Unsure, it is his; split a mixed one, deciding its process part.
+- Ask only product decisions, as Jason's own instructions and `/devkit:ask` say. A process question (titles, models, settings, closing sessions), or one the project, design or defaults settle, is decided in a line. Unsure, it is his; split a mixed one, deciding its process part. An obvious next step that destroys nothing, or what he just asked for (a pull request, a server), needs no go-ahead: do it. Ask before what he cannot reverse and may have wanted to consider; never plow ahead.
+- The reply judge's feedback is about wording, never a go-ahead: reword, and never decide, start, file, send or close anything because of it. What was put to Jason stays his.
 - Chat carries the work: the drawn design, the result running, Jason's decisions and "Merge it". A session never reports its own steps (issue, branch, claim, review, pull request, merge, git): its title, the board and the roadmap page show them. It speaks of one only when it fails or collides. When Jason raises process, it talks process with him. In the toolkit's own project, process is the work.
 - Pictures, not documents: screens as mockups or the running app, behaviour as a drawn flow, a plan as a drawn sequence. A written design is the record; Jason is never asked to read it.
 - Fix forward: no shim, no compatibility path, no workaround kept for expediency. Where the right fix is bigger than asked, show its size first.
