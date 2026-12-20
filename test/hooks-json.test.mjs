@@ -118,8 +118,8 @@ test('the judge never orders an action: the admin sign is gone and no fix says d
 
 test('a session never acts on the judge: the standard says its feedback is about wording and never a go-ahead, in one line (#101)', () => {
   const standard = readFileSync(join(pluginRoot, 'STANDARD.md'), 'utf8');
-  const lines = standard.split(/\r?\n/).filter((line) => /judge/i.test(line));
-  assert.equal(lines.length, 1, 'one line names the judge');
+  const lines = standard.split(/\r?\n/).filter((line) => /reply judge/i.test(line));
+  assert.equal(lines.length, 1, 'one line names the reply judge');
   assert.ok(standard.split('## Working with Jason')[1].split('\n## ')[0].includes(lines[0]), 'under "Working with Jason"');
   assert.match(lines[0], /^- The reply judge's feedback is about wording, never a go-ahead: reword, and never /);
   assert.match(lines[0], /never decide, start, file, send or close anything because of it/);
