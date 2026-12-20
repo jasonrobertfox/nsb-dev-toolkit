@@ -25,9 +25,9 @@ test('filledSection fills the template for the project, with \\n line endings an
 
 test('a project is told to cut from, rebase on and open its draft against develop, and that only the scripts push or merge', () => {
   const text = filledSection({ ...settings, branches: { main: 'main', develop: 'develop', production: 'production' } });
-  assert.equal(text.match(/`origin\/develop`/g)?.length, 2, text);
-  assert.match(text, /cut from `origin\/develop`/);
-  assert.match(text, /`hand-over\.mjs` brings the branch up to `origin\/develop`/);
+  assert.equal(text.match(/`origin\/develop`/g)?.length, 1, text);
+  assert.match(text, /cut from `origin\/develop` \(`origin\/main` for a patch\)/);
+  assert.match(text, /`hand-over\.mjs` brings the branch up to its base\./);
   assert.doesNotMatch(text, /rebase on `origin\/develop`/);
   assert.match(text, /draft pull request for it against `develop`/);
   assert.match(text, /Never push `main`, `develop` or `production` or run a raw `gh pr merge`[^\n]*"merge it"[^\n]*`finish\.mjs`[^\n]*`ship\.mjs`/);
@@ -40,11 +40,12 @@ test('a project is told to cut from, rebase on and open its draft against develo
   assert.doesNotMatch(text, /Architect|Integrator|release role|release manager/);
 });
 
-test('every project is told develop, even where its settings name none yet: there is no fill with main', () => {
+test('every project is told develop, even where its settings name none yet: there is no fill with main, and main is only a patch\'s base (#86)', () => {
   for (const which of [filledSection, filledAgentsSection]) {
     const text = which({ ...settings, branches: { main: 'main', develop: null, production: null } });
-    assert.match(text, /cut from `origin\/develop`/);
-    assert.doesNotMatch(text, /origin\/main|against `main`/);
+    assert.match(text, /cut from `origin\/develop` \(`origin\/main` for a patch\)/);
+    assert.equal(text.match(/origin\/main/g)?.length, 1, text);
+    assert.doesNotMatch(text, /against `main`/);
   }
 });
 
