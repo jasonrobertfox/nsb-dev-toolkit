@@ -12,9 +12,9 @@ const CHECK_MS = 30_000
 // When a turn of this session ends, a reading older than this is taken again.
 const AFTER_TURN_MS = 15_000
 // Change the name when the kept reading gains a field the panel needs (here,
-// each piece merged outside its session, waiting on its after-steps): a session still running an earlier
+// each project's repository, to tell which project a thread is in): a session still running an earlier
 // version keeps writing the old shape under the old name, and would overwrite this one.
-const STORE_KEY = 'standing-9'
+const STORE_KEY = 'standing-10'
 // Where the toolkit is cloned, for when this panel is not installed from it.
 const TOOLKIT = 'C:/Software Development/nsb-dev-toolkit'
 const SCRIPTS = 'plugins/devkit/scripts'
@@ -39,10 +39,10 @@ const HOST_ID = /^local_[0-9a-f-]+$/i
 const SESSION_LINK = /^claude:\/\/claude\.ai\/epitaxy\/local_[0-9a-f-]+$/i
 
 const EMPTY: View = { standing: null, isReading: false, problem: null, waiting: [], links: {}, afterMerge: [] }
-// Change the tag when View's fields change, or what they may hold (here, the lines
-// saying what the after-steps of a merge did): it declines what an earlier version stored, which outlives a reload.
+// Change the tag when View's fields change, or what they may hold (here, the
+// repository of each waiting session): it declines what an earlier version stored, which outlives a reload.
 const view = atom({ plugin: 'devkit-panel', key: 'view' } as const, EMPTY, {
-  shape: 'view-12',
+  shape: 'view-13',
 })
 
 const WAIT_WORDS: Record<string, string> = {
@@ -208,7 +208,7 @@ function pick(raw: unknown): Standing {
   const list = (value: unknown) => (Array.isArray(value) ? (value as Record<string, unknown>[]) : [])
   const projects: Project[] = list(d.projects).map(p => {
     const live = p.live as Record<string, unknown> | null | undefined
-    const repo = typeof p.repo === 'string' && /^[\w.-]+\/[\w.-]+$/.test(p.repo) ? p.repo : null
+    const repo = typeof p.repo === 'string' && OWNER_NAME.test(p.repo) ? p.repo : null
     const items: Item[] = list(p.items).map(i => {
       const status = statusOf(text(i.status))
       const pr = count(i.pullRequest)
@@ -279,6 +279,7 @@ function pick(raw: unknown): Standing {
 
     return {
       project: text(p.project, 'A project'),
+      repo,
       folder: text(p.folder) || null,
       next: text(p.next) !== '' && text(p.next) !== 'unknown' ? text(p.next) : null,
       live: live ? { version: text(live.version), date: text(live.date) } : null,
@@ -407,7 +408,8 @@ function laneGlyphs(tasks: readonly TaskState[]) {
   return (['done', 'started', 'todo'] as const).map(state => TASK_GLYPH[state].repeat(cells[state])).join('')
 }
 
-let isBusy = false
+// The reading under way, if any: one at a time, and a second ask waits for it.
+let reading: Promise<void> | null = null
 
 async function findScript($: EngineInterface, name: string) {
   for (const path of [`${$.plugin.root}/../devkit/scripts/${name}`, `${TOOLKIT}/${SCRIPTS}/${name}`]) {
@@ -446,11 +448,20 @@ async function dataFolder($: EngineInterface) {
 
 /**
  * Shows the reading the sessions share, taking a new one when it is older
- * than `maxAgeMs` (0 always takes a new one).
+ * than `maxAgeMs` (0 always takes a new one). While one is under way, this
+ * waits for it and takes no other.
  */
-async function refresh($: EngineInterface, maxAgeMs = FRESH_MS) {
-  if (isBusy) return
-  isBusy = true
+function refresh($: EngineInterface, maxAgeMs = FRESH_MS) {
+  if (reading === null) {
+    reading = takeReading($, maxAgeMs).finally(() => {
+      reading = null
+    })
+  }
+
+  return reading
+}
+
+async function takeReading($: EngineInterface, maxAgeMs: number) {
   try {
     const kept = (await $.store.get(STORE_KEY)) as { at?: string; standing?: Standing } | undefined
     const age = kept?.at ? (await $.clock.now()) - Date.parse(kept.at) : Number.POSITIVE_INFINITY
@@ -476,8 +487,6 @@ async function refresh($: EngineInterface, maxAgeMs = FRESH_MS) {
   } catch (err) {
     const problem = text(err instanceof Error ? err.message : String(err)).slice(0, 200)
     await update($, view, v => ({ ...v, isReading: false, problem }))
-  } finally {
-    isBusy = false
   }
 }
 
@@ -556,6 +565,51 @@ function projectOf(folder: string, projects: readonly Project[]) {
   return found
 }
 
+// A repository on GitHub as its origin remote names it: https, ssh or git@ form, with or without .git.
+const GITHUB_REMOTE = /^(?:[a-z+]+:\/\/)?(?:[^@/]+@)?github\.com[:/]([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/i
+const OWNER_NAME = /^[\w.-]+\/[\w.-]+$/
+
+/** The `owner/name` of a GitHub remote, lower case; null for a remote not on GitHub, or none. */
+function githubRepo(remote: string | null | undefined) {
+  const found = typeof remote === 'string' ? GITHUB_REMOTE.exec(remote.trim()) : null
+
+  return found ? `${found[1]}/${found[2]}`.toLowerCase() : null
+}
+
+/**
+ * The project a session is in: the one whose repository its own is first (a
+ * clone anywhere, a worktree), then the one whose folder holds its folder. Null for none.
+ */
+function homeOf(folder: string, repo: string | null, projects: readonly Project[]) {
+  const named = repo === null ? [] : projects.filter(p => p.repo?.toLowerCase() === repo.toLowerCase())
+  if (named.length > 0) return projectOf(folder, named) ?? named[0] ?? null
+
+  return projectOf(folder, projects)
+}
+
+/** This session's folder and its repository's `owner/name` on GitHub (null for none). */
+async function whereSelf($: EngineInterface) {
+  const folder = await $.session.root()
+  let repo: string | null = null
+  try {
+    repo = githubRepo((await $.session.repo())?.remote)
+  } catch {
+    // no repository known: the folder alone tells
+  }
+
+  return { folder, repo }
+}
+
+/** The project this session is in, by its repository then its folder; null for none, or when it cannot tell. */
+async function homeOfSelf($: EngineInterface, projects: readonly Project[]) {
+  try {
+    const { folder, repo } = await whereSelf($)
+    return homeOf(folder, repo, projects)
+  } catch {
+    return null
+  }
+}
+
 const WORKTREE = /^[a-z]+-(\d+)(?:-(.+))?$/i
 
 /**
@@ -575,7 +629,7 @@ function describe(w: Waiting, projects: readonly Project[]) {
     const lead = builder?.issues.find(n => p.items.some(i => i.number === n && isOut(i)))
     if (lead !== undefined) return { project: p, role: null, number: lead, name: '', otherName: '', says }
   }
-  const project = projectOf(w.folder, projects)
+  const project = homeOf(w.folder, w.repo, projects)
   const found = where.worktree === null ? null : WORKTREE.exec(where.worktree)
   const number = found ? Number(found[1]) : null
   const item = number === null ? undefined : project?.items.find(i => i.number === number)
@@ -636,9 +690,11 @@ async function writeSelf($: EngineInterface) {
     if (now === null) {
       await $.store.delete(WAIT_PREFIX + id)
     } else {
+      const { folder, repo } = await whereSelf($)
       await $.store.set(WAIT_PREFIX + id, {
         id,
-        cwd: await $.session.root(),
+        cwd: folder,
+        repo,
         title,
         waitingFor: now.waitingFor,
         ask: now.ask,
@@ -686,6 +742,7 @@ async function readWaiting($: EngineInterface) {
       found.push({
         id: text(r.id, key.slice(WAIT_PREFIX.length)),
         folder: text(r.cwd).slice(0, 1_000),
+        repo: typeof r.repo === 'string' && OWNER_NAME.test(r.repo) ? r.repo : null,
         title: cut(r.title) || null,
         waitingFor: text(r.waitingFor),
         ask: cut(r.ask) || null,
@@ -785,12 +842,29 @@ async function revealLog($: EngineInterface, file: string) {
 
 /**
  * Opens the panel by itself where the session draws beside the chat, where it
- * is a sidebar. A terminal's main screen would put it in the conversation:
- * there it waits for /standing. A session with no surface (one started in the
- * background) has nothing to draw it in, so it is not opened there at all.
+ * is a sidebar, and only in a thread of a toolkit project: one in no project
+ * (a scratch thread, a repository no project names) waits for /standing, as a
+ * terminal's main screen does, which would put it in the conversation. A
+ * session with no surface (one started in the background) has nothing to draw
+ * it in, so it is not opened there at all.
  */
 async function openBeside($: EngineInterface, surfaces: readonly string[]) {
-  if (surfaces.some(surface => surface !== 'terminal')) await $.ui.open({ id: PANE, title: TITLE })
+  if (!surfaces.some(surface => surface !== 'terminal')) return
+  if ((await homeOfSelf($, await projectsKnown($))) !== null) await $.ui.open({ id: PANE, title: TITLE })
+}
+
+/** The projects of the reading the sessions share, whatever its age; with none kept, once a reading is taken. */
+async function projectsKnown($: EngineInterface) {
+  const kept = async () => {
+    try {
+      const found = (await $.store.get(STORE_KEY)) as { standing?: Standing } | undefined
+      return found?.standing ? pick(found.standing).projects : null
+    } catch {
+      return null
+    }
+  }
+
+  return (await kept()) ?? (await refresh($).then(kept)) ?? []
 }
 
 export const register: Register = on => {
@@ -1300,14 +1374,9 @@ export const register: Register = on => {
             </Button>
           )
         })
-    // The project of the session the panel is open in, from the session's folder, is drawn in full; every
-    // other one is one line of what waits on him there, or nothing. A session in no project's folder sees them all.
-    let home: Project | null = null
-    try {
-      home = projectOf(await $.session.root(), standing.projects)
-    } catch {
-      home = null
-    }
+    // The project of the session the panel is open in, by its repository then its folder, is drawn in full;
+    // every other one is one line of what waits on him there, or nothing. A session in no project sees them all.
+    const home = await homeOfSelf($, standing.projects)
     /** How many things wait on him in a project: issues on his look or merge, sessions asking, a release to say yes to. */
     const waitsIn = (p: Project) =>
       outIn(p).filter(i => i.status === 'waiting on you').length + (onProject.get(p)?.length ?? 0) + (onRole.get(p)?.size ?? 0) + (isReady(p) ? 1 : 0)

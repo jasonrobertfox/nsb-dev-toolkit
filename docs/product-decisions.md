@@ -19,3 +19,7 @@ A commit's message is held to the form only until it is pushed. A pushed commit 
 ## The reply judge checks ideas, never decides for Jason (#101)
 
 A question put to Jason is his call (2 to 4 ideas and a pick, then wait), a go-ahead (one line, yes or no) or housekeeping (the session decides it and says so). The reply judge flags one thing about questions: his call brought to him with no ideas. A question with lettered options and a pick, a go-ahead, or a reply waiting for words he said he would give passes every sign, and no sign's fix decides what was put to him. Housekeeping is left to the standard, not the judge. A wrong "decide it" takes a decision from him; a wrong "give options" costs one message. Decided with Jason, 2026-12-20, option A.
+
+## The side panel follows the thread's project (#104)
+
+The panel belongs to the project the thread is in: the toolkit project whose GitHub repository is the thread's own, else the one whose folder holds it. Only that project is drawn in full. A thread in no toolkit project, such as an app thread in its scratch folder, does not open the panel by itself; `/standing` still opens it there. Jason picked "follow the app project the thread is in", 2026-12-20, after the panel opened in every thread and showed projects that were not the thread's. Staying closed in a thread of no project is the Architect's default from that complaint, not his words.

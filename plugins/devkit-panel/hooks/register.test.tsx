@@ -214,7 +214,7 @@ test("the merged count opens the project's merged issues on GitHub; with no repo
   mock.env(on, { OS: 'Windows_NT' })
   const reading = mergedTimber(true)
   const noRepo = { ...reading, projects: [{ ...reading.projects[0], repo: undefined }, reading.projects[1]] }
-  const { time, opened } = sessions(on, READ_AT + 5_000, { 'standing-9': { at: READING.at, standing: noRepo } }, NOWHERE)
+  const { time, opened } = sessions(on, READ_AT + 5_000, { 'standing-10': { at: READING.at, standing: noRepo } }, NOWHERE)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
@@ -229,7 +229,7 @@ test("the merged count opens the project's merged issues on GitHub; with no repo
 
 test('nothing out and some merged, ready: the line says ready to ship on your yes, with no bar and no cards', async ($, on) => {
   const reading = mergedTimber(true)
-  const { time } = sessions(on, READ_AT + 5_000, { 'standing-9': { at: READING.at, standing: reading } }, NOWHERE)
+  const { time } = sessions(on, READ_AT + 5_000, { 'standing-10': { at: READING.at, standing: reading } }, NOWHERE)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
   for (const surface of ['terminal', 'desktop'] as const) {
@@ -254,7 +254,7 @@ test('nothing out and some merged, ready: the line says ready to ship on your ye
 
 test('merged but not called ready (some issues unread): the line keeps next and what is live, and stays in progress', async ($, on) => {
   const reading = mergedTimber(false)
-  const { time } = sessions(on, READ_AT + 5_000, { 'standing-9': { at: READING.at, standing: reading } }, NOWHERE)
+  const { time } = sessions(on, READ_AT + 5_000, { 'standing-10': { at: READING.at, standing: reading } }, NOWHERE)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
@@ -275,7 +275,7 @@ function engine(on: On, now: number) {
   on('session.surfaces', () => ({ value: ['desktop'] }))
   on('turn.complete', (_, e) => ({ text: e.answer }))
   const time = mock.clock(on, { now })
-  mock.store(on, { 'standing-9': { at: READING.at, standing: READING } })
+  mock.store(on, { 'standing-10': { at: READING.at, standing: READING } })
   on('fs.stat', () => ({ value: { kind: 'file', size: 1, mtimeMs: 0, isLink: false } }))
   on('process.run', () => {
     seen.runs += 1
@@ -341,7 +341,7 @@ function sessions(
 ) {
   const opened: string[][] = []
   const store = new Map<string, { value: unknown; version: number }>()
-  for (const [key, value] of Object.entries({ 'standing-9': { at: READING.at, standing: READING }, ...entries })) {
+  for (const [key, value] of Object.entries({ 'standing-10': { at: READING.at, standing: READING }, ...entries })) {
     store.set(key, { value, version: 1 })
   }
   const version = (key: string) => store.get(key)?.version ?? 0
@@ -363,11 +363,13 @@ function sessions(
   })
   const opens: string[] = []
   // What the engine answers; a test may change it before the session starts:
-  // where the session draws, the reading the script prints, and its stderr when it fails.
-  const given: { surfaces: readonly RenderSurface[]; reading: unknown; failure: string | null } = {
+  // where the session draws, the reading the script prints, its stderr when it fails,
+  // and the origin remote of the repository the session runs in (null: in none).
+  const given: { surfaces: readonly RenderSurface[]; reading: unknown; failure: string | null; remote: string | null } = {
     surfaces: ['desktop'],
     reading: READING,
     failure: null,
+    remote: null,
   }
   on('command.register', () => ({ value: { command: 'standing' } }))
   on('ui.open', (_, e) => (opens.push(e.id), { value: { isPlaced: true } }))
@@ -382,6 +384,8 @@ function sessions(
   on('session.id', () => ({ value: SELF }))
   on('session.root', () => ({ value: root }))
   on('session.cwd', () => ({ value: cwd }))
+  // As the engine answers in a git folder: the main checkout's root and its origin remote.
+  on('session.repo', () => ({ value: given.remote === null ? null : { root, remote: given.remote, internal: false, name: null } }))
   const time = mock.clock(on, { now })
   on('fs.stat', () => ({ value: { kind: 'file', size: 1, mtimeMs: 0, isLink: false } }))
   on('process.run', (_, e) => {
@@ -614,7 +618,7 @@ const withPullRequest = {
 
 test('an issue waiting on his "merge it" names its pull request under its line, and its line opens the pull request', async ($, on) => {
   mock.env(on, { OS: 'Windows_NT' })
-  const { time, opened } = sessions(on, READ_AT + 5_000, { 'standing-9': { at: READING.at, standing: withPullRequest } })
+  const { time, opened } = sessions(on, READ_AT + 5_000, { 'standing-10': { at: READING.at, standing: withPullRequest } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
   for (const surface of ['terminal', 'desktop'] as const) {
@@ -640,7 +644,7 @@ test("an issue waiting on his merge opens the session holding it, where its \"Me
     ),
   }
   const { time, opened } = sessions(on, READ_AT + 5_000, {
-    'standing-9': { at: READING.at, standing: held },
+    'standing-10': { at: READING.at, standing: held },
     'session:b43': { link: 'claude://claude.ai/epitaxy/local_0123abcd', title: 'Builder #143' },
   })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
@@ -663,7 +667,7 @@ test('a pull request is named only for an issue waiting on him, and only where t
       { ...timber, items: [{ ...timber.items[0], status: 'waiting on you', pullRequest: 63 }] },
     ],
   }
-  const { time } = sessions(on, READ_AT + 5_000, { 'standing-9': { at: READING.at, standing: odd } })
+  const { time } = sessions(on, READ_AT + 5_000, { 'standing-10': { at: READING.at, standing: odd } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
@@ -733,7 +737,7 @@ const BATCHED = {
 
 /** The engine with BATCHED kept in the store. */
 const batched = (on: On, now: number, entries: Record<string, unknown> = {}, root?: string) =>
-  sessions(on, now, { 'standing-9': { at: BATCHED.at, standing: BATCHED }, ...entries }, root)
+  sessions(on, now, { 'standing-10': { at: BATCHED.at, standing: BATCHED }, ...entries }, root)
 
 test("every open issue is its own line, in the order of the stages, each its icon; a piece's other claimed issues ride on its lead's card", async ($, on) => {
   const { time } = batched(on, READ_AT + 5_000)
@@ -778,7 +782,7 @@ test('a status the roadmap does not name reads as not started', async ($, on) =>
       items: p.items.map(i => (i.number === 20 ? { ...i, status: 'in-release' } : i.number === 13 ? { ...i, status: 'to-look' } : i)),
     })),
   }
-  const { time } = sessions(on, READ_AT + 5_000, { 'standing-9': { at: old.at, standing: old } })
+  const { time } = sessions(on, READ_AT + 5_000, { 'standing-10': { at: old.at, standing: old } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
@@ -904,7 +908,7 @@ const LANED = {
 
 /** The engine with `reading` kept in the store, seen a few seconds after it was read. */
 const laned = (on: On, reading: unknown = LANED, entries: Record<string, unknown> = {}) =>
-  sessions(on, READ_AT + 5_000, { 'standing-9': { at: READING.at, standing: reading }, ...entries })
+  sessions(on, READ_AT + 5_000, { 'standing-10': { at: READING.at, standing: reading }, ...entries })
 
 /** Every Text's words inside a Button whose label starts with `start`. */
 async function cardTexts(ui: Awaited<ReturnType<any>>, start: string) {
@@ -1127,7 +1131,7 @@ test('projects in progress are divided by a rule; the quiet ones are gathered at
   const now = READ_AT + 5_000
   const at = (cwd: string) => ({ cwd, title: null, waitingFor: 'input needed', seenAt: now - 1_000 })
   const { time } = sessions(on, now, {
-    'standing-9': { at: MIXED.at, standing: MIXED },
+    'standing-10': { at: MIXED.at, standing: MIXED },
     'waiting:w': at('C:/Software Development/wabi-sabi-web'),
     'waiting:x': at('D:/elsewhere/sideline'),
   }, NOWHERE)
@@ -1171,7 +1175,7 @@ test('projects in progress are divided by a rule; the quiet ones are gathered at
 
 test('with every project quiet there is no rule above the quiet group', async ($, on) => {
   const allQuiet = { ...MIXED, projects: MIXED.projects.slice(1) }
-  const { time } = sessions(on, READ_AT + 5_000, { 'standing-9': { at: MIXED.at, standing: allQuiet } })
+  const { time } = sessions(on, READ_AT + 5_000, { 'standing-10': { at: MIXED.at, standing: allQuiet } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
 
@@ -1202,7 +1206,7 @@ const ARCHITECT = { sessionId: 'a1', title: 'NP Architect · RC v0.48.0', since:
 function portalWith(more: Record<string, unknown>) {
   const reading = { ...READING, projects: READING.projects.map((p, at) => (at === 0 ? { ...p, ...more } : p)) }
 
-  return { 'standing-9': { at: reading.at, standing: reading } }
+  return { 'standing-10': { at: reading.at, standing: reading } }
 }
 
 test("a project shows its Architect's row under the release line, its acronym taken off", async ($, on) => {
@@ -1366,7 +1370,7 @@ test('a release called ready whose next version is a patch does not say ready to
     projects: [ready.projects[0], { ...ready.projects[1], next: 'v0.53.1' }],
     needsYou: ready.needsYou.map(n => (n.project === 'Timber Frame Analyzer' && n.number === null ? { ...n, title: 'v0.53.1' } : n)),
   }
-  const { time } = sessions(on, READ_AT + 5_000, { 'standing-9': { at: READING.at, standing: patch } }, NOWHERE)
+  const { time } = sessions(on, READ_AT + 5_000, { 'standing-10': { at: READING.at, standing: patch } }, NOWHERE)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
@@ -1393,6 +1397,91 @@ for (const [says, surfaces, joins, opened] of [
     expect(opens.filter(id => id === 'standing')).toHaveLength(opened)
   })
 }
+
+/** A clone of NSB portal outside its folder in the reading. */
+const CLONE = 'D:/clones/portal'
+
+// A thread the app runs outside every toolkit project (a scratch folder, a repository of no project) keeps it closed.
+for (const [says, root, remote, joins, opened] of [
+  ['a thread in no project, with no repository, does not open it', NOWHERE, null, null, 0],
+  ['a thread in a repository no project names does not open it', NOWHERE, 'https://github.com/o/elsewhere.git', null, 0],
+  ['the desktop app joining a thread in no project does not open it', NOWHERE, null, 'desktop', 0],
+  ["a thread in a clone of a project, by the clone's repository, opens it", CLONE, 'https://github.com/o/portal.git', null, 1],
+  ["a thread in a worktree of a project's folder opens it", 'C:/Software Development/timber-frame/.claude/worktrees/feat-12-app-rename', null, null, 1],
+] as const) {
+  test(`the panel opens itself only in a thread of a toolkit project: ${says}`, async ($, on) => {
+    const { time, opens, given } = sessions(on, READ_AT + 5_000, {}, root)
+    given.remote = remote
+    given.surfaces = joins === null ? ['desktop'] : []
+    await $.session.start({ cwd: '/', surface: joins === null ? 'desktop' : null, isInteractive: true })
+    await time.advance(200)
+    if (joins !== null) await $.session.attach({ surface: joins, clientId: `${joins}:default` })
+    await time.advance(0)
+    expect(opens.filter(id => id === 'standing')).toHaveLength(opened)
+  })
+}
+
+test('with no reading kept yet, a thread of a project opens it once the reading names its project', async ($, on) => {
+  const { time, opens } = sessions(on, READ_AT + 5_000, { 'standing-10': undefined })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+  expect(opens.filter(id => id === 'standing')).toHaveLength(1)
+})
+
+test('/standing opens it by hand in a thread of no project, and draws every project in full', async ($, on) => {
+  const { time, opens } = sessions(on, READ_AT + 5_000, {}, NOWHERE)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+  expect(opens).toHaveLength(0)
+  expect((await $.command.run({ command: 'standing', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 80 } })).text).toBe('The development standing panel is open.')
+  expect(opens.filter(id => id === 'standing')).toHaveLength(1)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const headings = (await ui.findAll({ type: 'Text' })).filter(t => t.props.size === 'heading').map(t => t.text)
+  expect(headings).toEqual(['NSB portal', 'Timber Frame Analyzer'])
+  await ui.unmount()
+})
+
+// The project a thread is in, drawn in full: by its repository's origin first, then by its folder.
+for (const [says, root, remote, home] of [
+  ['a clone outside the project folder, by its https remote', CLONE, 'https://github.com/O/Portal.git', ['NSB portal']],
+  ['by an ssh remote', CLONE, 'git@github.com:o/portal.git', ['NSB portal']],
+  ['by an ssh:// remote with no .git', CLONE, 'ssh://git@github.com/o/portal', ['NSB portal']],
+  ["the repository before the folder: a clone of the portal in Timber's folder", 'C:/Software Development/timber-frame/portal', 'https://github.com/o/portal.git', ['NSB portal']],
+  ['a repository no project names: by the folder', 'C:/Software Development/timber-frame/.claude/worktrees/x', 'https://github.com/o/other.git', ['Timber Frame Analyzer']],
+  ['a remote not on GitHub is not matched', CLONE, 'https://gitlab.com/o/portal.git', ['NSB portal', 'Timber Frame Analyzer']],
+  ['neither: every project', NOWHERE, null, ['NSB portal', 'Timber Frame Analyzer']],
+] as const) {
+  test(`a thread's project is found by its repository, then its folder: ${says}`, async ($, on) => {
+    const { time, given } = sessions(on, READ_AT + 5_000, {}, root)
+    given.remote = remote
+    await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+    await time.advance(200)
+    const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+    const headings = (await ui.findAll({ type: 'Text' })).filter(t => t.props.size === 'heading').map(t => t.text)
+    expect(headings).toEqual([...home])
+    await ui.unmount()
+  })
+}
+
+test("a waiting thread's record names its repository, and a thread in a clone is drawn in its project, not under Other sessions", async ($, on) => {
+  const now = READ_AT + 5_000
+  const { time, kept, given } = sessions(on, now, {
+    'waiting:k': { cwd: 'E:/copies/portal-two', repo: 'O/Portal', title: 'Portal copy', waitingFor: 'answer', ask: 'Which first?', seenAt: now - 1_000 },
+  }, CLONE)
+  given.remote = 'git@github.com:o/portal.git'
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await time.advance(200)
+  await $.session.state(BEAT)
+  await time.advance(0)
+  expect(kept(`waiting:${SELF}`)?.repo).toBe('o/portal')
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
+  expect(texts).toContain('Portal copy')
+  expect(texts).toContain('Which first?')
+  expect(texts).not.toContain('Other sessions')
+  await ui.unmount()
+})
 
 // Text from outside the panel with an escape sequence in it: the terminal's red, then its reset.
 const dirty = (words: string) => `\x1b[31m${words}\x1b[0m`
@@ -1457,7 +1546,7 @@ test('no outside text reaches the panel with a control character in it', async (
 })
 
 test('an error message from a failed reading is drawn without its escape sequences', async ($, on) => {
-  const { time, given } = sessions(on, READ_AT + 5_000, { 'standing-9': undefined })
+  const { time, given } = sessions(on, READ_AT + 5_000, { 'standing-10': undefined })
   given.failure = `node:internal\n${dirty('Error: boom')}\n`
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
@@ -1488,7 +1577,7 @@ test('the lines sort: waiting on you first, looks then pull requests ready for "
       },
     ],
   }
-  const { time } = sessions(on, READ_AT + 5_000, { 'standing-9': { at: mixed.at, standing: mixed } }, `${CARPENTRY}/.claude/worktrees/x`)
+  const { time } = sessions(on, READ_AT + 5_000, { 'standing-10': { at: mixed.at, standing: mixed } }, `${CARPENTRY}/.claude/worktrees/x`)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
@@ -1500,7 +1589,7 @@ test('the lines sort: waiting on you first, looks then pull requests ready for "
 test("only the session's own project is drawn in full; another is one line of what waits on him there, or nothing", async ($, on) => {
   const now = READ_AT + 5_000
   const timberAsks = { cwd: 'C:/Software Development/timber-frame/.claude/worktrees/feat-12-app-rename', title: null, waitingFor: 'answer', ask: 'Rename it?', seenAt: now - 1_000 }
-  const { time } = sessions(on, now, { 'standing-9': { at: MIXED.at, standing: { ...MIXED, projects: [...MIXED.projects, READING.projects[1]] } }, 'waiting:t': timberAsks })
+  const { time } = sessions(on, now, { 'standing-10': { at: MIXED.at, standing: { ...MIXED, projects: [...MIXED.projects, READING.projects[1]] } }, 'waiting:t': timberAsks })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
   for (const surface of ['terminal', 'desktop'] as const) {
@@ -1543,7 +1632,7 @@ test("a building issue's line shows its progress: commits, the last one's age an
         : p,
     ),
   }
-  const { time } = sessions(on, READ_AT, { 'standing-9': { at: READING.at, standing: working } })
+  const { time } = sessions(on, READ_AT, { 'standing-10': { at: READING.at, standing: working } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop', props: { ...PANE.props, bodyColumns: 120 } })
@@ -1566,7 +1655,7 @@ test('progress words: one commit, a plan with none ticked, a commit just made, a
         : { ...p, items: p.items.map(i => ({ ...i, work: { commits: 0, at: null, subject: null, plan: null } })) },
     ),
   }
-  const { time } = sessions(on, now, { 'standing-9': { at: READING.at, standing: working } }, NOWHERE)
+  const { time } = sessions(on, now, { 'standing-10': { at: READING.at, standing: working } }, NOWHERE)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await time.advance(200)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop', props: { ...PANE.props, bodyColumns: 120 } })
