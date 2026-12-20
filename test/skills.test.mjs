@@ -199,7 +199,9 @@ test('the standard is one way: two kinds of session, no release role, the guard 
     '`liveFolder`', '`livePreview`', 'finish.mjs', 'ship.mjs', '/code-review', '/security-review', 'CLAUDE.local.md']) {
     assert.ok(text.includes(word), `the standard lacks ${word}`);
   }
-  assert.match(text, /never a process question/i);
+  assert.match(text, /Ask only product decisions[^\n]*\. A process question/);
+  // #101: a question unsure of its kind is his call; a mixed one is split, its process part decided and the rest asked.
+  assert.match(text, /A process question[^\n]*is decided in a line\. Unsure, it is his; split a mixed one, deciding its process part\./);
   assert.match(text, /release planning only, never priority/);
   assert.match(text, /never a reopen, never a sub-issue/);
   assert.match(text, /one developer[^\n]*no CI runner[^\n]*per-PR/i);
