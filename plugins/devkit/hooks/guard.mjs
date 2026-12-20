@@ -9,7 +9,8 @@
 // which the git pre-push hook (pre-push.mjs) asks for, and any agent meets
 // that hook as well. A run of ship.mjs is put to Jason instead: the hook
 // answers "ask", and Claude Code asks him to allow it (under Codex, that it
-// waits for his yes stays a rule). That finish.mjs runs on his word is a rule. No
+// waits for his yes stays a rule). Its `--dry-run` changes nothing and is
+// not asked about. That finish.mjs runs on his word is a rule. No
 // session edits a file in the project's main checkout: work happens in a
 // worktree on develop; an edit there, or outside the repo, goes through.
 // Usage (as a hook, the hook's JSON on stdin): node guard.mjs
@@ -119,6 +120,7 @@ import { SettingsError, readSettings } from '../scripts/lib/settings.mjs';
 //   `yarn.cmd` match as npm, npx, pnpm and yarn.
 // - ship.mjs run with node by any path, in a project on the toolkit, comes
 //   back as an ask, judged by the folder it runs in, after every refusal.
+//   One given `--dry-run` as a word of its own is no ship and is not asked.
 // - A push target is live when it is a live branch's name or ends in
 //   `/<name>`: git reads `heads/main` and `refs/heads/main` as main.
 // - A push with `--no-verify` (or a prefix git takes for it) or with
@@ -694,7 +696,8 @@ const NODE_OPTIONS_WITH_VALUE = new Set(['-r', '--require', '--import', '--loade
 const NODE_RUNS_NO_FILE = /^(-e|--eval|-p|--print|--test|-c|--check)$/;
 
 /**
- * Whether a command runs the toolkit's ship.mjs with node, by any path.
+ * Whether a command runs the toolkit's ship.mjs with node, by any path, to
+ * ship: a run with `--dry-run` changes nothing and is not one.
  * @param {string[]} command  words starting at the program
  */
 function runsShip(command) {
@@ -702,8 +705,22 @@ function runsShip(command) {
   for (let i = 1; i < command.length; i++) {
     const word = command[i];
     if (NODE_RUNS_NO_FILE.test(word)) return false;
-    if (!word.startsWith('-')) return programName(word) === 'ship.mjs';
+    if (!word.startsWith('-')) return programName(word) === 'ship.mjs' && !dryRun(command.slice(i + 1));
     if (NODE_OPTIONS_WITH_VALUE.has(word)) i++;
+  }
+  return false;
+}
+
+/**
+ * Whether a script's arguments carry `--dry-run` as a word of its own, as
+ * ship.mjs reads it. A redirection's file of that name is no argument.
+ * @param {string[]} args  the words after the script
+ */
+function dryRun(args) {
+  for (let i = 0; i < args.length; i++) {
+    if (REDIRECTION.test(args[i])) {
+      if (REDIRECTION_ALONE.test(args[i])) i++;
+    } else if (args[i] === '--dry-run') return true;
   }
   return false;
 }
@@ -1077,8 +1094,8 @@ function runsGuarded(settings, action, structured) {
  * @param {{ command: string, settings: Settings | null,
  *   currentBranch: string, shell?: Shell, problem?: string, cwd?: string, here?: Place,
  *   lookup?: (folder: string) => Place | null }} input
- * A command that may run but runs ship.mjs in a project on the toolkit comes
- * back with `ask`: the hook puts it to Jason through Claude Code's own
+ * A command that may run but ships with ship.mjs in a project on the toolkit
+ * comes back with `ask`: the hook puts it to Jason through Claude Code's own
  * permission ask, so a release goes out only when he allows it.
  * @returns {{ allow: boolean, reason?: string, ask?: string }}
  */

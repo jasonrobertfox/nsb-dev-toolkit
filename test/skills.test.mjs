@@ -307,7 +307,7 @@ test('no rule file quotes Jason with a date', () => {
 test('the architect page: Jason starts it, it places issues, starts sessions on "start #n" and runs the release on "release"', () => {
   const text = read('ARCHITECT.md');
   for (const word of [/Jason starts it himself/, /never needed to do work/, /duplicates/, /severity/i, /reproduc/, /backlog/, /"start #n"/,
-    /worktree on[^\n]*`develop`[^\n]*detaches it at once/, /Jason's "release", and only then/, /\/security-review/, /`\/devkit:roadmap`/, /`\/devkit:refresh`/]) {
+    /worktree on[^\n]*`develop`[^\n]*detaches it at once/, /Jason's "release", "ship it" or the like, and only that/,/\/security-review/, /`\/devkit:roadmap`/, /`\/devkit:refresh`/]) {
     assert.match(text, word);
   }
   const skill = read('skills/architect/SKILL.md');
@@ -556,7 +556,32 @@ test('the Architect files nothing by itself either: a release\'s findings go on 
   assert.match(skill, /gh issue list --repo <repo> --state open --search "left out of its pull request in:body"[^\n]*startswith\("A follow-up from #"\)/);
   assert.match(skill, /keep or close[^\n]*`\/devkit:ask`/);
   assert.match(skill, /gh issue close <n> --repo <repo> --reason "not planned"/);
-  assert.match(skill, /Ship it\?"[^\n]*list[^\n]*file only what he keeps/);
+  assert.match(skill, /is live[^\n]*list from steps 2 and 3[^\n]*file only what he keeps/);
+});
+
+test('Jason\'s "release" or "ship it" is the one yes for the whole release: he is asked nothing more on the way (#116)', () => {
+  // Jason, 2026-12-20, twice: "when i say 'ship it' or whatever, that is my explicit yes, that means i don't want to be asked or bothered again at every step of the way".
+  const page = read('ARCHITECT.md').split('## The release')[1];
+  assert.match(page, /Jason's "release", "ship it" or the like, and only that, is his one yes for the whole release/);
+  assert.match(page, /`scripts\/ship\.mjs` run straight through, then the report/);
+  assert.match(page, /What is broken is fixed before the ship, and comes to him first only when he alone can decide it/);
+  assert.match(page, /shown to him after the ship as a short list, each to file or let go/);
+  assert.doesNotMatch(page, /yes or no|On his yes, `scripts\/ship\.mjs`|under that line/);
+  const skill = read('skills/architect/SKILL.md').replace(/\r\n/g, '\n');
+  assert.doesNotMatch(skill, /Ship it\?|Ask Jason one line|In the ship line|so his one yes covers both/);
+  const release = skill.split('## The release')[1].split('\n## ')[0];
+  assert.match(release, /^5\. Ship, with no question: `node[^\n]*ship\.mjs" --dry-run[^\n]*then without `--dry-run`/m);
+  assert.match(release, /^6\. Report in one line: "<version> is live: <what it holds in a few words>\."[^\n]*each for him to file or let go/m);
+  assert.match(release, /^2\. [^\n]*on the list in step 6\.$/m);
+  assert.match(release, /^3\. [^\n]*on the list in step 6\.$/m);
+  // The toolkit's own ship: what it newly flags and what its rollout did are in the report after it, never a question before it.
+  const toolkit = skill.split('## Shipping the toolkit')[1];
+  assert.match(toolkit, /After the ship, show Jason its rollout report: what merged, what the release newly flags/);
+  assert.doesNotMatch(toolkit, /rollout\.mjs" --dry-run/);
+  // The guard's ask is on the real ship alone, and a patch and a refresh each take one yes.
+  assert.match(read('STANDARD.md'), /has Claude Code ask Jason before each `ship\.mjs` without `--dry-run`/);
+  assert.match(page, /A patch ships on its own, on Jason's yes to it\./);
+  assert.match(read('skills/refresh/SKILL.md'), /ask Jason once about all proposed changes[^\n]*What he answered on the Architect's rollout list is not asked again\./);
 });
 
 test('the values lead the standard as one flat list, and both sections carry the same list (#102)', () => {

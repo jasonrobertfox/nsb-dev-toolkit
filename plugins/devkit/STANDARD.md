@@ -56,7 +56,7 @@ Every rule serves one of these; one that serves none goes.
 
 - Jason merges a pull request with the "Merge it" button its session offers, or his "merge it": `finish.mjs` merges it and runs the after-steps. One merged elsewhere gets them from `finish.mjs --after-merge`, run by the side panel and the Architect's start. Nothing else merges but `refresh.mjs`, on his yes to the refresh.
 - A release starts only on Jason's "release", never because a milestone filled. Only `scripts/ship.mjs` pushes `main`, on his yes, and only on code that passed the whole check.
-- The guard: the Claude hook refuses a raw `gh pr merge`, the project's guarded commands, a push of `main`, `develop` or `production` and an edit in the main checkout, and has Claude Code ask Jason before each `ship.mjs`; the git `pre-push` hook (`scripts/git-hook.mjs`) refuses those pushes, and a piece's branch pushed outside `/devkit:hand-over`, for any agent. Another agent keeps the raw merge and the main-checkout edit as rules. It guards against mistakes, not a lock: never set `DEVKIT_PUSH` by hand, and never `git push --no-verify`.
+- The guard: the Claude hook refuses a raw `gh pr merge`, the project's guarded commands, a push of `main`, `develop` or `production` and an edit in the main checkout, and has Claude Code ask Jason before each `ship.mjs` without `--dry-run`; the git `pre-push` hook (`scripts/git-hook.mjs`) refuses those pushes, and a piece's branch pushed outside `/devkit:hand-over`, for any agent. Another agent keeps the raw merge and the main-checkout edit as rules. It guards against mistakes, not a lock: never set `DEVKIT_PUSH` by hand, and never `git push --no-verify`.
 
 ## Checking
 
