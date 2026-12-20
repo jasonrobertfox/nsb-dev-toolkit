@@ -29,7 +29,7 @@ import { homeAsTilde, problemLine, standing } from './standing.mjs';
  * @typedef {{
  *   root: string, at: string,
  *   projects: (Standing | Unread)[],
- *   needsYou: { project: string, number: number | null, title: string, why: string }[],
+ *   needsYou: { project: string, number: number | null, title: string, why: string, session: string | null }[],
  * }} Dashboard
  */
 
@@ -182,10 +182,19 @@ function findProjects(root, exec = run) {
   return { folders: kept.sort((a, b) => basename(a).localeCompare(basename(b), 'en', { sensitivity: 'base' })), also, found };
 }
 
-/** Every project's needsYou, each with its project's name and its issue's url (null for none). */
+/**
+ * Every project's needsYou, each with its project's name, its issue's url (null for none) and the
+ * title of the session holding it on the board, where its "Merge it" button is (null for none).
+ */
 export function gatherNeedsYou(projects) {
-  return projects.flatMap((p) => (p.needsYou ?? []).map((n) => ({ project: p.project, ...n, url: n.url ?? null })));
+  return projects.flatMap((p) => (p.needsYou ?? []).map((n) => ({
+    project: p.project, ...n, url: n.url ?? null,
+    session: n.number === null ? null : (p.builders ?? []).findLast((b) => b.issues.includes(n.number))?.title ?? null,
+  })));
 }
+
+/** Why it waits, and where: the session holding it, which has its "Merge it" button. */
+const whyAndWhere = (n) => (n.session ? `${n.why}, in ${n.session}` : n.why);
 
 /**
  * Every project under `root`, read one after another. A project that cannot
@@ -308,7 +317,7 @@ export function renderText(d) {
     const refs = d.needsYou.map((n) => (n.number === null ? cut(n.title) : `#${n.number} ${cut(n.title)}`));
     const pw = widest(d.needsYou.map((n) => n.project));
     const rw = widest(refs);
-    blocks.push(['NEEDS YOU', ...d.needsYou.map((n, i) => `  ${n.project.padEnd(pw)}  ${refs[i].padEnd(rw)}  ${n.why}`)].join('\n'));
+    blocks.push(['NEEDS YOU', ...d.needsYou.map((n, i) => `  ${n.project.padEnd(pw)}  ${refs[i].padEnd(rw)}  ${whyAndWhere(n)}`)].join('\n'));
   }
 
   const read = d.projects.filter(isRead);
@@ -478,8 +487,9 @@ function needsYouSection(d) {
   const rows = d.needsYou.map((n) => {
     const what = n.number === null
       ? `Release ${esc(n.title)}`
-      : `<span class="num">${issueRef(n.number, n.url)}</span> ${esc(n.title)}`;
-    return `<li class="nrow"><span class="what">${what}<span class="where">${esc(n.project)}</span></span><span class="why">${esc(n.why)}</span></li>`;
+      // No GitHub link: he merges in the session holding it, with its "Merge it" button (#85).
+      : `<span class="num">#${esc(n.number)}</span> ${esc(n.title)}`;
+    return `<li class="nrow"><span class="what">${what}<span class="where">${esc(n.project)}</span></span><span class="why">${esc(whyAndWhere(n))}</span></li>`;
   });
   return `<section class="needs">\n<h2>Needs you</h2>\n<ul>\n${rows.join('\n')}\n</ul>\n</section>`;
 }

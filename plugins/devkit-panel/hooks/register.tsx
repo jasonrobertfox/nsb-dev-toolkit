@@ -12,7 +12,7 @@ const CHECK_MS = 30_000
 // When a turn of this session ends, a reading older than this is taken again.
 const AFTER_TURN_MS = 15_000
 // Change the name when the kept reading gains a field the panel needs (here,
-// each piece the app's Merge button merged, waiting on its after-steps): a session still running an earlier
+// each piece merged outside its session, waiting on its after-steps): a session still running an earlier
 // version keeps writing the old shape under the old name, and would overwrite this one.
 const STORE_KEY = 'standing-9'
 // Where the toolkit is cloned, for when this panel is not installed from it.
@@ -285,7 +285,7 @@ function pick(raw: unknown): Standing {
       items,
       progress,
       mergedList: repo === null ? null : `https://github.com/${repo}/issues?q=is%3Aissue+is%3Aopen+label%3Afinished`,
-      // The pieces the app's Merge button merged, waiting on their after-steps.
+      // The pieces merged outside their session, waiting on their after-steps.
       afterMerge: list(p.afterMerge)
         .filter(m => m !== null && typeof m === 'object' && count(m.pullRequest) > 0)
         .map(m => ({ branch: text(m.branch), pullRequest: count(m.pullRequest) })),
@@ -483,7 +483,7 @@ async function refresh($: EngineInterface, maxAgeMs = FRESH_MS) {
 
 /**
  * Runs `finish.mjs --after-merge` in each project whose reading names a piece
- * the app's Merge button merged, once per merged pull request across every
+ * merged outside its session, once per merged pull request across every
  * session (each is recorded before it runs), and keeps a line of what it did.
  */
 async function runAfterMerge($: EngineInterface, standing: Standing) {
@@ -1205,7 +1205,7 @@ export const register: Register = on => {
      * request waiting on his merge, the question a session asks about it and
      * its plan's lanes. Merged or not started, it is its one dim line. A click
      * opens the session holding a pull request waiting on his merge, where its
-     * Merge button is, once that session saved its link; else its pull request,
+     * "Merge it" button is, once that session saved its link; else its pull request,
      * else the issue on GitHub.
      */
     const drawLine = (p: Project, at: number, item: Item) => {

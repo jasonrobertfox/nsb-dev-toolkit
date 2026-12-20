@@ -12,7 +12,7 @@ export type Item = {
   pullRequest: { number: number; url: string; draft: boolean; checks: string | null } | null
   /** On a piece's lead issue while it is built: its commits past develop, the last one's time and subject, its plan ticked of total. */
   work: Work | null
-  /** The session holding it on the board, by id: a click on a pull request waiting on his merge opens it, where its Merge button is. */
+  /** The session holding it on the board, by id: a click on a pull request waiting on his merge opens it, where its "Merge it" button is. */
   session: string | null
 }
 
@@ -50,7 +50,7 @@ export type Project = {
   progress: Progress
   /** Its open issues labelled finished (merged, shipping next) on GitHub; null when the reading names no repo. */
   mergedList: string | null
-  /** The pieces the app's Merge button merged whose after-steps (finish.mjs --after-merge) may not have run yet. */
+  /** The pieces merged outside their session whose after-steps (finish.mjs --after-merge) may not have run yet. */
   afterMerge: { branch: string; pullRequest: number }[]
   problems: string[]
   /** The plans of its pieces being built, each drawn as a bar for each lane under its card. */

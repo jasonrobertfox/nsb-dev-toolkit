@@ -6,7 +6,7 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  byActivity, dashboard, defaultRoot, main, projectsUnder, renderHtml, renderText,
+  byActivity, dashboard, defaultRoot, gatherNeedsYou, main, projectsUnder, renderHtml, renderText,
 } from '../plugins/devkit/scripts/dashboard.mjs';
 import { run } from '../plugins/devkit/scripts/lib/run.mjs';
 import { fakeExec } from './helpers.mjs';
@@ -216,7 +216,7 @@ test('dashboard: every project, the broken one with its problem, and what needs 
   assert.deepEqual(portal.live.version, 'v0.46.0');
   assert.equal(portal.later, 1);
   assert.deepEqual(timber.items.map((i) => i.number), [12]);
-  assert.deepEqual(d.needsYou, [{ project: 'NSB portal', number: 143, title: 'Work in hand', why: 'waiting on you', url: 'https://github.com/o/portal/issues/143' }]);
+  assert.deepEqual(d.needsYou, [{ project: 'NSB portal', number: 143, title: 'Work in hand', why: 'waiting on you', url: 'https://github.com/o/portal/issues/143', session: null }]);
 });
 
 test('dashboard: with the data folder, each project carries the batches on its board', async () => {
@@ -872,4 +872,21 @@ test('the CLI runs from a path with a space', () => {
   const lines = res.stdout.trim().split('\n');
   assert.match(lines[0], /^No project under /);
   assert.equal(lines.at(-1), `Page: ${join(data, 'dashboard', 'index.html')}`);
+});
+
+test('needs you names the session holding a waiting piece, where its Merge button is, never a GitHub link (#85)', () => {
+  const holder = { branch: 'feat/143-work-in-hand', title: 'NBP Builder #143 · work in hand', sessionId: 's', issues: [140, 143], state: 'handed-over' };
+  const projects = [{ ...portalStanding, builders: [holder] }, { ...readyStanding, builders: [] }];
+  const needs = gatherNeedsYou(projects);
+  assert.deepEqual(needs.map((n) => [n.number, n.session]), [[143, 'NBP Builder #143 · work in hand'], [null, null]]);
+  const page = renderHtml({ ...sample, needsYou: needs, projects });
+  const start = page.indexOf('<section class="needs">');
+  const section = page.slice(start, page.indexOf('</section>', start));
+  assert.doesNotMatch(section, /<a /, 'no link to GitHub: the Merge button is in the session');
+  assert.match(section, /<span class="num">#143<\/span> Work in hand/);
+  assert.match(section, /in NBP Builder #143 · work in hand/);
+  assert.match(renderText({ ...sample, needsYou: needs, projects }), /#143 Work in hand\s+waiting on you, in NBP Builder #143 · work in hand/);
+  const unheld = gatherNeedsYou([{ ...portalStanding, builders: [] }]);
+  assert.equal(unheld[0].session, null, 'a look no session holds names none');
+  assert.doesNotMatch(renderHtml({ ...sample, needsYou: unheld, projects }).split('</section>')[0], /<a /);
 });

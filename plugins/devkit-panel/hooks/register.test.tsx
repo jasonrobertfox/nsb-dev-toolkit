@@ -631,7 +631,7 @@ test('an issue waiting on his "merge it" names its pull request under its line, 
   await ui.unmount()
 })
 
-test("an issue waiting on his merge opens the session holding it, where its Merge button is, once that session saved its link; else its pull request", async ($, on) => {
+test("an issue waiting on his merge opens the session holding it, where its \"Merge it\" button is, once that session saved its link; else its pull request", async ($, on) => {
   mock.env(on, { OS: 'Windows_NT' })
   const held = {
     ...READING,
@@ -1588,7 +1588,7 @@ test("a question about an issue riding on a card is drawn on the lead's card", a
   await ui.unmount()
 })
 
-test("a piece the app's Merge button merged has its after-steps run once, from the project's folder, and the panel says what they did", async ($, on) => {
+test("a piece merged outside its session has its after-steps run once, from the project's folder, and the panel says what they did", async ($, on) => {
   const merged = {
     ...READING,
     projects: [{ ...READING.projects[0], afterMerge: [{ branch: 'feat/143-work', pullRequest: 61 }] }, READING.projects[1]],

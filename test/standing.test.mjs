@@ -465,3 +465,11 @@ test("the pieces the app's Merge button merged, waiting on finish.mjs --after-me
   assert.deepEqual(failed.afterMerge, []);
   assert.match(failed.problems.join('\n'), /could not read the merged pull requests: offline/);
 });
+
+test('the text names the session holding a look that waits on him, where its Merge button is (#85)', async () => {
+  const r = project(['v0.46.0']);
+  const exec = ghIssues([issue(143, ['to-look'], 'Work in hand')]);
+  const printed = [];
+  await main(['--cwd', r.dir, '--data', dataFolder([entry('feat/143-work', [143], 'handed-over')])], { exec, out: (t) => printed.push(t) });
+  assert.match(printed.join('\n'), /#143 Work in hand\s+waiting on you, in #143 feat\/143-work/);
+});

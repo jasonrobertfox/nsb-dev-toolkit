@@ -5,8 +5,8 @@
 // piece's branch (feat/, fix/, chore/), its deletion too, goes only when the
 // environment variable DEVKIT_PUSH is set, which only the toolkit's own
 // scripts do for their own pushes (lib/protected-push.mjs). A piece's branch
-// is pushed by hand-over.mjs, which checks its commits first; Jason merges it
-// with the app's Merge button, or finish.mjs on his "merge it"; a release goes
+// is pushed by hand-over.mjs, which checks its commits first; finish.mjs merges
+// it on Jason's "merge it" (its session's "Merge it" button); a release goes
 // out with ship.mjs. Every other push passes untouched, as does every push in
 // a folder with no settings.
 // A guard against mistakes, not a lock: anyone can set the variable by hand,
@@ -89,7 +89,7 @@ const NEVER = 'Never set DEVKIT_PUSH by hand, and never push with --no-verify.';
 
 function refusal(hits) {
   return `devkit: this push to ${listed(hits)} is refused: only the toolkit's scripts push it. `
-    + 'Merge your work through its pull request with the app\'s Merge button, or finish.mjs on Jason\'s "merge it"; a release goes out with ship.mjs. '
+    + 'Merge your work through its pull request with the "Merge it" button its session offers, or Jason\'s "merge it": finish.mjs merges it; a release goes out with ship.mjs. '
     + NEVER;
 }
 

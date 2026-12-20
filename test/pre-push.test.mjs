@@ -42,12 +42,12 @@ test('a tag and a branch that is no piece pass; a piece branch, pushed or delete
   assert.deepEqual(judge({ refs: lines('refs/heads/feat/12-due'), copies: [null], env: {} }), { allow: true }, 'a clone not on the toolkit');
 });
 
-test('main, develop and production are refused without DEVKIT_PUSH, saying the Merge button or finish.mjs merges and ship.mjs releases', () => {
+test('main, develop and production are refused without DEVKIT_PUSH, saying finish.mjs merges, on the Merge it button, and ship.mjs releases', () => {
   for (const branch of ['main', 'develop', 'production']) {
     const verdict = judge({ refs: lines(`refs/heads/${branch}`), copies: [split], env: {} });
     assert.equal(verdict.allow, false, branch);
     assert.match(verdict.reason, new RegExp(`\\b${branch}\\b`));
-    assert.match(verdict.reason, /pull request with the app's Merge button, or finish\.mjs/);
+    assert.match(verdict.reason, /pull request with the "Merge it" button its session offers, or Jason's "merge it": finish\.mjs merges it/);
     assert.match(verdict.reason, /ship\.mjs/);
     assert.match(verdict.reason, /never set DEVKIT_PUSH by hand/i);
     assert.match(verdict.reason, /--no-verify/);
