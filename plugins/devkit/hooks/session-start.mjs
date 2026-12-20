@@ -5,10 +5,13 @@
 // while only ship.mjs pushes main, whether the push guard's git hook is in
 // this clone, the open release and the work in flight on the board.
 // Usage (hook JSON on stdin): node session-start.mjs --data <dir> | --codex
-// What it prints goes into the session's context. It reads local git only,
-// writes nothing, and never calls the network. Where refresh would change the
-// project, from its local files only (refresh.mjs's localChanges), it says
-// once that the project is on the old toolkit rules.
+// What it prints goes into the session's context. It reads local git only
+// and never calls the network; the one thing it writes is the session's
+// record of the toolkit version it starts on (lib/sessions.mjs), which the
+// toolkit-update notice reads. Where refresh would change the project (refresh.mjs's
+// localChanges) it says once that the project is on the old toolkit rules;
+// else, where this checkout's sections lag origin's develop's, that the
+// toolkit's pages win until the project's next release.
 // Any error prints nothing and exits 0.
 
 import { readFileSync } from 'node:fs';
@@ -18,7 +21,9 @@ import { fileURLToPath } from 'node:url';
 import { hookStatus } from '../scripts/git-hook.mjs';
 import { localChanges } from '../scripts/refresh.mjs';
 import { isMain } from '../scripts/lib/main.mjs';
-import { projectSettings } from '../scripts/lib/project.mjs';
+import { DEVELOP_REF, projectFile, projectSettings } from '../scripts/lib/project.mjs';
+import { sectionOf } from '../scripts/lib/section.mjs';
+import { startRecord } from '../scripts/lib/sessions.mjs';
 import { readArchitect } from '../scripts/lib/role.mjs';
 import { readWork, runningJobs } from '../scripts/lib/work.mjs';
 import { run } from '../scripts/lib/run.mjs';
@@ -98,12 +103,13 @@ function projectLines({ settings, architect, sessionId, hook, installCommand }) 
  * @param {{ settings: Settings | null, sessionId: string,
  *   isGitHubRepo: boolean, openRelease?: string | null, settingsProblems?: string[],
  *   work?: { branch: string, paths: string[], state: string }[], branch?: string | null,
- *   architect?: Role | null, hook?: { state: string, inWorkTree: boolean } | null, installCommand?: string, oldRules?: boolean }} input
- *   `oldRules`: refresh would change the project, from its local files
+ *   architect?: Role | null, hook?: { state: string, inWorkTree: boolean } | null, installCommand?: string, oldRules?: boolean,
+ *   sectionsLag?: boolean }} input
+ *   `oldRules`: refresh would change the project; `sectionsLag`: this checkout's sections differ from origin's develop's
  * @returns {string}
  */
 export function startLine({ settings, sessionId, isGitHubRepo, openRelease, settingsProblems, work, branch,
-  architect, hook, installCommand, oldRules = false }) {
+  architect, hook, installCommand, oldRules = false, sectionsLag = false }) {
   if (!isGitHubRepo) return '';
   const lines = [];
 
@@ -114,6 +120,9 @@ export function startLine({ settings, sessionId, isGitHubRepo, openRelease, sett
   } else {
     lines.push(...projectLines({ settings, architect, sessionId, hook, installCommand }));
     if (oldRules) lines.push('This project is on the old toolkit rules: say refresh.');
+    else if (sectionsLag) {
+      lines.push("This checkout's toolkit sections lag origin/develop's until the project's next release: where they differ, the toolkit's pages win.");
+    }
     if (openRelease) lines.push(`Open release: ${openRelease}`);
   }
 
@@ -229,6 +238,25 @@ function isOld(project) {
   }
 }
 
+/** Whether this checkout's toolkit sections differ from origin's develop's; false where there is no develop to compare. */
+function lagsDevelop(project) {
+  try {
+    run('git', ['rev-parse', '-q', '--verify', `${DEVELOP_REF}^{commit}`], { cwd: project });
+  } catch {
+    return false;
+  }
+  return ['CLAUDE.md', 'AGENTS.md'].some((file) => {
+    const there = projectFile(project, DEVELOP_REF, file);
+    const here = projectFile(project, null, file);
+    return there !== null && sectionOf(there) !== null && (here === null ? null : sectionOf(here)) !== sectionOf(there);
+  });
+}
+
+/** The toolkit's version, from its plugin manifest. */
+function toolkitVersion() {
+  return JSON.parse(readFileSync(fileURLToPath(new URL('../.claude-plugin/plugin.json', import.meta.url)), 'utf8')).version;
+}
+
 async function main(argv) {
   // Codex supplies its own plugin data folder. Read the board named in AGENTS.md instead.
   const codex = argv.includes('--codex');
@@ -257,6 +285,14 @@ async function main(argv) {
     if (err.code === 'invalid') settingsProblems = err.problems;
   }
 
+  if (settings) {
+    try {
+      startRecord(data, sessionId, toolkitVersion());
+    } catch {
+      // no record: the notice then tells by the transcript's age
+    }
+  }
+  const oldRules = settings ? isOld(project) : false;
   const gitHook = fileURLToPath(new URL('../scripts/git-hook.mjs', import.meta.url));
   const text = startLine({
     settings,
@@ -269,7 +305,8 @@ async function main(argv) {
     architect: settings ? architectOrNull(data, settings.repo) : null,
     hook: settings ? hookOrNull(project) : null,
     installCommand: `node "${gitHook}" install --cwd .`,
-    oldRules: settings ? isOld(project) : false,
+    oldRules,
+    sectionsLag: settings && !oldRules ? lagsDevelop(project) : false,
   });
   process.stdout.write(text);
 }

@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { check } from '../plugins/devkit/scripts/check.mjs';
-import { ship } from '../plugins/devkit/scripts/ship.mjs';
+import { rolloutShipped, ship } from '../plugins/devkit/scripts/ship.mjs';
 import { run } from '../plugins/devkit/scripts/lib/run.mjs';
 import { install } from '../plugins/devkit/scripts/git-hook.mjs';
 import { asToolkitPush } from '../plugins/devkit/scripts/lib/protected-push.mjs';
@@ -135,4 +135,49 @@ test('with the push guard\'s hook in the clone, its pushes and the ship command 
   assert.equal(originRef(p, 'refs/tags/v0.2.0^{commit}'), originRef(p, 'refs/heads/main'));
   assert.equal(runShell.pushes['npm run ship'], 'ship.mjs', 'the ship command may push a live branch itself');
   assert.equal(runShell.pushes['npm run live'], undefined, 'the live check is not given it');
+});
+
+test('shipping the toolkit rolls the release out to every project, from the shipped code; any other project has no rollout', () => {
+  const plain = releaseReady();
+  const none = [];
+  const done = ship(plain.dir, plain.data, { exec: ghFake(), runShell: shell(), runCheck: shell(), rollout: (sha) => none.push(sha) && [] });
+  assert.deepEqual(none, [], 'a project that is not the toolkit has no rollout');
+  assert.deepEqual(done.rollout, []);
+
+  const p = releaseReady();
+  mkdirSync(join(p.tree, 'plugins', 'devkit', 'scripts'), { recursive: true });
+  inTree(p.tree, { 'plugins/devkit/scripts/rollout.mjs': '// the rollout\n' }, 'The rollout.\n\nReports: #12');
+  check(p.tree, { dataDir: p.data, runCommand: () => ({ ok: true }) });
+  const dry = ship(p.dir, p.data, { dryRun: true, exec: ghFake(), runShell: shell(), runCheck: shell() });
+  assert.ok(dry.steps.includes('refresh every project on the toolkit from the shipped code (rollout.mjs), listing what stops'), dry.steps.join('\n'));
+  const asked = [];
+  const shipped = ship(p.dir, p.data, {
+    exec: ghFake(), runShell: shell(), runCheck: shell(),
+    rollout: (sha, top) => { asked.push([sha, top]); return ['Toolkit v0.2.0 rolled out to 1 project:', '  keep: already current']; },
+  });
+  assert.deepEqual(asked.map(([sha, top]) => [sha, top.split(/[\\/]/).pop()]), [[originRef(p, 'refs/heads/main'), p.dir.split(/[\\/]/).pop()]]);
+  assert.deepEqual(shipped.rollout, ['Toolkit v0.2.0 rolled out to 1 project:', '  keep: already current']);
+  assert.deepEqual(shipped.problems, []);
+});
+
+test("shipping the toolkit says when its main checkout, which every session loads, is not at the shipped commit", () => {
+  const p = releaseReady();
+  mkdirSync(join(p.tree, 'plugins', 'devkit', 'scripts'), { recursive: true });
+  inTree(p.tree, { 'plugins/devkit/scripts/rollout.mjs': '// the rollout\n' }, 'The rollout.\n\nReports: #12');
+  check(p.tree, { dataDir: p.data, runCommand: () => ({ ok: true }) });
+  writeFileSync(join(p.dir, 'README.md'), 'an edit nobody committed\n');
+  const done = ship(p.dir, p.data, { exec: ghFake(), runShell: shell(), runCheck: shell(), rollout: () => [] });
+  assert.ok(done.problems.some((x) => /main checkout .* is not at v0\.2\.0: every session still loads the toolkit it holds/.test(x)), done.problems.join('\n'));
+});
+
+test("the rollout runs the shipped commit's own rollout.mjs from a throwaway checkout, taken away after", () => {
+  const p = releaseReady();
+  mkdirSync(join(p.tree, 'plugins', 'devkit', 'scripts'), { recursive: true });
+  inTree(p.tree, { 'plugins/devkit/scripts/rollout.mjs': "console.log('rolled out with', process.argv.slice(2).join(' '));\n" }, 'The rollout.\n\nReports: #12');
+  const sha = run('git', ['rev-parse', 'HEAD'], { cwd: p.tree });
+  const before = p.git('worktree', 'list');
+  assert.deepEqual(rolloutShipped(sha, p.dir), ['rolled out with --pr']);
+  assert.equal(p.git('worktree', 'list'), before);
+  inTree(p.tree, { 'plugins/devkit/scripts/rollout.mjs': "console.error('no projects folder'); process.exit(1);\n" }, 'A broken rollout.\n\nReports: #12');
+  assert.deepEqual(rolloutShipped(run('git', ['rev-parse', 'HEAD'], { cwd: p.tree }), p.dir), ['the rollout stopped: no projects folder']);
 });

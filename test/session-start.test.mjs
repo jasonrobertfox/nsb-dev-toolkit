@@ -66,6 +66,12 @@ test('a project not current with the toolkit gets one line saying so; a current 
   assert.doesNotMatch(startLine({ ...base, settings: null, oldRules: true }), /old toolkit rules/, 'a project not on the toolkit is told to adopt it');
 });
 
+test("a checkout whose sections lag develop's is told once that the toolkit's pages win, and not when it is told to refresh", () => {
+  const lags = startLine({ ...base, sectionsLag: true });
+  assert.equal(lags.split('\n').filter((l) => l.startsWith("This checkout's toolkit sections lag")).length, 1);
+  assert.doesNotMatch(startLine({ ...base, sectionsLag: true, oldRules: true }), /sections lag/);
+});
+
 test('no Architect recorded, and a session that is the Architect', () => {
   const none = startLine({ ...base, architect: null });
   assert.match(none, /No Architect is recorded\./);
@@ -236,6 +242,8 @@ test('the hook names a release known only as origin/release/v0.3.0', () => {
 });
 
 const OLD = 'This project is on the old toolkit rules: say refresh.';
+const LAGS = "This checkout's toolkit sections lag origin/develop's until the project's next release: where they differ, the toolkit's pages win.";
+const VERSION = JSON.parse(readFileSync(join(dirname(HOOK), '..', '.claude-plugin', 'plugin.json'), 'utf8')).version;
 /** A project current with the toolkit on local files: its settings, both sections and the git hooks. */
 function currentRepo() {
   const repo = gitHubRepo();
@@ -268,10 +276,29 @@ test('the hook says, from local files only, when the project is on the old toolk
   assert.ok(says(hook(unhooked.data, start(unhooked.dir))).includes(OLD));
 });
 
-test('the hook writes no record of the session', () => {
-  const { dir, data } = gitHubRepo();
+test('the hook records the toolkit version a session starts on, keeping the one a resumed session has; outside the toolkit none', () => {
+  const { dir, data } = currentRepo();
   says(hook(data, start(dir)));
-  assert.equal(existsSync(join(data, 'sessions')), false);
+  const record = join(data, 'sessions', 'abc.json');
+  assert.deepEqual(JSON.parse(readFileSync(record, 'utf8')), { toolkit: VERSION });
+  writeFileSync(record, JSON.stringify({ toolkit: '0.0.1' }));
+  says(hook(data, { ...start(dir), source: 'resume' }));
+  assert.deepEqual(JSON.parse(readFileSync(record, 'utf8')), { toolkit: '0.0.1' }, 'told at its next turn instead');
+  const plain = gitHubRepo(null);
+  says(hook(plain.data, start(plain.dir)));
+  assert.equal(existsSync(join(plain.data, 'sessions')), false);
+});
+
+test("a checkout whose sections lag origin's develop, as a main checkout on main does until the next release, is told the toolkit's pages win", () => {
+  const p = currentRepo();
+  p.git('add', '-A');
+  p.git('commit', '-q', '-m', 'Current sections.\n\nReports: #1');
+  p.git('update-ref', 'refs/remotes/origin/develop', 'HEAD');
+  assert.doesNotMatch(says(hook(p.data, start(p.dir))), /lag/);
+  writeFileSync(join(p.dir, 'CLAUDE.md'), '# Portal\n\n<!-- devkit:start -->\n- The Integrator ships.\n<!-- devkit:end -->\n');
+  const said = says(hook(p.data, start(p.dir)));
+  assert.ok(said.includes(`${LAGS}\n`), said);
+  assert.doesNotMatch(said, /old toolkit rules/, "develop is current: there is nothing to refresh");
 });
 
 test('the hook names the first problem of an invalid settings file and exits 0', () => {

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.12.0
+
+A toolkit release reaches every project and every open session by itself (#91). Shipping the toolkit runs `rollout.mjs`, which refreshes each project on the toolkit from the shipped code as a pull request it merges itself. A project stops only on lines it wrote, and those are listed. A session open when the toolkit changes is told once, at its next message or command, to re-read `STANDARD.md` and its page. The guard carries that notice, so it reaches sessions opened before this release too. The start line says when a main checkout's sections lag `develop` until the project's next release.
+
+- **Refresh's rules check** reads tracked files at `origin/develop`, as refresh writes them, not the main checkout's copies on `main` (#87).
+- **Refresh no longer stops** on a section line the template wrote with a project value since changed, such as an older check command.
+- `refresh.mjs --json` prints its result as one object, for the rollout.
+
 ## 0.11.1
 
 The app's Merge button shows for every work session's pull request (#83). The app tracks the branch a session started on, and `start-work.mjs --here` renames it, so the app never linked the pull request and Jason was sent to GitHub. The hand-over now binds the pull request to its session and offers the app's merge first. A click on a pull request waiting on his merge, in the panel, opens the session holding it, and the Architect names that session, never a GitHub link.

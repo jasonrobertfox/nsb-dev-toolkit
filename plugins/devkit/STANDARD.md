@@ -5,13 +5,13 @@ All sessions use this standard. Work sessions also read `BUILDER.md`. The Archit
 ## Sessions
 
 - Two kinds: work sessions, each making one change Jason asked for, and the Architect, one standing session he starts when he wants it. There is no release role.
-- Before changes, read the start line for the Architect, open release, work in flight, session id and any old toolkit rules (Jason says "refresh").
+- Before changes, read the start line for the Architect, open release, work in flight, session id and any old toolkit rules.
 - Work needs Jason's word but no prior milestone. Only a request to change something starts it. Questions, exploration and discussion get answers only, no issue, branch, claim or document. Record ideas on the roadmap or issue only when Jason says to keep them. Write brainstorming's design and plan only on a work session's branch. Each session talks to Jason in its own chat, never reporting to another.
 - Where Superpowers and these pages differ, these pages win.
 - Use Claude Code's own tools first: app sessions and worktrees, the pull-request tools, `/code-review`, `/security-review`, the archive after a merge. The toolkit keeps only what they lack: the push guard, the board, the merge's checks, the release and the ship.
 - A session never offers what it cannot do: a merge, a ship, a tool it lacks.
 - Project rules live only in tracked files: these pages and the sections in `CLAUDE.md` and `AGENTS.md`, never `CLAUDE.local.md` or a memory note. Jason's own instructions are his, and win.
-- A change to the process goes on a toolkit issue and lands as a toolkit release. A running session keeps the rules it started with until Jason says "refresh" (`/devkit:refresh`).
+- A change to the process lands as a toolkit release. Its ship refreshes every project; a running session told of it re-reads this page and its own. Where a checkout's sections lag, the pages win.
 - Work on a dependency (the toolkit, a shared package, another project): the session that needs it files an issue in that repo (what, why, a link back) and links it from its own (for the toolkit, `/devkit:improve-toolkit`). It never edits the other project; the change comes back as that project's release.
 - A change to the toolkit works the same under Claude Code and Codex: rules live in pages both read, steps in scripts any agent runs, the guard in git. A part only one harness has only adds to what a script already does, and is never the only way.
 - Sessions stay remote controllable: a project never sets `remoteControlAtStartup` to `false`.
