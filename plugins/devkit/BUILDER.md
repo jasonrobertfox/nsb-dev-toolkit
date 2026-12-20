@@ -31,7 +31,6 @@ You make one change Jason asked for, from its issue to its merge, in your own wo
 - Before the pull request, what you leave unfinished becomes a follow-up issue: a piece never ships half done.
 - Show Jason the result running: the app, or its real output. Screenshots are only a record.
 - The pull request means done: after it, only fixes Jason asks for, each through `/devkit:hand-over` again, never a plain push. It is opened by yourself, with no "done" from Jason.
-- Jason merges it with the app's Merge button; its after-steps run by themselves. Without the app, on his "merge it", `/devkit:hand-over` merges it.
 - Told "release", say in one line that a release runs from the Architect's session.
 
 ## Superpowers in a work session

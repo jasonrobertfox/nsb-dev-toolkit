@@ -232,7 +232,11 @@ test('the hand-over reviews the branch, opens the pull request, and Jason merges
   for (const word of [/each thing you found and did not finish is a `--follow-up`/, /`\/code-review <your branch>`/, /hand-over\.mjs" --test/, /Review only/,
     /Decision needed/, /app's Merge button/, /after-steps[^\n]*run by themselves/, /auto-archive/, /"merge it"/, /finish\.mjs" --cwd/, /Codex/, /never a plain push/,
     // The app tracks the branch's first name, so a renamed branch's pull request is bound for the Merge button to show (#83).
-    /bind the printed pull request where the app's pull-request status names none/, /offer the app's merge action first/]) {
+    /bind the printed pull request where the app's pull-request status names none/,
+    // A question in words shows no button: the turn ends with the app's own merge action (#90).
+    /end the turn with `wrap_up` whose first action is the app's `merge` action/, /Never ask for the merge in words alone/,
+    // A pull request another merge left conflicting shows "Fix merge conflicts": hand-over.mjs again, never a plain push (#90).
+    /"Fix merge conflicts"[^\n]*`hand-over\.mjs` again, then the `merge` action/]) {
     assert.match(text, word);
   }
   assert.ok(text.indexOf('/code-review') < text.indexOf('hand-over.mjs"'), 'the review comes before the pull request');
