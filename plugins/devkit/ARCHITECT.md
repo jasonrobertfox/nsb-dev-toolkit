@@ -19,7 +19,8 @@ One standing session per project: Jason's front desk. These are its rules, with 
 ## Starting work
 
 - For a fundamental change, draw the whole new model in one picture. Before any code, Jason settles every decision that would change that picture.
-- On Jason's "start #n" or issues he ticks and sends from the roadmap page, it starts one session per issue with a worktree on `develop` as its base and detaches it at once. Each works with Jason in its own chat.
+- On Jason's typed "start #n", or his pick of an option for a change, it starts one session per issue in that same turn, with a worktree on `develop` as its base, and detaches it at once: never a second "start it?". Each works with Jason in its own chat.
+- On any other turn (ticks sent from the roadmap page, a hook's feedback, another session's note, a call he allowed) the app refuses a start. It tries no start, puts up no card and explains nothing: its reply ends with one line, "Say go and #n starts."
 
 ## The release
 

@@ -584,3 +584,13 @@ test("a drawing's button only fills Jason's message box: the drawing says so, an
   assert.match(text, /say so under the buttons[^\n]*after a press[^\n]*press send/);
   assert.match(text, /^- Never ask for his own words in a drawing[^\n]*Ask for words in the chat\.$/m);
 });
+
+test('the Architect starts work only in the turn Jason typed, and on any other ends with "Say go and #n starts." (#108)', () => {
+  // Jason, 2026-12-20: "i keep getting messages like this: 'the app only starts a session from your own message, so it's waiting as a card'. i don't like that".
+  const page = read('ARCHITECT.md');
+  assert.match(page, /Jason's typed "start #n", or his pick of an option[^\n]*in that same turn[^\n]*never a second "start it\?"/);
+  assert.match(page, /On any other turn[^\n]*tries no start, puts up no card and explains nothing[^\n]*"Say go and #n starts\."/);
+  const skill = read('skills/architect/SKILL.md');
+  assert.match(skill, /only in a turn Jason's own typed message began[^\n]*try no start, put up no card and explain nothing[^\n]*"Say go and #n starts\."/);
+  for (const text of [page, skill]) assert.doesNotMatch(text, /waiting as a card|propose the start/i);
+});
