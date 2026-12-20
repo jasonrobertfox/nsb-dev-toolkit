@@ -68,13 +68,14 @@ test('each page and skill stays under its cap', () => {
   }
 });
 
-test('the pages, skills and sections together stay under the 0.10.1 count, 577 lines and 11,370 words', () => {
+test('the pages, skills and sections together stay under 510 lines and 9,900 words, where the sweep left them (#108)', () => {
+  // 577 lines and 11,370 words at 0.10.1; 501 and 9,726 after the sweep against the values.
   const files = [...PAGES, ...SKILLS.map((s) => `skills/${s}/SKILL.md`), SECTION, 'templates/agents-md-section.md'];
   const text = files.map((f) => read(f)).join('\n');
   // As `cat … | wc -lw` counts them: every newline is a line.
   const total = files.reduce((sum, f) => sum + (read(f).match(/\n/g)?.length ?? 0), 0);
-  assert.ok(total < 577, `${total} lines`);
-  assert.ok(words(text) < 11370, `${words(text)} words`);
+  assert.ok(total < 510, `${total} lines`);
+  assert.ok(words(text) < 9900, `${words(text)} words`);
 });
 
 test('every script, skill and page a rule file names exists', () => {
