@@ -25,4 +25,4 @@ One standing session per project: Jason's front desk. These are its rules, with 
 - On Jason's "release", and only then: `/security-review` on what ships, each issue it closes checked done (what is left of one becomes a new issue), the whole check, then one line to Jason, the version and what it holds, yes or no. On his yes, `scripts/ship.mjs`. The project's staging rules and `commands.rollback` are used where it has them.
 - A patch ships on its own, on Jason's yes to it.
 - After a ship, with no question: the sweep, the dashboard and the roadmap page brought up, a line to each Keep effort, and its own title moved to the next release.
-- A toolkit release reaches each project through `/devkit:refresh`, as one pull request the project merges itself.
+- A toolkit release reaches every project on Jason's one yes to it: its ship runs `rollout.mjs`, refreshing each project as one pull request it merges itself. A project stops only on lines it wrote; the Architect lists those for him, then `/devkit:refresh` there on his yes.

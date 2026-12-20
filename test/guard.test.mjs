@@ -460,9 +460,10 @@ function managedProject() {
 }
 
 /** The hook as either client runs it. The guard reads only the project. */
-function hook(_data, input, env = process.env) {
+function hook(data, input, env = process.env) {
   const stdin = typeof input === 'string' ? input : JSON.stringify(input);
-  return spawnSync(process.execPath, [GUARD], { input: stdin, encoding: 'utf8', env });
+  // Its toolkit-update records go to the test's own data folder, never a real one.
+  return spawnSync(process.execPath, [GUARD], { input: stdin, encoding: 'utf8', env: { ...env, DEVKIT_DATA: data ?? tmpdir() } });
 }
 
 const bash = (cwd, command, tool_name = 'Bash') =>

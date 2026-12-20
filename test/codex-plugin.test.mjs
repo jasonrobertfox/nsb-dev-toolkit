@@ -40,7 +40,8 @@ test('Codex registers just the shared board and guard, leaving the reply judge i
   assert.ok(guard.matcher.split('|').includes('apply_patch'));
   const expected = claude.PreToolUse[0];
   assert.ok(expected.matcher.split('|').every((tool) => guard.matcher.split('|').includes(tool)));
-  expected.hooks[0].command = expected.hooks[0].command.replace('${CLAUDE_PLUGIN_ROOT}', '${PLUGIN_ROOT}');
+  // Codex keeps the toolkit's own data folder (DEVKIT_DATA, else devkit-nsb), as its start hook does: no --data.
+  expected.hooks[0].command = expected.hooks[0].command.replace('${CLAUDE_PLUGIN_ROOT}', '${PLUGIN_ROOT}').replace(' --data "${CLAUDE_PLUGIN_DATA}"', '');
   assert.deepEqual(guard.hooks, expected.hooks);
 });
 
