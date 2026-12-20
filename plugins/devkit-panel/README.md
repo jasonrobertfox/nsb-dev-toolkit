@@ -1,10 +1,12 @@
 # devkit-panel
 
-A panel beside the chat in Claude Code, titled "Development standing". It shows what `/devkit:dashboard` shows, without asking for it. It opens by itself in the desktop app, once the app is attached to the session; in a terminal, type `/standing`. A session started in the background, with nothing to draw in, does not open it. Minimized, it is one line for what waits on you and one for each release: `v0.48.0 1 building · 1 on you · ◆ 2 merged`.
+A panel beside the chat in Claude Code, titled "Development standing". It shows what `/devkit:dashboard` shows, without asking for it. It opens by itself in the desktop app, once the app is attached to a session of a toolkit project (see below); anywhere else, and in a terminal, type `/standing`. A session started in the background, with nothing to draw in, does not open it. Minimized, it is one line for what waits on you and one for each release: `v0.48.0 1 building · 1 on you · ◆ 2 merged`.
 
 ## Which projects
 
-The project of the session the panel is open in, by the session's folder, is drawn in full, as below. Every other project is one line of what waits on you there, `Build Portal: 2 waiting on you` (looks, pull requests waiting on your merge, sessions asking you, a release to say yes to), or nothing when nothing does. A session in no project's folder sees every project in full.
+A session's project is the toolkit project whose GitHub repository is the session's own (its git `origin`, in any clone or worktree), else the one whose folder holds the session's folder. It is drawn in full, as below. Every other project is one line of what waits on you there, `Build Portal: 2 waiting on you` (looks, pull requests waiting on your merge, sessions asking you, a release to say yes to), or nothing when nothing does.
+
+A session in no toolkit project (an app thread in its scratch folder, a repository no project names) does not open the panel by itself. `/standing` still opens it there, with every project in full.
 
 ## A project
 
@@ -23,7 +25,7 @@ Under that line:
   The first three are cards; merged and not started are one dim line each. The other issues a piece's board entry claims ride on its lead's card as one dim line, `with #43 #44`, never lines of their own. Live is not drawn: a shipped issue is closed, and the line under the name says what is live.
 - **Under a card:** its pull request (`pull request #61 · draft · checks failing`), or for a piece being built its progress (`29 commits · 12 min ago: Refresh brings… · 6 of 8`: commits past develop, the last one's age and subject, its plan ticked of total); the question a session asks you about it; a bar for each lane of the plan it leads; a line for each Codex job running for it: `▸ codex  Write the drill test · 14:02 · log`.
 
-A thin rule divides projects in progress. The quiet ones are gathered at the bottom under "Nothing in progress", one dim line each. Sessions in no project's folder are listed under "Other sessions".
+A thin rule divides projects in progress. The quiet ones are gathered at the bottom under "Nothing in progress", one dim line each. Sessions in no project, by repository or folder, are listed under "Other sessions".
 
 ## After a merge
 
