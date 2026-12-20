@@ -66,10 +66,12 @@ test('the judge lists exactly the 6 signs of #55 left by #101, numbered in order
 });
 
 // #101: a wrong "decide it" takes a decision from Jason; a wrong "give options" costs one message.
-test('a question put to the owner with lettered options and a pick, or a yes-or-no go-ahead, passes every sign (#101)', () => {
+// The four misfires of #101: options with a pick (sign 3), a go-ahead (sign 2), the #101 decision itself and a reply waiting
+// for words Jason said he would give (both sign 7). Each passes up front, before any sign is read.
+test('a question with lettered options and a pick, a yes-or-no go-ahead, or waiting for words the owner said he would give, passes every sign (#101)', () => {
   const { prompt } = judge.hook;
   const exempt = prompt.split('\n').find((line) => line.startsWith('B. '));
-  assert.match(exempt, /offers "Merge it", puts a question to the owner with lettered options and a pick, or asks a yes-or-no go-ahead: each passes every sign; or$/);
+  assert.match(exempt, /offers "Merge it", asks the owner a question with lettered options and a pick or a yes-or-no go-ahead, or waits for words he said he'd give: each passes every sign; or$/);
   assert.ok(prompt.indexOf(exempt) < prompt.indexOf('\n1. '), 'said up front, before the signs');
 });
 
