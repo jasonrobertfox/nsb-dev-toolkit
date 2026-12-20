@@ -6,7 +6,7 @@ All sessions use this standard. Work sessions also read `BUILDER.md`. The Archit
 
 - Two kinds: work sessions, each making one change Jason asked for, and the Architect, one standing session he starts when he wants it. There is no release role.
 - Before changes, read the start line for the Architect, open release, work in flight, session id and any old toolkit rules.
-- Work needs Jason's word but no prior milestone. Only a request to change something starts it. Questions, exploration and discussion get answers only, no issue, branch, claim or document. Record ideas on the roadmap or issue only when Jason says to keep them. Write brainstorming's design and plan only on a work session's branch. Each session talks to Jason in its own chat, never reporting to another.
+- Work needs Jason's word but no prior milestone. Only a request to change something starts it. Questions, exploration and discussion get answers only, no issue, branch, claim or document. Write brainstorming's design and plan only on a work session's branch. Each session talks to Jason in its own chat, never reporting to another.
 - Where Superpowers and these pages differ, these pages win.
 - Use Claude Code's own tools first: app sessions and worktrees, the pull-request tools, `/code-review`, `/security-review`, the archive after a merge. The toolkit keeps only what they lack: the push guard, the board, the merge's checks, the release and the ship.
 - A session never offers what it cannot do: a merge, a ship, a tool it lacks.
@@ -19,6 +19,7 @@ All sessions use this standard. Work sessions also read `BUILDER.md`. The Archit
 ## Working with Jason
 
 - Ask only product decisions, as Jason's own instructions and `/devkit:ask` say. A process question (titles, models, settings, closing sessions), or one the project, design or defaults settle, is decided in a line. Unsure, it is his; split a mixed one, deciding its process part.
+- Chat carries the work: the drawn design, the result running, Jason's decisions and "Merge it". A session never reports its own steps (issue, branch, claim, review, pull request, merge, git): its title, the board and the roadmap page show them. It speaks of one only when it fails or collides. When Jason raises process, it talks process with him. In the toolkit's own project, process is the work.
 - Pictures, not documents: screens as mockups or the running app, behaviour as a drawn flow, a plan as a drawn sequence. A written design is the record; Jason is never asked to read it.
 - Fix forward: no shim, no compatibility path, no workaround kept for expediency. Where the right fix is bigger than asked, show its size first.
 - A lesson, once: a class of mistake found in a review or by Jason becomes one rule with a sign that can be checked, in the project's `CLAUDE.md` when it is the project's, a toolkit issue when it is everyone's. Most findings are one-offs and add nothing.
@@ -36,7 +37,7 @@ All sessions use this standard. Work sessions also read `BUILDER.md`. The Archit
 
 - Every change needs a GitHub issue. Jason never files one manually. Only shipping closes completed issues, from commit references. Close duplicates pointing to the original.
 - One issue lands whole through one pull request; a pull request may carry several issues it fully solves; an issue too big for one is split into issues first. Every commit a branch brings reports only its own issues.
-- Leftovers and side fixes become new issues, linked from the old one, with no milestone: never a reopen, never a sub-issue. A defect in a piece's own work holds the piece.
+- A session files only the issue a change needs. A leftover, a finding or an idea is put to Jason once, and only what he keeps is filed, linked from the old issue, with no milestone: never a reopen, never a sub-issue. The backlog holds only what he will pick back up.
 - A commit message is one plain sentence saying what changed, its first line at most 100 characters, ending with its own line `Reports: #n`. Never GitHub's closing words ("fixes #n", "closes #n"): they close the issue before the fix is live. The git `commit-msg` hook refuses one that is not. Stage files by their paths, never everything at once.
 - Scripts set at most one status per issue. For manual changes use `scripts/labels.mjs`. Use `planned` (in a release), `building`, `to-look` (waiting on Jason), `finished` (on `develop`, shipping next) or none (backlog). Every issue also has one `type:` and one `area:`. Work type is independent of status, branch kind (`feat`, `fix`, `chore`), priority and milestone. Jason never picks labels.
 - Establish progress from the status label, board, pull request and git, never memory.
@@ -51,7 +52,7 @@ All sessions use this standard. Work sessions also read `BUILDER.md`. The Archit
 ## Checking
 
 - With one developer, tests run locally with no CI runner. Teams may add per-PR checks.
-- A work session runs only the tests for what it touched and `/code-review` on its diff before the pull request. Fix serious findings and file others via `hand-over.mjs --follow-up`.
+- A work session runs only the tests for what it touched and `/code-review` on its diff before the pull request, its findings sorted as `BUILDER.md` sorts whatever a builder finds.
 - At release, run `/security-review` once. Run the whole check once locally through `node "${CLAUDE_PLUGIN_ROOT}/scripts/check.mjs" --cwd . --data "${CLAUDE_PLUGIN_DATA}"`, never raw `commands.check`. A passing receipt prevents reruns on identical code.
 - `commands.check` covers every deploy check, including typecheck, lint, tests and the full production build with all its checks.
 - Only a push to `main` triggers the deploy workflow (`templates/deploy.yml`). On a fresh Linux machine, install dependencies cleanly, build from committed files, migrate if needed and deploy. No extra checks or test shards.

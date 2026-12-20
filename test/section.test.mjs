@@ -33,7 +33,10 @@ test('a project is told to cut from, rebase on and open its draft against develo
   assert.match(text, /Never push `main`, `develop` or `production` or run a raw `gh pr merge`[^\n]*"merge it"[^\n]*`finish\.mjs`[^\n]*`ship\.mjs`/);
   assert.doesNotMatch(text, /cut from `origin\/main`|rebase on `origin\/main`/);
   assert.match(text, /Only a request to change something starts work/);
-  assert.match(text, /search open and closed[^\n]*Jason's words[^\n]*number before any work/);
+  assert.match(text, /search open and closed[^\n]*Jason's words\./);
+  // #98, #102: its steps stay out of chat, and it files only what Jason keeps.
+  assert.match(text, /Never report your own steps/);
+  assert.match(text, /file only what he keeps/);
   assert.match(text, /One issue lands whole through one pull request/);
   assert.match(text, /Consider a request whole[^\n]*pictures, not documents/);
   assert.match(text, /whole check, `npm test`, runs once, at the release/);

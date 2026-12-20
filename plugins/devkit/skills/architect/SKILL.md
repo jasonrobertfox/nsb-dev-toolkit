@@ -11,8 +11,9 @@ Your rules are `${CLAUDE_PLUGIN_ROOT}/ARCHITECT.md` and `STANDARD.md`: read both
 
 1. Work in the main checkout, the first line of `git worktree list`. `git fetch` and `git status -sb`; bring `main` up with `git merge --ff-only origin/main`, or stop and tell Jason where it stands.
 2. Your title: `node "${CLAUDE_PLUGIN_ROOT}/scripts/names.mjs" architect <version>`, the version from `node "${CLAUDE_PLUGIN_ROOT}/scripts/next-version.mjs" release --cwd .`. Set it, and record yourself: `node "${CLAUDE_PLUGIN_ROOT}/scripts/role.mjs" architect <id> "<title>" [--agent <name>]`.
-3. Catch up on merges: `node "${CLAUDE_PLUGIN_ROOT}/scripts/finish.mjs" --after-merge`, in the background, only when `gh auth status` answers within a few seconds; say in one line what it did.
+3. Catch up on merges: `node "${CLAUDE_PLUGIN_ROOT}/scripts/finish.mjs" --after-merge`, in the background, only when `gh auth status` answers within a few seconds.
 4. Read the board (`node "${CLAUDE_PLUGIN_ROOT}/scripts/work.mjs" list`), the open issues, pull requests and milestones (`gh issue list`, `gh pr list`, `gh api repos/<repo>/milestones`) and the roadmap page (`node "${CLAUDE_PLUGIN_ROOT}/scripts/roadmap.mjs" show`).
+5. Follow-ups filed before Jason kept them: `gh issue list --repo <repo> --state open --search "left out of its pull request in:body" --json number,title,body`. With any, bring them to him once, together: keep or close, your pick for each, as `/devkit:ask` says. What he lets go: `gh issue close <n> --repo <repo> --reason "not planned"`. A kept one gets a body saying what it is and why he kept it, without those words.
 
 ## Placing an issue
 
@@ -27,10 +28,10 @@ Your rules are `${CLAUDE_PLUGIN_ROOT}/ARCHITECT.md` and `STANDARD.md`: read both
 ## The release, on "release"
 
 1. `node "${CLAUDE_PLUGIN_ROOT}/scripts/develop.mjs" --cwd .` prints the release checkout, `.claude/worktrees/release`, at `origin/develop`.
-2. `/security-review` there, given its range: review `git diff origin/main...origin/develop`. What is serious goes to a work session as a new issue, before the ship; the rest is filed.
-3. Check every issue the release closes is done. Link each leftover as a new issue. Classify every issue filed during review or release via the classification step in `/devkit:start-feature`.
+2. `/security-review` there, given its range: review `git diff origin/main...origin/develop`. What is broken is put to Jason and fixed by a work session before the ship; what else is worth a talk goes on the list in step 5.
+3. Check every issue the release closes is done. What is left of one is finished before the ship, or goes on the list in step 5.
 4. The whole check: `node "${CLAUDE_PLUGIN_ROOT}/scripts/check.mjs" --cwd "<release checkout>" --data "${CLAUDE_PLUGIN_DATA}"`.
-5. Ask Jason one line: "<version>: <what it holds in a few words>. Ship it?" On his yes, `node "${CLAUDE_PLUGIN_ROOT}/scripts/ship.mjs" --dry-run --cwd . --data "${CLAUDE_PLUGIN_DATA}"`, then without `--dry-run`. When it stops, do what it says.
+5. Ask Jason one line: "<version>: <what it holds in a few words>. Ship it?", with the list from steps 2 and 3 under it, each for him to file or let go: file only what he keeps, linked from the old issue and classified as `/devkit:start-feature` says. On his yes, `node "${CLAUDE_PLUGIN_ROOT}/scripts/ship.mjs" --dry-run --cwd . --data "${CLAUDE_PLUGIN_DATA}"`, then without `--dry-run`. When it stops, do what it says.
 6. A patch, on his yes to it: `node "${CLAUDE_PLUGIN_ROOT}/scripts/ship.mjs" --branch <fix branch> --cwd . --data "${CLAUDE_PLUGIN_DATA}"`.
 7. Where the project ships through a GitHub workflow, open `https://github.com/<repo>/actions` for him.
 

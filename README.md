@@ -35,7 +35,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       scripts/develop.mjs               makes the release checkout, .claude/worktrees/release, at origin's develop
       scripts/git-hook.mjs              puts the push guard's git hook into a clone, says whether it is current, or takes it out
       scripts/finish.mjs                after a merge: live folder, preview, labels, board, branch; merges on "merge it"; --after-merge for one merged elsewhere
-      scripts/hand-over.mjs             a work session's hand-over: up to develop, commits checked, its tests (or commands.related on the changed files), push, its pull request, follow-ups, labels
+      scripts/hand-over.mjs             a work session's hand-over: up to develop, commits checked, its tests (or commands.related on the changed files), push, its pull request, what was dropped, the follow-ups Jason kept, labels
       scripts/labels.mjs                manages status labels separately from each issue's work type and project area
       scripts/live.mjs                  waits for the GitHub workflow run for the commit being shipped
       scripts/look.mjs                  where a project's look is written down (its design system page), kept in the data folder
@@ -74,7 +74,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       scripts/lib/shell.mjs             reads a shell script for the commands it runs, never running it: for the deploy findings
       scripts/lib/work.mjs              reading and writing the board
       skills/start-feature/             a work session's start: the issue, the branch, the title, the claim
-      skills/hand-over/                 /code-review, the pull request, Jason's look, and his merge
+      skills/hand-over/                 /code-review, the pull request, the one message a piece ends in, and his merge
       skills/architect/                 the Architect's steps: placing issues, "start #n", the release, shipping the toolkit
       skills/adopt/                     brings a project up to standard, or makes a new one
       skills/improve-toolkit/           files a change to the toolkit with the toolkit's Architect, from any project

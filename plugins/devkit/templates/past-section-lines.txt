@@ -28,6 +28,7 @@
 - Only a request to change something starts work, with `/devkit:start-feature`: its issue first, then `feat/<issue>-<few-words>`, `fix/…` or `chore/…` in its own worktree, cut from `origin/develop`.
 - Only a request to change something starts work, with `/devkit:start-feature`: its issue first, then `feat/<issue>-<few-words>`, `fix/…` or `chore/…` in its own worktree, cut from `origin/develop`. Never edit the main checkout.
 - Only a request to change something starts work, with `/devkit:start-feature`: its issue first, then `feat/<issue>-<few-words>`, `fix/…` or `chore/…` in its own worktree, cut from `origin/{{base}}`.
+- Only a request to change something starts work; a question or an idea gets an answer and nothing more. Each change has a GitHub issue: search open and closed ones first, else file one in Jason's words, and say its number before any work.
 - Push your own branch and open a draft pull request for it; leave it for Jason's look and for whoever ships.
 - Sessions stay remote controllable: never set `remoteControlAtStartup` to `false` in this project.
 - Shipping is one session's job, on Jason's yes: every other session, and every cloud session, must never push `main` or `production`, merge a pull request, or run the project's ship commands, so nothing reaches users by accident.
