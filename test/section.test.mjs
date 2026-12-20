@@ -180,9 +180,10 @@ test('the AGENTS.md section carries the pages, the live branches and the end of 
 
 test('the AGENTS.md section is short: Codex reads it every turn', () => {
   const text = filledAgentsSection(split);
-  assert.ok(text.trimEnd().split('\n').length <= 25, `${text.trimEnd().split('\n').length} lines`);
+  // 25 lines and 450 words until it carried the values (#102).
+  assert.ok(text.trimEnd().split('\n').length <= 30, `${text.trimEnd().split('\n').length} lines`);
   const words = text.split(/\s+/).filter(Boolean).length;
-  assert.ok(words <= 450, `${words} words`);
+  assert.ok(words <= 575, `${words} words`);
 });
 
 test('extraLines compares an AGENTS.md section with its own template', () => {

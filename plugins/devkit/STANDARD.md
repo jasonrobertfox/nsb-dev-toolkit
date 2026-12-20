@@ -2,6 +2,18 @@
 
 All sessions use this standard. Work sessions also read `BUILDER.md`. The Architect reads `ARCHITECT.md`. Each rule appears once, with shared sections in `CLAUDE.md` and `AGENTS.md`. Skills give steps. In files, `${CLAUDE_PLUGIN_ROOT}` means this folder and `${CLAUDE_PLUGIN_DATA}` the skill's `--data` folder.
 
+## Values
+
+Every rule serves one of these; one that serves none goes.
+
+- Fail fast is better than over-optimizing
+- Be thorough, do the right thing, not the easy thing
+- Keep things simple
+- Product first, avoid metawork
+- Leave less than you found: a piece shrinks the pile
+- Fix the pattern: everywhere it occurs, once
+- Finish or say no: nothing parked half done
+
 ## Sessions
 
 - Two kinds: work sessions, each making one change Jason asked for, and the Architect, one standing session he starts when he wants it. There is no release role.

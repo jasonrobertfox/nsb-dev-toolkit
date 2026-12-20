@@ -1,6 +1,16 @@
 <!-- devkit:start -->
 ## How NSB dev toolkit is worked on, by any agent
 
+The values every rule here serves:
+
+- Fail fast is better than over-optimizing
+- Be thorough, do the right thing, not the easy thing
+- Keep things simple
+- Product first, avoid metawork
+- Leave less than you found: a piece shrinks the pile
+- Fix the pattern: everywhere it occurs, once
+- Finish or say no: nothing parked half done
+
 These rules hold for every agent: Codex, or Claude without its plugin. They are the toolkit's, and the same under Claude Code and Codex.
 
 - The toolkit is `plugins/devkit`, from the project's main checkout (the first line of `git worktree list`). Read its `STANDARD.md` first, then `BUILDER.md`, or `ARCHITECT.md` if Jason made you the Architect. Read as text, `${CLAUDE_PLUGIN_ROOT}` is that folder and `${CLAUDE_PLUGIN_DATA}` is the folder the environment variable `DEVKIT_DATA` names where it is set, else `~/.claude/plugins/data/devkit-nsb`; `/devkit:<name>` is its `skills/<name>/SKILL.md`: read it and follow its steps. Its scripts run with `node`.

@@ -50,15 +50,17 @@ function frontmatter(text) {
   return fields;
 }
 
-test('a builder reads at most 3,150 words of the toolkit, half of the 6,303 a work session read before', () => {
+test('a builder reads at most 3,550 words of the toolkit, of the 6,303 a work session read before', () => {
+  // 3,150 until the values led the standard and the section (#102), with the rules on chat and on what a builder finds (#98).
   // start-work.mjs prints no brief: a builder reads the pages and the hand-over skill.
   const reading = [read('STANDARD.md'), read('BUILDER.md'), read(SECTION), read('skills/hand-over/SKILL.md')];
   const total = reading.reduce((sum, text) => sum + words(text), 0);
-  assert.ok(total <= 3150, `a builder reads ${total} words`);
+  assert.ok(total <= 3550, `a builder reads ${total} words`);
 });
 
 test('each page and skill stays under its cap', () => {
-  const caps = { 'STANDARD.md': 70, 'BUILDER.md': 55, 'ARCHITECT.md': 35, [SECTION]: 20 };
+  // The standard and the section each grew by the values list (#102).
+  const caps = { 'STANDARD.md': 85, 'BUILDER.md': 55, 'ARCHITECT.md': 35, [SECTION]: 30 };
   for (const [file, cap] of Object.entries(caps)) assert.ok(lines(read(file)) <= cap, `${file} is over ${cap} lines`);
   for (const name of SKILLS) {
     const cap = { adopt: 45, architect: 50 }[name] ?? 40;
@@ -475,8 +477,8 @@ test('nothing names the app\'s Merge button: it needs GitHub auto-merge, which n
 
 /** What a work session reads as its rules while it builds a feature. */
 const BUILDER_READS = ['STANDARD.md', 'BUILDER.md', 'skills/start-feature/SKILL.md', 'skills/hand-over/SKILL.md', SECTION, 'templates/agents-md-section.md'];
-/** A telling: the verb as an order (at a sentence's start, or after a comma, a colon, "and", "then" or "or"). */
-const TELLS = /(^|[,;:]\s+|\b(?:and|then|or)\s+)(?:then\s+)?(says?|tells?|informs?|announces?|mentions?)\b/i;
+/** A telling: the verb as an order (at a sentence's start, or after a comma, a colon, "and", "then" or "or"). To "say no" is to decline, not to report. */
+const TELLS = /(^|[,;:]\s+|\b(?:and|then|or)\s+)(?:then\s+)?(says?(?! no\b)|tells?|informs?|announces?|mentions?)\b/i;
 /** What lets a session speak of a step: it failed or collides, or Jason raised it himself. */
 const LETS = /\b(fails?|failed|cannot|can't|could not|collides?|conflicts?|not clean|stops?|stopped|refuses?|with none|told|raises?)\b/i;
 /** The sentences of `text` that tell a session to report, with nothing that lets it. */
@@ -495,7 +497,8 @@ test('no page, skill or section a work session reads tells it to report a proces
     assert.equal(reports(was).length, 1, was);
   }
   for (const fine of ['If getting current is not clean, stop and tell Jason.', 'Told "release", say in one line that a release runs from the Architect\'s session.',
-    'Work under way on the same paths collides: tell Jason.', 'Do what it says and run it again.', 'Commits as `STANDARD.md` says.']) {
+    'Work under way on the same paths collides: tell Jason.', 'Do what it says and run it again.', 'Commits as `STANDARD.md` says.',
+    'Finish or say no: nothing parked half done']) {
     assert.deepEqual(reports(fine), [], fine);
   }
   for (const file of BUILDER_READS) assert.deepEqual(reports(read(file)), [], `${file} tells a builder to report a step`);
@@ -564,7 +567,7 @@ test('the values lead the standard as one flat list, and both sections carry the
   const values = first.split('\n').filter((l) => l.startsWith('- '));
   assert.ok(values.length >= 3 && values.length <= 9, `${values.length} values`);
   // Flat: one level, no groups, no headings inside, no labels in bold.
-  assert.doesNotMatch(first, /^\s+[-*] |^#{3,} |\*\*/m);
+  assert.doesNotMatch(first, /^[ \t]+[-*] |^#{3,} |\*\*/m);
   for (const file of [SECTION, 'templates/agents-md-section.md']) {
     const section = read(file).replace(/\r\n/g, '\n');
     const at = section.indexOf(values[0]);

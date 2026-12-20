@@ -1,6 +1,16 @@
 <!-- devkit:start -->
 ## How {{project}} is worked on
 
+The values every rule here serves:
+
+- Fail fast is better than over-optimizing
+- Be thorough, do the right thing, not the easy thing
+- Keep things simple
+- Product first, avoid metawork
+- Leave less than you found: a piece shrinks the pile
+- Fix the pattern: everywhere it occurs, once
+- Finish or say no: nothing parked half done
+
 These rules hold in every session, including a cloud session that has no plugins.
 
 - Only a request to change something starts work; a question or an idea gets an answer and nothing more. Each change has a GitHub issue: search open and closed ones first, else file one in Jason's words.
