@@ -22,7 +22,9 @@
 // Its pushes and the project's ship or patch command carry DEVKIT_PUSH
 // (lib/protected-push.mjs), which the push guard's git hook asks for; the
 // check and commands.live do not. Any session runs it, on Jason's yes.
-// Usage: node ship.mjs [--branch <b>] [--kind release|patch] [--dry-run] --cwd <dir> --data <dir>
+// The version is the one Jason names (--version), else the next minor for a
+// release and the next patch for a patch.
+// Usage: node ship.mjs [--branch <b>] [--kind release|patch] [--version <vX.Y.Z>] [--dry-run] --cwd <dir> --data <dir>
 
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -151,11 +153,11 @@ function versionCommit(tree, version, exec) {
  * A live check failure leaves the push in place without announcing a ship.
  * @param {string} projectDir any folder of the project
  * @param {string} dataDir
- * @param {{ branch?: string, kind?: 'release' | 'patch', dryRun?: boolean, exec?: Exec, runCheck?: Runner, runShell?: Runner,
- *   rollout?: (sha: string, top: string) => string[] }} opts  rollout: what rolls a shipped toolkit commit out
+ * @param {{ branch?: string, kind?: 'release' | 'patch', version?: string, dryRun?: boolean, exec?: Exec, runCheck?: Runner, runShell?: Runner,
+ *   rollout?: (sha: string, top: string) => string[] }} opts  version: the one Jason names; rollout: what rolls a shipped toolkit commit out
  * @returns {{ version: string, shipped: number[], steps: string[], problems: string[], rollout: string[] }}
  */
-export function ship(projectDir, dataDir, { branch, kind, dryRun = false, exec = run, runCheck = shellRun, runShell = shellRun,
+export function ship(projectDir, dataDir, { branch, kind, version: named, dryRun = false, exec = run, runCheck = shellRun, runShell = shellRun,
   rollout = (sha, top) => rolloutShipped(sha, top, exec) } = {}) {
   const toolkitPush = asToolkitPush('ship.mjs');
   const top = mainTop(projectDir, exec);
@@ -169,7 +171,12 @@ export function ship(projectDir, dataDir, { branch, kind, dryRun = false, exec =
   git('fetch', '-q', '--tags', 'origin');
   // From origin's tags: a tag made here whose push failed is this ship's own, so a second run takes the same version.
   const originTags = git('ls-remote', '--tags', '--refs', 'origin').split(/\r?\n/).map((line) => line.split('refs/tags/')[1]).filter(Boolean);
-  const version = nextVersion(originTags, versionKind);
+  let version = nextVersion(originTags, versionKind);
+  if (named !== undefined) {
+    version = named.startsWith('v') ? named : `v${named}`;
+    if (!/^v\d+\.\d+\.\d+$/.test(version)) throw new Error(`${named} is not a version: name it as vX.Y.Z`);
+    if (originTags.includes(version)) throw new Error(`${version} is already tagged on origin: name another version`);
+  }
   const plan = ({ commands, branches }) => {
     const shipCommand = (way === 'patch' && commands.patch) || commands.ship;
     const deployBranch = (shipCommand && branches.production) || names.main;
@@ -352,7 +359,7 @@ function main(argv) {
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--dry-run') flags.dryRun = true;
-    else if (['--branch', '--kind', '--cwd', '--data'].includes(arg)) {
+    else if (['--branch', '--kind', '--version', '--cwd', '--data'].includes(arg)) {
       const v = argv[i + 1];
       if (v === undefined || v.startsWith('--')) throw new Error(`${arg} needs a value`);
       flags[arg.slice(2)] = v;
@@ -360,7 +367,7 @@ function main(argv) {
     } else throw new Error(`"${arg}" is not an option`);
   }
   if (!flags.data) throw new Error("--data needs the plugin's data folder");
-  const done = ship(flags.cwd ?? process.cwd(), flags.data, { branch: flags.branch, kind: flags.kind, dryRun: flags.dryRun });
+  const done = ship(flags.cwd ?? process.cwd(), flags.data, { branch: flags.branch, kind: flags.kind, version: flags.version, dryRun: flags.dryRun });
   if (flags.dryRun) {
     console.log(`Would ship ${done.version}:`);
     for (const step of done.steps) console.log(`  ${step}`);

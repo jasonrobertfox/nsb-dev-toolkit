@@ -38,7 +38,7 @@ Every rule serves one of these; one that serves none goes.
 
 - Every project has `develop` for merged work and `main` for live releases. A release moves `develop` into `main`.
 - Work happens on a branch `/devkit:start-feature` names, in its own worktree, cut from `origin/develop`, or `origin/main` for a patch. A piece builds on another only once that one is on `develop`.
-- A version is `vMAJOR.MINOR.PATCH`: a release takes the next minor, a patch the next patch. A new project starts at `v0.1.0`; only Jason calls it 1.0. Every shipped version is a tag, and `package.json`'s version matches it.
+- A version is `vMAJOR.MINOR.PATCH`: a release takes the next minor, a patch the next patch, unless Jason names the version. A new project starts at `v0.1.0`; only Jason calls it 1.0. Every shipped version is a tag, and `package.json`'s version matches it.
 - A patch is a small fix, not risky: cut from `origin/main`, its pull request into `main` (a draft, which `finish.mjs` refuses), shipped on its own by `ship.mjs --branch` on Jason's yes, which closes it, then merged back into `develop`. A database change or a change to how the project deploys is never a patch, unless the project says otherwise.
 - Get current by fast-forward only: never stash, reset or force, and never touch changes you did not make. If getting current is not clean, stop and tell Jason.
 

@@ -80,6 +80,34 @@ test('--dry-run changes nothing and lists the steps', () => {
   assert.match(readFileSync(join(p.tree, 'package.json'), 'utf8'), /"version": "0.1.0"/);
 });
 
+test('a release ships the version Jason names, and closes the milestone of that name', () => {
+  const p = releaseReady();
+  const main = originRef(p, 'refs/heads/main');
+  const dry = ship(p.dir, p.data, { version: 'v1.0.0', dryRun: true, exec: ghFake(), runShell: shell(), runCheck: shell() });
+  assert.equal(dry.version, 'v1.0.0');
+  assert.ok(dry.steps.includes('close the milestone v1.0.0'), dry.steps.join('\n'));
+  assert.equal(originRef(p, 'refs/heads/main'), main, 'the dry run moves nothing');
+
+  const exec = ghFake({ gh: '', 'gh api repos/o/n/milestones --jq': '7\tv1.0.0\n8\tv1.1.0' });
+  const done = ship(p.dir, p.data, { version: '1.0.0', exec, runShell: shell(), runCheck: shell() });
+  assert.equal(done.version, 'v1.0.0', 'a version without its v takes one');
+  assert.equal(originRef(p, 'refs/tags/v1.0.0^{commit}'), originRef(p, 'refs/heads/main'));
+  assert.equal(originRef(p, 'refs/tags/v0.2.0'), null);
+  assert.match(originFile(p, 'refs/heads/main', 'package.json'), /"version": "1.0.0"/);
+  assert.ok(exec.calls.includes('gh api -X PATCH repos/o/n/milestones/7 -f state=closed'), exec.calls.join('\n'));
+  assert.ok(!exec.calls.includes('gh api -X PATCH repos/o/n/milestones/8 -f state=closed'));
+});
+
+test('a named version that is not vX.Y.Z, or is already tagged on origin, stops before anything moves', () => {
+  const p = releaseReady();
+  const main = originRef(p, 'refs/heads/main');
+  assert.throws(() => ship(p.dir, p.data, { version: 'v1.0', exec: ghFake(), runShell: shell(), runCheck: shell() }),
+    /^Error: v1\.0 is not a version: name it as vX\.Y\.Z$/);
+  assert.throws(() => ship(p.dir, p.data, { version: 'v0.1.0', exec: ghFake(), runShell: shell(), runCheck: shell() }),
+    /^Error: v0\.1\.0 is already tagged on origin: name another version$/);
+  assert.equal(originRef(p, 'refs/heads/main'), main);
+});
+
 test('a second run after the tag was made here and never pushed ships the same version', () => {
   const p = releaseReady();
   p.git('tag', 'v0.2.0', 'main');
