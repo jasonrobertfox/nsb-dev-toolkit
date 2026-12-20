@@ -874,6 +874,17 @@ test('the CLI runs from a path with a space', () => {
   assert.equal(lines.at(-1), `Page: ${join(data, 'dashboard', 'index.html')}`);
 });
 
+test("the text cuts a long session title in needs you as it cuts an issue's, and the page keeps it whole (#93)", () => {
+  const long = 'NBP Builder #143 · the partner side, from bid to invoice, and back';
+  const holder = { branch: 'feat/143-work-in-hand', title: long, sessionId: 's', issues: [143], state: 'handed-over' };
+  const projects = [{ ...portalStanding, builders: [holder] }];
+  const needs = gatherNeedsYou(projects);
+  const row = renderText({ ...sample, needsYou: needs, projects }).split('\n').find((l) => l.includes('#143 '));
+  assert.ok(row.endsWith(`waiting on you, in ${long.slice(0, 47)}…`), row);
+  assert.ok(!row.includes(long.slice(0, 48)), row);
+  assert.ok(renderHtml({ ...sample, needsYou: needs, projects }).includes(`in ${long}`), 'the page wraps it whole');
+});
+
 test('needs you names the session holding a waiting piece, where its Merge button is, never a GitHub link (#85)', () => {
   const holder = { branch: 'feat/143-work-in-hand', title: 'NBP Builder #143 · work in hand', sessionId: 's', issues: [140, 143], state: 'handed-over' };
   const projects = [{ ...portalStanding, builders: [holder] }, { ...readyStanding, builders: [] }];
