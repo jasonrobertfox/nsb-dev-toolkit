@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { hookStatus, install } from '../plugins/devkit/scripts/git-hook.mjs';
-import { currentSettings, main, refresh, toolkitVersion } from '../plugins/devkit/scripts/refresh.mjs';
+import { currentSettings, localChanges, main, refresh, toolkitVersion } from '../plugins/devkit/scripts/refresh.mjs';
 import { run } from '../plugins/devkit/scripts/lib/run.mjs';
 import { PAST_LINES, filledAgentsSection, filledSection } from '../plugins/devkit/scripts/lib/section.mjs';
 import { settingsFrom } from '../plugins/devkit/scripts/lib/settings.mjs';
@@ -304,6 +304,24 @@ test('the rules check is part of what refresh says; with --drop-rules the tracke
   const sha = mergedSha(exec.calls);
   assert.equal(atOrigin(p, sha, 'CLAUDE.md'), `# Portal\n\n${filledSection(fill).trimEnd()}`);
   assert.equal(readFileSync(join(p.dir, 'CLAUDE.local.md'), 'utf8'), 'Ask the release manager.\n', 'an untracked file is never changed');
+});
+
+test("the rules check reads the tracked files at origin's develop, as the refresh writes them, not the main checkout's copies on main (#87)", () => {
+  const p = portal(CURRENT);
+  // The main checkout stays on main, whose copy still names a retired thing; develop is already current.
+  writeFileSync(join(p.dir, 'CLAUDE.md'), '# Portal\n\nThe Integrator ships on Fridays.\n');
+  p.git('add', 'CLAUDE.md');
+  p.git('commit', '-q', '-m', 'Old rules on main.\n\nReports: #1');
+  writeFileSync(join(p.dir, 'CLAUDE.local.md'), 'Ask the release manager.\n');
+  const dry = refresh(p.dir, { exec: gh(), home: p.data });
+  assert.deepEqual(dry.rules.map((f) => [f.file, f.line, f.tracked]), [['CLAUDE.local.md', 1, false]], 'an untracked file is read where it is');
+  assert.deepEqual(dry.steps, []);
+  assert.deepEqual(localChanges(p.dir, { home: p.data }), ['1 line the rules check names']);
+  rmSync(join(p.dir, 'CLAUDE.local.md'));
+  const said = cli(['--dry-run', '--cwd', p.dir]);
+  assert.equal(said.status, 0);
+  assert.equal(said.stdout.trim(), "nothing to change: the project matches the toolkit's current form");
+  assert.deepEqual(localChanges(p.dir, { home: p.data }), []);
 });
 
 test('the git hook is installed where it is missing, as a step of its own', () => {

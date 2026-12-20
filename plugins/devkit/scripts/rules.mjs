@@ -6,7 +6,9 @@
 // and nested), AGENTS.md, CLAUDE.local.md, .claude/rules/**, the project's own
 // .claude/skills/**/SKILL.md, and the project's Claude memory notes
 // (<Claude home>/projects/<the main checkout's path, encoded>/memory/*.md).
-// refresh.mjs --dry-run, the audit and the session-start line read it.
+// refresh.mjs --dry-run, the audit and the session-start line read it. Given
+// a ref (origin's develop, where refresh writes), the tracked files are read
+// as they stand there; untracked files and memory notes are read from disk.
 // Usage: node rules.mjs check --cwd <dir> [--json]
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -60,15 +62,15 @@ function isRulesFile(path) {
 /**
  * Every rules file of the project and the lines in them to look at.
  * @param {string} projectDir any folder of the project
- * @param {{ home?: string, exec?: Exec }} [opts]
+ * @param {{ home?: string, ref?: string | null, exec?: Exec }} [opts]  ref: read the tracked files as they stand at it
  * @returns {{ files: string[], findings: Finding[] }}
  */
-export function rulesCheck(projectDir, { home, exec = run } = {}) {
+export function rulesCheck(projectDir, { home, ref = null, exec = run } = {}) {
   const git = (...args) => exec('git', args, { cwd: projectDir });
   const top = resolve(git('rev-parse', '--show-toplevel'));
   const main = dirname(resolve(top, git('rev-parse', '--path-format=absolute', '--git-common-dir')));
   const listed = (...args) => git('ls-files', '-z', ...args).split('\0').filter(Boolean);
-  const tracked = new Set(listed());
+  const tracked = new Set(ref === null ? listed() : git('ls-tree', '-r', '-z', '--name-only', ref).split('\0').filter(Boolean));
   const inRepo = [...new Set([...tracked, ...listed('--others', '--exclude-standard'), ...(existsSync(join(top, 'CLAUDE.local.md')) ? ['CLAUDE.local.md'] : [])])]
     .filter(isRulesFile).sort();
   const memory = memoryFolder(main, home);
@@ -77,7 +79,8 @@ export function rulesCheck(projectDir, { home, exec = run } = {}) {
   const findings = [];
   const read = (file, path, isTracked) => {
     let inside = false;
-    readFileSync(path, 'utf8').split(/\r?\n/).forEach((raw, at) => {
+    const text = isTracked && ref !== null ? git('show', `${ref}:${file}`) : readFileSync(path, 'utf8');
+    text.split(/\r?\n/).forEach((raw, at) => {
       if (raw.includes(SECTION_START)) inside = true;
       const text = raw.trim();
       const found = { file, path, line: at + 1, text, tracked: isTracked };
