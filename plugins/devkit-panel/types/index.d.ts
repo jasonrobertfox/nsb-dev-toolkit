@@ -41,6 +41,8 @@ export type Job = { branch: string; issues: number[]; agent: string; task: strin
 
 export type Project = {
   project: string
+  /** Its GitHub repository, `owner/name`, to tell which project a session's repository is; null when the reading names none. */
+  repo: string | null
   /** The project's folder, to tell which project a session's folder is in; null when the reading has none. */
   folder: string | null
   next: string | null
@@ -77,7 +79,15 @@ export type Standing = { at: string; projects: Project[]; needsYou: Need[] }
  * A session waiting on the person, as its record in the store says. Named
  * against the reading when drawn; its words are cut for showing.
  */
-export type Waiting = { id: string; folder: string; title: string | null; waitingFor: string; ask: string | null }
+export type Waiting = {
+  id: string
+  folder: string
+  /** The GitHub repository, `owner/name`, its folder is a clone of; null for none, or a record from before it was kept. */
+  repo: string | null
+  title: string | null
+  waitingFor: string
+  ask: string | null
+}
 
 /** A session's link in the app, saved under its own id, with the session's title when it had one. */
 export type SavedLink = { link: string; title: string | null }
