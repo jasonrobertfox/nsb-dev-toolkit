@@ -10,7 +10,6 @@ import { tempDir } from './helpers.mjs';
 
 const PLUGIN = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'devkit');
 const HOOK = join(PLUGIN, 'hooks', 'toolkit-update.mjs');
-const GUARD = join(PLUGIN, 'hooks', 'guard.mjs');
 const VERSION = JSON.parse(readFileSync(join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8')).version;
 
 /** A folder of a project on the toolkit, and a data folder. */
@@ -112,15 +111,3 @@ test('the prompt hook prints the notice for Claude Code to add to the session', 
   assert.equal(runHook(HOOK, p.data, { session_id: 's1', cwd: p.cwd }).stdout, '', 'once');
 });
 
-test('the guard, which every open session already runs, adds the notice as context and lets the tool call go on', () => {
-  const p = place();
-  writeRecord(p.data, 's1', '0.0.1');
-  const result = runHook(GUARD, p.data, { session_id: 's1', cwd: p.cwd, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'ls' } });
-  assert.equal(result.status, 0, result.stderr);
-  const out = JSON.parse(result.stdout);
-  assert.deepEqual(Object.keys(out.hookSpecificOutput).sort(), ['additionalContext', 'hookEventName']);
-  assert.equal(out.hookSpecificOutput.hookEventName, 'PreToolUse');
-  assert.match(out.hookSpecificOutput.additionalContext, /^devkit: the toolkit changed from v0\.0\.1/);
-  assert.equal(runHook(GUARD, p.data, { session_id: 's1', cwd: p.cwd, tool_name: 'Bash', tool_input: { command: 'ls' } }).stdout, '', 'once');
-  assert.ok(existsSync(join(p.data, 'sessions', 's1.json')));
-});

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.2
+
+The reply judge and the guard hook are gone (#120). No hook checks a reply or stops a command any more; the git `pre-push` hook still refuses a push of `main`, `develop` or `production` outside the toolkit's scripts.
+
 ## 0.12.0
 
 Seven values head the standard, and a work session's chat carries the work, not its own process (#102, #98). Every rule serves one of them, and a rule that serves none goes: fail fast is better than over-optimizing; be thorough, do the right thing, not the easy thing; keep things simple; product first, avoid metawork; leave less than you found: a piece shrinks the pile; fix the pattern: everywhere it occurs, once; finish or say no: nothing parked half done. They stand at the top of `STANDARD.md` and of the section every project's `CLAUDE.md` and `AGENTS.md` carries, so every session reads them.

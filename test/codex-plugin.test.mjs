@@ -22,27 +22,14 @@ test("the Codex manifest names devkit, points at the skills and carries the Clau
   assert.equal(codex.interface?.category, 'Developer Tools');
 });
 
-test('Codex registers just the shared board and guard, leaving the reply judge in Claude', () => {
+test('Codex registers just its start line: no guard, and no reply judge anywhere (#120)', () => {
   const manifest = json(join(PLUGIN, '.codex-plugin', 'plugin.json'));
   const claude = json(join(PLUGIN, 'hooks', 'hooks.json')).hooks;
-  assert.equal(claude.Stop[0].hooks[0].type, 'prompt');
-  assert.match(claude.SessionStart[0].hooks[0].command, /--data "\$\{CLAUDE_PLUGIN_DATA\}"/);
+  assert.equal('Stop' in claude, false);
   assert.equal(manifest.hooks, './hooks/codex.json', 'Codex must explicitly select its own hook file');
   const { hooks } = json(join(PLUGIN, manifest.hooks));
-  assert.deepEqual(Object.keys(hooks).sort(), ['PreToolUse', 'SessionStart']);
-  assert.equal(hooks.SessionStart.length, 1);
-  assert.equal(hooks.SessionStart[0].hooks.length, 1);
-  const start = hooks.SessionStart[0].hooks[0];
-  assert.equal(start.type, 'command');
-  assert.equal(start.command, 'node "${PLUGIN_ROOT}/hooks/session-start.mjs" --codex');
-  const [guard] = hooks.PreToolUse;
-  assert.equal(hooks.PreToolUse.length, 1);
-  assert.ok(guard.matcher.split('|').includes('apply_patch'));
-  const expected = claude.PreToolUse[0];
-  assert.ok(expected.matcher.split('|').every((tool) => guard.matcher.split('|').includes(tool)));
-  // Codex keeps the toolkit's own data folder (DEVKIT_DATA, else devkit-nsb), as its start hook does: no --data.
-  expected.hooks[0].command = expected.hooks[0].command.replace('${CLAUDE_PLUGIN_ROOT}', '${PLUGIN_ROOT}').replace(' --data "${CLAUDE_PLUGIN_DATA}"', '');
-  assert.deepEqual(guard.hooks, expected.hooks);
+  assert.deepEqual(Object.keys(hooks), ['SessionStart']);
+  assert.equal(hooks.SessionStart[0].hooks[0].command, 'node "${PLUGIN_ROOT}/hooks/session-start.mjs" --codex');
 });
 
 test('every skill Codex loads has a SKILL.md naming itself, with a description', () => {

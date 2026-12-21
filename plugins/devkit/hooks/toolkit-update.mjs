@@ -1,10 +1,8 @@
 #!/usr/bin/env node
 // The toolkit-update notice: a session told once, as context, that the
 // toolkit on disk changed since it started, so it re-reads its rules and
-// follows them from here on. Two hooks give it: this file as a
-// UserPromptSubmit hook, on Jason's next message, and the guard (guard.mjs),
-// a PreToolUse hook every open session already runs, on its next command or
-// edit. Every session loads the toolkit from its main checkout, so a ship
+// follows them from here on. This file gives it, as a UserPromptSubmit hook,
+// on Jason's next message. Every session loads the toolkit from its main checkout, so a ship
 // that moves that checkout changes the version on disk under it.
 // The version a session started on is its record (lib/sessions.mjs), written
 // by session-start.mjs; a session open since before there were records is

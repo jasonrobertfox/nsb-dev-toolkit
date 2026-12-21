@@ -20,11 +20,10 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       BUILDER.md                        a work session's rules, from the issue to the merge, and what it changes in superpowers
       ARCHITECT.md                      the Architect's rules: Jason's front desk, the roadmap, starting sessions, the release
       config.json                       the owner, the projects folder and "private", for new projects, and the shared NSB packages a project is checked against
-      hooks/hooks.json                  Claude Code startup, the toolkit-update notice, command guard and reply judge
-      hooks/codex.json                  Codex startup and the same command guard
+      hooks/hooks.json                  Claude Code startup and the toolkit-update notice
+      hooks/codex.json                  Codex startup
       hooks/session-start.mjs           the line every session starts with: the Architect, the open release, work in flight, session id, and old toolkit rules
-      hooks/guard.mjs                   checks shell commands and blocks edits in the main checkout from Claude Code and Codex; carries the toolkit-update notice
-      hooks/toolkit-update.mjs          tells a session once, at its next message or command, that the toolkit changed under it: re-read the rules
+      hooks/toolkit-update.mjs          tells a session once, at its next message, that the toolkit changed under it: re-read the rules
       hooks/pre-push.mjs                the git hook any agent meets: a push of main, develop or production goes only with DEVKIT_PUSH, which the toolkit's scripts set
       hooks/commit-msg.mjs              the git hook that refuses a commit message out of the one form: one plain sentence, its own Reports: #n
       scripts/audit.mjs                 where a project stands against the standard; only reads
@@ -139,4 +138,3 @@ Codex keeps a copy of the plugin by version (`plugins/cache/nsb/devkit/<version>
 
 Review and trust the plugin hooks in Codex after installation or a hook change. At startup Codex reads the Architect and active work from `DEVKIT_DATA` if set, otherwise from `~/.claude/plugins/data/devkit-nsb`. It uses the same `codex-<thread id>` as the work board. Both clients run the command guard. Only Claude Code runs the reply judge.
 
-For Codex patches the guard checks every file, including both paths of a move. If any path would edit a managed project's main checkout, the guard stops the entire patch and names the file.

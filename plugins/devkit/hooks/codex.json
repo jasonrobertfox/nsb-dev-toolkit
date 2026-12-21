@@ -10,18 +10,6 @@
           }
         ]
       }
-    ],
-    "PreToolUse": [
-      {
-        "matcher": "Bash|PowerShell|Edit|Write|NotebookEdit|apply_patch",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node \"${PLUGIN_ROOT}/hooks/guard.mjs\"",
-            "timeout": 10
-          }
-        ]
-      }
     ]
   }
 }

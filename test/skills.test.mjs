@@ -209,7 +209,7 @@ test('the standard is one way: two kinds of session, no release role, the guard 
   assert.match(text, /A process question[^\n]*is decided in a line\. Unsure, it is his; split a mixed one, deciding its process part\./);
   assert.match(text, /never a reopen, never a sub-issue/);
   assert.match(text, /one developer[^\n]*no CI runner[^\n]*per-PR/i);
-  assert.match(text, /the Claude hook refuses[^\n]*an edit in the main checkout/);
+  assert.match(text, /The guard is git's: the `pre-push` hook[^\n]*an edit in the main checkout are rules, not blocked/);
   assert.match(text, /first line at most 100 characters[^\n]*`commit-msg` hook refuses one that is not/);
   assert.match(text.split(/\n## /)[0], /AGENTS\.md/);
 });
@@ -415,7 +415,7 @@ test('the README says what the toolkit is, how it is installed, and names every 
   }
   const scripts = readdirSync(join(PLUGIN, 'scripts')).filter((f) => f.endsWith('.mjs'));
   const lib = readdirSync(join(PLUGIN, 'scripts', 'lib')).filter((f) => f.endsWith('.mjs'));
-  for (const file of [...scripts, ...lib.map((f) => `lib/${f}`), ...SKILLS, ...PAGES, 'session-start.mjs', 'guard.mjs']) {
+  for (const file of [...scripts, ...lib.map((f) => `lib/${f}`), ...SKILLS, ...PAGES, 'session-start.mjs']) {
     assert.ok(text.includes(file), `the README's layout lacks ${file}`);
   }
 });
@@ -581,7 +581,7 @@ test('Jason\'s "release" or "ship it" is the one yes for the whole release: the 
   assert.doesNotMatch(toolkit, /rollout\.mjs" --dry-run/);
   // The guard asks nothing about a ship: his word was the yes. A patch and a refresh each take one yes.
   assert.doesNotMatch(read('STANDARD.md'), /ask Jason before each `ship\.mjs`/);
-  assert.match(read('STANDARD.md'), /an edit in the main checkout; the git `pre-push` hook/);
+  assert.doesNotMatch(read('STANDARD.md'), /reply judge|Claude hook refuses/);
   assert.match(page, /A patch ships on its own, on Jason's yes to it; one given ahead ships it the moment it is handed over\./);
   // A go-ahead given ahead holds, for every session: "ship it when it is done" and "merge it when you are done" are not asked again.
   assert.match(read('STANDARD.md'), /needs no go-ahead: do it\. One given ahead \("merge it when you are done"\) is his yes for when the work is done\./);
