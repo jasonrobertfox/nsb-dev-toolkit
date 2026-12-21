@@ -565,7 +565,7 @@ test('a release is any session\'s, on Jason\'s word, run straight through: no Ar
   const skill = read('skills/release/SKILL.md');
   assert.match(skill, /his one yes for the whole run: ask nothing on the way/);
   assert.match(skill, /committed in the release checkout on `develop` and pushed by the ship: no issue, session or pull request/);
-  for (const word of [/develop\.mjs" --cwd \./, /\/security-review/, /ship\.mjs"/, /--version <it>/, /ship\.mjs" --branch <fix branch>/, /cleanup\.mjs"/, /CHANGELOG\.md/]) assert.match(skill, word);
+  for (const word of [/develop\.mjs" --cwd \./, /Only when Jason asks for one: `\/security-review`/, /ship\.mjs"/, /--version <it>/, /ship\.mjs" --branch <fix branch>/, /cleanup\.mjs"/, /CHANGELOG\.md/]) assert.match(skill, word);
   assert.match(read('BUILDER.md'), /Told "release" or "ship it", run `\/devkit:release`\./);
   for (const file of RULE_FILES) assert.doesNotMatch(read(file), /\bArchitect\b|ARCHITECT\.md|devkit:architect|role\.mjs/, file);
 });

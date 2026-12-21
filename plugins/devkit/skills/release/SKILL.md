@@ -10,7 +10,7 @@ Jason's "release", "ship it" or the like is his one yes for the whole run: ask n
 ## A release
 
 1. `node "${CLAUDE_PLUGIN_ROOT}/scripts/develop.mjs" --cwd .` prints the release checkout, `.claude/worktrees/release`, at `origin/develop`.
-2. `/security-review` there, given its range: `git diff origin/main...origin/develop`. Fix what is broken there and commit it; what else is worth a talk goes on the list in step 5.
+2. Only when Jason asks for one: `/security-review` there, given its range `git diff origin/main...origin/develop`. Fix what is broken and commit it; what else is worth a talk goes on the list in step 5.
 3. Check every issue the release closes is done. What is left of one is finished before the ship, or goes on the list.
 4. `node "${CLAUDE_PLUGIN_ROOT}/scripts/ship.mjs"`; a version he names goes as `--version <it>`. When it stops, do what it says.
 5. Report in one line: "<version> is shipped: <what it holds in a few words>.", with the list under it, each for him to file or let go.
