@@ -20,8 +20,8 @@ These rules hold for every agent: Codex, or Claude without its plugin. They are 
 - Fix what is broken in what your piece touches or ships. Put an edge case, an idea or a bigger problem elsewhere to Jason once, at the end, and file only what he keeps.
 - A commit message is one plain sentence saying what changed, ending with its own line `Reports: #n` when it answers an issue. Never GitHub's closing words ("fixes #n", "closes #n").
 - Brainstorm and plan with Jason only for a fundamental change; otherwise build it test-first, show him it running, and run the tests for what you touched; the whole suite, `{{check}}`, when your change reaches past them. A screen is shown first as a mockup.
-- A Codex session ends by pushing its branch and opening its pull request into `develop`; Jason merges it.
-- Never push `main` by hand, run `gh pr merge` yourself or the project's ship commands: only the toolkit's `ship.mjs` does that.
+- A Codex session ends by pushing its branch and opening its pull request into `develop`, and merges it itself on Jason's word that the work is good or to merge it; Jason never presses Merge himself, and nothing merges without his say-so.
+- Never push `main` by hand or run the project's ship commands: only the toolkit's `ship.mjs` does that, on Jason's release.
 - Chat carries the work: the design, the result running, what Jason must decide. Never report your own steps (issue, branch, review, pull request, merge, git) unless one fails or collides, or Jason raises process.
 - How to talk to Jason and ask him is his own instructions' to say, and they win. A session without them asks one question at a time, with two to four lettered options and its pick; a plain go-ahead is one line, yes or no.
 <!-- devkit:end -->
