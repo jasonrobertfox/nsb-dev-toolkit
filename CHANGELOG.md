@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.12.2
+## 0.13.0
 
 The reply judge and the guard hook are gone (#120). No hook checks a reply or stops a command any more; the git `pre-push` hook still refuses a push of `main`, `develop` or `production` outside the toolkit's scripts.
 
