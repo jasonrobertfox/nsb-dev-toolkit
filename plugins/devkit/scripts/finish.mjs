@@ -8,7 +8,7 @@
 // issues labelled `finished`, the board entry dropped, the branch deleted on
 // GitHub. The worktree and the local branch are left for the app's archive.
 // Run with --after-merge from the main checkout, for every pull request merged
-//   with the app's Merge button or on GitHub: it finds every piece on the board
+//   by its session, with the app's Merge button or on GitHub: it finds every piece on the board
 //   whose pull request GitHub shows merged and runs its after-steps once (the
 //   side panel runs it).
 // A patch is refused: it ships from main (ship.mjs --branch). A project with
@@ -364,7 +364,7 @@ function main(argv) {
     } else throw new Error(`"${arg}" is not an option: finish.mjs runs only --after-merge`);
   }
   if (!flags.data) throw new Error("--data needs the plugin's data folder");
-  if (!flags.afterMerge) throw new Error('finish.mjs runs only --after-merge: a pull request is merged with the app\'s Merge button');
+  if (!flags.afterMerge) throw new Error('finish.mjs runs only --after-merge: a pull request is merged by its session (gh pr merge) or the app\'s Merge button');
   const after = afterMerge(flags.cwd ?? process.cwd(), flags.data);
   if (!after.merged.length && !after.problems.length) console.log('No pull request merged since the last run.');
   for (const done of after.merged) {

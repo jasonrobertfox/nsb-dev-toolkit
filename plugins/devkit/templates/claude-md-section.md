@@ -18,7 +18,7 @@ These rules hold in every session, including a cloud session that has no plugins
 - Fix what is broken in what your piece touches or ships. Put an edge case, an idea or a bigger problem elsewhere to Jason once, at the end, and file only what he keeps.
 - A commit message is one plain sentence saying what changed, ending with its own line `Reports: #n` when it answers an issue. Never GitHub's closing words ("fixes #n", "closes #n").
 - Run the tests for what you touched, and the whole suite, `{{check}}`, when your change reaches past them. `/code-review` runs only when Jason asks.
-- Never push `main` or run a raw `gh pr merge`: Jason merges with the app's Merge button or on GitHub, and only the toolkit's `ship.mjs` pushes `main`. A cloud session opens a draft pull request against `develop` and never merges it.
+- On Jason's word that the work is good or to merge it, the session merges its own pull request into `develop` (`gh pr merge`), a cloud session too, and a local one then runs the toolkit's `finish.mjs --after-merge`; Jason never presses Merge himself. Nothing merges without his say-so. Never push `main`: only the toolkit's `ship.mjs` does, on his release.
 - Chat carries the work: the design, the result running, what Jason must decide. Never report your own steps (issue, branch, review, pull request, merge, git) unless one fails or collides, or Jason raises process.
 - How to talk to Jason and ask him is his own instructions' to say, and they win. A session without them asks one question at a time, with two to four lettered options and its pick; a plain go-ahead is one line, yes or no. Draw anything visual, never in ASCII art.
 - Never set `remoteControlAtStartup` to `false` in this project.
