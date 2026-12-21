@@ -287,7 +287,7 @@ function progressOf(p) {
  */
 export function renderText(d) {
   if (d.projects.length === 0) {
-    return `No project under ${d.root} uses the toolkit yet. To start one, open it in Claude Code and run /devkit:adopt.`;
+    return `No project under ${d.root} uses the toolkit yet. To start one, give it a .claude/dev-toolkit.json and run /devkit:update in it.`;
   }
   const blocks = [];
 
@@ -559,7 +559,7 @@ export function renderHtml(d) {
   const built = new Date(d.at);
   const year = Number.isNaN(built.getTime()) ? new Date().getFullYear() : built.getFullYear();
   const body = d.projects.length === 0
-    ? `<p>No project under ${esc(d.root)} uses the toolkit yet. To start one, open it in Claude Code and run /devkit:adopt.</p>`
+    ? `<p>No project under ${esc(d.root)} uses the toolkit yet. To start one, give it a .claude/dev-toolkit.json and run /devkit:update in it.</p>`
     : `<div class="projects">\n${d.projects.map((p) => projectSection(p, year)).join('\n')}\n</div>`;
   return `<!DOCTYPE html>
 <html lang="en">

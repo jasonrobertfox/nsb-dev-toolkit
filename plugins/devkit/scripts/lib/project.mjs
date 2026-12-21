@@ -3,7 +3,7 @@
 // and reach main only with the next release; until then main's settings name
 // no develop, though the project has one. So where a folder's own settings
 // name no develop and origin's develop holds a settings file that does, that
-// copy is the project's. One answer for start-work, overlap,
+// copy is the project's. One answer for start, overlap,
 // the board, cleanup, the audit, refresh, the session-start line and the
 // guard. Local refs only: nothing here fetches.
 

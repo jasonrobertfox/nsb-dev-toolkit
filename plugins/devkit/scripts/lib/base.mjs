@@ -1,7 +1,7 @@
 // A project's base: the branch new work is cut from and work in progress is
 // compared with. In a project that names a develop branch it is origin's
 // develop, which moves only after the whole check has passed on it; else it is
-// origin's main. One answer for start-work, overlap, the board, cleanup and
+// origin's main. One answer for start, overlap, the board, cleanup and
 // the session-start line. The branches passed in are the project's settings'
 // (lib/project.mjs), which are origin's develop's own copy while the project's
 // refresh onto develop has not reached main.

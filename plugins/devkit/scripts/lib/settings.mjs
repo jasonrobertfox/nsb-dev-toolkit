@@ -73,7 +73,7 @@ export function validateSettings(obj) {
       const v = commands?.[name];
       if (v != null && !isText(v)) problems.push(`commands.${name} must be text or null`);
     }
-    // The tests for a list of changed files: hand-over.mjs puts them where {files} stands.
+    // The tests for a list of changed files: a session puts them where {files} stands.
     const related = commands?.related;
     if (related != null && !(isText(related) && related.includes('{files}'))) {
       problems.push('commands.related must be null or a command with {files} where the changed files go');

@@ -391,7 +391,7 @@ test('no projects: an empty list, and the text says how one starts', () => {
   const text = renderText(d);
   assert.equal(text.split('\n').length, 1);
   assert.ok(text.includes(root));
-  assert.match(text, /\/devkit:adopt/);
+  assert.match(text, /\/devkit:update/);
 });
 
 // A made-up dashboard for the renderers.
