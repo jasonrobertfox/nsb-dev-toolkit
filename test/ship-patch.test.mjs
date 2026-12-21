@@ -7,7 +7,7 @@ import { asToolkitPush } from '../plugins/devkit/scripts/lib/protected-push.mjs'
 import { ghFake, piece } from './helpers.mjs';
 import { originFile, originRef, releaseReady, shell } from './ship-helpers.mjs';
 
-test('a patch ships from main and is merged back into develop, with no test run (#120)', () => {
+test('a patch ships from main after its full check, and is merged back into develop', () => {
   const p = releaseReady();
   const w = piece(p, 'fix/14-total', { base: 'main', issues: [14] });
   run('git', ['push', '-q', '-u', 'origin', 'fix/14-total'], { cwd: w.tree, ...asToolkitPush('hand-over.mjs') });
@@ -18,7 +18,7 @@ test('a patch ships from main and is merged back into develop, with no test run 
   assert.equal(originFile(p, 'refs/heads/main', 'fix-14-total.txt'), 'fix/14-total');
   assert.throws(() => originFile(p, 'refs/heads/main', 'bills.txt'), 'no unreleased work in the patch');
   assert.equal(originFile(p, 'refs/heads/develop', 'fix-14-total.txt'), 'fix/14-total', 'merged back into develop');
-  assert.equal(runCheck.calls.length, 0, 'the ship runs no test suite');
+  assert.deepEqual(runCheck.calls, ['npm test'], 'the full check, once, on the patch');
   assert.equal(originRef(p, 'refs/heads/fix/14-total'), null, 'the patch is swept');
 });
 

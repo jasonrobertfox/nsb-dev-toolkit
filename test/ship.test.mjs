@@ -154,11 +154,22 @@ test("shipping the toolkit says when its main checkout, which every session load
   assert.ok(done.problems.some((x) => /main checkout .* is not at v0\.2\.0: every session still loads the toolkit it holds/.test(x)), done.problems.join('\n'));
 });
 
-test('the ship runs no test suite: a code commit since any check ships as it is (#120)', () => {
+test('a release runs the full check first, and a failure stops it before anything moves', () => {
   const p = releaseReady();
   inTree(p.tree, { 'due.txt': 'due\n' }, 'The due date.\n\nReports: #13');
-  const runShell = shell();
-  const done = ship(p.dir, p.data, { exec: ghFake(), runShell });
+  const main = originRef(p, 'refs/heads/main');
+  const failing = shell({ 'npm test': false });
+  assert.throws(() => ship(p.dir, p.data, { exec: ghFake(), runShell: shell(), runCheck: failing }), /full check, npm test, failed: nothing was pushed/);
+  assert.deepEqual(failing.calls, ['npm test']);
+  assert.equal(originRef(p, 'refs/heads/main'), main);
+});
+
+test('--no-check skips the full check: a judgment for an internal tool, named in the dry run', () => {
+  const p = releaseReady();
+  const runCheck = shell();
+  const dry = ship(p.dir, p.data, { noCheck: true, dryRun: true, exec: ghFake(), runShell: shell(), runCheck });
+  assert.ok(dry.steps.includes('skip the full check, npm test (--no-check)'), dry.steps.join('\n'));
+  const done = ship(p.dir, p.data, { noCheck: true, exec: ghFake(), runShell: shell(), runCheck });
   assert.equal(done.version, 'v0.2.0');
-  assert.equal(runShell.calls.includes('npm test'), false);
+  assert.deepEqual(runCheck.calls, []);
 });

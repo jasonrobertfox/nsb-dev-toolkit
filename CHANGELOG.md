@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.15.0
+
+A release runs the project's full check again, on exactly the code that ships, and stops before anything is pushed when it fails. `ship.mjs --no-check` skips it: a judgment for an internal tool when the change is small and its own tests passed, never for what people outside NSB use.
+
 ## 0.14.0
 
 The toolkit is stripped to what Claude Code does not already do (#119): the release, the roadmap page, the side panel, the asking skill and the ship. The rule pages, the hooks, start-feature, hand-over, refresh, the rollout and the audit are gone.

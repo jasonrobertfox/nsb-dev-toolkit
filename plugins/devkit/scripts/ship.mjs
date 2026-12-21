@@ -6,8 +6,10 @@
 //   draft pull request is closed saying the version, and main is merged back
 //   into develop and pushed.
 // A project with no develop is refused: make one on origin from main.
-// It runs no test suite: a piece's own tests ran before it merged. It goes:
-// the version commit, main pushed, the project's ship command
+// First the project's full check (`commands.check`), on exactly the code that
+// ships; a failure stops it before anything is pushed. `--no-check` skips it:
+// a judgment for an internal tool when the change is small and its own tests
+// passed, never for what people outside NSB use. Then: the version commit, main pushed, the project's ship command
 // (`commands.patch` for a patch where named), `commands.live` where named,
 // the tag, the GitHub release with its notes, the shipped issues closed, and
 // the release's milestone closed.
@@ -19,7 +21,7 @@
 // commands.live does not. Any session runs it, on Jason's yes.
 // The version is the one Jason names (--version), else the next minor for a
 // release and the next patch for a patch.
-// Usage: node ship.mjs [--branch <b>] [--kind release|patch] [--version <vX.Y.Z>] [--dry-run] --cwd <dir> --data <dir>
+// Usage: node ship.mjs [--branch <b>] [--kind release|patch] [--version <vX.Y.Z>] [--no-check] [--dry-run] --cwd <dir> --data <dir>
 
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -118,11 +120,11 @@ function versionCommit(tree, version, exec) {
  * A live check failure leaves the push in place without announcing a ship.
  * @param {string} projectDir any folder of the project
  * @param {string} dataDir
- * @param {{ branch?: string, kind?: 'release' | 'patch', version?: string, dryRun?: boolean, exec?: Exec, runShell?: Runner,
+ * @param {{ branch?: string, kind?: 'release' | 'patch', version?: string, dryRun?: boolean, noCheck?: boolean, exec?: Exec, runCheck?: Runner, runShell?: Runner,
  * }} opts  version: the one Jason names
  * @returns {{ version: string, shipped: number[], steps: string[], problems: string[] }}
  */
-export function ship(projectDir, dataDir, { branch, kind, version: named, dryRun = false, exec = run, runShell = shellRun } = {}) {
+export function ship(projectDir, dataDir, { branch, kind, version: named, dryRun = false, noCheck = false, exec = run, runCheck = shellRun, runShell = shellRun } = {}) {
   const toolkitPush = asToolkitPush('ship.mjs');
   const top = mainTop(projectDir, exec);
   const { repo, branches: names } = projectSettings(top, exec, 'HEAD').settings;
@@ -145,6 +147,7 @@ export function ship(projectDir, dataDir, { branch, kind, version: named, dryRun
     const deployBranch = (shipCommand && branches.production) || names.main;
     const steps = [
       way === 'release' ? `bring develop up to origin/${names.develop}` : `take origin/${branch} onto origin/${names.main}`,
+      !commands.check ? 'no check: the project names none' : noCheck ? `skip the full check, ${commands.check} (--no-check)` : `run the full check, ${commands.check}, and stop on a failure`,
       `the version commit for ${version}, then ${names.main} pushed`,
       shipCommand ? `run ${shipCommand}` : 'no ship command: pushing main is the ship',
       ...(commands.live ? [`confirm the pushed commit on ${deployBranch} is live with ${commands.live}`] : []),
@@ -197,6 +200,15 @@ export function ship(projectDir, dataDir, { branch, kind, version: named, dryRun
       throw new Error(`${names.main} cannot fast-forward to ${names.develop}: ${names.main} holds work ${names.develop} lacks. Tell Jason; never force. Nothing was pushed`);
     }
     const deployment = plan(readSettings(tree));
+    const { check } = readSettings(tree).commands;
+    if (check && !noCheck) {
+      if (existsSync(join(tree, 'package-lock.json')) && !existsSync(join(tree, 'node_modules'))) {
+        const install = runCheck('npm ci', tree);
+        if (!install.ok) throw new Error(`npm ci failed${install.error ? ` (${install.error})` : ''}: nothing was pushed`);
+      }
+      const checked = runCheck(check, tree);
+      if (!checked.ok) throw new Error(`the full check, ${check}, failed${checked.error ? ` (${checked.error})` : ''}: nothing was pushed`);
+    }
     const { shipCommand, liveCommand, deployBranch } = deployment;
     steps = deployment.steps;
     versionCommit(tree, version, exec);
@@ -304,6 +316,7 @@ function main(argv) {
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--dry-run') flags.dryRun = true;
+    else if (arg === '--no-check') flags.noCheck = true;
     else if (['--branch', '--kind', '--version', '--cwd', '--data'].includes(arg)) {
       const v = argv[i + 1];
       if (v === undefined || v.startsWith('--')) throw new Error(`${arg} needs a value`);
@@ -312,7 +325,7 @@ function main(argv) {
     } else throw new Error(`"${arg}" is not an option`);
   }
   if (!flags.data) throw new Error("--data needs the plugin's data folder");
-  const done = ship(flags.cwd ?? process.cwd(), flags.data, { branch: flags.branch, kind: flags.kind, version: flags.version, dryRun: flags.dryRun });
+  const done = ship(flags.cwd ?? process.cwd(), flags.data, { branch: flags.branch, kind: flags.kind, version: flags.version, dryRun: flags.dryRun, noCheck: flags.noCheck });
   if (flags.dryRun) {
     console.log(`Would ship ${done.version}:`);
     for (const step of done.steps) console.log(`  ${step}`);
