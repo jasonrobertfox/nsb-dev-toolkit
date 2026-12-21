@@ -210,7 +210,7 @@ test('the standard is one way: two kinds of session, no release role, the guard 
   assert.match(text, /never a reopen, never a sub-issue/);
   assert.match(text, /one developer[^\n]*no CI runner[^\n]*per-PR/i);
   assert.match(text, /The guard is git's: the `pre-push` hook[^\n]*an edit in the main checkout are rules, not blocked/);
-  assert.match(text, /first line at most 100 characters[^\n]*`commit-msg` hook refuses one that is not/);
+  assert.match(text, /`commit-msg` hook refuses only a missing `Reports: #n` and closing words/);
   assert.match(text.split(/\n## /)[0], /AGENTS\.md/);
 });
 

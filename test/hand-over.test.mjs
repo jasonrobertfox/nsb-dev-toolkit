@@ -396,8 +396,8 @@ test('a branch already pushed has origin/develop merged in, not a rebase, and is
   assert.match(noteLines(done)[1], /^Branch: feat\/12-bills, origin\/develop merged in$/);
 });
 
-test('a branch pushed with a commit past the form hands over: what is pushed is done, and only new commits are checked (#89)', () => {
-  const long = `${'An old first line written before the limit came in, '.repeat(3).trim()}.\n\nReports: #12`;
+test('a branch pushed with a commit past the form hands over: what is pushed is done, and only new commits are checked (#89, #120)', () => {
+  const long = 'An old commit with no issue line.';
   const p = project();
   const w = piece(p, 'feat/12-bills', { message: long });
   w.git('push', '-q', '-u', 'origin', 'feat/12-bills');
@@ -409,10 +409,10 @@ test('a branch pushed with a commit past the form hands over: what is pushed is 
 
   writeFileSync(join(w.tree, 'more.txt'), 'more\n');
   w.git('add', '-A');
-  w.git('commit', '-q', '--no-verify', '-m', long);
+  w.git('commit', '-q', '--no-verify', '-m', 'A new commit with no issue line.');
   const before = onOrigin(p, 'feat/12-bills');
   assert.throws(() => handOver(w.tree, p.data, { tests: ['none'], exec: gh(), runTest: tests() }),
-    (err) => /^nothing was pushed/.test(err.message) && err.message.includes(w.git('rev-parse', '--short', 'HEAD')) && /past 100/.test(err.message)
+    (err) => /^nothing was pushed/.test(err.message) && err.message.includes(w.git('rev-parse', '--short', 'HEAD')) && /Reports: #n/.test(err.message)
       && err.message.split('\n').length === 2);
   assert.equal(onOrigin(p, 'feat/12-bills'), before);
 });

@@ -1,11 +1,7 @@
 #!/usr/bin/env node
 // The commit message check for any agent: a git commit-msg hook. A commit
-// message is one plain sentence on its first line, at most 100 characters,
-// then a blank line, with its own line `Reports: #n` below, and none of
-// GitHub's closing words. A merge commit passes; git's own revert message,
-// `Revert "<sentence>"`, passes once its Reports line is added (git revert
-// runs no commit-msg hook: the own-issue check catches one left as git wrote
-// it); a fixup! or squash! commit never does. This is the one place the
+// message has its own line `Reports: #n` and none of GitHub's closing words;
+// its wording is free. A merge commit passes. This is the one place the
 // rule is written: the own-issue check (lib/own-issue.mjs), which hand-over.mjs
 // runs on a branch's commits not yet pushed, reads it from here.
 //
@@ -20,9 +16,6 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-/** The longest first line: one plain, short sentence. */
-export const FIRST_LINE_MAX = 100;
-
 /** GitHub's words that close an issue when the commit reaches the default branch. */
 const CLOSING = /\b(close[sd]?|fix(e[sd])?|resolve[sd]?)\b:?\s+#\d+/i;
 
@@ -33,26 +26,20 @@ export function closingWords(message) {
 
 /**
  * Every way a commit message leaves the form, one plain reason each; none when it keeps it.
+ * Two rules only: its own line Reports: #n, which the ship reads to close shipped issues,
+ * and none of GitHub's closing words, which close an issue before the fix is live.
  * @param {string} message
  * @returns {string[]}
  */
 export function messageFaults(message) {
   const lines = String(message).replace(/\r\n/g, '\n').trim().split('\n');
-  const first = lines[0].trim();
-  if (/^(fixup|squash|amend)! /.test(first)) {
-    return ['it is a fixup! or squash! commit, which leaves the form: amend the commit it fixes (git commit --amend for the last, a rebase for older ones), or write a commit of its own in the form'];
-  }
-  // git's own revert message, `Revert "<sentence>"`: the sentence reverted is held to the form, its length too.
-  const reverted = /^(?:Revert|Reapply) "(.*)"$/.exec(first)?.[1];
-  const sentence = reverted ?? first;
+  const reverted = /^(?:Revert|Reapply) "/.test(lines[0].trim());
   const faults = [];
-  if (!/^[^\s].*[^\s.]\.$/.test(sentence) || /^Reports:/.test(sentence)) faults.push('its first line is not one plain sentence ending in a full stop');
-  else if (sentence.length > FIRST_LINE_MAX) faults.push(`its first line is ${sentence.length} characters, past ${FIRST_LINE_MAX}: say it shorter`);
-  if (lines.length > 1 && lines[1].trim() !== '') faults.push('its sentence runs onto a second line: keep it to the first line, then a blank line');
   if (!lines.some((line) => /^Reports:.*#[1-9]\d*/.test(line))) {
-    faults.push(reverted === undefined ? 'it has no line of its own Reports: #n'
-      : "it is git's revert message with no line of its own Reports: #n: add one; git revert runs no commit-msg hook, so write it by hand "
-      + '(git revert --no-commit, then git commit), never git revert --no-edit');
+    faults.push(reverted
+      ? "it is git's revert message with no line of its own Reports: #n: add one; git revert runs no commit-msg hook, so write it by hand "
+      + '(git revert --no-commit, then git commit), never git revert --no-edit'
+      : 'it has no line of its own Reports: #n');
   }
   if (closingWords(message)) faults.push("it uses one of GitHub's closing words");
   return faults;
@@ -83,7 +70,7 @@ function main() {
   const faults = messageFaults(asKept(readFileSync(process.argv[2], 'utf8')));
   if (!faults.length) return;
   process.stderr.write(`devkit: this commit message leaves the form: ${faults.join('; ')}.\n`
-    + 'A commit message is one plain sentence saying what changed, then a blank line and its own line Reports: #n, never "fixes #n" or "closes #n".\n');
+    + 'A commit message needs its own line Reports: #n, and never "fixes #n" or "closes #n".\n');
   process.exitCode = 1;
 }
 

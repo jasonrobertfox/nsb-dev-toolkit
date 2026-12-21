@@ -24,7 +24,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       hooks/session-start.mjs           the line every session starts with: the open release, work in flight, session id, and old toolkit rules
       hooks/toolkit-update.mjs          tells a session once, at its next message, that the toolkit changed under it: re-read the rules
       hooks/pre-push.mjs                the git hook any agent meets: a push of main, develop or production goes only with DEVKIT_PUSH, which the toolkit's scripts set
-      hooks/commit-msg.mjs              the git hook that refuses a commit message out of the one form: one plain sentence, its own Reports: #n
+      hooks/commit-msg.mjs              the git hook that refuses a commit message with no Reports: #n line, or with closing words
       scripts/audit.mjs                 where a project stands against the standard; only reads
       scripts/check.mjs                 runs the project's check once per state of the code and keeps a receipt
       scripts/cleanup.mjs               sweeps up worktrees and branches already on main or develop, or one finished piece; a dry run unless --apply
