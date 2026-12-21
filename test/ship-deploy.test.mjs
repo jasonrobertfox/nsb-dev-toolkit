@@ -42,29 +42,6 @@ test('a failed patch deploy leaves its pull request, branch, issues and mileston
   assert.equal(originRef(p, 'refs/tags/v0.1.1'), null);
 });
 
-test('a fresh patch checkout installs locked dependencies before its check', () => {
-  const p = patchReady({ 'package-lock.json': '{}\n' });
-  const calls = [];
-  const record = (command, cwd, opts) => {
-    calls.push({ command, cwd: realpathSync.native(cwd), push: opts?.env?.DEVKIT_PUSH });
-    return { ok: true };
-  };
-  ship(p.dir, p.data, { branch: p.branch, exec: ghFake(), runShell: record, runCheck: record });
-  assert.deepEqual(calls.slice(0, 2).map((c) => c.command), ['npm ci', 'npm test']);
-  assert.equal(calls[0].cwd, calls[1].cwd);
-  assert.equal(calls[0].push, undefined);
-});
-
-test('a failed patch install stops before a check or a push', () => {
-  const p = patchReady({ 'package-lock.json': '{}\n' });
-  const before = originRef(p, 'refs/heads/main');
-  const runCheck = shell();
-  const runShell = shell({ 'npm ci': false });
-  assert.throws(() => ship(p.dir, p.data, { branch: p.branch, exec: ghFake(), runShell, runCheck }), /npm ci.*nothing was pushed/);
-  assert.deepEqual(runCheck.calls, []);
-  assert.equal(originRef(p, 'refs/heads/main'), before);
-});
-
 test('local settings cannot turn off live or substitute a different ship command', () => {
   const p = releaseReady();
   const file = join(p.dir, '.claude', 'dev-toolkit.json');

@@ -4,13 +4,10 @@
 //   checkout (develop.mjs), goes into main;
 // - a patch (--branch): the handed-over fix/ branch goes into main, its
 //   draft pull request is closed saying the version, and main is merged back
-//   into develop, checked and pushed.
+//   into develop and pushed.
 // A project with no develop is refused: refresh.mjs --pr makes it.
-// The code that ships must have passed the whole check: a receipt that stands
-// for it (or for the commit before a version commit that only changes
-// package.json, CHANGELOG.md or a plugin.json) makes that free; else the check
-// runs once, on exactly that code, and a failure stops it before anything is
-// pushed. Then: the version commit, main pushed, the project's ship command
+// It runs no test suite: a piece's own tests ran before it merged. It goes:
+// the version commit, main pushed, the project's ship command
 // (`commands.patch` for a patch where named), `commands.live` where named,
 // the tag, the GitHub release with its notes, the shipped issues closed, and
 // the release's milestone closed.
@@ -20,8 +17,8 @@
 // the toolkit's main checkout, which every session loads, is not at the
 // shipped commit.
 // Its pushes and the project's ship or patch command carry DEVKIT_PUSH
-// (lib/protected-push.mjs), which the push guard's git hook asks for; the
-// check and commands.live do not. Any session runs it, on Jason's yes.
+// (lib/protected-push.mjs), which the push guard's git hook asks for;
+// commands.live does not. Any session runs it, on Jason's yes.
 // The version is the one Jason names (--version), else the next minor for a
 // release and the next patch for a patch.
 // Usage: node ship.mjs [--branch <b>] [--kind release|patch] [--version <vX.Y.Z>] [--dry-run] --cwd <dir> --data <dir>
@@ -31,7 +28,6 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { check, checkedBase } from './check.mjs';
 import { develop } from './develop.mjs';
 import { mainTop, sweepPiece } from './finish.mjs';
 import { isMain } from './lib/main.mjs';
@@ -153,11 +149,11 @@ function versionCommit(tree, version, exec) {
  * A live check failure leaves the push in place without announcing a ship.
  * @param {string} projectDir any folder of the project
  * @param {string} dataDir
- * @param {{ branch?: string, kind?: 'release' | 'patch', version?: string, dryRun?: boolean, exec?: Exec, runCheck?: Runner, runShell?: Runner,
+ * @param {{ branch?: string, kind?: 'release' | 'patch', version?: string, dryRun?: boolean, exec?: Exec, runShell?: Runner,
  *   rollout?: (sha: string, top: string) => string[] }} opts  version: the one Jason names; rollout: what rolls a shipped toolkit commit out
  * @returns {{ version: string, shipped: number[], steps: string[], problems: string[], rollout: string[] }}
  */
-export function ship(projectDir, dataDir, { branch, kind, version: named, dryRun = false, exec = run, runCheck = shellRun, runShell = shellRun,
+export function ship(projectDir, dataDir, { branch, kind, version: named, dryRun = false, exec = run, runShell = shellRun,
   rollout = (sha, top) => rolloutShipped(sha, top, exec) } = {}) {
   const toolkitPush = asToolkitPush('ship.mjs');
   const top = mainTop(projectDir, exec);
@@ -180,11 +176,11 @@ export function ship(projectDir, dataDir, { branch, kind, version: named, dryRun
     const shipCommand = (way === 'patch' && commands.patch) || commands.ship;
     const deployBranch = (shipCommand && branches.production) || names.main;
     const steps = [
-      way === 'release' ? `bring develop up to origin/${names.develop}, checked` : `take origin/${branch} onto origin/${names.main}, checked`,
+      way === 'release' ? `bring develop up to origin/${names.develop}` : `take origin/${branch} onto origin/${names.main}`,
       `the version commit for ${version}, then ${names.main} pushed`,
       shipCommand ? `run ${shipCommand}` : 'no ship command: pushing main is the ship',
       ...(commands.live ? [`confirm the pushed commit on ${deployBranch} is live with ${commands.live}`] : []),
-      ...(way === 'patch' ? [`its pull request closed, saying ${version}; ${names.main} merged back into ${names.develop}, checked and pushed; ${branch} swept`] : []),
+      ...(way === 'patch' ? [`its pull request closed, saying ${version}; ${names.main} merged back into ${names.develop} and pushed; ${branch} swept`] : []),
       `tag ${version} and push the tag`,
       `publish the GitHub release ${version} with its notes`,
       'close the issues the shipped commits name',
@@ -233,15 +229,6 @@ export function ship(projectDir, dataDir, { branch, kind, version: named, dryRun
       if (branch) throw new Error(`${branch} is not on origin/${names.main}: a patch rebases on origin/${names.main} when it hands over`);
       throw new Error(`${names.main} cannot fast-forward to ${names.develop}: ${names.main} holds work ${names.develop} lacks. Tell Jason; never force. Nothing was pushed`);
     }
-    if (branch && (existsSync(join(tree, 'package-lock.json')) || existsSync(join(tree, 'npm-shrinkwrap.json')))) {
-      const install = runShell('npm ci', tree);
-      if (!install.ok) throw new Error(`npm ci failed on ${branch}${install.error ? ` (${install.error})` : ''}: nothing was pushed`);
-    }
-    if (!checkedBase(tree, dataDir, 'HEAD', exec)) {
-      const result = check(tree, { dataDir, runCommand: runCheck });
-      if (!result.ok) throw new Error(`the whole check failed on ${branch || names.develop}${result.note ? ` (${result.note})` : ''}: nothing was pushed`);
-    }
-    if (at('status', '--porcelain')) throw new Error(`${tree} has uncommitted changes after the check: nothing was pushed`);
     const deployment = plan(readSettings(tree));
     const { shipCommand, liveCommand, deployBranch } = deployment;
     steps = deployment.steps;
@@ -296,9 +283,7 @@ export function ship(projectDir, dataDir, { branch, kind, version: named, dryRun
       dev('fetch', '-q', 'origin');
       dev('merge', '-q', '--ff-only', `origin/${names.develop}`);
       dev('merge', '-q', '--no-edit', '-m', `${names.main} is merged back into ${names.develop} after ${version}.`, `origin/${names.main}`);
-      const result = check(tree, { dataDir, runCommand: runCheck });
-      if (result.ok) exec('git', ['push', '-q', 'origin', `HEAD:refs/heads/${names.develop}`], { cwd: tree, ...toolkitPush });
-      else problems.push(`the whole check failed on ${names.develop} after the merge back: fix it there, commit, check and push ${names.develop}`);
+      exec('git', ['push', '-q', 'origin', `HEAD:refs/heads/${names.develop}`], { cwd: tree, ...toolkitPush });
     } catch (err) {
       problems.push(`could not merge ${names.main} back into ${names.develop}: ${err.message.split('\n')[0]}`);
     }

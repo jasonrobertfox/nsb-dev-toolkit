@@ -36,27 +36,6 @@ test('the release\'s milestone is closed, in every project', () => {
   assert.ok(gh.calls.includes('gh api -X PATCH repos/o/n/milestones/4 -f state=closed'), gh.calls.join('\n'));
 });
 
-test('a code commit on develop since its last passing check earns the check, and a failure stops before anything moves', () => {
-  const p = releaseReady();
-  inTree(p.tree, { 'due.txt': 'due\n' }, 'The due date.\n\nReports: #13');
-  const main = originRef(p, 'refs/heads/main');
-  const developBefore = originRef(p, 'refs/heads/develop');
-  const runCheck = shell({ 'npm test': false });
-  assert.throws(() => ship(p.dir, p.data, { exec: ghFake(), runShell: shell(), runCheck }), /check failed/);
-  assert.deepEqual(runCheck.calls, ['npm test']);
-  assert.equal(originRef(p, 'refs/heads/main'), main);
-  assert.equal(originRef(p, 'refs/heads/develop'), developBefore);
-});
-
-test('a CHANGELOG commit since the check is allowed, with no second run', () => {
-  const p = releaseReady();
-  inTree(p.tree, { 'CHANGELOG.md': '## 0.2.0\n\nThe bills list.\n' }, 'The changelog for 0.2.0.');
-  const runCheck = shell();
-  const done = ship(p.dir, p.data, { exec: ghFake(), runShell: shell(), runCheck });
-  assert.deepEqual(runCheck.calls, []);
-  assert.equal(done.version, 'v0.2.0');
-});
-
 test('a project with no develop is sent to refresh.mjs --pr, with or without --branch, and nothing moves', () => {
   const p = project({ develop: false });
   const w = piece(p, 'feat/12-bills', { base: 'main', issues: [12] });
@@ -215,4 +194,13 @@ test("the rollout runs the shipped commit's own rollout.mjs from a throwaway che
   assert.equal(p.git('worktree', 'list'), before);
   inTree(p.tree, { 'plugins/devkit/scripts/rollout.mjs': "console.error('no projects folder'); process.exit(1);\n" }, 'A broken rollout.\n\nReports: #12');
   assert.deepEqual(rolloutShipped(run('git', ['rev-parse', 'HEAD'], { cwd: p.tree }), p.dir), ['the rollout stopped: no projects folder']);
+});
+
+test('the ship runs no test suite: a code commit since any check ships as it is (#120)', () => {
+  const p = releaseReady();
+  inTree(p.tree, { 'due.txt': 'due\n' }, 'The due date.\n\nReports: #13');
+  const runShell = shell();
+  const done = ship(p.dir, p.data, { exec: ghFake(), runShell });
+  assert.equal(done.version, 'v0.2.0');
+  assert.equal(runShell.calls.includes('npm test'), false);
 });

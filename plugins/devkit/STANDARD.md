@@ -54,7 +54,7 @@ Every rule serves one of these; one that serves none goes.
 ## Merging and shipping
 
 - Jason merges a pull request with the "Merge it" button its session offers, or his "merge it": `finish.mjs` merges it and runs the after-steps. One merged elsewhere gets them from `finish.mjs --after-merge`, run by the side panel. Nothing else merges but `refresh.mjs`, on his yes to the refresh.
-- A release starts only on Jason's "release", never because a milestone filled. Only `scripts/ship.mjs` pushes `main`, on his yes, and only on code that passed the whole check.
+- A release starts only on Jason's "release", never because a milestone filled. Only `scripts/ship.mjs` pushes `main`, on his yes; it runs no test suite.
 - The guard is git's: the `pre-push` hook (`scripts/git-hook.mjs`) refuses a push of `main`, `develop` or `production`, for any agent. A raw `gh pr merge` and an edit in the main checkout are rules, not blocked. It guards against mistakes, not a lock: never set `DEVKIT_PUSH` by hand, and never `git push --no-verify`.
 
 ## Checking
