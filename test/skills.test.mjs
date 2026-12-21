@@ -15,7 +15,7 @@ export function read(relPath, root = PLUGIN) {
   return readFileSync(join(root, relPath), 'utf8');
 }
 
-const SKILLS = ['ask', 'release', 'roadmap'];
+const SKILLS = ['ask', 'release', 'roadmap', 'start', 'update'];
 /** Every file a session reads as rules. */
 const RULE_FILES = [...SKILLS.map((s) => `skills/${s}/SKILL.md`), 'skills/ask/mockups.md', 'templates/claude-md-section.md', 'templates/agents-md-section.md'];
 
@@ -57,6 +57,8 @@ test('every script, skill and page a rule file names exists', () => {
 test('every skill has its frontmatter, its name and the words a person would say', () => {
   assert.deepEqual(readdirSync(join(PLUGIN, 'skills')).sort(), [...SKILLS].sort(), 'the skills, and no others');
   const triggers = {
+    start: ['fix #', 'start #', 'straight on develop'],
+    update: ['update this project', 'refresh'],
     release: ['release', 'ship it', 'ship the release', 'ship when you are done'],
     ask: ['screen', 'layout', 'where something sits', 'never ASCII art'],
     roadmap: ['make a roadmap', 'outstanding work', 'plan the next release'],

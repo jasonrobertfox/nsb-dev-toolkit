@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.14.0
+
+The toolkit is stripped to what Claude Code does not already do (#119): the release, the roadmap page, the side panel, the asking skill and the ship. The rule pages, the hooks, start-feature, hand-over, refresh, the rollout and the audit are gone.
+
+- **A defined change** gets an issue, searched for first, and `/devkit:start` (`start.mjs`): its branch `<type>/<issue>-<few-words>`, its session title and its place on the board for the panel. Broad or exploratory work happens straight on `develop`.
+- **A project is brought up by hand** with `/devkit:update` (`update.mjs`): its section of `CLAUDE.md` and `AGENTS.md` written from the templates and pushed to `develop`, and the toolkit's old git hooks taken out of its clone. A release no longer rolls out by itself.
+- **No git hooks:** the push guard and the commit message check are gone.
+
 ## 0.13.0
 
 The reply judge and the guard hook are gone (#120). No hook checks a reply or stops a command any more; the git `pre-push` hook still refuses a push of `main`, `develop` or `production` outside the toolkit's scripts.

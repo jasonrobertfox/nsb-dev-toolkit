@@ -3,7 +3,7 @@
 // the main checkout, on no branch, at origin's develop. Detached, so develop
 // may stay checked out elsewhere, such as the live folder. It never pushes,
 // and makes no develop: every project has one on origin, and where it has
-// none, refresh.mjs --pr makes it.
+// none, make it on origin from main.
 // Usage: node develop.mjs --cwd <dir> [--json]
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
@@ -49,7 +49,7 @@ export function develop(projectDir, exec = run, developBranch) {
   const common = resolve(exec('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: projectDir }));
   const root = dirname(common);
   const branch = developBranch ?? projectSettings(root, exec).settings.branches.develop;
-  if (!branch) throw new Error('this project has no develop branch: run refresh.mjs --pr, which makes it');
+  if (!branch) throw new Error('this project has no develop branch: make one on origin from main');
   const git = (...args) => exec('git', args, { cwd: root });
   const problems = [];
   try {
@@ -58,7 +58,7 @@ export function develop(projectDir, exec = run, developBranch) {
     problems.push(`could not fetch from origin, so this uses what this clone last knew: ${firstLine(err.message)}`);
   }
   if (commitOf(exec, root, `refs/remotes/origin/${branch}`) === null) {
-    throw new Error(`origin has no ${branch}: run refresh.mjs --pr, which makes it`);
+    throw new Error(`origin has no ${branch}: make it from main and push it`);
   }
   const worktree = join(root, ...RELEASE_CHECKOUT);
   let made = false;

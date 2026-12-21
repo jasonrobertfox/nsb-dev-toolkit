@@ -68,13 +68,13 @@ test('run from inside a worktree, it still puts the checkout under the main chec
   assert.ok(same(develop(tree, recording()).worktree, join(p.dir, ...RELEASE_CHECKOUT)));
 });
 
-test('a project with no develop, named or on origin, is sent to refresh.mjs --pr, and nothing is made', () => {
+test('a project with no develop, named or on origin, is told to make develop, and nothing is made', () => {
   const q = project({ develop: false });
-  assert.throws(() => develop(q.dir, recording()), /no develop branch: run refresh\.mjs --pr/);
+  assert.throws(() => develop(q.dir, recording()), /no develop branch: make one on origin from main/);
   const r = project();
   r.git('update-ref', '-d', 'refs/remotes/origin/develop');
   run('git', ['branch', '-D', 'develop'], { cwd: r.bare });
-  assert.throws(() => develop(r.dir, recording()), /origin has no develop: run refresh\.mjs --pr/);
+  assert.throws(() => develop(r.dir, recording()), /origin has no develop: make it from main/);
   assert.equal(existsSync(join(r.dir, ...RELEASE_CHECKOUT)), false);
 });
 

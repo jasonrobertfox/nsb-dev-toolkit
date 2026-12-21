@@ -5,7 +5,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
 - What Claude Code already does, the toolkit leaves to it: worktrees, pull requests, the Merge button, `/code-review`. The toolkit adds the release, the roadmap page, the side panel, and how a question is put to Jason.
 - A project ships on Jason's "release" or "ship it": `ship.mjs` takes `develop` into `main`, versions, tags, deploys, writes the notes and closes the shipped issues.
 - After a merge into `develop`, the side panel runs `finish.mjs --after-merge`: the live folder fast-forwarded, the preview restarted where needed, the issues labelled finished, the board entry dropped, the branch deleted on GitHub.
-- The board of work in flight (`work.mjs`) and the status labels feed the panel and the roadmap page, numbered by issue, where Jason ticks work and sends it.
+- The board of work in flight (`work.mjs`, filled by `start.mjs`) and the status labels feed the panel and the roadmap page, numbered by issue, where Jason ticks work and sends it.
 
 ## Layout
 
@@ -34,6 +34,8 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       scripts/ship.mjs                  the ship after Jason's yes: a release or a patch into main, tagged, released
       scripts/standing.mjs              where one project stands: live, next, work in progress, what waits on Jason
       scripts/work.mjs                  the board of work in flight: claim, hand-over, drop, list
+      scripts/start.mjs                 a defined change's start: its branch, its session title, and its place on the board for the panel
+      scripts/update.mjs                brings one project up to the toolkit by hand: its section of CLAUDE.md and AGENTS.md, and the old git hooks taken out
       scripts/lib/address.mjs           one page address per project in the data folder: the roadmap's and the look's
       scripts/lib/base.mjs              a project's base: origin's develop where it has one, else origin's main
       scripts/lib/lanes.mjs             how far along a piece being built is, by its plan's lanes
@@ -48,6 +50,9 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       scripts/lib/run.mjs               runs a command and returns its output
       scripts/lib/settings.mjs          reads and checks a project's .claude/dev-toolkit.json
       scripts/lib/work.mjs              reading and writing the board
+      scripts/lib/section.mjs           the toolkit's section of CLAUDE.md and AGENTS.md, filled for a project
+      skills/start/                     a defined change: its issue, then start.mjs
+      skills/update/                    brings a project up to the toolkit, by hand
       skills/release/                   a release or patch, run straight through on Jason's "release" or "ship it"
       skills/roadmap/                   makes a project's one private roadmap page, numbered by issue, and reads the ticks Jason sends
       skills/ask/                       how a question to Jason is made: a card, a mockup or a page of decisions

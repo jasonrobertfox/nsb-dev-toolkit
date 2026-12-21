@@ -34,13 +34,13 @@ test('the release\'s milestone is closed, in every project', () => {
   assert.ok(gh.calls.includes('gh api -X PATCH repos/o/n/milestones/4 -f state=closed'), gh.calls.join('\n'));
 });
 
-test('a project with no develop is sent to refresh.mjs --pr, with or without --branch, and nothing moves', () => {
+test('a project with no develop is told to make develop, with or without --branch, and nothing moves', () => {
   const p = project({ develop: false });
   const w = piece(p, 'feat/12-bills', { base: 'main', issues: [12] });
   run('git', ['push', '-q', '-u', 'origin', 'feat/12-bills'], { cwd: w.tree, ...asToolkitPush('hand-over.mjs') });
   const main = originRef(p, 'refs/heads/main');
   for (const branch of [undefined, 'feat/12-bills']) {
-    assert.throws(() => ship(p.dir, p.data, { branch, exec: ghFake(), runShell: shell(), runCheck: shell() }), /no develop branch: run refresh\.mjs --pr/);
+    assert.throws(() => ship(p.dir, p.data, { branch, exec: ghFake(), runShell: shell(), runCheck: shell() }), /no develop branch: make one on origin from main/);
   }
   assert.equal(originRef(p, 'refs/heads/main'), main);
 });

@@ -5,7 +5,7 @@
 // - a patch (--branch): the handed-over fix/ branch goes into main, its
 //   draft pull request is closed saying the version, and main is merged back
 //   into develop and pushed.
-// A project with no develop is refused: refresh.mjs --pr makes it.
+// A project with no develop is refused: make one on origin from main.
 // It runs no test suite: a piece's own tests ran before it merged. It goes:
 // the version commit, main pushed, the project's ship command
 // (`commands.patch` for a patch where named), `commands.live` where named,
@@ -127,7 +127,7 @@ export function ship(projectDir, dataDir, { branch, kind, version: named, dryRun
   const top = mainTop(projectDir, exec);
   const { repo, branches: names } = projectSettings(top, exec, 'HEAD').settings;
   const git = (...args) => exec('git', args, { cwd: top });
-  if (!names.develop) throw new Error('this project has no develop branch: run refresh.mjs --pr, which makes it');
+  if (!names.develop) throw new Error('this project has no develop branch: make one on origin from main');
   const way = branch ? 'patch' : 'release';
   if (branch && [names.main, names.develop, names.production].includes(branch)) throw new Error(`--branch names a piece's branch, not ${branch}`);
   const versionKind = kind ?? way;

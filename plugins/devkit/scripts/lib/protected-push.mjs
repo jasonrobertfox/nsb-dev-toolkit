@@ -3,7 +3,7 @@
 // push guard's git hook (hooks/pre-push.mjs) lets such a push go and refuses
 // every other. A guard against mistakes, not a lock: anyone can set the
 // variable, and the rules say never to by hand. There is no release role: any
-// session may run the scripts that push (ship.mjs, refresh.mjs --pr, hand-over.mjs,
+// session may run the scripts that push (ship.mjs,
 // and the branch deletes of finish.mjs and cleanup.mjs).
 
 /**
