@@ -39,7 +39,7 @@ test('a project is told to cut from, rebase on and open its draft against develo
   assert.match(text, /file only what he keeps/);
   assert.match(text, /One issue lands whole through one pull request/);
   assert.match(text, /Consider a request whole[^\n]*pictures, not documents/);
-  assert.match(text, /whole check, `npm test`, runs once, at the release/);
+  assert.match(text, /the whole suite, `npm test`, when your change reaches past them/);
   assert.doesNotMatch(text, /Architect|Integrator|release role|release manager/);
 });
 

@@ -20,7 +20,7 @@ Every rule serves one of these; one that serves none goes.
 - Before changes, read the start line for the open release, work in flight, session id and any old toolkit rules.
 - Work needs Jason's word but no prior milestone. Only a request to change something starts it. Questions, exploration and discussion get answers only, no issue, branch, claim or document. Write brainstorming's design and plan only on a work session's branch. Each session talks to Jason in its own chat, never reporting to another.
 - Where Superpowers and these pages differ, these pages win.
-- Use Claude Code's own tools first: app sessions and worktrees, the pull-request tools, `/code-review`, `/security-review`, the archive after a merge. The toolkit keeps only what they lack: the push guard, the board, the merge's checks, the release and the ship.
+- Use Claude Code's own tools first: app sessions and worktrees, the pull-request tools, `/code-review`, `/security-review`, the archive after a merge. The toolkit keeps only what they lack: the names, the push guard, the release and the ship.
 - A session never offers what it cannot do: a merge, a ship, a tool it lacks.
 - Project rules live only in tracked files: these pages and the sections in `CLAUDE.md` and `AGENTS.md`, never `CLAUDE.local.md` or a memory note. Jason's own instructions are his, and win.
 - A change to the process lands as a toolkit release. Its ship refreshes every project; a running session told of it re-reads this page and its own. Where a checkout's sections lag, the pages win.
@@ -29,7 +29,7 @@ Every rule serves one of these; one that serves none goes.
 ## Working with Jason
 
 - Ask only product decisions, as Jason's own instructions and `/devkit:ask` say. A process question (titles, models, settings, closing sessions), or one the project, design or defaults settle, is decided in a line. Unsure, it is his; split a mixed one, deciding its process part. An obvious next step that destroys nothing, or what he just asked for (a pull request, a server), needs no go-ahead: do it. One given ahead ("merge it when you are done") is his yes for when the work is done. Ask before what he cannot reverse and may have wanted to consider; never plow ahead.
-- Chat carries the work: the drawn design, the result running, Jason's decisions and "Merge it". A session never reports its own steps (issue, branch, claim, review, pull request, merge, git): its title, the board and the roadmap page show them. It speaks of one only when it fails or collides. When Jason raises process, it talks process with him. In the toolkit's own project, process is the work.
+- Chat carries the work: the drawn design, the result running, Jason's decisions and "Merge it". A session never reports its own steps (issue, branch, claim, review, pull request, merge, git): its title and the roadmap page show them. It speaks of one only when it fails or collides. When Jason raises process, it talks process with him. In the toolkit's own project, process is the work.
 - Pictures, not documents: screens as mockups or the running app, behaviour as a drawn flow, a plan as a drawn sequence. A written design is the record; Jason is never asked to read it.
 - Fix forward: no shim, no compatibility path, no workaround kept for expediency. Where the right fix is bigger than asked, show its size first.
 - A lesson, once: a class of mistake found in a review or by Jason becomes one rule with a sign that can be checked, in the project's `CLAUDE.md` when it is the project's, a toolkit issue when it is everyone's. Most findings are one-offs and add nothing.
@@ -48,8 +48,8 @@ Every rule serves one of these; one that serves none goes.
 - One issue lands whole through one pull request; a pull request may carry several issues it fully solves; an issue too big for one is split into issues first. Every commit a branch brings reports only its own issues.
 - A session files only the issue a change needs. A leftover, a finding or an idea is put to Jason once, and only what he keeps is filed, linked from the old issue, with no milestone: never a reopen, never a sub-issue. The backlog holds only what he will pick back up.
 - A commit message is one plain sentence saying what changed, ending with its own line `Reports: #n`, which the ship reads to close the issue. Never GitHub's closing words ("fixes #n", "closes #n"): they close the issue before the fix is live. The git `commit-msg` hook refuses only a missing `Reports: #n` and closing words. Stage files by their paths, never everything at once.
-- An issue has at most one status, set by the scripts: `planned` (in a release), `building`, `to-look` (waiting on Jason), `finished` (on `develop`, shipping next) or none (backlog). It also has one `type:` and one `area:`. Jason never picks labels.
-- Establish progress from the status label, board, pull request and git, never memory.
+- The scripts mark an issue's status for the roadmap page (`building`, `to-look`, `finished`); no session sets a label by hand, and there are no `type:` or `area:` labels.
+- Establish progress from the pull request and git, never memory.
 
 ## Merging and shipping
 

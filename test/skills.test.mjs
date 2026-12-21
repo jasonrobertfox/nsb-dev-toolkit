@@ -127,7 +127,6 @@ test('each rule lives in one place', () => {
     'dependency work': /files an issue in that (repo|project)/i,
     'only a request to change starts work': /only a request to change something starts it/i,
     'the request considered whole': /Consider the request whole/,
-    'the model check': /check the model/i,
     'a second fix stops the build': /second fix in the same area stops the build/i,
     'a workaround stops the build': /workaround to the model stops the build/i,
     'pictures, not documents': /Pictures, not documents/,
@@ -235,7 +234,7 @@ test('the hand-over reviews the branch, opens the pull request, and Jason merges
   assert.match(text, /--dropped "<words>"/);
   assert.match(text, /`--follow-up` is only for what Jason kept[^\n]*files words as a plain issue/);
   for (const word of [/`\/code-review <your branch>`/, /hand-over\.mjs" --test/, /Review only/,
-    /Decision needed/, /auto-archive/, /"merge it"/, /finish\.mjs" --cwd/, /Codex/, /never a plain push/,
+    /Decision needed/, /auto-archive/, /"merge it"/, /finish\.mjs" --cwd/, /Codex/,
     // The app tracks the branch's first name, so a renamed branch's pull request is bound for the app to watch it (#83).
     /bind the printed pull request where the app's pull-request status names none/,
     // The app's own merge needs GitHub auto-merge, which no project has: the box's reply button sends "merge it" (#90).
@@ -305,15 +304,11 @@ test('no rule file quotes Jason with a date', () => {
   for (const file of RULE_FILES) assert.doesNotMatch(read(file), /"[^"\n]{20,}" \(20\d\d-\d\d-\d\d\)/, `${file} quotes Jason`);
 });
 
-test('the work session page says what it changes in superpowers, in one table', () => {
+test('the work session page says what it keeps of Superpowers: brainstorming only for a fundamental change (#120)', () => {
   const text = read('BUILDER.md');
   assert.match(text, /^## Superpowers/m);
-  assert.match(text, /^\| .*\| .*\|$/m);
-  assert.match(text, /finishing-a-development-branch \| only as "push and create a pull request", through `\/devkit:hand-over`: no menu, no full suite, no local merge/);
-  assert.match(text, /requesting-code-review[^\n]*`\/code-review`/);
-  assert.match(text, /\| receiving-code-review \| kept \|/);
-  assert.doesNotMatch(text, /subagent-driven-development/, 'a work session builds inline');
-  assert.match(text, /brainstorming, writing-plans[^\n]*drawn design and drawn plan[^\n]*never sent to read[^\n]*inline, not asked[^\n]*no companion offer/);
+  assert.match(text, /Test-first, systematic debugging and verification before claiming done are kept\. Brainstorming and planning run only for a fundamental change/);
+  assert.match(text, /Brainstorm and plan with Jason only for a fundamental change/);
   assert.doesNotMatch(text, /Where Superpowers and this page differ/, 'the line lives in STANDARD.md');
 });
 
@@ -323,7 +318,7 @@ test('every skill has its frontmatter, its name and the words a person would say
     'start-feature': ['start a feature', 'new feature', 'fix #', 'start #'],
     'hand-over': ['hand over', 'ready to ship', 'merge it'],
     release: ['release', 'ship it', 'ship the release', 'ship when you are done'],
-    ask: ['AskUserQuestion', 'next-step box', 'screen', 'layout', 'where something sits', 'never ASCII art'],
+    ask: ['screen', 'layout', 'where something sits', 'never ASCII art'],
     refresh: ['the toolkit has been updated', 'refresh yourself', 'use the latest rules', 'refresh to the latest toolkit'],
     adopt: ['bring this project up to standard', 'integrate our best practices toolkit', 'adopt the toolkit', 'new project'],
     'improve-toolkit': ['improve the toolkit', 'change the toolkit', 'fix the toolkit'],
@@ -413,20 +408,6 @@ test('the changelog has the 0.1.0 entry', () => {
   for (const name of FIRST_SKILLS) assert.ok(text.includes(name), `the 0.1.0 entry lacks ${name}`);
 });
 
-test('both tracked sections send filing, pickup and follow-ups through the same classification step', () => {
-  for (const file of [SECTION, 'templates/agents-md-section.md']) {
-    const section = read(file);
-    assert.match(section, /follow-ups[^\n]*type:[^\n]*area:[^\n]*start-feature/i, file);
-  }
-  const start = read('skills/start-feature/SKILL.md');
-  assert.match(start, /labels\.mjs" classify <n> "<type>" "<area>" --repo <repo>/);
-  assert.match(start, /branch[^\n]*feat[^\n]*fix[^\n]*chore/i);
-  assert.match(start, /scope changes/i);
-  for (const skill of ['hand-over', 'improve-toolkit', 'refresh']) {
-    assert.match(read(`skills/${skill}/SKILL.md`), /classif[^\n]*\/devkit:start-feature/i, skill);
-  }
-});
-
 test('search for the existing follow-up before hand-over can file it', () => {
   assert.match(read('skills/hand-over/SKILL.md'), /`--follow-up`[^\n]*search[^\n]*#<n>/i);
 });
@@ -479,7 +460,7 @@ test('no page, skill or section a work session reads tells it to report a proces
 test('chat carries the work: a session never reports its own steps, and talks process when Jason raises it (#98)', () => {
   const standard = read('STANDARD.md').split('## Working with Jason')[1].split('\n## ')[0];
   assert.match(standard, /never reports its own steps \(issue, branch, claim, review, pull request, merge, git\)/);
-  assert.match(standard, /its title, the board and the roadmap page/);
+  assert.match(standard, /its title and the roadmap page/);
   assert.match(standard, /only when it fails or collides/);
   assert.match(standard, /When Jason raises process, it talks process with him/);
   assert.match(standard, /In the toolkit's own project, process is the work/);
@@ -487,7 +468,6 @@ test('chat carries the work: a session never reports its own steps, and talks pr
     assert.match(read(file), /Never report your own steps[^\n]*unless one fails or collides, or Jason raises process/, file);
   }
   const start = read('skills/start-feature/SKILL.md');
-  assert.match(start, /touches the same paths[^\n]*collides: tell Jason/);
   assert.doesNotMatch(start, /in one line/);
   const handOver = read('skills/hand-over/SKILL.md');
   assert.match(handOver, /one message, with nothing about your own steps/);
@@ -508,7 +488,7 @@ test('what a builder finds is fixed, dropped or put to Jason once, and no sessio
     assert.doesNotMatch(read(file), /without asking|File each new part|becomes a (new|follow-up) issue|Leftovers and side fixes|file others via|the rest is filed|Link each leftover/i, file);
   }
   const skill = read('skills/hand-over/SKILL.md');
-  assert.match(skill, /fix what is broken[^\n]*taste is a `--dropped`/);
+  assert.match(skill, /sorted as `BUILDER\.md` sorts what you find/);
   assert.match(skill, /short numbered list[^\n]*"file it" or "let it go"/);
   assert.match(skill, /What he keeps[^\n]*`--follow-up`[^\n]*leaves unanswered[^\n]*let go/);
   for (const file of [SECTION, 'templates/agents-md-section.md']) {

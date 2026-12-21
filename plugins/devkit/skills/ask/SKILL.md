@@ -1,6 +1,6 @@
 ---
 name: ask
-description: 'Use every time you are about to ask Jason a question, for his feedback or for a decision, in any project: before AskUserQuestion, before a question in the next-step box or at the end of a message, and before any choice about a screen, a layout, a component or where something sits on a page. Says how the thing you ask with is made: a card, a mockup or a page of decisions, drawn when it is visual, never ASCII art.'
+description: 'Use before asking Jason about a screen, a layout, a component or where something sits on a page, in any project: how the mockup you ask with is made, in the project''s own look, never ASCII art. Any other question follows his own instructions.'
 ---
 
 # Ask Jason
