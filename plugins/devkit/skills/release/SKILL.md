@@ -18,7 +18,7 @@ Jason's "release", "ship it" or the like is his one yes for the whole run: ask n
 
 ## A patch
 
-`node "${CLAUDE_PLUGIN_ROOT}/scripts/ship.mjs" --branch <fix branch>`, on his yes, or at its hand-over where he gave the yes ahead.
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/ship.mjs" --branch <fix branch>`, on his yes, or when the fix is done where he gave the yes ahead.
 
 ## After a ship
 
@@ -27,4 +27,4 @@ Jason's "release", "ship it" or the like is his one yes for the whole run: ask n
 
 ## Shipping the toolkit
 
-In the toolkit's own repo, write the entry under the next version in `CHANGELOG.md` and commit it in the release checkout before step 4. The ship rolls it out to every project by itself; show Jason its rollout report after. A running session gets new hooks and skills with `/reload-plugins`; where `codex plugin list` shows `devkit@nsb`, run `codex plugin add devkit@nsb` again.
+In the toolkit's own repo, write the entry under the next version in `CHANGELOG.md` and commit it in the release checkout before step 4. A running session gets new skills with `/reload-plugins`; where `codex plugin list` shows `devkit@nsb`, run `codex plugin add devkit@nsb` again.

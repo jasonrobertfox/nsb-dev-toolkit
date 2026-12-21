@@ -85,7 +85,6 @@ test('the template is itself a valid settings file, with none of the dropped set
   assert.deepEqual(validateSettings(template), []);
   for (const key of DROPPED_SETTINGS) assert.equal(key in template, false, key);
   assert.equal(template.acronym, acronymOf(template.project));
-  assert.equal(template.builders, 3);
   assert.equal(template.liveFolder, null);
   assert.ok(!('shipRunsCheck' in template.commands), 'no setting skips the whole check before the push');
   assert.deepEqual(template.branches, { main: 'main', develop: 'develop', production: null }, 'main is live');
@@ -196,7 +195,6 @@ test('a file with none of the optional keys reads with their defaults', () => {
   writeSettings(dir, JSON.stringify(minimal()));
   const settings = readSettings(dir);
   assert.equal(settings.acronym, acronymOf(minimal().project));
-  assert.equal(settings.builders, 3);
   assert.equal(settings.liveFolder, null);
 });
 
@@ -213,17 +211,11 @@ test('acronym is text, trimmed; else the project\'s initials', () => {
   }
 });
 
-test('builders is a whole number, 1 or more', () => {
+test('a builders setting left in a project\'s file is read past (#119)', () => {
   const { dir } = tempRepo();
-  for (const builders of [1, 5]) {
-    writeSettings(dir, JSON.stringify({ ...split(), builders }));
-    assert.equal(readSettings(dir).builders, builders);
-  }
-  for (const builders of [0, -1, 2.5, '3', null]) {
-    const problems = validateSettings({ ...split(), builders });
-    assert.equal(problems.length, 1, String(builders));
-    assert.match(problems[0], /builders/);
-  }
+  writeSettings(dir, JSON.stringify({ ...split(), builders: 3 }));
+  assert.equal('builders' in readSettings(dir), false);
+  assert.deepEqual(validateSettings({ ...split(), builders: 0 }), []);
 });
 
 test('liveFolder is null or a path', () => {

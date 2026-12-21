@@ -2,10 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { check } from '../plugins/devkit/scripts/check.mjs';
-import { rolloutShipped, ship } from '../plugins/devkit/scripts/ship.mjs';
+import { ship } from '../plugins/devkit/scripts/ship.mjs';
 import { run } from '../plugins/devkit/scripts/lib/run.mjs';
-import { install } from '../plugins/devkit/scripts/git-hook.mjs';
 import { asToolkitPush } from '../plugins/devkit/scripts/lib/protected-push.mjs';
 import { fakeExec, ghFake, piece, project } from './helpers.mjs';
 import { inTree, onMain, originFile, originRef, patchReady, releaseReady, shell } from './ship-helpers.mjs';
@@ -110,7 +108,6 @@ test('a plugin that keeps a lower version of its own is left alone', () => {
     'plugins/kit/.claude-plugin/plugin.json': '{ "name": "kit", "version": "0.1.0" }\n',
     'plugins/panel/.claude-plugin/plugin.json': '{ "name": "panel", "version": "0.0.3" }\n',
   }, 'Two plugins.\n\nReports: #12');
-  check(p.tree, { dataDir: p.data, runCommand: () => ({ ok: true }) });
   ship(p.dir, p.data, { exec: ghFake(), runShell: shell(), runCheck: shell() });
   assert.match(originFile(p, 'refs/heads/main', 'plugins/kit/.claude-plugin/plugin.json'), /"version": "0\.2\.0"/);
   assert.match(originFile(p, 'refs/heads/main', 'plugins/panel/.claude-plugin/plugin.json'), /"version": "0\.0\.3"/);
@@ -123,7 +120,6 @@ test("a plugin's Codex manifest takes the version with its Claude manifest", () 
     'plugins/kit/.claude-plugin/plugin.json': '{ "name": "kit", "version": "0.1.0" }\n',
     'plugins/kit/.codex-plugin/plugin.json': '{ "name": "kit", "version": "0.1.0", "skills": "./skills/" }\n',
   }, 'A plugin for both.\n\nReports: #12');
-  check(p.tree, { dataDir: p.data, runCommand: () => ({ ok: true }) });
   ship(p.dir, p.data, { exec: ghFake(), runShell: shell(), runCheck: shell() });
   assert.match(originFile(p, 'refs/heads/main', 'plugins/kit/.claude-plugin/plugin.json'), /"version": "0\.2\.0"/);
   assert.match(originFile(p, 'refs/heads/main', 'plugins/kit/.codex-plugin/plugin.json'), /"version": "0\.2\.0"/);
@@ -138,10 +134,8 @@ test('a release stops before anything is pushed when main holds work develop lac
   assert.equal(originRef(p, 'refs/heads/develop'), before);
 });
 
-test('with the push guard\'s hook in the clone, its pushes and the ship command carry DEVKIT_PUSH', () => {
+test('the ship\'s pushes and its ship command carry DEVKIT_PUSH, for clones that still hold the old push hook', () => {
   const p = releaseReady();
-  install(p.dir);
-  check(p.tree, { dataDir: p.data, runCommand: () => ({ ok: true }) });
   const runShell = shell();
   const done = ship(p.dir, p.data, { exec: ghFake(), runShell, runCheck: shell() });
   assert.equal(done.version, 'v0.2.0');
@@ -151,49 +145,13 @@ test('with the push guard\'s hook in the clone, its pushes and the ship command 
   assert.equal(runShell.pushes['npm run live'], undefined, 'the live check is not given it');
 });
 
-test('shipping the toolkit rolls the release out to every project, from the shipped code; any other project has no rollout', () => {
-  const plain = releaseReady();
-  const none = [];
-  const done = ship(plain.dir, plain.data, { exec: ghFake(), runShell: shell(), runCheck: shell(), rollout: (sha) => none.push(sha) && [] });
-  assert.deepEqual(none, [], 'a project that is not the toolkit has no rollout');
-  assert.deepEqual(done.rollout, []);
-
-  const p = releaseReady();
-  mkdirSync(join(p.tree, 'plugins', 'devkit', 'scripts'), { recursive: true });
-  inTree(p.tree, { 'plugins/devkit/scripts/rollout.mjs': '// the rollout\n' }, 'The rollout.\n\nReports: #12');
-  check(p.tree, { dataDir: p.data, runCommand: () => ({ ok: true }) });
-  const dry = ship(p.dir, p.data, { dryRun: true, exec: ghFake(), runShell: shell(), runCheck: shell() });
-  assert.ok(dry.steps.includes('refresh every project on the toolkit from the shipped code (rollout.mjs), listing what stops'), dry.steps.join('\n'));
-  const asked = [];
-  const shipped = ship(p.dir, p.data, {
-    exec: ghFake(), runShell: shell(), runCheck: shell(),
-    rollout: (sha, top) => { asked.push([sha, top]); return ['Toolkit v0.2.0 rolled out to 1 project:', '  keep: already current']; },
-  });
-  assert.deepEqual(asked.map(([sha, top]) => [sha, top.split(/[\\/]/).pop()]), [[originRef(p, 'refs/heads/main'), p.dir.split(/[\\/]/).pop()]]);
-  assert.deepEqual(shipped.rollout, ['Toolkit v0.2.0 rolled out to 1 project:', '  keep: already current']);
-  assert.deepEqual(shipped.problems, []);
-});
-
 test("shipping the toolkit says when its main checkout, which every session loads, is not at the shipped commit", () => {
   const p = releaseReady();
-  mkdirSync(join(p.tree, 'plugins', 'devkit', 'scripts'), { recursive: true });
-  inTree(p.tree, { 'plugins/devkit/scripts/rollout.mjs': '// the rollout\n' }, 'The rollout.\n\nReports: #12');
-  check(p.tree, { dataDir: p.data, runCommand: () => ({ ok: true }) });
+  mkdirSync(join(p.tree, 'plugins', 'devkit', '.claude-plugin'), { recursive: true });
+  inTree(p.tree, { 'plugins/devkit/.claude-plugin/plugin.json': '{}\n' }, 'The plugin.\n\nReports: #12');
   writeFileSync(join(p.dir, 'README.md'), 'an edit nobody committed\n');
-  const done = ship(p.dir, p.data, { exec: ghFake(), runShell: shell(), runCheck: shell(), rollout: () => [] });
+  const done = ship(p.dir, p.data, { exec: ghFake(), runShell: shell(), runCheck: shell() });
   assert.ok(done.problems.some((x) => /main checkout .* is not at v0\.2\.0: every session still loads the toolkit it holds/.test(x)), done.problems.join('\n'));
-});
-
-test("the rollout runs the shipped commit's own rollout.mjs from a throwaway checkout, taken away after", () => {
-  const p = releaseReady();
-  mkdirSync(join(p.tree, 'plugins', 'devkit', 'scripts'), { recursive: true });
-  inTree(p.tree, { 'plugins/devkit/scripts/rollout.mjs': "console.log('rolled out with', process.argv.slice(2).join(' '));\n" }, 'The rollout.\n\nReports: #12');
-  const sha = run('git', ['rev-parse', 'HEAD'], { cwd: p.tree });
-  const before = p.git('worktree', 'list');
-  assert.deepEqual(rolloutShipped(sha, p.dir), ['rolled out with --pr']);
-  assert.equal(p.git('worktree', 'list'), before);
-  inTree(p.tree, { 'plugins/devkit/scripts/rollout.mjs': "console.error('no projects folder'); process.exit(1);\n" }, 'A broken rollout.\n\nReports: #12');
-  assert.deepEqual(rolloutShipped(run('git', ['rev-parse', 'HEAD'], { cwd: p.tree }), p.dir), ['the rollout stopped: no projects folder']);
 });
 
 test('the ship runs no test suite: a code commit since any check ships as it is (#120)', () => {

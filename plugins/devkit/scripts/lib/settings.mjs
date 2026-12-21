@@ -17,7 +17,6 @@ export const SETTINGS_FILE = '.claude/dev-toolkit.json';
  *   preview: string | null,
  *   livePreview: { restart: string, when: string[] } | null,
  *   acronym: string,
- *   builders: number,
  *   liveFolder: { path: string } | null,
  * }} Settings
  */
@@ -37,8 +36,7 @@ export class SettingsError extends Error {
 }
 
 /** Settings the toolkit dropped: read past, named by the audit, taken out by refresh's pull request. */
-export const DROPPED_SETTINGS = ['toolkit', 'counters', 'roles', 'level', 'shipping'];
-const DEFAULT_BUILDERS = 3;
+export const DROPPED_SETTINGS = ['toolkit', 'counters', 'roles', 'level', 'shipping', 'builders'];
 const REPO = /^[^/\s]+\/[^/\s]+$/;
 /** Where `develop` already deploys by itself, a staging site: an http or https address. */
 const ADDRESS = /^https?:\/\/[^\s/]+(\/\S*)?$/;
@@ -57,14 +55,11 @@ export function validateSettings(obj) {
   if (!isObject(obj)) return ['the settings must be a JSON object'];
   const problems = [];
 
-  // A setting the toolkit dropped (DROPPED_SETTINGS) is read past: the audit names it and refresh takes it out.
+  // A setting the toolkit dropped (DROPPED_SETTINGS) is read past.
   if (!isText(obj.project)) problems.push('project is required and must be text');
   if (!isText(obj.repo)) problems.push('repo is required and must be text: "owner/name"');
   else if (!REPO.test(obj.repo)) problems.push(`repo must be "owner/name", not "${obj.repo}"`);
   if (obj.acronym !== undefined && !isText(obj.acronym)) problems.push('acronym must be text');
-  if (obj.builders !== undefined && !(Number.isInteger(obj.builders) && obj.builders >= 1)) {
-    problems.push('builders must be a whole number, 1 or more');
-  }
   if (obj.liveFolder != null && !(isObject(obj.liveFolder) && isText(obj.liveFolder.path))) {
     problems.push('liveFolder must be null or { "path": "<folder>" }');
   }
@@ -191,7 +186,6 @@ export function settingsFrom(text) {
     preview: obj.preview ?? null,
     livePreview: obj.livePreview != null ? { restart: obj.livePreview.restart, when: [...obj.livePreview.when] } : null,
     acronym: obj.acronym?.trim() ?? acronymOf(obj.project),
-    builders: obj.builders ?? DEFAULT_BUILDERS,
     liveFolder: obj.liveFolder != null ? { path: obj.liveFolder.path } : null,
   };
 }

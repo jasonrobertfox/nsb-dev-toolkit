@@ -74,7 +74,7 @@ test("origin/develop's copy is passed over when it is broken or names no develop
     '{ not json',
     JSON.stringify(OLD),
     JSON.stringify({ ...NEW, branches: { develop: 'next' } }),
-    JSON.stringify({ ...NEW, builders: 0 }),
+    JSON.stringify({ ...NEW, acronym: 3 }),
   ];
   for (const copy of copies) {
     const repo = repoWith();

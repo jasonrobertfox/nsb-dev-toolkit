@@ -32,33 +32,28 @@ export const onDevelop = (p, file) => {
   }
 };
 
-/**
- * Git to the real runner; gh as GitHub answers for `branch`'s open pull
- * request #7 (`pr` overrides its fields; null: there is none), whose merge
- * makes a merge commit on origin's develop as GitHub does. `fail` names gh
- * calls, by their start, that fail. Every gh call is in `.calls`.
- */
-export function github(p, branch, { pr = {}, fail = [] } = {}) {
+export function mergedByApp(p, branches, { open = [], fail = [], mergedAt = new Date(Date.now() + 5).toISOString() } = {}) {
+  const git = (...a) => run('git', a, { cwd: p.bare });
+  const prs = branches.map((branch, i) => {
+    const head = git('rev-parse', `refs/heads/${branch}`);
+    const files = git('diff', '--name-only', `refs/heads/develop...${head}`).split(/\r?\n/).filter(Boolean);
+    const merge = git('commit-tree', git('rev-parse', `${head}^{tree}`), '-p', 'refs/heads/develop', '-p', head, '-m', `Merge pull request #${7 + i}`);
+    git('update-ref', 'refs/heads/develop', merge);
+    return { number: 7 + i, title: `The work on ${branch}`, url: `https://github.com/o/n/pull/${7 + i}`, headRefName: branch, baseRefName: 'develop', mergedAt,
+      body: `Reports: #${/\/(\d+)-/.exec(branch)[1]}\n`, files: files.map((path) => ({ path })) };
+  });
   const calls = [];
   const exec = (cmd, args, opts) => {
     if (cmd !== 'gh') return run(cmd, args, opts);
     const key = `gh ${args.join(' ')}`;
     calls.push(key);
     if (fail.some((f) => key.startsWith(f))) throw new Error(`${key.split(' --')[0]} failed`);
-    if (args[0] === 'pr' && args[1] === 'view') {
-      if (pr === null) throw new Error(`no pull requests found for branch "${branch}"`);
-      return JSON.stringify({
-        number: 7, state: 'OPEN', isDraft: false, baseRefName: 'develop', headRefName: branch,
-        headRefOid: originHas(p, `refs/heads/${branch}`), title: 'The bills list', url: 'https://github.com/o/n/pull/7', ...pr,
-      });
+    if (args[0] === 'pr' && args[1] === 'list') {
+      const state = args[args.indexOf('--state') + 1];
+      if (state === 'merged') return JSON.stringify(prs.map(({ files, ...pr }) => pr));
+      return JSON.stringify(open.map((headRefName) => ({ number: 20, headRefName })));
     }
-    if (args[0] === 'pr' && args[1] === 'merge') {
-      const head = args[args.indexOf('--match-head-commit') + 1];
-      const git = (...a) => run('git', a, { cwd: p.bare });
-      const tree = git('rev-parse', `${head}^{tree}`);
-      const merge = git('commit-tree', tree, '-p', 'refs/heads/develop', '-p', head, '-m', args[args.indexOf('--subject') + 1]);
-      git('update-ref', 'refs/heads/develop', merge);
-    }
+    if (args[0] === 'pr' && args[1] === 'view') return JSON.stringify({ files: prs.find((pr) => String(pr.number) === args[2]).files });
     return '';
   };
   exec.calls = calls;

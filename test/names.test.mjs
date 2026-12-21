@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as names from '../plugins/devkit/scripts/lib/names.mjs';
 
-const { acronymOf, branchName, builderTitle, issueOfBranch, slug } = names;
+const { acronymOf, branchName, issueOfBranch, slug } = names;
 
 test('slug lower-cases, drops a trailing (#n), joins words with hyphens and keeps the first few', () => {
   assert.equal(slug('Work in hand: internal landing page (#143)'), 'work-in-hand-internal-landing');
@@ -43,17 +43,3 @@ test('acronymOf takes the initials, small words left out, upper case', () => {
   }
 });
 
-test('a builder is titled by role and acronym', () => {
-  assert.equal(builderTitle('ABC', 12, '  topic  '), 'ABC Builder #12 · topic');
-});
-
-test('a builder title is at most 60 characters, cut at a word, its role part kept', () => {
-  const long = builderTitle('ABC', 12, 'a very long topic that goes on and on well past the sixty character limit');
-  assert.ok(long.length <= 60, `"${long}" is ${long.length} characters`);
-  assert.ok(long.startsWith('ABC Builder #12 · a very long topic'), long);
-  assert.ok(!long.endsWith(' '));
-  assert.match('a very long topic that goes on and on well past the sixty character limit', new RegExp(`^${long.slice('ABC Builder #12 · '.length)}( |$)`), 'cut at a word');
-  const oneWord = builderTitle('ABC', 12, 'x'.repeat(80));
-  assert.equal(oneWord.length, 60);
-  assert.ok(oneWord.startsWith('ABC Builder #12 · xxx'));
-});
