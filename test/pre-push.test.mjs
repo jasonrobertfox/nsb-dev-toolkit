@@ -28,18 +28,10 @@ test('pushedBranches reads the remote branches from git\'s ref lines, tags left 
   assert.deepEqual(pushedBranches(''), []);
 });
 
-test('a tag and a branch that is no piece pass; a piece branch, pushed or deleted, goes only through the toolkit\'s scripts', () => {
-  for (const refs of [lines('refs/tags/v1.2.0'), lines('refs/heads/spike'), deleting('refs/heads/wip/x')]) {
-    assert.deepEqual(judge({ refs, copies: [split], env: {} }), { allow: true });
+test('a tag and any branch but the live ones pass, a piece\'s branch included (#120)', () => {
+  for (const refs of [lines('refs/tags/v1.2.0'), lines('refs/heads/spike'), deleting('refs/heads/wip/x'), lines('refs/heads/feat/12-due'), lines('refs/heads/fix/14-total'), deleting('refs/heads/feat/12-due')]) {
+    assert.deepEqual(judge({ refs, copies: [split], env: {} }), { allow: true }, refs);
   }
-  for (const refs of [lines('refs/heads/feat/12-due'), lines('refs/heads/fix/14-total'), lines('refs/heads/chore/9-tidy'), deleting('refs/heads/feat/12-due')]) {
-    const verdict = judge({ refs, copies: [split], env: {} });
-    assert.equal(verdict.allow, false, refs);
-    assert.match(verdict.reason, /push(es)? through \/devkit:hand-over/);
-    assert.match(verdict.reason, /never set DEVKIT_PUSH by hand/i);
-    assert.deepEqual(judge({ refs, copies: [split], env: asToolkitPush('hand-over.mjs').env }), { allow: true });
-  }
-  assert.deepEqual(judge({ refs: lines('refs/heads/feat/12-due'), copies: [null], env: {} }), { allow: true }, 'a clone not on the toolkit');
 });
 
 test('main, develop and production are refused without DEVKIT_PUSH, saying finish.mjs merges, on the Merge it button, and ship.mjs releases', () => {

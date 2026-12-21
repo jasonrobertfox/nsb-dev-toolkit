@@ -39,7 +39,7 @@ const hooks = (p) => join(p.dir, '.git', 'hooks');
 /** The same folder, however each path spells it (short names, slashes, case). */
 const sameFolder = (a, b) => assert.equal(realpathSync.native(a).toLowerCase(), realpathSync.native(b).toLowerCase());
 
-test('installed in a project on the toolkit: a piece branch, main and develop push only with a toolkit script\'s DEVKIT_PUSH', () => {
+test('installed in a project on the toolkit: a piece branch pushes freely; main and develop only with a toolkit script\'s DEVKIT_PUSH', () => {
   const p = onToolkit();
   const done = install(p.dir);
   sameFolder(done.folder, hooks(p));
@@ -48,10 +48,7 @@ test('installed in a project on the toolkit: a piece branch, main and develop pu
 
   p.git('checkout', '-q', '-b', 'feat/12-due');
   p.git('commit', '-q', '--allow-empty', '-m', 'A piece.\n\nReports: #12');
-  const byHand = push(p.dir, ['-u', 'origin', 'feat/12-due']);
-  assert.equal(byHand.ok, false);
-  assert.match(byHand.stderr, /pushes through \/devkit:hand-over/);
-  assert.equal(push(p.dir, ['-u', 'origin', 'feat/12-due'], { DEVKIT_PUSH: 'hand-over.mjs' }).ok, true);
+  assert.equal(push(p.dir, ['-u', 'origin', 'feat/12-due']).ok, true, 'a piece branch pushes by hand');
   p.git('checkout', '-q', 'main');
 
   const toMain = push(p.dir, ['origin', 'main']);
@@ -73,8 +70,7 @@ test('a push from a linked worktree meets the same hook', () => {
   p.git('worktree', 'add', '-q', '-b', 'feat/13-x', tree, 'develop');
   const git = (...args) => run('git', args, { cwd: tree });
   git('commit', '-q', '--allow-empty', '-m', 'A piece.\n\nReports: #12');
-  assert.equal(push(tree, ['origin', 'feat/13-x']).ok, false);
-  assert.equal(push(tree, ['origin', 'feat/13-x'], { DEVKIT_PUSH: 'hand-over.mjs' }).ok, true);
+  assert.equal(push(tree, ['origin', 'feat/13-x']).ok, true);
   assert.equal(push(tree, ['origin', 'HEAD:develop']).ok, false);
   assert.equal(push(tree, ['origin', 'HEAD:develop'], { DEVKIT_PUSH: 'ship.mjs' }).ok, true);
 });
