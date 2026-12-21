@@ -6,6 +6,8 @@ The reply judge and the guard hook are gone (#120). No hook checks a reply or st
 
 There is no Architect (#120). Any session runs a release or a patch with `/devkit:release`, on Jason's "release" or "ship it", straight through. `ARCHITECT.md`, the architect skill, `role.mjs` and the Architect's record are gone, and the start line, the names script, the dashboard and the update notice no longer name one.
 
+Less process on every change (#120). A builder brainstorms and plans with Jason only for a fundamental change; otherwise it builds, test-first, and shows him the result. Issues keep their duplicate search but lose their type and area labels, and a builder no longer claims its work or checks overlaps. `/code-review` and `/security-review` run only when Jason asks. The commit hook refuses only a missing `Reports: #n` line and closing words, the push hook guards only `main`, `develop` and `production`, and the ship runs no test suite.
+
 ## 0.12.0
 
 Seven values head the standard, and a work session's chat carries the work, not its own process (#102, #98). Every rule serves one of them, and a rule that serves none goes: fail fast is better than over-optimizing; be thorough, do the right thing, not the easy thing; keep things simple; product first, avoid metawork; leave less than you found: a piece shrinks the pile; fix the pattern: everywhere it occurs, once; finish or say no: nothing parked half done. They stand at the top of `STANDARD.md` and of the section every project's `CLAUDE.md` and `AGENTS.md` carries, so every session reads them.
