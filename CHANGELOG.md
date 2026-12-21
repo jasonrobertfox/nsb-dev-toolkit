@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.16.0
+
+The ship decides what it ships from the commits since the last version, not from issue numbers: broad work on `develop` with no issue is versioned and released like any other, and its version commit names the issues it has, if any. With nothing new since the last version it stops before it touches a file, a tag on the current commit included, so no half-written version is left behind.
+
 ## 0.15.0
 
 A release runs the project's full check again, on exactly the code that ships, and stops before anything is pushed when it fails. `ship.mjs --no-check` skips it: a judgment for an internal tool when the change is small and its own tests passed, never for what people outside NSB use.

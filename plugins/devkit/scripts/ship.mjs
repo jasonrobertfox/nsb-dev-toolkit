@@ -109,9 +109,8 @@ function versionCommit(tree, version, exec) {
   }
   if (!changed.length) return false;
   const issues = shipped(tree, {}, exec).issues;
-  if (!issues.length) throw new Error(`nothing since the last version reports an issue, so ${version} would ship nothing: nothing was pushed`);
   exec('git', ['add', '--', ...changed], { cwd: tree });
-  exec('git', ['commit', '-q', '-m', `The version is ${bare}.\n\nReports: ${issues.map((n) => `#${n}`).join(', ')}`], { cwd: tree });
+  exec('git', ['commit', '-q', '-m', `The version is ${bare}.${issues.length ? `\n\nReports: ${issues.map((n) => `#${n}`).join(', ')}` : ''}`], { cwd: tree });
   return true;
 }
 
@@ -199,6 +198,10 @@ export function ship(projectDir, dataDir, { branch, kind, version: named, dryRun
       if (branch) throw new Error(`${branch} is not on origin/${names.main}: a patch rebases on origin/${names.main} when it hands over`);
       throw new Error(`${names.main} cannot fast-forward to ${names.develop}: ${names.main} holds work ${names.develop} lacks. Tell Jason; never force. Nothing was pushed`);
     }
+    // The last version this code holds, a tag on HEAD itself included: nothing past it is nothing to ship.
+    let last = null;
+    try { last = at('describe', '--tags', '--abbrev=0', '--match', 'v[0-9]*', 'HEAD'); } catch { last = null; }
+    if (last && at('rev-list', '--count', `${last}..HEAD`) === '0') throw new Error(`nothing has changed since ${last}, so ${version} would ship nothing: nothing was pushed`);
     const deployment = plan(readSettings(tree));
     const { check } = readSettings(tree).commands;
     if (check && !noCheck) {

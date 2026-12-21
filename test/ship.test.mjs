@@ -173,3 +173,20 @@ test('--no-check skips the full check: a judgment for an internal tool, named in
   assert.equal(done.version, 'v0.2.0');
   assert.deepEqual(runCheck.calls, []);
 });
+
+test('a release whose commits name no issue still ships: broad work on develop is versioned like any other (#123)', () => {
+  const p = releaseReady();
+  inTree(p.tree, { 'tidy.txt': 'tidy\n' }, 'The layout is tidied.');
+  const done = ship(p.dir, p.data, { exec: ghFake(), runShell: shell(), runCheck: shell() });
+  assert.equal(done.version, 'v0.2.0');
+  assert.equal(originRef(p, 'refs/tags/v0.2.0'), originRef(p, 'refs/heads/main'));
+});
+
+test('with nothing new since the last version, the ship stops before it touches a file (#123)', () => {
+  const p = releaseReady();
+  ship(p.dir, p.data, { exec: ghFake(), runShell: shell(), runCheck: shell() });
+  const runCheck = shell();
+  assert.throws(() => ship(p.dir, p.data, { exec: ghFake(), runShell: shell(), runCheck }), /nothing has changed since v0\.2\.0[^\n]*nothing was pushed/);
+  assert.equal(run('git', ['status', '--porcelain'], { cwd: p.tree }), '', 'no half-written version left behind');
+  assert.deepEqual(runCheck.calls, [], 'nor a check run for nothing');
+});
