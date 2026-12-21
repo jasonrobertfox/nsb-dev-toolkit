@@ -26,9 +26,9 @@ If Jason asks for a new project, or this folder is not a git repo yet: run `node
 
 ## After it lands
 
-   With label changes approved, reconcile the existing backlog including the refresh issue using the Architect's step in `/devkit:roadmap`.
+   With label changes approved, reconcile the existing backlog including the refresh issue, as `/devkit:roadmap` step 2 says.
 7. Leftover worktrees and branches: `/devkit:cleanup`, its dry run shown to Jason first.
-8. Refresh the page as `/devkit:dashboard` says, so the project appears on it, and tell Jason in one line that the project is on the toolkit; the Architect is his to start when he wants it.
+8. Refresh the page as `/devkit:dashboard` says, so the project appears on it, and tell Jason in one line that the project is on the toolkit.
 9. A release under way is not interrupted: label and place its open issues, and put off anything that touches shipping until it is out.
 
 ## What a project has

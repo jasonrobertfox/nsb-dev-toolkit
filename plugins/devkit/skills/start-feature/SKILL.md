@@ -20,7 +20,7 @@ Your rules are `${CLAUDE_PLUGIN_ROOT}/BUILDER.md` and `STANDARD.md`. Your id is 
 
 ## Classification
 
-On filing, pickup, follow-ups and whenever scope changes, use this step alone without starting work or waiting for an Architect.
+On filing, pickup, follow-ups and whenever scope changes, use this step alone without starting work.
 
 1. Read the issue and comments as evidence. Match the requested outcome and checks still owed against related open and shipped work. Reuse the responsible issue. Link distinct follow-ups once. Preserve evidence.
 2. Choose the primary outcome. Use `UX improvement` for easier existing flows, `architecture` for underlying models or structure, `feature` for new capability, `bug` for broken behaviour, `content` for words or media, `validation` for verification alone, `maintenance` for upkeep or `research` for investigation. Never infer it from branch kind (`feat`, `fix`, `chore`).

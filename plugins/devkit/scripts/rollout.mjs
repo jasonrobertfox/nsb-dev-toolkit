@@ -2,7 +2,7 @@
 // A toolkit release's rollout: refresh.mjs in every project on the toolkit
 // under the projects folder (config.json's projectsRoot), one after another,
 // so one yes to the release leaves each project's sections current. ship.mjs
-// runs it after shipping the toolkit, from the shipped code; the Architect's
+// runs it after shipping the toolkit, from the shipped code; the release's
 // ship line shows its dry run. Each project is its own child process running
 // the given refresh.mjs, read through its --json: one that stops or fails
 // stops nothing else. A project stops only on lines it wrote in a section

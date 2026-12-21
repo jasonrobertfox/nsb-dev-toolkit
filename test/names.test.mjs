@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as names from '../plugins/devkit/scripts/lib/names.mjs';
 
-const { acronymOf, architectTitle, branchName, builderTitle, issueOfBranch, slug } = names;
+const { acronymOf, branchName, builderTitle, issueOfBranch, slug } = names;
 
 test('slug lower-cases, drops a trailing (#n), joins words with hyphens and keeps the first few', () => {
   assert.equal(slug('Work in hand: internal landing page (#143)'), 'work-in-hand-internal-landing');
@@ -43,8 +43,7 @@ test('acronymOf takes the initials, small words left out, upper case', () => {
   }
 });
 
-test('the Architect and a builder are titled by role and acronym', () => {
-  assert.equal(architectTitle('Devkit', 'v0.10.0'), 'Devkit Architect · RC v0.10.0');
+test('a builder is titled by role and acronym', () => {
   assert.equal(builderTitle('ABC', 12, '  topic  '), 'ABC Builder #12 · topic');
 });
 

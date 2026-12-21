@@ -42,15 +42,15 @@ test('the command line prints the one name asked for', () => {
 
 test('the command line refuses bad arguments with a plain message', () => {
   for (const [args, message] of [
-    [[], /branch, architect or builder/],
-    [['rename', '1', 'x'], /branch, architect or builder/],
-    [['title', '143', 'Work'], /branch, architect or builder/],
-    [['release', 'v0.47.0'], /branch, architect or builder/],
+    [[], /branch or builder/],
+    [['rename', '1', 'x'], /branch or builder/],
+    [['title', '143', 'Work'], /branch or builder/],
+    [['release', 'v0.47.0'], /branch or builder/],
     [['branch', 'feature', '143', 'Work'], /feat, fix or chore/],
     [['branch', 'feat', 'abc', 'Work'], /issue number/],
     [['branch', 'feat', '143'], /title/],
     [['branch', 'feat', '143', '!!!'], /title/],
-    [['manager', 'v0.47.0'], /branch, architect or builder/],
+    [['manager', 'v0.47.0'], /branch or builder/],
   ]) {
     const result = cli(...args);
     assert.notEqual(result.status, 0, args.join(' '));
@@ -63,7 +63,6 @@ test('the command line refuses bad arguments with a plain message', () => {
 test('the role titles read the acronym from the settings at --cwd', () => {
   const { dir } = projectWith({ acronym: 'Devkit' });
   for (const [args, name] of [
-    [['architect', 'v0.10.0'], 'Devkit Architect · RC v0.10.0'],
     [['builder', '30', 'settings, names, role record'], 'Devkit Builder #30 · settings, names, role record'],
   ]) {
     let result = cli(...args, '--cwd', dir);
@@ -77,9 +76,9 @@ test('the role titles read the acronym from the settings at --cwd', () => {
 
 test('with no acronym the project\'s initials are used', () => {
   const { dir } = projectWith();
-  const result = cli('architect', 'v1.0.0', '--cwd', dir);
+  const result = cli('builder', '7', 'Menu', '--cwd', dir);
   assert.equal(result.status, 0, result.stderr);
-  assert.equal(result.stdout, 'EP Architect · RC v1.0.0\n');
+  assert.match(result.stdout, /^EP Builder #7/);
 });
 
 test('branch takes --cwd and ignores it', () => {
@@ -93,13 +92,10 @@ test('the role titles refuse bad arguments with a plain message', () => {
   const empty = mkdtempSync(join(tmpdir(), 'devkit empty '));
   try {
     for (const [args, message] of [
-      [['architect', '--cwd', dir], /vX\.Y\.Z/],
-      [['integrator', 'v0.10.0', '--cwd', dir], /^usage: names\.mjs branch\|architect\|builder/],
+      [['integrator', 'v0.10.0', '--cwd', dir], /^usage: names\.mjs branch\|builder/],
       [['builder', 'abc', 'topic', '--cwd', dir], /issue number/],
       [['builder', '3', '--cwd', dir], /topic/],
       [['builder', '3', '  ', '--cwd', dir], /topic/],
-      [['architect', 'v1.0.0', '--cwd', empty], /dev-toolkit\.json/],
-      [['architect', 'v1.0.0', '--cwd'], /--cwd/],
     ]) {
       const result = cli(...args);
       assert.notEqual(result.status, 0, args.join(' '));

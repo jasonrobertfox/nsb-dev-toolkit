@@ -65,15 +65,6 @@ export function acronymOf(project) {
 
 /**
  * @param {string} acronym
- * @param {string} version like `v0.10.0`
- * @returns {string} like `ABC Architect · RC v0.10.0`
- */
-export function architectTitle(acronym, version) {
-  return `${acronym} Architect · RC ${version}`;
-}
-
-/**
- * @param {string} acronym
  * @param {number} issue
  * @param {string} topic
  * @returns {string} like `ABC Builder #12 · topic`, at most 60 characters

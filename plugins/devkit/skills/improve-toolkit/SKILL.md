@@ -1,11 +1,11 @@
 ---
 name: improve-toolkit
-description: 'Use when Jason says "improve the toolkit", "change the toolkit" or "fix the toolkit", from any project, or asks to change a devkit skill, script, hook, template or page: files the change as an issue in the toolkit''s repo, for the toolkit''s Architect, and never edits the toolkit from here.'
+description: 'Use when Jason says "improve the toolkit", "change the toolkit" or "fix the toolkit", from any project, or asks to change a devkit skill, script, hook, template or page: files the change as an issue in the toolkit''s repo, and never edits the toolkit from here.'
 ---
 
 # Improve the toolkit
 
-The toolkit is a project of its own, the `nsb-dev-toolkit` folder beside this project (this folder, when this session is in the toolkit), with its own Architect. Its main checkout is what every session runs, and this session never edits it: a change goes there as work on a dependency, as `STANDARD.md` says.
+The toolkit is a project of its own, the `nsb-dev-toolkit` folder beside this project (this folder, when this session is in the toolkit). Its main checkout is what every session runs, and this session never edits it: a change goes there as work on a dependency, as `STANDARD.md` says.
 
 1. Find the toolkit's repo: `git -C "<toolkit folder>" remote get-url origin`.
 2. Look for an open issue that already covers it: `gh issue list --repo <toolkit repo> --state open --search "<words>"`. Where there is one, comment only if this adds evidence.

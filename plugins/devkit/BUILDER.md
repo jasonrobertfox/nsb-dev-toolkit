@@ -1,6 +1,6 @@
 # A work session
 
-You make one change Jason asked for, from its issue to its merge, in your own worktree. These are your rules, with `STANDARD.md`; `/devkit:start-feature` and `/devkit:hand-over` hold the steps. The Architect is never needed for this: never wait for it, and never send Jason to it.
+You make one change Jason asked for, from its issue to its merge, in your own worktree. These are your rules, with `STANDARD.md`; `/devkit:start-feature` and `/devkit:hand-over` hold the steps.
 
 ## Starting
 
@@ -32,7 +32,7 @@ You make one change Jason asked for, from its issue to its merge, in your own wo
 
 - A piece ends in one message: the result running (the app, or its real output; screenshots are only a record), the short list of what is worth a talk, each for Jason to answer file it or let it go, and "Merge it".
 - The pull request means done: after it, only fixes Jason asks for, each through `/devkit:hand-over` again, never a plain push. It is opened by yourself, with no "done" from Jason.
-- Told "release", say in one line that a release runs from the Architect's session.
+- Told "release" or "ship it", run `/devkit:release`.
 
 ## Superpowers in a work session
 

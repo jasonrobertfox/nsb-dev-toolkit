@@ -13,7 +13,7 @@ The values every rule here serves:
 
 These rules hold for every agent: Codex, or Claude without its plugin. They are the toolkit's, and the same under Claude Code and Codex.
 
-- The toolkit is `{{toolkit}}`, from the project's main checkout (the first line of `git worktree list`). Read its `STANDARD.md` first, then `BUILDER.md`, or `ARCHITECT.md` if Jason made you the Architect. Read as text, `${CLAUDE_PLUGIN_ROOT}` is that folder and `${CLAUDE_PLUGIN_DATA}` is the folder the environment variable `DEVKIT_DATA` names where it is set, else `~/.claude/plugins/data/devkit-nsb`; `/devkit:<name>` is its `skills/<name>/SKILL.md`: read it and follow its steps. Its scripts run with `node`.
+- The toolkit is `{{toolkit}}`, from the project's main checkout (the first line of `git worktree list`). Read its `STANDARD.md` first, then `BUILDER.md`. Read as text, `${CLAUDE_PLUGIN_ROOT}` is that folder and `${CLAUDE_PLUGIN_DATA}` is the folder the environment variable `DEVKIT_DATA` names where it is set, else `~/.claude/plugins/data/devkit-nsb`; `/devkit:<name>` is its `skills/<name>/SKILL.md`: read it and follow its steps. Its scripts run with `node`.
 - Your id is your session's; for Codex, `codex-` and its thread id (`CODEX_THREAD_ID`), with `--agent codex` where a script asks.
 - Where a step uses a tool you lack (setting the session's title, starting a session, a question card, a slash command), do the nearest you have, or give Jason what the step would have sent.
 - Only a request to change something starts work, with `/devkit:start-feature`: its issue first, then `feat/<issue>-<few-words>`, `fix/…` or `chore/…` in its own worktree, cut from `origin/develop` (`origin/main` for a patch). Never edit the main checkout.

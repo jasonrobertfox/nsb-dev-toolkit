@@ -81,10 +81,10 @@ test('every item is numbered by its issue, with its status chip, its tick and a 
   assert.match(text, /\*\*Merged:\*\*[^\n]*crossed off/);
 });
 
-test('the page is declared with its capabilities, and the ticks Jason sends are read and started by the Architect', () => {
+test('the page is declared with its capabilities, and each tick Jason sends starts a work session', () => {
   assert.match(text, /declare the capabilities/);
   assert.match(text, /`db_list` on `ticks`/);
-  assert.match(text, /"start #n"[^\n]*\/devkit:architect/);
+  assert.match(text, /work session for each ticked issue[^\n]*\/devkit:start-feature #<n>/);
   assert.match(text, /never for priority/);
 });
 
@@ -98,19 +98,18 @@ test('the open work ends with a proposal for the next release', () => {
   assert.match(text, /\*\*The proposal:\*\* the last group of open work/);
 });
 
-test('the Architect keeps the roadmap through the skill, and the README lists it and its template', () => {
-  assert.match(readFileSync(join(PLUGIN, 'ARCHITECT.md'), 'utf8'), /roadmap page \(`\/devkit:roadmap`\)/);
-  const architect = readFileSync(join(PLUGIN, 'skills', 'architect', 'SKILL.md'), 'utf8').split('\n');
-  assert.match(architect.find((l) => /^2\. The dashboard/.test(l)) ?? '', /`\/devkit:roadmap`/);
+test('the release brings the roadmap page up through the skill, and the README lists it and its template', () => {
+  const release = readFileSync(join(PLUGIN, 'skills', 'release', 'SKILL.md'), 'utf8').split('\n');
+  assert.match(release.find((l) => /^2\. The roadmap page/.test(l)) ?? '', /`\/devkit:roadmap`/);
   const readme = readFileSync(join(REPO, 'README.md'), 'utf8');
   assert.match(readme, /^ +skills\/roadmap\/ /m);
   assert.match(readme, /^ +templates\/roadmap\.html /m);
 });
 
-test('the Architect reconciles the backlog on adoption and roadmap updates and takes groups from area labels', () => {
+test('the backlog is reconciled on adoption and roadmap updates and takes groups from area labels', () => {
   const adopt = readFileSync(join(PLUGIN, 'skills', 'adopt', 'SKILL.md'), 'utf8');
   assert.match(adopt, /backlog[^\n]*\/devkit:roadmap/);
-  assert.match(text, /Architect[^\n]*backlog/i);
+  assert.match(text, /Reconcile the backlog/);
   assert.match(text, /classificationProblems/);
   assert.match(text, /feedback[^\n]*scope/i);
   assert.match(text, /remaining checks[^\n]*pull requests[^\n]*shipped/i);
@@ -119,6 +118,6 @@ test('the Architect reconciles the backlog on adoption and roadmap updates and t
 });
 
 test('a question stops after reading status, before classification or publishing', () => {
-  const readOnly = text.slice(text.indexOf('roadmap.mjs" status'), text.indexOf('The Architect reconciles'));
+  const readOnly = text.slice(text.indexOf('roadmap.mjs" status'), text.indexOf('Reconcile the backlog'));
   assert.match(readOnly, /question[^\n]*read-only[^\n]*stop/i);
 });

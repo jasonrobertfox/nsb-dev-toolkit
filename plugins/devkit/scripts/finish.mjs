@@ -19,7 +19,7 @@
 // - --after-merge, from the main checkout, for a pull request merged outside
 //   its session (on GitHub, say): finds every piece on the board whose pull
 //   request GitHub shows merged and runs its after-steps once (the side panel
-//   and the Architect's start run it).
+//   runs it).
 // A patch is refused: it ships from main (ship.mjs --branch). A project with
 // no develop is refused: refresh.mjs --pr makes it.
 // Usage: node finish.mjs [<pull request number>] --cwd <worktree> --data <dir>

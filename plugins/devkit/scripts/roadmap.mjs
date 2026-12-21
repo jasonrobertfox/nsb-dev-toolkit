@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Where a project's roadmap is: one private artifact page in Jason's Claude
 // account, its address kept in the toolkit's data folder, so no project
-// carries a commit for it. The Architect keeps it, numbered by issue.
+// carries a commit for it. Numbered by issue.
 // `status` gives each open issue's status for the page's chips, from the
 // board, the issues' labels and the open pull requests. `check` reads a page
 // a session wrote from templates/roadmap.html and names every way it has left

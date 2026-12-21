@@ -37,7 +37,7 @@ test('a session that started on an older toolkit is told once, naming both versi
   const said = notice(base(p));
   assert.match(said, /^devkit: the toolkit changed from v0\.11\.1 to v0\.12\.0 since this session started\./);
   assert.match(said, /STANDARD\.md/);
-  assert.match(said, /ARCHITECT\.md/);
+  assert.doesNotMatch(said, /ARCHITECT\.md/);
   assert.match(said, /BUILDER\.md/);
   assert.match(said, /follow them from here on/);
   assert.match(said, /What changed: Releases roll out by themselves\./);

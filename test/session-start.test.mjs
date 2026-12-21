@@ -7,7 +7,6 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startLine } from '../plugins/devkit/hooks/session-start.mjs';
 import { install } from '../plugins/devkit/scripts/git-hook.mjs';
-import { recordArchitect } from '../plugins/devkit/scripts/lib/role.mjs';
 import { claim, workFile } from '../plugins/devkit/scripts/lib/work.mjs';
 import { filledAgentsSection, filledSection } from '../plugins/devkit/scripts/lib/section.mjs';
 import { run } from '../plugins/devkit/scripts/lib/run.mjs';
@@ -21,9 +20,8 @@ const settings = {
   commands: { check: 'npm test', ship: null, patch: null, rollback: null, live: null },
   guard: { commands: [] }, devServer: null,
 };
-const architect = { sessionId: 'arch', title: 'PT Architect · RC v0.2.0', since: '2026-12-17T09:00:00.000Z', agent: 'claude' };
 const installed = { state: 'installed', inWorkTree: false };
-const base = { settings, sessionId: 'abc', isGitHubRepo: true, architect, hook: installed, installCommand: 'node git-hook.mjs install' };
+const base = { settings, sessionId: 'abc', isGitHubRepo: true, hook: installed, installCommand: 'node git-hook.mjs install' };
 
 const MERGES = 'A work session merges its own pull request with finish.mjs; only ship.mjs pushes main.';
 
@@ -51,12 +49,12 @@ test('an invalid settings file: says it has problems and names the first', () =>
   assert.match(text, /Session id: abc/);
 });
 
-test('a project: the acronym, the Architect, and once that a work session merges its own pull request', () => {
+test('a project: the acronym, no Architect, and once that a work session merges its own pull request', () => {
   const text = startLine(base);
-  assert.match(text, /^devkit: Portal \(PT\) is on the toolkit\. The Architect is "PT Architect · RC v0\.2\.0"\.\n/);
+  assert.match(text, /^devkit: Portal \(PT\) is on the toolkit\.\n/);
   assert.equal(text.split(MERGES).length, 2, 'said once');
   assert.match(text, /Session id: abc/);
-  assert.doesNotMatch(text, /release role|release manager|Integrator|managed|basics|ships|git hook|behind|\/devkit:refresh/);
+  assert.doesNotMatch(text, /Architect|release role|release manager|Integrator|managed|basics|ships|git hook|behind|\/devkit:refresh/);
 });
 
 test('a project not current with the toolkit gets one line saying so; a current one nothing', () => {
@@ -70,13 +68,6 @@ test("a checkout whose sections lag develop's is told once that the toolkit's pa
   const lags = startLine({ ...base, sectionsLag: true });
   assert.equal(lags.split('\n').filter((l) => l.startsWith("This checkout's toolkit sections lag")).length, 1);
   assert.doesNotMatch(startLine({ ...base, sectionsLag: true, oldRules: true }), /sections lag/);
-});
-
-test('no Architect recorded, and a session that is the Architect', () => {
-  const none = startLine({ ...base, architect: null });
-  assert.match(none, /No Architect is recorded\./);
-  assert.ok(none.includes(MERGES));
-  assert.match(startLine({ ...base, sessionId: 'arch' }), /This session is the Architect\./);
 });
 
 test('a git hook missing or out of date gets one line with the install command; installed says nothing of it', () => {
@@ -131,7 +122,7 @@ test('every case is seven lines at most', () => {
     { ...base, settings: null },
     { ...base, settings: null, settingsProblems: ['x'] },
     { ...base, openRelease: 'develop, 1 commit not on main yet', hook: { state: 'out of date', inWorkTree: false }, oldRules: true },
-    { ...base, architect: null, openRelease: 'release/v0.1.0' },
+    { ...base, openRelease: 'release/v0.1.0' },
   ];
   const work = [bills, login, bills, login, bills];
   for (const input of cases) assert.ok(lineCount(startLine({ ...input, work })) <= 7, startLine({ ...input, work }));
@@ -355,28 +346,15 @@ function codexStart(dir, home, id, data) {
   }));
 }
 
-test('Codex sees the same Architect and work as Claude even with a separate plugin data folder', () => {
+test('Codex sees the same work as Claude even with a separate plugin data folder', () => {
   const { dir } = gitHubRepo();
   const home = tempDir('devkit home ');
   const shared = join(home, '.claude', 'plugins', 'data', 'devkit-nsb');
-  recordArchitect(shared, 'o/n', { sessionId: 'arch', title: 'Portal Architect', agent: 'claude' });
   claim(shared, 'o/n', { branch: 'feat/12-bills', sessionId: 'other', title: '#12 Bills', issues: [12], paths: [] });
   const text = codexStart(dir, home, 'thread-1');
-  assert.match(text, /The Architect is "Portal Architect"/);
   assert.match(text, /In flight: feat\/12-bills/);
   assert.match(text, /Session id: codex-thread-1\n/);
   assert.equal(text, says(hook(shared, start(dir, 'codex-thread-1'))));
-});
-
-test('Codex uses DEVKIT_DATA for a drill and recognizes its own Architect session', () => {
-  const { dir, data } = gitHubRepo();
-  const home = tempDir('devkit home ');
-  recordArchitect(data, 'o/n', { sessionId: 'codex-thread-2', title: 'Drill Architect', agent: 'codex' });
-  const text = codexStart(dir, home, 'thread-2', data);
-  assert.match(text, /This session is the Architect\./);
-  assert.match(text, /Session id: codex-thread-2\n/);
-  assert.equal(codexStart(dir, home, 'codex-thread-2', data), text);
-  assert.match(says(hook(data, start(dir, 'thread-2'))), /Session id: thread-2\n/);
 });
 
 test('the hook names the work in flight from the board, leaving out its own branch', () => {
@@ -453,21 +431,13 @@ test('a project refreshed onto develop, its main still on the older settings, sa
   assert.doesNotMatch(text, /release\/v0\.2\.0/);
 });
 
-test('the hook: the Architect from its record, and the install line until the git hook is in', () => {
+test('the hook: the project, and the install line until the git hook is in', () => {
   const repo = gitHubRepo({ ...SETTINGS_FILE, project: 'Portal Tools' });
-  recordArchitect(repo.data, 'o/n', { sessionId: 'arch', title: 'PT Architect · RC v0.2.0' });
   const before = says(hook(repo.data, start(repo.dir)));
-  assert.match(before, /^devkit: Portal Tools \(PT\) is on the toolkit\. The Architect is "PT Architect · RC v0\.2\.0"\./);
+  assert.match(before, /^devkit: Portal Tools \(PT\) is on the toolkit\.\n/);
   assert.ok(before.includes(MERGES), before);
   assert.match(before, /The push guard's git hook is not in this clone: node ".+git-hook\.mjs" install --cwd \.\n/);
   install(repo.dir);
   assert.doesNotMatch(says(hook(repo.data, start(repo.dir))), /git hook/);
 });
 
-test('the hook still prints when the Architect\'s file cannot be read', () => {
-  const { dir, data } = gitHubRepo();
-  mkdirSync(join(data, 'roles', 'o__n.json'), { recursive: true });
-  const text = says(hook(data, start(dir)));
-  assert.match(text, /No Architect is recorded/);
-  assert.match(text, /Session id: abc/);
-});

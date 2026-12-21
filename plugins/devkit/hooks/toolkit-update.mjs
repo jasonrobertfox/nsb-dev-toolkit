@@ -101,7 +101,7 @@ export function notice({ dataDir, sessionId, cwd, version, landedAt, transcriptP
   const from = record ? `from v${record.toolkit} ` : '';
   return [
     `devkit: the toolkit changed ${from}to v${version} since this session started.`,
-    `Re-read ${page('STANDARD.md')} and your page (${page('ARCHITECT.md')} as the Architect, ${page('BUILDER.md')} as a work session) now,`,
+    `Re-read ${page('STANDARD.md')} and your page (${page('BUILDER.md')} as a work session) now,`,
     'and follow them from here on; redo nothing already done.',
     changes ? `What changed: ${changes}` : '',
     "Where this checkout's CLAUDE.md or AGENTS.md toolkit section says otherwise, the toolkit's pages win:",

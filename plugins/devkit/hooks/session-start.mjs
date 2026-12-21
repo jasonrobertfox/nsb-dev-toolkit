@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The session-start line: a SessionStart hook that tells a new session where
-// its project stands: not adopted, or on the toolkit with its acronym, its
-// Architect, that a work session merges its own pull request with finish.mjs
+// its project stands: not adopted, or on the toolkit with its acronym, that a
+// work session merges its own pull request with finish.mjs
 // while only ship.mjs pushes main, whether the push guard's git hook is in
 // this clone, the open release and the work in flight on the board.
 // Usage (hook JSON on stdin): node session-start.mjs --data <dir> | --codex
@@ -24,13 +24,11 @@ import { isMain } from '../scripts/lib/main.mjs';
 import { DEVELOP_REF, projectFile, projectSettings, refreshBase } from '../scripts/lib/project.mjs';
 import { sectionOf } from '../scripts/lib/section.mjs';
 import { startRecord } from '../scripts/lib/sessions.mjs';
-import { readArchitect } from '../scripts/lib/role.mjs';
 import { readWork, runningJobs } from '../scripts/lib/work.mjs';
 import { run } from '../scripts/lib/run.mjs';
 import { SETTINGS_FILE, SettingsError } from '../scripts/lib/settings.mjs';
 
 /** @typedef {import('../scripts/lib/settings.mjs').Settings} Settings */
-/** @typedef {import('../scripts/lib/role.mjs').Role} Role */
 
 const ADOPT = '"bring this project up to standard"';
 const IN_FLIGHT_SHOWN = 3;
@@ -70,16 +68,13 @@ function inFlightLine(work, branch) {
 
 /**
  * The lines for a project on the toolkit.
- * @param {{ settings: Settings, architect?: Role | null, sessionId: string,
+ * @param {{ settings: Settings,
  *   hook?: { state: string, inWorkTree: boolean } | null, installCommand?: string }} input
  * @returns {string[]}
  */
-function projectLines({ settings, architect, sessionId, hook, installCommand }) {
-  const who = !architect
-    ? 'No Architect is recorded.'
-    : architect.sessionId === sessionId ? 'This session is the Architect.' : `The Architect is "${architect.title}".`;
+function projectLines({ settings, hook, installCommand }) {
   const lines = [
-    `devkit: ${settings.project} (${settings.acronym}) is on the toolkit. ${who}`,
+    `devkit: ${settings.project} (${settings.acronym}) is on the toolkit.`,
     'A work session merges its own pull request with finish.mjs; only ship.mjs pushes main.',
   ];
   if (hook?.inWorkTree && hook.state !== 'installed') {
@@ -98,18 +93,18 @@ function projectLines({ settings, architect, sessionId, hook, installCommand }) 
  * `openRelease` is what the next release holds: `develop, 3 commits not on main yet` where the
  * project has develop on origin, else a branch such as `release/v0.47.0`.
  * `work` is the board of work in flight; `branch` is this session's own, which it leaves out.
- * `architect` is the Architect's record, `hook` the git hook's state in this clone (null: say
+ * `hook` is the git hook's state in this clone (null: say
  * nothing of it) and `installCommand` the command that installs it.
  * @param {{ settings: Settings | null, sessionId: string,
  *   isGitHubRepo: boolean, openRelease?: string | null, settingsProblems?: string[],
  *   work?: { branch: string, paths: string[], state: string }[], branch?: string | null,
- *   architect?: Role | null, hook?: { state: string, inWorkTree: boolean } | null, installCommand?: string, oldRules?: boolean,
+ *   hook?: { state: string, inWorkTree: boolean } | null, installCommand?: string, oldRules?: boolean,
  *   sectionsLag?: boolean }} input
  *   `oldRules`: refresh would change the project; `sectionsLag`: this checkout's sections differ from origin's develop's
  * @returns {string}
  */
 export function startLine({ settings, sessionId, isGitHubRepo, openRelease, settingsProblems, work, branch,
-  architect, hook, installCommand, oldRules = false, sectionsLag = false }) {
+  hook, installCommand, oldRules = false, sectionsLag = false }) {
   if (!isGitHubRepo) return '';
   const lines = [];
 
@@ -118,7 +113,7 @@ export function startLine({ settings, sessionId, isGitHubRepo, openRelease, sett
   } else if (!settings) {
     lines.push(`devkit: this project is not on the toolkit. To adopt it, say ${ADOPT}.`);
   } else {
-    lines.push(...projectLines({ settings, architect, sessionId, hook, installCommand }));
+    lines.push(...projectLines({ settings, hook, installCommand }));
     if (oldRules) lines.push('This project is on the old toolkit rules: say refresh.');
     else if (sectionsLag) {
       lines.push("This checkout's toolkit sections lag origin/develop's until the project's next release: where they differ, the toolkit's pages win.");
@@ -198,15 +193,6 @@ function headBranch(gitDir) {
   try {
     const match = /^ref: refs\/heads\/(.+)$/m.exec(readFileSync(join(gitDir, 'HEAD'), 'utf8'));
     return match ? match[1].trim() : null;
-  } catch {
-    return null;
-  }
-}
-
-/** The Architect's record, or null when there is none or its file cannot be read. */
-function architectOrNull(data, repo) {
-  try {
-    return readArchitect(data, repo);
   } catch {
     return null;
   }
@@ -298,7 +284,6 @@ async function main(argv) {
     settingsProblems,
     work: settings ? workOrNone(data, settings.repo) : [],
     branch: headBranch(gitDir),
-    architect: settings ? architectOrNull(data, settings.repo) : null,
     hook: settings ? hookOrNull(project) : null,
     installCommand: `node "${gitHook}" install --cwd .`,
     oldRules,

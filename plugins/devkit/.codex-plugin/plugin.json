@@ -10,7 +10,7 @@
   "interface": {
     "displayName": "NSB devkit",
     "shortDescription": "Never Stop Building's way of working",
-    "longDescription": "The rules, skills and scripts for Never Stop Building projects. Codex and Claude Code share the Architect, work board, Git guard and release workflow.",
+    "longDescription": "The rules, skills and scripts for Never Stop Building projects. Codex and Claude Code share the work board, Git guard and release workflow.",
     "developerName": "Never Stop Building",
     "category": "Developer Tools",
     "capabilities": [

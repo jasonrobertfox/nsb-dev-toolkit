@@ -12,7 +12,6 @@ import { worktreesOf } from './lib/lanes.mjs';
 import { isMain } from './lib/main.mjs';
 import { run } from './lib/run.mjs';
 import { readSettings, SETTINGS_FILE, SettingsError, settingsFrom } from './lib/settings.mjs';
-import { readArchitect } from './lib/role.mjs';
 import { readWork, shortTime } from './lib/work.mjs';
 import { homeAsTilde, problemLine, standing } from './standing.mjs';
 
@@ -20,8 +19,6 @@ import { homeAsTilde, problemLine, standing } from './standing.mjs';
 /** @typedef {import('./standing.mjs').Standing} Standing */
 /** @typedef {{ project: string, folder: string, problems: string[] }} Unread */
 /**
- * The project's Architect, as its record says.
- * @typedef {{ sessionId: string, title: string, since: string, agent: string }} Holder
  * A session building a piece, as the project's board says.
  * @typedef {{ branch: string, title: string, sessionId: string, issues: number[], state: string }} Builder
  */
@@ -208,23 +205,6 @@ const whyAndWhere = (n) => (n.session ? `${n.why}, in ${n.session}` : n.why);
  * @returns {Dashboard}
  */
 /**
- * A project's Architect, from its record in the data folder, or null. Reads
- * only. A record that cannot be read adds a problem line.
- * @param {string | undefined} data
- * @param {{ repo?: string, problems: string[] }} project
- * @returns {Holder | null}
- */
-export function architectOf(data, project) {
-  if (!data || !project.repo) return null;
-  try {
-    return readArchitect(data, project.repo);
-  } catch (err) {
-    project.problems.push(problemLine("could not read the Architect's record", err));
-    return null;
-  }
-}
-
-/**
  * Every session on a project's board, in board order, by its title. Reads
  * only. A board that cannot be read is already a problem line of the standing.
  * @param {string | undefined} data
@@ -262,7 +242,6 @@ export function dashboard({ root, data }, exec, now = new Date()) {
     }
     for (const other of also.get(folder) ?? []) project.problems.push(`also found in ${other}`);
     // Who the project's sessions are, for a reader that names them, such as the side panel.
-    project.architect = architectOf(data, project);
     project.builders = buildersOf(data, project);
     return project;
   });

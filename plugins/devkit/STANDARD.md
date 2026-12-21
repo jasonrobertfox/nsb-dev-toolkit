@@ -1,6 +1,6 @@
 # The devkit standard
 
-All sessions use this standard. Work sessions also read `BUILDER.md`. The Architect reads `ARCHITECT.md`. Each rule appears once, with shared sections in `CLAUDE.md` and `AGENTS.md`. Skills give steps. In files, `${CLAUDE_PLUGIN_ROOT}` means this folder and `${CLAUDE_PLUGIN_DATA}` the skill's `--data` folder.
+All sessions use this standard. Work sessions also read `BUILDER.md`. Each rule appears once, with shared sections in `CLAUDE.md` and `AGENTS.md`. Skills give steps. In files, `${CLAUDE_PLUGIN_ROOT}` means this folder and `${CLAUDE_PLUGIN_DATA}` the skill's `--data` folder.
 
 ## Values
 
@@ -16,8 +16,8 @@ Every rule serves one of these; one that serves none goes.
 
 ## Sessions
 
-- Two kinds: work sessions, each making one change Jason asked for, and the Architect, one standing session he starts when he wants it. There is no release role.
-- Before changes, read the start line for the Architect, open release, work in flight, session id and any old toolkit rules.
+- A work session makes one change Jason asked for. A release is run by any session he tells to, with `/devkit:release`: there is no standing session and no release role.
+- Before changes, read the start line for the open release, work in flight, session id and any old toolkit rules.
 - Work needs Jason's word but no prior milestone. Only a request to change something starts it. Questions, exploration and discussion get answers only, no issue, branch, claim or document. Write brainstorming's design and plan only on a work session's branch. Each session talks to Jason in its own chat, never reporting to another.
 - Where Superpowers and these pages differ, these pages win.
 - Use Claude Code's own tools first: app sessions and worktrees, the pull-request tools, `/code-review`, `/security-review`, the archive after a merge. The toolkit keeps only what they lack: the push guard, the board, the merge's checks, the release and the ship.
@@ -53,7 +53,7 @@ Every rule serves one of these; one that serves none goes.
 
 ## Merging and shipping
 
-- Jason merges a pull request with the "Merge it" button its session offers, or his "merge it": `finish.mjs` merges it and runs the after-steps. One merged elsewhere gets them from `finish.mjs --after-merge`, run by the side panel and the Architect's start. Nothing else merges but `refresh.mjs`, on his yes to the refresh.
+- Jason merges a pull request with the "Merge it" button its session offers, or his "merge it": `finish.mjs` merges it and runs the after-steps. One merged elsewhere gets them from `finish.mjs --after-merge`, run by the side panel. Nothing else merges but `refresh.mjs`, on his yes to the refresh.
 - A release starts only on Jason's "release", never because a milestone filled. Only `scripts/ship.mjs` pushes `main`, on his yes, and only on code that passed the whole check.
 - The guard is git's: the `pre-push` hook (`scripts/git-hook.mjs`) refuses a push of `main`, `develop` or `production`, and a piece's branch pushed outside `/devkit:hand-over`, for any agent. A raw `gh pr merge` and an edit in the main checkout are rules, not blocked. It guards against mistakes, not a lock: never set `DEVKIT_PUSH` by hand, and never `git push --no-verify`.
 
