@@ -84,7 +84,7 @@ test('every item is numbered by its issue, with its status chip, its tick and a 
 test('the page is declared with its capabilities, and each tick Jason sends starts a work session', () => {
   assert.match(text, /declare the capabilities/);
   assert.match(text, /`db_list` on `ticks`/);
-  assert.match(text, /work session for each ticked issue[^\n]*\/devkit:start-feature #<n>/);
+  assert.match(text, /work session for each ticked issue[^\n]*titled `<ACRONYM> #<n> · <few words>`/);
   assert.match(text, /never for priority/);
 });
 
@@ -106,9 +106,7 @@ test('the release brings the roadmap page up through the skill, and the README l
   assert.match(readme, /^ +templates\/roadmap\.html /m);
 });
 
-test('the backlog is reconciled on adoption and roadmap updates and takes groups from area labels', () => {
-  const adopt = readFileSync(join(PLUGIN, 'skills', 'adopt', 'SKILL.md'), 'utf8');
-  assert.match(adopt, /backlog[^\n]*\/devkit:roadmap/);
+test('the backlog is reconciled on roadmap updates and takes groups from area labels', () => {
   assert.match(text, /Reconcile the backlog/);
   assert.match(text, /classificationProblems/);
   assert.match(text, /feedback[^\n]*scope/i);

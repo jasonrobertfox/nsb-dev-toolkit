@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { ship } from '../plugins/devkit/scripts/ship.mjs';
 import { setState } from '../plugins/devkit/scripts/lib/work.mjs';
 import { run } from '../plugins/devkit/scripts/lib/run.mjs';
-import { install } from '../plugins/devkit/scripts/git-hook.mjs';
 import { asToolkitPush } from '../plugins/devkit/scripts/lib/protected-push.mjs';
 import { ghFake, piece } from './helpers.mjs';
 import { originFile, originRef, releaseReady, shell } from './ship-helpers.mjs';
@@ -53,7 +52,6 @@ test('a patch runs commands.patch where the project names one, else commands.shi
 
 test('a patch runs commands.patch, and its merge back into develop, carrying DEVKIT_PUSH', () => {
   const p = releaseReady({ extra: { commands: { check: 'npm test', ship: 'npm run ship', patch: 'npm run patch' } } });
-  install(p.dir);
   const fix = piece(p, 'fix/20-typo', { base: 'main', issues: [20] });
   run('git', ['push', '-q', '-u', 'origin', 'fix/20-typo'], { cwd: fix.tree, ...asToolkitPush('hand-over.mjs') });
   setState(p.data, 'o/n', 'fix/20-typo', 'handed-over');

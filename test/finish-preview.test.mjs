@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterLines, afterMerge, finish } from '../plugins/devkit/scripts/finish.mjs';
+import { afterLines, afterMerge } from '../plugins/devkit/scripts/finish.mjs';
 import { readWork } from '../plugins/devkit/scripts/lib/work.mjs';
 import { run } from '../plugins/devkit/scripts/lib/run.mjs';
 import { project } from './helpers.mjs';
-import { SCRIPT, github, handed, liveProject, originHas } from './finish-helpers.mjs';
+import { SCRIPT, handed, liveProject, mergedByApp, originHas } from './finish-helpers.mjs';
 
 // The dev preview, after the merge
 
@@ -39,7 +39,7 @@ function previewProject(when = ['server/', 'package-lock.json'], { ok = true } =
 test('a merge that changes a file under livePreview.when restarts the dev preview in the live folder, and says so', () => {
   const p = previewProject();
   const w = handed(p, 'feat/12-bills', { issues: [12], files: { 'server/api.mjs': 'export {};\n' } });
-  const done = finish(w.tree, p.data, { exec: github(p, 'feat/12-bills'), runShell: p.runShell });
+  const done = afterMerge(p.dir, p.data, { exec: mergedByApp(p, ['feat/12-bills']), runShell: p.runShell }).merged[0];
   assert.equal(done.live.moved, true);
   assert.deepEqual(p.ran, [{ command: RESTART, cwd: p.live }]);
   assert.deepEqual(done.preview, { command: RESTART, restarted: true });
@@ -49,21 +49,21 @@ test('a merge that changes a file under livePreview.when restarts the dev previe
 test('a merge that changes nothing under livePreview.when, or a project with no livePreview, restarts nothing', () => {
   const p = previewProject();
   const w = handed(p, 'feat/12-bills', { issues: [12], files: { 'docs/notes.md': 'notes\n' } });
-  const done = finish(w.tree, p.data, { exec: github(p, 'feat/12-bills'), runShell: p.runShell });
+  const done = afterMerge(p.dir, p.data, { exec: mergedByApp(p, ['feat/12-bills']), runShell: p.runShell }).merged[0];
   assert.deepEqual(p.ran, []);
   assert.equal(done.preview, null);
 
   const plain = liveProject();
   const ran = [];
   const v = handed(plain, 'feat/12-bills', { issues: [12], files: { 'server/api.mjs': 'x\n' } });
-  assert.equal(finish(v.tree, plain.data, { exec: github(plain, 'feat/12-bills'), runShell: (c) => ran.push(c) }).preview, null);
+  assert.equal(afterMerge(plain.dir, plain.data, { exec: mergedByApp(plain, ['feat/12-bills']), runShell: (c) => ran.push(c) }).merged[0].preview, null);
   assert.deepEqual(ran, []);
 });
 
 test('a restart that fails is a problem line, never an error; a live folder left as it is is not restarted', () => {
   const p = previewProject(['package-lock.json'], { ok: false });
   const w = handed(p, 'feat/12-bills', { issues: [12], files: { 'package-lock.json': '{}\n' } });
-  const done = finish(w.tree, p.data, { exec: github(p, 'feat/12-bills'), runShell: p.runShell });
+  const done = afterMerge(p.dir, p.data, { exec: mergedByApp(p, ['feat/12-bills']), runShell: p.runShell }).merged[0];
   assert.deepEqual(done.preview, { command: RESTART, restarted: false });
   assert.ok(done.problems.some((x) => x === `the dev preview did not restart with ${RESTART} (exit 1): restart it by hand in ${p.live}`), done.problems.join('\n'));
   assert.deepEqual(readWork(p.data, 'o/n'), []);
@@ -71,7 +71,7 @@ test('a restart that fails is a problem line, never an error; a live folder left
   const left = previewProject();
   writeFileSync(join(left.live, 'finished.txt'), 'changed by hand\n');
   const v = handed(left, 'feat/12-bills', { issues: [12], files: { 'server/api.mjs': 'x\n' } });
-  const kept = finish(v.tree, left.data, { exec: github(left, 'feat/12-bills'), runShell: left.runShell });
+  const kept = afterMerge(left.dir, left.data, { exec: mergedByApp(left, ['feat/12-bills']), runShell: left.runShell }).merged[0];
   assert.equal(kept.live.moved, false);
   assert.deepEqual(left.ran, []);
   assert.equal(kept.preview, null);
@@ -90,7 +90,7 @@ const HELD = 'The dev preview is not restarted: liveFolder or livePreview in .cl
 test('a merge that changes livePreview runs nothing it names, nor the old command, and says so', () => {
   const p = previewProject();
   const w = handed(p, 'feat/12-bills', { issues: [12], files: { 'server/api.mjs': 'x\n', ...settingsWith(p, 'calc.exe') } });
-  const done = finish(w.tree, p.data, { exec: github(p, 'feat/12-bills'), runShell: p.runShell });
+  const done = afterMerge(p.dir, p.data, { exec: mergedByApp(p, ['feat/12-bills']), runShell: p.runShell }).merged[0];
   assert.equal(done.live.moved, true);
   assert.deepEqual(p.ran, []);
   assert.deepEqual(done.preview, { command: RESTART, restarted: false, held: true });
@@ -104,33 +104,6 @@ test('a merge that changes livePreview runs nothing it names, nor the old comman
  * answer gh as GitHub would then: its pull request #7 merged, its files the
  * branch's. `open` lists branches whose pull request is still open.
  */
-function mergedByApp(p, branches, { open = [], fail = [] } = {}) {
-  const git = (...a) => run('git', a, { cwd: p.bare });
-  const prs = branches.map((branch, i) => {
-    const head = git('rev-parse', `refs/heads/${branch}`);
-    const files = git('diff', '--name-only', `refs/heads/develop...${head}`).split(/\r?\n/).filter(Boolean);
-    const merge = git('commit-tree', git('rev-parse', `${head}^{tree}`), '-p', 'refs/heads/develop', '-p', head, '-m', `Merge pull request #${7 + i}`);
-    git('update-ref', 'refs/heads/develop', merge);
-    return { number: 7 + i, title: `The work on ${branch}`, url: `https://github.com/o/n/pull/${7 + i}`, headRefName: branch, baseRefName: 'develop',
-      body: `Reports: #${/\/(\d+)-/.exec(branch)[1]}\n`, files: files.map((path) => ({ path })) };
-  });
-  const calls = [];
-  const exec = (cmd, args, opts) => {
-    if (cmd !== 'gh') return run(cmd, args, opts);
-    const key = `gh ${args.join(' ')}`;
-    calls.push(key);
-    if (fail.some((f) => key.startsWith(f))) throw new Error(`${key.split(' --')[0]} failed`);
-    if (args[0] === 'pr' && args[1] === 'list') {
-      const state = args[args.indexOf('--state') + 1];
-      if (state === 'merged') return JSON.stringify(prs.map(({ files, ...pr }) => pr));
-      return JSON.stringify(open.map((headRefName) => ({ number: 20, headRefName })));
-    }
-    if (args[0] === 'pr' && args[1] === 'view') return JSON.stringify({ files: prs.find((pr) => String(pr.number) === args[2]).files });
-    return '';
-  };
-  exec.calls = calls;
-  return exec;
-}
 
 test('--after-merge runs the after-steps once for each piece the app merged: labels, board, live folder, branch on GitHub', () => {
   const p = liveProject();
@@ -215,5 +188,5 @@ test('the command line: --after-merge from the main checkout says what it did, o
   assert.match(cli.stdout, /No pull request merged since the last run\./);
   const both = spawnSync(process.execPath, [SCRIPT, '7', '--after-merge', '--cwd', p.dir, '--data', p.data], { encoding: 'utf8' });
   assert.equal(both.status, 1);
-  assert.match(both.stderr, /--after-merge takes no pull request/);
+  assert.match(both.stderr, /"7" is not an option: finish.mjs runs only --after-merge/);
 });

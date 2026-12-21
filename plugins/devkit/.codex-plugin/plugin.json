@@ -6,11 +6,10 @@
     "name": "Never Stop Building"
   },
   "skills": "./skills/",
-  "hooks": "./hooks/codex.json",
   "interface": {
     "displayName": "NSB devkit",
     "shortDescription": "Never Stop Building's way of working",
-    "longDescription": "The rules, skills and scripts for Never Stop Building projects. Codex and Claude Code share the work board, Git guard and release workflow.",
+    "longDescription": "The skills and scripts for Never Stop Building projects: the release, the roadmap page and how to ask Jason. Codex and Claude Code share them.",
     "developerName": "Never Stop Building",
     "category": "Developer Tools",
     "capabilities": [

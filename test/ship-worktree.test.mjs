@@ -5,7 +5,6 @@ import { dirname, join } from 'node:path';
 import { ship } from '../plugins/devkit/scripts/ship.mjs';
 import { readWork, setState } from '../plugins/devkit/scripts/lib/work.mjs';
 import { run } from '../plugins/devkit/scripts/lib/run.mjs';
-import { install } from '../plugins/devkit/scripts/git-hook.mjs';
 import { asToolkitPush } from '../plugins/devkit/scripts/lib/protected-push.mjs';
 import { ghFake, piece } from './helpers.mjs';
 import { originFile, originRef, patchReady, releaseReady, shell } from './ship-helpers.mjs';
@@ -90,7 +89,6 @@ test('patch notes and cleanup stay with the committed repository when main names
 
 test('a release ships from the release checkout, on no branch, and a patch merges back into develop there', () => {
   const p = releaseReady();
-  install(p.dir);
   const done = ship(p.dir, p.data, { exec: ghFake(), runShell: shell(), runCheck: shell() });
   const release = join(p.dir, '.claude', 'worktrees', 'release');
   assert.throws(() => run('git', ['symbolic-ref', '-q', 'HEAD'], { cwd: release }), 'the release checkout holds no branch');

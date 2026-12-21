@@ -1,6 +1,5 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { check } from '../plugins/devkit/scripts/check.mjs';
 import { develop } from '../plugins/devkit/scripts/develop.mjs';
 import { setState } from '../plugins/devkit/scripts/lib/work.mjs';
 import { run } from '../plugins/devkit/scripts/lib/run.mjs';
@@ -63,7 +62,6 @@ const versionedProject = gitFixture((extra) => {
 export function releaseReady({ extra = {} } = {}) {
   const p = versionedProject(extra);
   const tree = develop(p.dir).worktree;
-  check(tree, { dataDir: p.data, runCommand: () => ({ ok: true }) });
   return { ...p, tree };
 }
 
