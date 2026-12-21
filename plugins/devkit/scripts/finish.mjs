@@ -16,14 +16,15 @@
 // Usage: node finish.mjs --after-merge --cwd <main checkout> --data <dir>
 
 import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { dirname, isAbsolute, resolve } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { cleanup, planCleanup } from './cleanup.mjs';
 import { setStatus } from './labels.mjs';
 import { isMain } from './lib/main.mjs';
 import { answeredIssues } from './lib/own-issue.mjs';
 import { projectFile, projectSettings } from './lib/project.mjs';
 import { asToolkitPush } from './lib/protected-push.mjs';
+import { roleFile } from './lib/role.mjs';
 import { run } from './lib/run.mjs';
 import { SETTINGS_FILE, settingsFrom } from './lib/settings.mjs';
 import { drop, readWork } from './lib/work.mjs';
@@ -224,33 +225,80 @@ function afterSteps(top, dataDir, { settings, before, branch, issues, changed, e
   return { live, preview, problems };
 }
 
-/**
- * The board's pieces whose pull request into develop GitHub shows merged
- * since the piece was claimed: merged outside its session, waiting on
- * the after-steps. A patch is left: ship.mjs --branch ships and sweeps it.
- * Throws when GitHub cannot be read.
- * @param {string} repo
- * @param {import('./lib/work.mjs').Entry[]} entries  the board's
- * @param {{ main: string, develop?: string | null }} names  the project's branches
- * @param {Exec} [exec]
- * @returns {{ entry: import('./lib/work.mjs').Entry, pr: { number: number, title: string, url: string, body: string } }[]}
- */
-export function mergedPieces(repo, entries, names, exec = run) {
-  const waiting = entries.filter((e) => e.base !== names.main);
-  if (!waiting.length || !names.develop) return [];
-  const prs = JSON.parse(exec('gh', ['pr', 'list', '--repo', repo, '--state', 'merged', '--limit', '100',
-    '--json', 'number,title,url,headRefName,baseRefName,body,mergedAt']) || '[]');
-  return waiting.flatMap((entry) => {
-    const pr = prs.find((x) => x.headRefName === entry.branch && x.baseRefName === names.develop
-      && !(entry.since && x.mergedAt && x.mergedAt < entry.since));
-    return pr ? [{ entry, pr: { number: pr.number, title: pr.title, url: pr.url, body: pr.body ?? '' } }] : [];
-  });
+/** Where the after-merge keeps, per repo, the latest merge it has seen. */
+export function markFile(dataDir, repo) {
+  return join(dataDir, 'after-merge', basename(roleFile(dataDir, repo)));
+}
+
+function readMark(dataDir, repo) {
+  try {
+    return JSON.parse(readFileSync(markFile(dataDir, repo), 'utf8')).since ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function writeMark(dataDir, repo, since) {
+  const file = markFile(dataDir, repo);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, `${JSON.stringify({ since })}\n`);
 }
 
 /**
- * The after-steps for every piece merged outside its session, run from
- * the main checkout: once each, since each step takes the piece off the
- * board, so a second run does nothing.
+ * The pull requests merged into develop that wait on their after-steps: each
+ * board piece's, and any other merged since the mark (the latest merge an
+ * earlier run saw). With no mark yet, only the board's: the first run marks
+ * where it starts and replays no older merge. A patch is left: ship.mjs
+ * --branch ships and sweeps it. Throws when GitHub cannot be read.
+ * @param {string} repo
+ * @param {import('./lib/work.mjs').Entry[]} entries  the board's
+ * @param {{ main: string, develop?: string | null }} names  the project's branches
+ * @param {string | null} since  the mark
+ * @param {Exec} [exec]
+ * @returns {{ pieces: { entry: import('./lib/work.mjs').Entry | null, branch: string, pr: { number: number, title: string, url: string, body: string } }[], latest: string | null }}
+ */
+export function mergedPieces(repo, entries, names, since, exec = run) {
+  if (!names.develop) return { pieces: [], latest: since };
+  const prs = JSON.parse(exec('gh', ['pr', 'list', '--repo', repo, '--state', 'merged', '--base', names.develop, '--limit', '100',
+    '--json', 'number,title,url,headRefName,baseRefName,body,mergedAt']) || '[]').filter((x) => x.baseRefName === names.develop);
+  const short = (pr) => ({ number: pr.number, title: pr.title, url: pr.url, body: pr.body ?? '' });
+  const onBoard = entries.filter((e) => e.base !== names.main);
+  const pieces = onBoard.flatMap((entry) => {
+    const pr = prs.find((x) => x.headRefName === entry.branch && !(entry.since && x.mergedAt && x.mergedAt < entry.since));
+    return pr ? [{ entry, branch: entry.branch, pr: short(pr) }] : [];
+  });
+  const boardBranches = new Set(entries.map((e) => e.branch));
+  if (since) {
+    for (const pr of prs) {
+      if (!boardBranches.has(pr.headRefName) && pr.mergedAt && pr.mergedAt > since) pieces.push({ entry: null, branch: pr.headRefName, pr: short(pr) });
+    }
+  }
+  const seen = prs.map((x) => x.mergedAt).filter(Boolean).sort();
+  const latest = [since, seen.at(-1)].filter(Boolean).sort().at(-1) ?? new Date().toISOString();
+  return { pieces, latest };
+}
+
+/**
+ * The pull requests merged into develop waiting on their after-steps, for a
+ * reader such as standing.mjs. It moves no mark, except to start one where
+ * there is none, so the after-steps pick up every merge from here on.
+ * @param {string} dataDir
+ * @param {string} repo
+ * @param {import('./lib/work.mjs').Entry[]} entries
+ * @param {{ main: string, develop?: string | null }} names
+ * @param {Exec} [exec]
+ */
+export function waitingMerges(dataDir, repo, entries, names, exec = run) {
+  const since = readMark(dataDir, repo);
+  const found = mergedPieces(repo, entries, names, since, exec);
+  if (!since && names.develop) writeMark(dataDir, repo, found.latest);
+  return found.pieces;
+}
+
+/**
+ * The after-steps for every pull request merged into develop, run from the
+ * main checkout: once each, since each takes its piece off the board and
+ * moves the mark, so a second run does nothing.
  * @param {string} projectDir  any folder of the project; its main checkout is used
  * @param {string} dataDir
  * @param {{ exec?: Exec, runShell?: Runner }} [opts]
@@ -265,13 +313,15 @@ export function afterMerge(projectDir, dataDir, { exec = run, runShell = shellRu
   if (!names.develop) throw new Error('this project has no develop branch');
   let pieces;
   try {
-    pieces = mergedPieces(repo, readWork(dataDir, repo), names, exec);
+    const found = mergedPieces(repo, readWork(dataDir, repo), names, readMark(dataDir, repo), exec);
+    pieces = found.pieces;
+    writeMark(dataDir, repo, found.latest);
   } catch (err) {
     return { merged: [], problems: [`could not read the merged pull requests of ${repo}, so nothing was done: ${err.message.split('\n')[0]}`] };
   }
   // Read once, before the first piece moves the live folder: a change any merge made holds the restart for all.
   const before = previewSettings(top, settings.liveFolder);
-  const merged = pieces.map(({ entry, pr }) => {
+  const merged = pieces.map(({ entry, branch, pr }) => {
     const own = [];
     let changed = [];
     try {
@@ -279,9 +329,9 @@ export function afterMerge(projectDir, dataDir, { exec = run, runShell = shellRu
     } catch (err) {
       own.push(`could not read the files #${pr.number} changed, so the dev preview is not restarted for it: ${err.message.split('\n')[0]}`);
     }
-    const issues = [...new Set([...answeredIssues(entry.branch, entry), ...reportedIssues(pr.body)])].sort((a, b) => a - b);
-    const steps = afterSteps(top, dataDir, { settings, before, branch: entry.branch, issues, changed, exec, runShell });
-    return { branch: entry.branch, pullRequest: { number: pr.number, title: pr.title, url: pr.url }, issues,
+    const issues = [...new Set([...answeredIssues(branch, entry), ...reportedIssues(pr.body)])].sort((a, b) => a - b);
+    const steps = afterSteps(top, dataDir, { settings, before, branch, issues, changed, exec, runShell });
+    return { branch, pullRequest: { number: pr.number, title: pr.title, url: pr.url }, issues,
       live: steps.live, preview: steps.preview, problems: [...own, ...steps.problems] };
   });
   return { merged, problems: [] };

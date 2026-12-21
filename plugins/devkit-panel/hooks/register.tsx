@@ -132,12 +132,13 @@ const github = (value: unknown) =>
   typeof value === 'string' && value.startsWith('https://github.com/') ? value : null
 
 /**
- * A role's or a builder's title without the project's acronym, which the
- * project's name above it already says: "Devkit Builder #35 · side panel" as
- * "Builder #35 · side panel". Any other title as it is.
+ * A session's title without the project's acronym, which the project's name
+ * above it already says: "Devkit #35 · side panel" as "#35 · side panel", and
+ * an older "Devkit Builder #35 · side panel" as "Builder #35 · side panel".
+ * Any other title as it is.
  */
 function shortTitle(title: string) {
-  const found = /^\S+ ((?:Architect|Builder)\b.*)$/.exec(title)
+  const found = /^\S+ ((?:Architect|Builder)\b.*|#\d+ · .*)$/.exec(title)
 
   return found?.[1] ?? title
 }

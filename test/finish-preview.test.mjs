@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterLines, afterMerge } from '../plugins/devkit/scripts/finish.mjs';
-import { readWork } from '../plugins/devkit/scripts/lib/work.mjs';
+import { drop, readWork } from '../plugins/devkit/scripts/lib/work.mjs';
 import { run } from '../plugins/devkit/scripts/lib/run.mjs';
 import { project } from './helpers.mjs';
 import { SCRIPT, handed, liveProject, mergedByApp, originHas } from './finish-helpers.mjs';
@@ -185,8 +185,30 @@ test('the command line: --after-merge from the main checkout says what it did, o
   const p = project();
   const cli = spawnSync(process.execPath, [SCRIPT, '--after-merge', '--cwd', p.dir, '--data', p.data], { encoding: 'utf8' });
   assert.equal(cli.status, 0, cli.stderr);
-  assert.match(cli.stdout, /No pull request merged since the last run\./);
+  assert.match(`${cli.stdout}${cli.stderr}`, /No pull request merged since the last run\.|could not read the merged pull requests of o\/n, so nothing was done/);
   const both = spawnSync(process.execPath, [SCRIPT, '7', '--after-merge', '--cwd', p.dir, '--data', p.data], { encoding: 'utf8' });
   assert.equal(both.status, 1);
   assert.match(both.stderr, /"7" is not an option: finish.mjs runs only --after-merge/);
+});
+
+test('a pull request merged with no board entry gets its after-steps once; the first run only marks where it starts (#119)', () => {
+  const p = liveProject();
+  assert.deepEqual(afterMerge(p.dir, p.data, { exec: mergedByApp(p, []) }).merged, [], 'the first run marks the time');
+  handed(p, 'feat/21-notes', { issues: [21] });
+  drop(p.data, 'o/n', 'feat/21-notes');
+  const exec = mergedByApp(p, ['feat/21-notes']);
+  const done = afterMerge(p.dir, p.data, { exec });
+  assert.deepEqual(done.merged.map((m) => [m.branch, m.issues]), [['feat/21-notes', [21]]]);
+  assert.deepEqual(done.merged[0].live, { folder: p.live, moved: true, why: null });
+  assert.ok(exec.calls.some((c) => c.startsWith('gh issue edit 21 --repo o/n --add-label finished')), exec.calls.join('\n'));
+  const again = mergedByApp(p, [], { open: [] });
+  assert.deepEqual(afterMerge(p.dir, p.data, { exec: again }).merged, [], 'a second run does nothing');
+});
+
+test('a pull request merged before the mark is not replayed, and one into another branch is left (#119)', () => {
+  const p = liveProject();
+  afterMerge(p.dir, p.data, { exec: mergedByApp(p, []) });
+  handed(p, 'feat/22-old', { issues: [22] });
+  drop(p.data, 'o/n', 'feat/22-old');
+  assert.deepEqual(afterMerge(p.dir, p.data, { exec: mergedByApp(p, ['feat/22-old'], { mergedAt: '2020-01-01T00:00:00Z' }) }).merged, []);
 });

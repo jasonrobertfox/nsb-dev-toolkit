@@ -11,7 +11,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { mergedPieces } from './finish.mjs';
+import { waitingMerges } from './finish.mjs';
 import { readLanes, worktreesOf } from './lib/lanes.mjs';
 import { isMain } from './lib/main.mjs';
 import { run } from './lib/run.mjs';
@@ -303,11 +303,11 @@ export function standing(projectDir, exec, now = new Date(), { dataDir, settings
     items.find((item) => item.number === lead).work = work;
   }
 
-  // The pieces merged outside their session, whose after-steps finish.mjs --after-merge runs.
+  // The pull requests merged into develop, whose after-steps finish.mjs --after-merge runs.
   let afterMerge = [];
   try {
     const names = { main: settings.branches?.main ?? 'main', develop: settings.branches?.develop ?? null };
-    afterMerge = mergedPieces(settings.repo, entries, names, exec).map(({ entry, pr }) => ({ branch: entry.branch, pullRequest: pr.number }));
+    afterMerge = waitingMerges(dataDir, settings.repo, entries, names, exec).map(({ branch, pr }) => ({ branch, pullRequest: pr.number }));
   } catch (err) {
     problems.push(problemLine('could not read the merged pull requests', err));
   }

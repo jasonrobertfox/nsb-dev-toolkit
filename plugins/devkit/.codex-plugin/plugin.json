@@ -6,6 +6,7 @@
     "name": "Never Stop Building"
   },
   "skills": "./skills/",
+  "hooks": "./hooks/codex.json",
   "interface": {
     "displayName": "NSB devkit",
     "shortDescription": "Never Stop Building's way of working",

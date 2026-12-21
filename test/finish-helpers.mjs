@@ -32,14 +32,14 @@ export const onDevelop = (p, file) => {
   }
 };
 
-export function mergedByApp(p, branches, { open = [], fail = [] } = {}) {
+export function mergedByApp(p, branches, { open = [], fail = [], mergedAt = new Date(Date.now() + 5).toISOString() } = {}) {
   const git = (...a) => run('git', a, { cwd: p.bare });
   const prs = branches.map((branch, i) => {
     const head = git('rev-parse', `refs/heads/${branch}`);
     const files = git('diff', '--name-only', `refs/heads/develop...${head}`).split(/\r?\n/).filter(Boolean);
     const merge = git('commit-tree', git('rev-parse', `${head}^{tree}`), '-p', 'refs/heads/develop', '-p', head, '-m', `Merge pull request #${7 + i}`);
     git('update-ref', 'refs/heads/develop', merge);
-    return { number: 7 + i, title: `The work on ${branch}`, url: `https://github.com/o/n/pull/${7 + i}`, headRefName: branch, baseRefName: 'develop',
+    return { number: 7 + i, title: `The work on ${branch}`, url: `https://github.com/o/n/pull/${7 + i}`, headRefName: branch, baseRefName: 'develop', mergedAt,
       body: `Reports: #${/\/(\d+)-/.exec(branch)[1]}\n`, files: files.map((path) => ({ path })) };
   });
   const calls = [];

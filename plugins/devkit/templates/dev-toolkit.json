@@ -2,7 +2,6 @@
   "project": "Example Project",
   "repo": "owner/example-project",
   "acronym": "EP",
-  "builders": 3,
   "liveFolder": null,
   "keepEfforts": [],
   "branches": { "main": "main", "develop": "develop", "production": null },

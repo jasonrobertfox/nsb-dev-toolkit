@@ -16,6 +16,8 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
       .claude-plugin/plugin.json        the plugin's name and version
       .codex-plugin/plugin.json         the same plugin for Codex: its skills folder, and the version ship.mjs keeps with Claude's
       config.json                       the owner and the projects folder
+      hooks/codex.json                  Codex startup; Claude Code loads no hook
+      hooks/codex-start.mjs             the line a Codex session starts with: project, session id, open release, work in flight
       scripts/cleanup.mjs               sweeps a finished piece's worktree and branches, for finish.mjs and a patch
       scripts/dashboard.mjs             every project's standing, which the side panel shows
       scripts/decisions.mjs             builds a page of decisions from a session's decisions file and templates/decisions.html
@@ -102,4 +104,4 @@ The same skills, for Codex: the marketplace `nsb` in `.agents/plugins/marketplac
 
 Codex keeps a copy of the plugin by version (`plugins/cache/nsb/devkit/<version>` in its home), which does not follow the clone. After each toolkit release, `codex plugin add devkit@nsb` again brings it up; `codex plugin marketplace upgrade` is only for marketplaces in git.
 
-
+Review and trust the plugin's start hook in Codex after installation or a hook change. It reads the board from `DEVKIT_DATA` if set, otherwise from `~/.claude/plugins/data/devkit-nsb`.

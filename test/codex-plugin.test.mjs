@@ -22,10 +22,13 @@ test("the Codex manifest names devkit, points at the skills and carries the Clau
   assert.equal(codex.interface?.category, 'Developer Tools');
 });
 
-test('Codex registers no hook, and the Claude plugin none either: no start line, no guard, no reply judge (#119)', () => {
+test('Codex registers just its own start line, and the Claude plugin no hook at all: no guard, no reply judge (#119)', () => {
   const manifest = json(join(PLUGIN, '.codex-plugin', 'plugin.json'));
-  assert.equal('hooks' in manifest, false);
-  assert.equal(existsSync(join(PLUGIN, 'hooks')), false);
+  assert.equal(manifest.hooks, './hooks/codex.json', 'Codex must explicitly select its own hook file');
+  const { hooks } = json(join(PLUGIN, manifest.hooks));
+  assert.deepEqual(Object.keys(hooks), ['SessionStart']);
+  assert.equal(hooks.SessionStart[0].hooks[0].command, 'node "${PLUGIN_ROOT}/hooks/codex-start.mjs"');
+  assert.equal(existsSync(join(PLUGIN, 'hooks', 'hooks.json')), false, 'Claude Code loads no hook');
 });
 
 test('every skill Codex loads has a SKILL.md naming itself, with a description', () => {
