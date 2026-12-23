@@ -15,6 +15,7 @@ test('a section is filled for the project, with no blank left', () => {
     assert.ok(text.startsWith(SECTION_START) && text.trimEnd().endsWith(SECTION_END), file);
     assert.doesNotMatch(text, /\{\{/, file);
     assert.match(text, /`npm test`/, file);
+    assert.match(text, /only the tests for what you changed\. The whole suite, `npm test`, runs once, before a production release/, file);
   }
   assert.match(filledSection('CLAUDE.md', settings), /`PT #<issue> · <few words>`/);
 });
