@@ -193,9 +193,9 @@ export function claimPiece(p, branch, { issues = [12], base = 'develop', tree })
   claim(p.data, 'o/n', { branch, sessionId: 's1', title: `#${issues[0]} ${branch}`, issues, paths: [], clone: cloneOf(tree ?? p.dir), base });
 }
 
-/** Git to the real runner; gh to a fake table that answers '' to every gh call. Calls to gh in `.calls`. */
+/** Git to the real runner; gh to a fake table that answers '' to every gh call but an issue's reading, open and finished. Calls to gh in `.calls`. */
 export function ghFake(table = { gh: '' }) {
-  const gh = fakeExec(table);
+  const gh = fakeExec({ 'gh issue view': JSON.stringify({ title: 'An issue', state: 'OPEN', labels: [{ name: 'finished' }] }), ...table });
   const exec = (cmd, args, opts) => (cmd === 'gh' ? gh(cmd, args, opts) : run(cmd, args, opts));
   exec.calls = gh.calls;
   return exec;

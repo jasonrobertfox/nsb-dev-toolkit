@@ -11,8 +11,9 @@
 // a judgment for an internal tool when the change is small and its own tests
 // passed, never for what people outside NSB use. Then: the version commit, main pushed, the project's ship command
 // (`commands.patch` for a patch where named), `commands.live` where named,
-// the tag, the GitHub release with its notes, the shipped issues closed, and
-// the release's milestone closed.
+// the tag, the GitHub release with its notes, the shipped issues marked
+// `finished` closed (the others stay open and are listed), and the release's
+// milestone closed.
 // Shipping the toolkit itself, it says when the toolkit's main checkout,
 // which every session loads, is not at the shipped commit.
 // Its pushes and the project's ship or patch command carry DEVKIT_PUSH
@@ -65,6 +66,31 @@ function isToolkit(top, ref, exec) {
 function withVersion(text, bare) {
   const re = /("version"\s*:\s*")[^"]*(")/;
   return re.test(text) ? text.replace(re, `$1${bare}$2`) : null;
+}
+
+/**
+ * The issues a ship names, sorted by what it does with each: `close` or
+ * `open`. A release closes only an issue labelled `finished`; a patch, which
+ * ships whole and never merges into develop to be marked, closes each it names.
+ * One closed already is in neither; one GitHub cannot show is left as it is, a line in `problems`.
+ * @param {string} repo
+ * @param {number[]} issues
+ * @param {'release' | 'patch'} way
+ * @param {Exec} exec
+ */
+function closing(repo, issues, way, exec) {
+  const sorted = { close: [], open: [], problems: [] };
+  for (const n of issues) {
+    try {
+      const { title, state, labels } = JSON.parse(exec('gh', ['issue', 'view', String(n), '--repo', repo, '--json', 'title,state,labels']));
+      if (state === 'CLOSED') continue;
+      const finished = labels.some((l) => l.name === 'finished');
+      sorted[finished || way === 'patch' ? 'close' : 'open'].push({ n, title, finished });
+    } catch (err) {
+      sorted.problems.push(`could not read #${n}, so it is left as it is: ${err.message.split('\n')[0]}`);
+    }
+  }
+  return sorted;
 }
 
 /** Compare two versions by their numbers: negative, zero or positive. */
@@ -121,7 +147,7 @@ function versionCommit(tree, version, exec) {
  * @param {string} dataDir
  * @param {{ branch?: string, kind?: 'release' | 'patch', version?: string, dryRun?: boolean, noCheck?: boolean, exec?: Exec, runCheck?: Runner, runShell?: Runner,
  * }} opts  version: the one Jason names
- * @returns {{ version: string, shipped: number[], steps: string[], problems: string[] }}
+ * @returns {{ version: string, shipped: number[], closed: number[], open: number[], steps: string[], problems: string[] }}
  */
 export function ship(projectDir, dataDir, { branch, kind, version: named, dryRun = false, noCheck = false, exec = run, runCheck = shellRun, runShell = shellRun } = {}) {
   const toolkitPush = asToolkitPush('ship.mjs');
@@ -153,14 +179,18 @@ export function ship(projectDir, dataDir, { branch, kind, version: named, dryRun
       ...(way === 'patch' ? [`its pull request closed, saying ${version}; ${names.main} merged back into ${names.develop} and pushed; ${branch} swept`] : []),
       `tag ${version} and push the tag`,
       `publish the GitHub release ${version} with its notes`,
-      'close the issues the shipped commits name',
+      way === 'release' ? 'close the issues the shipped commits name that are labelled finished' : 'close the issues the patch names',
       `close the milestone ${version}`,
     ];
     return { shipCommand, liveCommand: commands.live, deployBranch, steps };
   };
   if (dryRun) {
     const source = settingsFrom(git('show', `origin/${branch || names.develop}:${SETTINGS_FILE}`));
-    return { version, shipped: [], steps: plan(source).steps, problems: [] };
+    const { issues } = shipped(top, { to: `origin/${branch || names.develop}` }, exec);
+    const { close, open, problems } = closing(repo, issues, way, exec);
+    const list = (found) => found.map(({ n, title }) => `#${n} ${title}`);
+    return { version, shipped: [], closed: close.map(({ n }) => n), open: open.map(({ n }) => n), steps: plan(source).steps, problems,
+      closing: { close: list(close), open: list(open) } };
   }
 
   if (git('symbolic-ref', '--quiet', '--short', 'HEAD') !== names.main) {
@@ -287,11 +317,17 @@ export function ship(projectDir, dataDir, { branch, kind, version: named, dryRun
     rmSync(folder, { recursive: true, force: true });
   }
   const issues = shipped(top, { to: version }, exec).issues;
-  for (const n of issues) {
+  const sorted = closing(repo, issues, way, exec);
+  problems.push(...sorted.problems);
+  const closed = [];
+  for (const { n, finished } of sorted.close) {
     try {
       exec('gh', ['issue', 'close', String(n), '--repo', repo, '--comment', `Shipped in ${version}.`]);
+      closed.push(n);
+      // The label goes too: an issue reopened later has work left until it is marked again.
+      if (finished) exec('gh', ['issue', 'edit', String(n), '--repo', repo, '--remove-label', 'finished']);
     } catch (err) {
-      problems.push(`could not close #${n}: ${err.message.split('\n')[0]}`);
+      problems.push(`could not ${closed.includes(n) ? 'take the finished label off' : 'close'} #${n}: ${err.message.split('\n')[0]}`);
     }
   }
   try {
@@ -311,7 +347,7 @@ export function ship(projectDir, dataDir, { branch, kind, version: named, dryRun
       problems.push(`could not read where the toolkit's main checkout stands: ${err.message.split('\n')[0]}`);
     }
   }
-  return { version, shipped: issues, steps, problems };
+  return { version, shipped: issues, closed, open: sorted.open.map(({ n }) => n), steps, problems };
 }
 
 function main(argv) {
@@ -332,9 +368,14 @@ function main(argv) {
   if (flags.dryRun) {
     console.log(`Would ship ${done.version}:`);
     for (const step of done.steps) console.log(`  ${step}`);
+    for (const [heading, found] of [['Closes', done.closing.close], ['Stays open, not labelled finished', done.closing.open]]) {
+      if (found.length) console.log(`${heading}:\n${found.map((line) => `  ${line}`).join('\n')}`);
+    }
+    for (const problem of done.problems) console.error(problem);
     return;
   }
-  console.log(`${done.version} is shipped. Closed: ${done.shipped.map((n) => `#${n}`).join(', ') || 'no issue named'}.`);
+  const names = (numbers) => numbers.map((n) => `#${n}`).join(', ');
+  console.log(`${done.version} is shipped. Closed: ${names(done.closed) || 'no issue'}.${done.open.length ? ` Still open, not labelled finished: ${names(done.open)}.` : ''}`);
   for (const problem of done.problems) console.error(problem);
 }
 
