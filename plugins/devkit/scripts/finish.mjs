@@ -5,7 +5,7 @@
 // `livePreview.restart` where the merge changed a path under
 // `livePreview.when` (only as the settings stand in the live folder before it
 // moves: a change to liveFolder or livePreview runs no command, and says so), the
-// issues labelled `finished`, the board entry dropped, the branch deleted on
+// issues labelled `finished` (not one the pull request is only `Part of: #n`), the board entry dropped, the branch deleted on
 // GitHub. The worktree and the local branch are left for the app's archive.
 // Run with --after-merge from the main checkout, for every pull request merged
 //   by its session, with the app's Merge button or on GitHub: it finds every piece on the board
@@ -28,7 +28,7 @@ import { roleFile } from './lib/role.mjs';
 import { run } from './lib/run.mjs';
 import { SETTINGS_FILE, settingsFrom } from './lib/settings.mjs';
 import { drop, readWork } from './lib/work.mjs';
-import { reportedIssues } from './release-notes.mjs';
+import { partIssues, reportedIssues } from './release-notes.mjs';
 
 /** @typedef {import('./lib/run.mjs').Exec} Exec */
 /** @typedef {(command: string, cwd: string) => { ok: boolean, error?: string }} Runner */
@@ -329,7 +329,8 @@ export function afterMerge(projectDir, dataDir, { exec = run, runShell = shellRu
     } catch (err) {
       own.push(`could not read the files #${pr.number} changed, so the dev preview is not restarted for it: ${err.message.split('\n')[0]}`);
     }
-    const issues = [...new Set([...answeredIssues(branch, entry), ...reportedIssues(pr.body)])].sort((a, b) => a - b);
+    const part = partIssues(pr.body);
+    const issues = [...new Set([...answeredIssues(branch, entry), ...reportedIssues(pr.body)])].filter((n) => !part.includes(n)).sort((a, b) => a - b);
     const steps = afterSteps(top, dataDir, { settings, before, branch, issues, changed, exec, runShell });
     return { branch, pullRequest: { number: pr.number, title: pr.title, url: pr.url }, issues,
       live: steps.live, preview: steps.preview, problems: [...own, ...steps.problems] };

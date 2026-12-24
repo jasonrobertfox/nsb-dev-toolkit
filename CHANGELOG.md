@@ -1,5 +1,9 @@
 # Changelog
 
+## Next
+
+A release closes only the issues labelled `finished` (#128). Until now it closed every issue its commits named, unfinished ones included. The others stay open and are listed at the end, and `ship.mjs --dry-run` lists both beforehand. The label comes off as the issue closes, so one reopened later stays open until it is marked again. Work that leaves some of its issue undone says `Part of: #n` in place of `Reports: #n`, and `finish.mjs` does not label that issue finished. A patch still closes the issues it reports.
+
 ## 0.16.0
 
 The ship decides what it ships from the commits since the last version, not from issue numbers: broad work on `develop` with no issue is versioned and released like any other, and its version commit names the issues it has, if any. With nothing new since the last version it stops before it touches a file, a tag on the current commit included, so no half-written version is left behind.

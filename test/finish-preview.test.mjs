@@ -125,6 +125,16 @@ test('--after-merge runs the after-steps once for each piece the app merged: lab
   assert.equal(again.calls.some((c) => c.startsWith('gh issue edit')), false);
 });
 
+test('an issue the pull request is only part of is not labelled finished, though its branch is named for it', () => {
+  const p = liveProject();
+  handed(p, 'feat/12-bills', { issues: [12] });
+  const exec = mergedByApp(p, ['feat/12-bills'], { body: 'Part of: #12\nReports: #15\n' });
+  const done = afterMerge(p.dir, p.data, { exec });
+  assert.deepEqual(done.merged.map((m) => m.issues), [[15]]);
+  assert.equal(exec.calls.some((c) => c.startsWith('gh issue edit 12')), false, exec.calls.join('\n'));
+  assert.deepEqual(readWork(p.data, 'o/n'), [], 'the piece still leaves the board');
+});
+
 test('--after-merge takes the branch GitHub deleted itself as gone, restarts the preview for what the merge changed, and skips a patch', () => {
   const p = previewProject();
   handed(p, 'feat/12-bills', { issues: [12], files: { 'server/api.mjs': 'export {};\n' } });

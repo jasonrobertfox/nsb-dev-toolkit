@@ -4,7 +4,7 @@ Never Stop Building's development toolkit: a local Claude Code marketplace `nsb`
 
 - What Claude Code already does, the toolkit leaves to it: worktrees, pull requests, the Merge button, `/code-review`. The toolkit adds the release, the roadmap page, the side panel, and how a question is put to Jason.
 - A project ships on Jason's "release" or "ship it": `ship.mjs` takes `develop` into `main`, versions, tags, deploys, writes the notes and closes the shipped issues.
-- After a merge into `develop`, the side panel runs `finish.mjs --after-merge`: the live folder fast-forwarded, the preview restarted where needed, the issues labelled finished, the board entry dropped, the branch deleted on GitHub.
+- After a merge into `develop`, the side panel runs `finish.mjs --after-merge`: the live folder fast-forwarded, the preview restarted where needed, the issues labelled finished (not one the pull request is only `Part of: #n`), the board entry dropped, the branch deleted on GitHub.
 - The board of work in flight (`work.mjs`, filled by `start.mjs`) and the status labels feed the panel and the roadmap page, numbered by issue, where Jason ticks work and sends it.
 
 ## Layout

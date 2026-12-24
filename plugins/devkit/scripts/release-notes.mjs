@@ -23,14 +23,20 @@ const ALSO_CHANGED_MAX = 20;
 /** Ascending whole numbers, no repeats. */
 const ascending = (numbers) => [...new Set(numbers)].sort((a, b) => a - b);
 
-/** The issue numbers on a message's `Reports:` lines. */
-export function reportedIssues(message) {
+/** The issue numbers on a message's lines that start as `start` matches. */
+function issuesOn(message, start) {
   const found = [];
-  for (const [, rest] of message.matchAll(/^Reports:(.*)$/gm)) {
+  for (const [, rest] of message.matchAll(start)) {
     for (const [, n] of rest.matchAll(/#(\d+)/g)) found.push(Number(n));
   }
   return ascending(found.filter((n) => n > 0));
 }
+
+/** The issue numbers on a message's `Reports:` lines: the work answers them. */
+export const reportedIssues = (message) => issuesOn(message, /^Reports:(.*)$/gm);
+
+/** The issue numbers on a message's `Part of:` lines: some of each is still to do, so nothing marks or closes it. */
+export const partIssues = (message) => issuesOn(message, /^Part of:(.*)$/gm);
 
 /** The commit a ref names, or null when it names none. */
 function commitOf(git, ref) {
